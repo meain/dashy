@@ -36,6 +36,7 @@ struct MenuBarContent: View {
             section("Needs you", agents.filter { AgentStore.group(for: $0.state) == .needsYou }, shortcuts: true)
             section("Working", agents.filter { AgentStore.group(for: $0.state) == .working })
             section("Idle", agents.filter { AgentStore.group(for: $0.state) == .idle })
+            if !agents.isEmpty { Divider().padding(.vertical, 4) }
             menuButton("New agent…", shortcut: "⌘N") { model.closeMenu?(false); activate(); model.showNewAgent = true }
             menuButton("Open Dashy", shortcut: "") { model.closeMenu?(false); activate() }
             menuButton("Settings…", shortcut: hotKeyLabel) {
@@ -113,58 +114,80 @@ struct MenuBarContent: View {
     @ViewBuilder
     private func section(_ title: String, _ agents: [AgentSession], shortcuts: Bool = false) -> some View {
         if !agents.isEmpty {
-            Text(title.uppercased()).font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-                .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
             ForEach(Array(agents.enumerated()), id: \.element.id) { i, a in
-                let key = shortcuts && i < 9 ? "\(i + 1)" : nil
-                row(a, shortcut: key, subtitle: shortcuts || a.isWorking ? a.activityLine : nil)
+                card(a, shortcut: shortcuts && i < 9 ? "\(i + 1)" : nil)
             }
-            Divider().padding(.vertical, 4)
         }
     }
 
-    private func row(_ a: AgentSession, shortcut: String?, subtitle: String?) -> some View {
+    /// One agent as a card: title and state, the agent's last line, your last prompt, and (when
+    /// something is pending or running) what it's doing. The highlighted card shows Message/Open.
+    private func card(_ a: AgentSession, shortcut: String?) -> some View {
         let hl = cursorId == a.id
-        let main = Color.primary
-        let dim: Color = hl ? Color.white.opacity(0.8) : .secondary
-        return HStack(spacing: 6) {
-            Button { open(a) } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    StateDot(state: a.state).padding(.top, 4)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(a.title).font(Typo.ui(size: 13)).lineLimit(1)
-                        if let subtitle {
-                            Text(subtitle).font(Typo.ui(size: 11.5)).foregroundStyle(dim).lineLimit(1)
+        let needs = AgentStore.group(for: a.state) == .needsYou
+        let tint = Palette.need
+        let status: String? = needs || a.isWorking ? a.activityLine : nil
+        let agentLine = a.lastAgentSnippet
+        let lines = hl ? 2 : 1
+        return Button { open(a) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 7) {
+                    StateDot(state: a.state)
+                    Text(a.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if !hl {
+                        if let shortcut {
+                            Text("⌘\(shortcut)").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        } else if a.isWorking, let u = a.usage {
+                            Text("\(Int(u.fraction * 100))%").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                         }
-                        if let u = a.lastUserSnippet {
-                            Text("You: \(u)").font(Typo.ui(size: 11)).foregroundStyle(dim.opacity(0.85)).lineLimit(hl ? 2 : 1)
-                        }
-                        // While idle the subtitle already is the agent's last line.
-                        if subtitle == nil || a.isWorking, let m = a.lastAgentSnippet {
-                            Text(m).font(Typo.ui(size: 11)).foregroundStyle(dim.opacity(0.85)).lineLimit(hl ? 2 : 1)
-                        }
-                    }
-                    Spacer()
-                    if let shortcut {
-                        Text("⌘\(shortcut)").font(Typo.ui(size: 11)).foregroundStyle(hl ? Color.white.opacity(0.8) : Color.secondary.opacity(0.6))
-                    } else if a.isWorking, let u = a.usage {
-                        Text("\(Int(u.fraction * 100))%").font(Typo.ui(size: 11)).foregroundStyle(hl ? Color.white.opacity(0.8) : Color.secondary.opacity(0.6))
                     }
                 }
-                .contentShape(Rectangle())
+                if let agentLine, status != agentLine {
+                    Text(agentLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                        .lineLimit(lines).padding(.leading, 15)
+                }
+                if let u = a.lastUserSnippet {
+                    Text("You: \(u)").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                        .lineLimit(lines).padding(.leading, 15)
+                }
+                if let status {
+                    Text(status).font(Typo.ui(size: 11, weight: .semibold))
+                        .foregroundStyle(needs ? tint : Color.secondary).lineLimit(1).padding(.leading, 15)
+                }
             }
-            .buttonStyle(.plain)
-            .modifier(OptionalShortcut(key: KeyEquivalent(shortcut?.first ?? " "), modifiers: .command, enabled: shortcut != nil))
-            Button { compose(a) } label: {
-                Image(systemName: "paperplane").font(Typo.ui(size: 12))
-            }
-            .buttonStyle(.plain).help("Message this agent (⌘↩)")
-            .opacity(hl ? 1 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(needs ? tint.opacity(0.1) : Palette.card, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9)
+                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(0.5)),
+                              lineWidth: hl ? 1.5 : 1))
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .foregroundStyle(hl ? Color.white : main)
-        .background(hl ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .buttonStyle(.plain)
+        .modifier(OptionalShortcut(key: KeyEquivalent(shortcut?.first ?? " "), modifiers: .command, enabled: shortcut != nil))
+        .overlay(alignment: .topTrailing) {
+            if hl {
+                HStack(spacing: 6) {
+                    pill("Message ⌘↩", filled: false) { compose(a) }
+                    pill("Open ↩", filled: true) { open(a) }
+                }
+                .padding(.top, 5).padding(.trailing, 8)
+            }
+        }
+        .padding(.horizontal, 2).padding(.vertical, 2)
         .onHover { if $0 { model.menuCursor = a.id } }
+    }
+
+    private func pill(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(Typo.ui(size: 10.5, weight: .semibold))
+                .foregroundStyle(filled ? Color.white : Color.primary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(filled ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(filled ? Color.clear : Palette.line))
+        }
+        .buttonStyle(.plain)
     }
 
     private func menuButton(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
