@@ -10,7 +10,7 @@
 
 - **Commands:** `make snapshot SCENE=<scene>` or `make snapshots` write PNGs to `build/shots/`. Look at them with the Read tool.
 - **How it works:** scenes are rendered offscreen from `Fixtures.swift` by `Snapshot.swift`.
-- **Scenes:** overview, focus (full window), question, plan, newagent, review, history, terminal, menubar, empty.
+- **Scenes:** overview, schedules (the Schedules view with runs and detail), newschedule (New Agent sheet with the Schedule section on), scheduleedit, focus (full window), question, plan, newagent, review, history, terminal, menubar, empty.
 - **Font overrides:** `DASHY_FONT_SCALE=1.3 DASHY_UI_FONT="Avenir Next" DASHY_MONO_FONT=Menlo`.
 - **Capture artifacts (not bugs):** SwiftTerm views draw blank; the terminal scene writes the shell buffer to `<png>.txt` instead. The window renders as inactive.
 - **Demo repo:** the review and history scenes build a demo jj repo at `/tmp/dashy-demo-repo`.

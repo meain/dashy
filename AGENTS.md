@@ -27,7 +27,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - **Never put `.fixedSize(horizontal:false, vertical:true)` on wrapping text, or a vertical `Divider` in a card.** Both cause an AppKit constraint-loop crash or a stretched layout.
 - **Bare-key shortcuts go through `KeyRouter`**, never a modifier-less `.keyboardShortcut`.
 - **Naming:** the product is "Dashy" (capital D). Paths and identifiers stay lowercase.
-- **Layout:** Overview is the only screen. The right pane is a compact Focus, double-click opens full-window, and starting an agent must not leave Overview.
+- **Layout:** Overview is the only screen. The right pane is a compact Focus that runs the full window height, double-click opens full-window, and starting an agent must not leave Overview. Schedules and Archived are filter pills (modes), not screens; scheduled runs stay out of All.
 - **Only show true numbers.** The adapter's cost is cumulative per session, so there's no daily total.
 
 ## Details (read the one you need)

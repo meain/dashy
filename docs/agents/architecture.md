@@ -13,7 +13,8 @@ Sources/DashyCore/          no UI; testable headless
   Agent/ClientHandlers.swift fs/* and terminal/* for the agent
   Store/AgentStore.swift    agents, create/resume/archive, isolation, comments, review marks, send()
   Store/Persistence.swift   state.json + AppSettings
-  Store/Schedule.swift      Schedule, cron + interval specs; Scheduler.swift runs the due ones
+  Store/Schedule.swift      Schedule (+ per-schedule event history), cron and interval specs; Scheduler.swift runs the due ones and lists a schedule's runs
+  Store/ScheduleDraft.swift The Repeat choices (once, hourly, daily, weekdays, custom) as a spec string, and back
   Control/                  Unix-socket server, client and the command handler (see remote-control.md)
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
   VCS/                      Shell, DiffParser, LineDiff (Myers), JJ/Git
@@ -22,8 +23,11 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   DashyApp.swift            @main Entry (--snapshot), AppDelegate, scenes, menu commands
   AppModel.swift            UI state (see below)
   Theme.swift, Typography.swift, KeyRouter.swift   look, fonts, bare-key shortcuts
-  Views/RootView.swift      Overview, or the expanded agent, + toolbar
-  Views/OverviewView.swift  grid, filters/search, QuickReply on cards, ArchivedCard, pane resize handle
+  Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion); the system toolbar shows only in the expanded view
+  Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, QuickReply on cards, ArchivedCard, pane resize handle
+  Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
+  Views/NewAgentSheet.swift Two-column new-agent sheet: Agent and Schedule sections on the left, resume list on the right
+  AwakeKeeper.swift         IOKit assertion that stops idle sleep while agents work (Settings → Power)
   Views/AgentPane.swift     right pane = compact Focus
   Views/FocusView.swift     full-window agent view (+ InspectorView), StatusBanner, PendingStack
   Views/RequestCards.swift  permission / question / form / url cards
@@ -39,7 +43,7 @@ Sources/dashy-cli/main.swift headless harness
 
 ## UI model
 
-- **One screen:** Overview is the only screen. No Focus tab and no sidebar.
+- **One screen:** Overview is the only screen. No Focus tab and no sidebar. The window has no title bar: the list column has its own header (`OverviewHeader`) and the chat pane runs the full window height.
 - **Selection:** `AgentStore.selectedId` is the highlighted card and the agent the right pane shows. `AppModel.overviewCursor` proxies it.
 - **Full window:** when `AppModel.expandedId` is set, that agent fills the window (`FocusView`, or `ReviewView` when `reviewOpen`). Esc or ⌘[ calls `collapse()`.
 - **Navigation calls:**

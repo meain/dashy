@@ -31,10 +31,14 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Overlap:** a run is skipped while the previous agent is still working or waiting on you.
 - **Permissions:** scheduled agents use the schedule's mode (or the default). One that hits a permission shows up as needs-you like any other.
 - **History:** each schedule keeps its last 60 events (started, skipped, failed) in `history`, shown as the health bars and run list.
-- **UI:** a "Schedules" pill in Overview, exclusive like Archived. Scheduled runs stay out of All, Working and Idle (a blocked one still shows under Needs you); they list under their schedule. Selecting a schedule shows its detail and runs in the right pane. Create from the New Agent sheet (Repeat row) or "New schedule"; edit from the pane. The missed-run choice is two pills. Settings → Schedules is the plain list.
+- **UI:** a "Schedules" pill in Overview, exclusive like Archived. Scheduled runs stay out of All, Working and Idle (a blocked one still shows under Needs you); they list under their schedule. Selecting a schedule shows its detail and runs in the right pane. Create from the New Agent sheet (its Schedule section has an on/off switch; off means a one-off run) or the "New schedule" card; edit from the pane (Edit). The missed-run choice is two pills. Settings → Schedules is the plain list.
 - **CLI:** `schedule runs NAME`, `agents --schedule NAME`.
 
 ## Testing
 
 - **Unit:** `ControlTests` (handler and socket on fixture agents), `ScheduleTests` (specs, cron, due logic, persistence), `DeleteTests`.
 - **Real agent:** `dashy-cli control` (part of `make e2e`) hosts the socket in-process and drives a haiku agent through start, wait, send, show, plan, schedule, fork, archive and delete.
+
+## Keeping the Mac awake
+
+`AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake · N" pill in the list header shows while it holds; clicking it turns the setting off. This stops idle sleep only: closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
