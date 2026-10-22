@@ -26,8 +26,8 @@ struct OverviewView: View {
     /// Matches the adaptive grid: minimum 340pt per column, 14pt spacing.
     private var columns: Int { max(1, Int((gridWidth + 14) / (340 + 14))) }
 
-    /// What the grid lists. Runs started by a schedule stay out of All, Working and Idle; they show under
-    /// Schedules, and under Needs you when one is blocked.
+    /// What the grid lists. Runs started by a schedule are ordinary agents, so they show here like any other;
+    /// the Schedules view lists the schedules themselves and the runs of the selected one.
     private var agents: [AgentSession] {
         switch model.overviewMode {
         case .archived: return []
@@ -37,9 +37,7 @@ struct OverviewView: View {
                 .sorted { $0.record.createdAt > $1.record.createdAt }
         case .agents:
             return model.store.sorted(model.store.ordered, by: sort).filter { a in
-                let group = AgentStore.group(for: a.state)
-                let inFilter = stateFilter == nil ? a.record.scheduleId == nil
-                    : group == stateFilter && (a.record.scheduleId == nil || stateFilter == .needsYou)
+                let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
                 return inFilter && (project == nil || a.record.projectPath == project) && model.matchesFilter(a)
             }
         }
@@ -115,16 +113,7 @@ struct OverviewView: View {
                     guard let id else { return }
                     if !agents.contains(where: { $0.id == id }) {
                         project = nil
-                        // A run started by a schedule isn't in All: show it where it lives.
-                        if let a = model.store.agent(id), let sid = a.record.scheduleId {
-                            if a.state == .needsYou { setMode(.agents, .needsYou) } else {
-                                model.selectedScheduleId = sid
-                                setMode(.schedules)
-                                paneAgent = true
-                            }
-                        } else {
-                            setMode(.agents)
-                        }
+                        setMode(.agents)
                     }
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
                     if !KeyRouter.textInputFocused { focused = true }
@@ -217,12 +206,10 @@ struct OverviewView: View {
 
     private var filters: some View {
         HStack(spacing: 6) {
-            let plain = model.store.agents.filter { $0.record.scheduleId == nil }
             let inAgents = model.overviewMode == .agents
-            filterPill("All \(plain.count)", on: inAgents && stateFilter == nil) { setMode(.agents) }
+            filterPill("All \(model.store.agents.count)", on: inAgents && stateFilter == nil) { setMode(.agents) }
             ForEach(AgentStore.Group.allCases) { g in
-                // A blocked scheduled run counts under Needs you so it can't hide.
-                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g && ($0.record.scheduleId == nil || g == .needsYou) }.count
+                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
                 filterPill("\(g.rawValue) \(n)", on: inAgents && stateFilter == g) { setMode(.agents, g) }
             }
             filterPill("⏱ Schedules \(model.store.schedules.count)", on: model.overviewMode == .schedules) { setMode(.schedules) }
