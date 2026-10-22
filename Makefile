@@ -56,6 +56,7 @@ snapshots: build
 
 e2e: cli
 	.build/debug/dashy-cli store
+	.build/debug/dashy-cli shared
 
 adapter:
 	./scripts/install-adapter.sh

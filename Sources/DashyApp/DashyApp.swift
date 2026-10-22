@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         KeyRouter.shared.install()
         notifier.start()
+        model.store.startHost()
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
     }

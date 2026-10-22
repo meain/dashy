@@ -236,10 +236,10 @@ struct NewAgentSheet: View {
         sessions = []
         sessionsError = nil
         loadingSessions = true
-        let settings = model.store.settings
+        let store = model.store
         listTask = Task {
             do {
-                let list = try await withTimeout(seconds: 15) { try await SessionLister.list(cwd: p, settings: settings) }
+                let list = try await withTimeout(seconds: 15) { try await store.listSessions(cwd: p) }
                 guard !Task.isCancelled, project == p else { return }
                 // Hide sessions Dashy already has open.
                 let open = Set(model.store.agents.compactMap(\.sessionId))

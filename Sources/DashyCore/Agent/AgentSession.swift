@@ -31,8 +31,8 @@ public enum ConnectionStatus: Sendable, Equatable {
     case failed(String)
 }
 
-/// One agent (or subagent) as the UI sees it. Root sessions own an `AgentRuntime`;
-/// subagents share their parent's runtime and arrive on their own sessionId.
+/// One agent (or subagent) as the UI sees it. Every root session lives on the app's shared
+/// `AgentRuntime`; subagents arrive on their own sessionId.
 @MainActor
 @Observable
 public final class AgentSession: Identifiable {
@@ -201,21 +201,31 @@ public final class AgentSession: Identifiable {
 
     // MARK: Lifecycle
 
-    /// Start the adapter and create (or load) the ACP session.
+    /// Start on a private adapter (dashy-cli); the app shares one through `AgentStore`.
     public func start(config: AdapterConfig, initialPrompt: String? = nil) async {
+        let rt = AgentRuntime(config: config)
+        do { try await rt.launch() } catch {
+            status = .failed("\(error)")
+            return
+        }
+        await start(runtime: rt, initialPrompt: initialPrompt)
+    }
+
+    /// Create (or load) the ACP session on the shared adapter.
+    func start(runtime rt: AgentRuntime, initialPrompt: String? = nil) async {
         switch status {
         case .notStarted, .stopped, .failed: break
         default: return
         }
         lastError = nil
         status = .connecting
-        runtime?.shutdown()
-        let rt = AgentRuntime(config: config)
+        if let old = runtime, old !== rt { unregisterAll(from: old) }
         runtime = rt
-        rt.register(self)
         do {
-            try await rt.launch()
             if let sid = record.sessionId {
+                // A stop just before this may still be closing the same session.
+                await rt.awaitClosed(sid)
+                rt.register(self)
                 // session/load replays the whole history, so drop the log preview first.
                 if isPreview { resetTranscript() }
                 isReplaying = true
@@ -230,9 +240,8 @@ public final class AgentSession: Identifiable {
                 apply(configOptions: r.configOptions, modes: r.modes)
                 rt.register(self)
             } else {
-                let r = try await rt.client.newSession(cwd: record.cwd)
+                let r = try await rt.createSession(for: self)
                 record.sessionId = r.sessionId
-                rt.register(self)
                 apply(configOptions: r.configOptions, modes: r.modes)
                 // Capture both first: each change writes the session's current values back into the record.
                 let wantModel = record.model, wantMode = record.mode
@@ -244,17 +253,42 @@ public final class AgentSession: Identifiable {
             if let p = initialPrompt, !p.isEmpty { send(p) }
         } catch {
             status = .failed(describe(error))
-            rt.shutdown()
+            unregisterAll(from: rt)
             runtime = nil
         }
     }
 
-    public func stop() {
+    /// Stop the agent. `closing` also asks the adapter to drop the session; skip it when the adapter is going away.
+    public func stop(closing: Bool = true) {
         cancelPending()
-        runtime?.shutdown()
+        if closing, let rt = runtime { unregisterAll(from: rt) }
         runtime = nil
         status = .stopped
         inFlightPrompts = 0
+    }
+
+    private func unregisterAll(from rt: AgentRuntime) {
+        guard let sid = record.sessionId else { return }
+        rt.closeSession(sid, subagents: children.compactMap(\.sessionId))
+    }
+
+    /// Working, or waiting on you: what an adapter crash would interrupt.
+    var isActive: Bool { isWorking || !allPending.isEmpty }
+
+    /// The adapter process died. Nothing is lost except the running turn; the session resumes
+    /// through `session/load` (right away for active agents, on the next message otherwise).
+    func hostLost(wasActive: Bool, detail: String?, giveUp: Bool) {
+        guard status != .stopped else { return }
+        let message = "Adapter exited" + (detail.map { ": \($0)" } ?? "")
+        if wasActive {
+            entries.append(TranscriptEntry(kind: .error, text: "\(message). The running turn was interrupted.", turn: turn))
+        }
+        status = wasActive && giveUp ? .failed(message) : .stopped
+        inFlightPrompts = 0
+        turnStartedAt = nil
+        cancelPending()
+        for c in children { c.status = .failed("Parent disconnected") }
+        runtime = nil
     }
 
     private func describe(_ error: Error) -> String {
@@ -540,17 +574,6 @@ public final class AgentSession: Identifiable {
 
     func updateAgentTerminal(_ s: TerminalSnapshot) {
         agentTerminals[s.id] = s
-    }
-
-    func disconnected(error: Error?) {
-        guard status != .stopped else { return }
-        let tail = runtime?.process.recentStderr.split(separator: "\n").last.map(String.init)
-        status = .failed("Agent process exited" + (tail.map { ": \($0)" } ?? ""))
-        inFlightPrompts = 0
-        turnStartedAt = nil
-        runtimeGeneration += 1
-        cancelPending()
-        for c in children { c.status = .failed("Parent disconnected") }
     }
 
     // MARK: Session-log preview

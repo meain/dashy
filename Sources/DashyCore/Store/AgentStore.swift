@@ -52,6 +52,9 @@ public final class AgentStore {
 
     @ObservationIgnored private let persistence: Persistence?
     @ObservationIgnored private var restoring = false
+    @ObservationIgnored private var runtime: AgentRuntime?
+    @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
+    @ObservationIgnored private var hostCrashes: [Date] = []
     /// App hooks (notifications, dock badge).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
@@ -279,12 +282,82 @@ public final class AgentStore {
         Task { await start(s, initialPrompt: nil, effort: nil) }
     }
 
+    // MARK: Adapter host
+
+    /// Process id of the running shared adapter (the e2e check kills it).
+    public var adapterPid: Int32? { runtime.map { $0.process.pid } }
+
+    /// Start the shared adapter now (app launch) instead of on the first agent start.
+    public func startHost() {
+        Task {
+            do { _ = try await ensureHost() } catch { lastError = "\(error)" }
+        }
+    }
+
+    /// The shared adapter, started if it isn't running.
+    func ensureHost() async throws -> AgentRuntime {
+        if let rt = runtime, rt.isAlive { return rt }
+        if let t = hostTask { return try await t.value }
+        let config = try AdapterConfig.discover(cwd: NSHomeDirectory(), logName: "adapter",
+                                                adapterOverride: settings.adapterPath,
+                                                claudeOverride: settings.claudePath)
+        let rt = AgentRuntime(config: config)
+        rt.onExit = { [weak self, weak rt] in
+            guard let self, let rt else { return }
+            self.hostExited(rt)
+        }
+        let task = Task { () throws -> AgentRuntime in
+            try await rt.launch()
+            self.runtime = rt
+            return rt
+        }
+        hostTask = task
+        defer { hostTask = nil }
+        do { return try await task.value } catch {
+            rt.shutdown()
+            throw error
+        }
+    }
+
+    /// The adapter died. Agents that were working or waiting on you reload right away; the rest
+    /// resume on their next message. A crash loop (3 in a minute) stops the automatic reloads.
+    private func hostExited(_ rt: AgentRuntime) {
+        guard rt === runtime else { return }
+        runtime = nil
+        let roots = rt.rootSessions
+        let active = roots.filter(\.isActive)
+        let tail = rt.process.recentStderr.split(separator: "\n").last(where: { !$0.isEmpty }).map(String.init)
+        let now = Date()
+        hostCrashes = hostCrashes.filter { now.timeIntervalSince($0) < 60 } + [now]
+        let giveUp = hostCrashes.count > 3
+        for s in roots {
+            s.hostLost(wasActive: active.contains { $0 === s }, detail: tail, giveUp: giveUp)
+        }
+        guard !giveUp else {
+            lastError = "The adapter keeps crashing" + (tail.map { ": \($0)" } ?? "")
+            return
+        }
+        for s in active { Task { await start(s, initialPrompt: nil, effort: nil) } }
+    }
+
+    /// Claude Code sessions in a project, for the new-agent sheet.
+    public func listSessions(cwd: String) async throws -> [SessionInfo] {
+        let rt = try await ensureHost()
+        var all: [SessionInfo] = []
+        var cursor: String?
+        repeat {
+            try Task.checkCancellation()
+            let r = try await rt.client.listSessions(cwd: cwd, cursor: cursor)
+            all += r.sessions
+            cursor = r.nextCursor
+        } while cursor != nil && all.count < 200
+        return all.sorted { ($0.updatedDate ?? .distantPast) > ($1.updatedDate ?? .distantPast) }
+    }
+
     private func start(_ s: AgentSession, initialPrompt: String?, effort: String?) async {
         do {
-            let config = try AdapterConfig.discover(cwd: s.record.cwd, logName: s.id.uuidString,
-                                                    adapterOverride: settings.adapterPath,
-                                                    claudeOverride: settings.claudePath)
-            await s.start(config: config, initialPrompt: nil)
+            let rt = try await ensureHost()
+            await s.start(runtime: rt, initialPrompt: nil)
             if let effort, s.status == .ready { await s.setOption(categoryOrId: "effort", value: effort) }
             if let p = initialPrompt, s.status == .ready { s.send(p) }
         } catch {
@@ -404,7 +477,9 @@ public final class AgentStore {
     }
 
     public func shutdown() {
-        for a in agents { a.stop() }
+        for a in agents { a.stop(closing: false) }
+        runtime?.shutdown()
+        runtime = nil
         save(immediately: true)
         persistence?.flush()
     }
@@ -469,52 +544,4 @@ public final class AgentStore {
         reviewMarks.removeAll { $0.agentId == agent && $0.change == change }
         if reviewed { reviewMarks.append(ReviewMark(agentId: agent, change: change, commitId: commitId)) }
     }
-}
-
-// MARK: - Listing existing Claude Code sessions
-
-public enum SessionLister {
-    /// Spawn a short-lived adapter to call session/list for a project.
-    public static func list(cwd: String, settings: AppSettings) async throws -> [SessionInfo] {
-        let config = try AdapterConfig.discover(cwd: cwd, logName: "session-list", adapterOverride: settings.adapterPath,
-                                                claudeOverride: settings.claudePath)
-        let proc = AdapterProcess(config: config)
-        let client = ACPClient(connection: Connection(input: proc.stdout, output: proc.stdin))
-        let sink = NullDelegate()
-        try proc.start { _ in }
-        defer { proc.terminate() }
-        // Cancellation kills the adapter, which fails any pending request instead of waiting forever.
-        return try await withTaskCancellationHandler {
-            await client.start(delegate: sink)
-            _ = try await client.initialize()
-            var all: [SessionInfo] = []
-            var cursor: String?
-            repeat {
-                try Task.checkCancellation()
-                let r = try await client.listSessions(cwd: cwd, cursor: cursor)
-                all += r.sessions
-                cursor = r.nextCursor
-            } while cursor != nil && all.count < 200
-            await client.close()
-            return all.sorted { ($0.updatedDate ?? .distantPast) > ($1.updatedDate ?? .distantPast) }
-        } onCancel: {
-            proc.terminate()
-            Task { await client.close() }
-        }
-    }
-}
-
-final class NullDelegate: ACPClientDelegate, @unchecked Sendable {
-    func sessionUpdate(_ notification: SessionNotification) async {}
-    func requestPermission(_ request: RequestPermissionRequest) async -> PermissionOutcome { .cancelled }
-    func elicit(_ request: ElicitationRequest) async -> ElicitationResponse { .cancel }
-    func readTextFile(sessionId: String, path: String, line: Int?, limit: Int?) async throws -> String { "" }
-    func writeTextFile(sessionId: String, path: String, content: String) async throws {}
-    func createTerminal(_ request: CreateTerminalRequest) async throws -> String { throw ACPError.connectionClosed() }
-    func terminalOutput(sessionId: String, terminalId: String) async throws -> (output: String, truncated: Bool, exit: TerminalExitStatus?) { ("", false, nil) }
-    func waitForTerminalExit(sessionId: String, terminalId: String) async throws -> TerminalExitStatus { TerminalExitStatus() }
-    func killTerminal(sessionId: String, terminalId: String) async throws {}
-    func releaseTerminal(sessionId: String, terminalId: String) async throws {}
-    func extNotification(method: String, params: JSONValue) async {}
-    func disconnected(error: Error?) async {}
 }

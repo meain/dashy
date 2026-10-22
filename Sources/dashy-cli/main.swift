@@ -294,9 +294,72 @@ func runStore(_ o: Options) async -> Int32 {
     return failed ? 1 : 0
 }
 
+/// Two agents on the one shared adapter, then an adapter crash: the working agent reloads by itself, the idle one on its next message.
+@MainActor
+func runShared(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-shared-\(Int(Date().timeIntervalSince1970))"
+    let dirs = [base + "/a", base + "/b"]
+    for d in dirs { try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true) }
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    store.onPending = { s, p in
+        if case .permission(let r) = p.kind, let opt = r.options.first(where: { $0.kind == .allowOnce }) {
+            s.answerPermission(p.id, optionId: opt.optionId)
+        }
+    }
+    var ended: [UUID: Int] = [:]
+    store.onTurnEnd = { s, stop in out("turn-end \(s.record.cwd): \(stop.rawValue)"); ended[s.id, default: 0] += 1 }
+    func waitTurns(_ s: AgentSession, _ n: Int, seconds: Double = 180) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while ended[s.id, default: 0] < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+
+    store.startHost()
+    var agents: [AgentSession] = []
+    for (i, d) in dirs.enumerated() {
+        let name = i == 0 ? "a" : "b"
+        let prompt = "Run `sleep 5` with Bash, then create a file named \(name).txt containing exactly '\(name)' using the Write tool."
+        if let a = await store.create(NewAgentRequest(prompt: prompt, projectPath: d, mode: "default", model: o.model)) { agents.append(a) }
+    }
+    guard agents.count == 2 else { out("FAIL create: \(store.lastError ?? "?")"); return 1 }
+    let pid = store.adapterPid
+    for a in agents { await waitTurns(a, 1) }
+    for (a, name) in zip(agents, ["a", "b"]) {
+        let text = (try? String(contentsOfFile: a.record.cwd + "/\(name).txt", encoding: .utf8)) ?? ""
+        failed = !check(text.contains(name), "agent \(name) finished in its own directory") || failed
+    }
+    failed = !check(agents[0].sessionId != agents[1].sessionId, "distinct sessions") || failed
+    failed = !check(pid != nil && pid == store.adapterPid, "one adapter process (\(pid.map(String.init) ?? "-"))") || failed
+
+    // Crash the adapter while agent a is working; b is idle.
+    agents[0].send("Run `sleep 60` with Bash, then reply done.")
+    for _ in 0..<150 where !agents[0].isWorking { try? await Task.sleep(for: .milliseconds(200)) }
+    failed = !check(agents[0].isWorking, "a is working before the crash") || failed
+    if let pid { kill(pid, SIGKILL) }
+    for _ in 0..<150 where !(store.adapterPid != nil && store.adapterPid != pid && agents[0].status == .ready) {
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+    failed = !check(store.adapterPid != nil && store.adapterPid != pid, "adapter restarted (\(store.adapterPid.map(String.init) ?? "-"))") || failed
+    failed = !check(agents[0].status == .ready, "working agent a reloaded by itself: \(agents[0].status)") || failed
+    failed = !check(agents[0].entries.contains { $0.kind == .error }, "a shows the interrupted turn") || failed
+    failed = !check(agents[1].status == .stopped, "idle agent b waits for its next message: \(agents[1].status)") || failed
+
+    store.send("Reply with exactly: ok", to: agents[1])
+    await waitTurns(agents[1], 2)
+    failed = !check(agents[1].status == .ready && ended[agents[1].id, default: 0] >= 2, "b resumed on its next message") || failed
+    store.shutdown()
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}
+
 func run() async -> Int32 {
     let o = parse()
     if o.command == "session" { return await runSession(o) }
+    if o.command == "shared" { return await runShared(o) }
     if o.command == "store" { return await runStore(o) }
     if o.command == "preview" {
         // dashy-cli preview SESSION_ID --cwd DIR : transcript rebuilt from Claude Code's session log

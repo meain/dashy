@@ -1,15 +1,26 @@
 import Foundation
 
-/// The adapter process + ACP connection behind a root agent. Routes traffic by
-/// sessionId to the root session and its subagents.
+/// The one adapter process + ACP connection shared by every agent. Routes traffic by
+/// sessionId to the root sessions and their subagents.
 @MainActor
 final class AgentRuntime {
     let process: AdapterProcess
     let client: ACPClient
     private let bridge: RuntimeBridge
     private var sessions: [String: WeakSession] = [:]
-    private var pendingRoot: WeakSession?
+    /// Notifications for session ids nobody owns yet (a new session's first updates, a subagent's
+    /// traffic ahead of its `subagent_update`). Flushed when the id is registered.
+    private var orphans: [String: [SessionNotification]] = [:]
+    private var closing: [String: Task<Void, Never>] = [:]
+    /// Only one `session/new` is in flight at a time: its session id is unknown until it returns,
+    /// so overlapping calls couldn't tell whose early updates are whose.
+    private var newTail: Task<Void, Never>?
+    private var creating: AgentSession?
+    private var exited = false
+    private var stopping = false
     private(set) var initialize: InitializeResponse?
+    /// Called once when the adapter process dies on its own (not through `shutdown`).
+    var onExit: (() -> Void)?
 
     struct WeakSession { weak var session: AgentSession? }
 
@@ -17,9 +28,11 @@ final class AgentRuntime {
         process = AdapterProcess(config: config)
         let conn = Connection(input: process.stdout, output: process.stdin, log: nil)
         client = ACPClient(connection: conn)
-        bridge = RuntimeBridge(cwd: config.cwd)
+        bridge = RuntimeBridge()
         bridge.runtime = self
     }
+
+    var isAlive: Bool { !exited && !stopping && process.isRunning }
 
     func launch() async throws {
         try process.start { [weak self] _ in
@@ -29,28 +42,69 @@ final class AgentRuntime {
         initialize = try await client.initialize()
     }
 
+    // MARK: Sessions
+
+    /// Route traffic for the session's id here. Subagents are registered as they appear.
     func register(_ s: AgentSession) {
-        if let sid = s.sessionId {
-            sessions[sid] = WeakSession(session: s)
-            if pendingRoot?.session === s { pendingRoot = nil }
-        } else {
-            pendingRoot = WeakSession(session: s)
+        guard let sid = s.sessionId else { return }
+        sessions[sid] = WeakSession(session: s)
+        for n in orphans.removeValue(forKey: sid) ?? [] { s.handle(n.update) }
+    }
+
+    func unregister(_ s: AgentSession) {
+        guard let sid = s.sessionId, sessions[sid]?.session === s else { return }
+        sessions[sid] = nil
+    }
+
+    /// `session/new`, one at a time. The session is registered before the next call starts.
+    func createSession(for s: AgentSession) async throws -> NewSessionResponse {
+        let prev = newTail
+        let task = Task { @MainActor () throws -> NewSessionResponse in
+            await prev?.value
+            creating = s
+            defer { creating = nil }
+            let r = try await client.newSession(cwd: s.record.cwd)
+            sessions[r.sessionId] = WeakSession(session: s)
+            for n in orphans.removeValue(forKey: r.sessionId) ?? [] { s.handle(n.update) }
+            return r
+        }
+        newTail = Task { _ = await task.result }
+        return try await task.value
+    }
+
+    /// Ask the adapter to drop a session (and its subagents') and stop routing to it.
+    func closeSession(_ sid: String, subagents: [String]) {
+        for id in [sid] + subagents { sessions[id] = nil }
+        guard isAlive else { return }
+        let c = client
+        closing[sid] = Task {
+            await c.closeSession(sessionId: sid)
+            await MainActor.run { _ = closing.removeValue(forKey: sid) }
         }
     }
 
-    /// Known session for an id; traffic for an unknown id is a subagent of the root
-    /// (its `subagent_update` may arrive after its first messages).
-    func session(for sessionId: String) -> AgentSession? {
-        if let s = sessions[sessionId]?.session { return s }
-        if let p = pendingRoot?.session { return p } // before session/new returns
-        return root?.child(for: sessionId, name: nil, task: nil)
+    /// Wait for a `session/close` still in flight, so a reload of the same id can't race it.
+    func awaitClosed(_ sid: String) async {
+        await closing[sid]?.value
     }
 
-    var root: AgentSession? {
-        sessions.values.compactMap(\.session).first { !$0.isSubagent } ?? pendingRoot?.session
+    /// Agents that own a session here (subagents excluded).
+    var rootSessions: [AgentSession] {
+        sessions.values.compactMap(\.session).filter { !$0.isSubagent }
+    }
+
+    /// Known session for an id. Traffic for an unknown id is a subagent of the root agent when exactly
+    /// one agent is working (its `subagent_update` may never arrive); otherwise it waits in `orphans`.
+    func session(for sessionId: String) -> AgentSession? {
+        if let s = sessions[sessionId]?.session { return s }
+        guard creating == nil else { return nil }
+        let working = rootSessions.filter(\.isWorking)
+        guard working.count == 1 else { return nil }
+        return working[0].child(for: sessionId, name: nil, task: nil)
     }
 
     func shutdown() {
+        stopping = true
         let c = client
         let terminals = bridge.terminals
         Task {
@@ -61,13 +115,25 @@ final class AgentRuntime {
     }
 
     private func processExited() {
-        root?.disconnected(error: nil)
+        guard !exited else { return }
+        exited = true
+        if !stopping { onExit?() }
+    }
+
+    func cwd(for sessionId: String) -> String? {
+        sessions[sessionId]?.session?.record.cwd
     }
 
     // MARK: Routed from the bridge
 
     func update(_ n: SessionNotification) {
-        session(for: n.sessionId)?.handle(n.update)
+        if let s = session(for: n.sessionId) {
+            if let queued = orphans.removeValue(forKey: n.sessionId) { for q in queued { s.handle(q.update) } }
+            s.handle(n.update)
+        } else if orphans[n.sessionId] != nil || orphans.count < 20 {
+            orphans[n.sessionId, default: []].append(n)
+            if orphans[n.sessionId]!.count > 200 { orphans[n.sessionId]!.removeFirst() }
+        }
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
@@ -77,7 +143,7 @@ final class AgentRuntime {
     }
 
     func elicit(_ r: ElicitationRequest) async -> ElicitationResponse {
-        guard let s = r.sessionId.flatMap({ session(for: $0) }) ?? root else { return .cancel }
+        guard let s = r.sessionId.flatMap({ session(for: $0) }) else { return .cancel }
         let kind: PendingRequest.Kind
         if r.mode == "url", let url = r.url {
             kind = .url(message: r.message, url: url)
@@ -95,20 +161,18 @@ final class AgentRuntime {
     }
 
     func disconnected(error: Error?) {
-        root?.disconnected(error: error)
+        processExited()
     }
 }
 
 /// Non-isolated delegate that hops onto the main actor.
 final class RuntimeBridge: ACPClientDelegate, @unchecked Sendable {
     weak var runtime: AgentRuntime?
-    let cwd: String
     let terminals: AgentTerminals
     private let lock = NSLock()
     private var terminalSessions: [String: String] = [:]
 
-    init(cwd: String) {
-        self.cwd = cwd
+    init() {
         let box = TerminalOwnerBox()
         terminals = AgentTerminals { snap in box.changed(snap) }
         box.bridge = self
@@ -147,6 +211,7 @@ final class RuntimeBridge: ACPClientDelegate, @unchecked Sendable {
     }
 
     func createTerminal(_ r: CreateTerminalRequest) async throws -> String {
+        let cwd = await MainActor.run { runtime?.cwd(for: r.sessionId) } ?? NSHomeDirectory()
         let id = try await terminals.create(r, defaultCwd: cwd)
         lock.withLock { terminalSessions[id] = r.sessionId }
         return id
