@@ -163,7 +163,8 @@ final class AppModel {
     func moveMenuCursor(_ delta: Int) {
         let list = menuAgents
         guard !list.isEmpty else { return }
-        let i = list.firstIndex { $0.id == menuCursor } ?? (delta > 0 ? -1 : list.count)
+        // Until you move, the first row is the highlighted one, so step from there.
+        let i = list.firstIndex { $0.id == menuCursor } ?? 0
         menuCursor = list[min(list.count - 1, max(0, i + delta))].id
     }
 
