@@ -35,6 +35,7 @@ The default model is haiku and prompts are tiny (cents). Use scratch dirs under 
 - **Window title:** `osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "dashy")'`.
 - **Crashes:** `log show --last 2m --predicate 'process == "dashy"' --style compact`.
 - **Agent stderr:** `~/Library/Logs/dashy/<agent-uuid>.log` (context menu: Open Log).
+- **Screenshots without stealing focus:** `make snapshot SCENE=<name>` is silent (off-screen window, accessory policy; checked that the frontmost app doesn't change). Use it instead of `make snapshots`, which launches the app once per scene. A detached raw launch of `build/Dashy.app/Contents/MacOS/dashy` also leaves the frontmost app alone. The live main window can be captured in the background: find its CGWindowID (a few lines of Swift over `CGWindowListCopyWindowInfo`, matching the owner pid and `kCGWindowIsOnscreen`), then `screencapture -x -o -l <id> /tmp/x.png`, with `dangerouslyDisableSandbox`. It failed with "could not create image from window" until Screen Recording was allowed for the terminal. The menu bar popup is a panel that only opens from a status-item click, so check it with `make snapshot SCENE=menubar`.
 - **Bundle-only features:** notifications, the Dock badge and the menu bar item only work from the bundle. `UNUserNotificationCenter` traps without a bundle id; `Notifier` guards against that.
 
 ## Sub-agent test passes
