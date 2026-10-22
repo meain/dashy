@@ -64,6 +64,8 @@ struct OverviewView: View {
 
     var body: some View {
         HStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+        OverviewHeader().padding(.horizontal, 22)
         VStack(alignment: .leading, spacing: 12) {
             filters
             ScrollViewReader { proxy in
@@ -137,7 +139,8 @@ struct OverviewView: View {
             }
         }
         .padding(.horizontal, 22)
-        .padding(.top, 14)
+        .padding(.top, 4)
+        }
             if model.overviewPaneOpen {
                 PaneResizeHandle()
                 Group {
@@ -154,6 +157,7 @@ struct OverviewView: View {
                 .background(Color(nsColor: .textBackgroundColor))
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
         .focusable()
         .focusEffectDisabled()
@@ -242,8 +246,7 @@ struct OverviewView: View {
                 Pill(text: "Sort: \(sort.rawValue.lowercased()) ▾")
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
-            Spacer()
-            FilterField()
+            Spacer(minLength: 0)
         }
     }
 
@@ -304,6 +307,8 @@ struct OverviewView: View {
 struct FilterField: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
+    /// Inside the header capsule: no chrome of its own and a flexible width.
+    var embedded = false
 
     var body: some View {
         @Bindable var model = model
@@ -323,8 +328,8 @@ struct FilterField: View {
         }
         .font(Typo.ui(size: 12))
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .frame(width: 220)
-        .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 7))
+        .frame(minWidth: embedded ? 110 : 220, idealWidth: 220, maxWidth: embedded ? 240 : 220)
+        .background(embedded ? Color.clear : Palette.subtle, in: RoundedRectangle(cornerRadius: 7))
         .onChange(of: model.filterFocusToken) { _, _ in focused = true }
     }
 }
@@ -650,5 +655,89 @@ struct ScheduleBadge: View {
             .font(Typo.ui(size: 11, weight: .medium))
             .foregroundStyle(Color.accentColor)
             .help(model.store.scheduleName(scheduleId).map { "Started by the schedule “\($0)”" } ?? "Started by a schedule that has since been removed")
+    }
+}
+
+/// The top of Overview's list column: the traffic-light inset, what needs you, whether the Mac is being
+/// kept awake, and one capsule for filtering, the agent count and starting an agent.
+struct OverviewHeader: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let needs = model.store.needsYouCount
+        HStack(spacing: 8) {
+            Text("Dashy").font(Typo.ui(size: 13, weight: .semibold))
+            Spacer(minLength: 8)
+            if needs > 0 {
+                Button { model.jumpToNextNeedingYou() } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(Palette.need).frame(width: 7, height: 7)
+                        Text("\(needs) need\(needs == 1 ? "s" : "") you")
+                        Kbd("⌘J")
+                    }
+                    .font(Typo.ui(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.need)
+                }
+                .buttonStyle(.dashyBorderless)
+                .help("Jump to the next agent waiting on you")
+            }
+            AwakePill()
+            HeaderCapsule()
+        }
+        // Room for the traffic lights, and a height that lines up with the chat pane's header.
+        .padding(.leading, 74)
+        .frame(height: 40 * max(1, FontSettings.shared.scale))
+        .background(WindowDragRegion())
+    }
+}
+
+/// Filter field, agent count and the new-agent button as one control.
+struct HeaderCapsule: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 0) {
+            FilterField(embedded: true)
+            Text("\(model.store.totalAgentCount)")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                .padding(.horizontal, 9).frame(maxHeight: .infinity)
+                .background(Palette.subtle)
+                .help(model.store.archived.isEmpty ? "\(model.store.agents.count) agents"
+                      : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
+            Button { model.showNewAgent = true } label: {
+                Image(systemName: "plus").font(Typo.ui(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).frame(maxHeight: .infinity)
+                    .background(Color.accentColor)
+            }
+            .buttonStyle(.plain)
+            .help("New agent (⌘N)")
+        }
+        .frame(height: 26 * max(1, FontSettings.shared.scale))
+        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line))
+    }
+}
+
+/// Shows while Dashy is holding the Mac awake for working agents; click to turn that off.
+struct AwakePill: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let awake = AppDelegate.shared?.awake, awake.isHolding {
+            Button {
+                model.store.settings.keepAwakeWhileWorking = false
+                awake.update()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "moon.fill").font(Typo.ui(size: 10))
+                    Text("awake · \(awake.working)")
+                }
+                .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
+                .padding(.horizontal, 8).padding(.vertical, 2.5)
+                .background(Palette.work.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Dashy is keeping the Mac awake while agents work. Click to turn this off.")
+        }
     }
 }

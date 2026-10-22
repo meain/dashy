@@ -23,6 +23,7 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dashyControls()
         .mainToolbars()
+        .toolbar(model.expanded == nil ? .hidden : .automatic, for: .windowToolbar)
         .background(HiddenWindowTitle())
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
@@ -135,7 +136,7 @@ struct MainToolbar: ToolbarContent {
                 .buttonStyle(.dashyBorderless)
                 .help("Jump to the next agent waiting on you")
             }
-            if let awake = AppDelegate.shared.awake, awake.isHolding {
+            if let awake = AppDelegate.shared?.awake, awake.isHolding {
                 Button {
                     model.store.settings.keepAwakeWhileWorking = false
                     awake.update()
@@ -196,11 +197,26 @@ private struct MainToolbars: ViewModifier {
 struct HiddenWindowTitle: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
-        DispatchQueue.main.async { v.window?.titleVisibility = .hidden }
+        DispatchQueue.main.async { Self.apply(v.window) }
         return v
     }
 
     func updateNSView(_ v: NSView, context: Context) {
-        DispatchQueue.main.async { v.window?.titleVisibility = .hidden }
+        DispatchQueue.main.async { Self.apply(v.window) }
     }
+
+    /// No title, and content that runs under a transparent title bar: Overview draws its own headers there.
+    private static func apply(_ w: NSWindow?) {
+        guard let w else { return }
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.styleMask.insert(.fullSizeContentView)
+    }
+}
+
+/// Lets a header drag the window, since there is no title bar to grab.
+struct WindowDragRegion: NSViewRepresentable {
+    final class V: NSView { override var mouseDownCanMoveWindow: Bool { true } }
+    func makeNSView(context: Context) -> NSView { V() }
+    func updateNSView(_ v: NSView, context: Context) {}
 }
