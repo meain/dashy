@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Dashy is a native macOS (SwiftUI) app for running many Claude Code agents at once. It talks to Claude Code over ACP through `@agentclientprotocol/claude-agent-acp`, with one adapter process per agent.
+Dashy is a native macOS (SwiftUI) app for running many Claude Code agents at once. It talks to Claude Code over ACP through `@agentclientprotocol/claude-agent-acp`, with one shared adapter process and one session per agent.
 
 ## Commands
 

@@ -6,7 +6,7 @@
 Sources/DashyCore/          no UI; testable headless
   ACP/                      JSONValue, Protocol (v1 types + adapter extensions), Connection (actor), ACPClient, AdapterProcess
   Agent/AgentSession.swift  @MainActor @Observable per agent: transcript, tools, plan, usage, config, pending requests, state, preview
-  Agent/AgentRuntime.swift  process + connection per root agent; routes by sessionId; subagents become children
+  Agent/AgentRuntime.swift  the one shared adapter process + connection; routes by sessionId; subagents become children
   Agent/Transcript.swift    TranscriptEntry, ToolCallState (diffs cached when content changes)
   Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm
   Agent/SessionLog.swift    Claude Code session-log previews

@@ -144,7 +144,7 @@ The state is derived from ACP traffic rather than stored:
 - **Working**: a `session/prompt` is in flight with no request outstanding.
 - **Unread**: the turn ended (`stopReason: end_turn`) and you haven't looked yet. It shows purple and moves to Idle once viewed.
 - **Idle**: the turn ended and you've seen it.
-- **Error**: the adapter process exited, or the turn ended in `refusal` or `max_tokens`.
+- **Error**: the adapter keeps crashing (an agent that was working when it died), a session failed to start, or the turn ended in `refusal` or `max_tokens`.
 
 ## Architecture sketch
 
@@ -161,7 +161,12 @@ SwiftUI views ──▶ AgentStore (@Observable, MainActor)
 ```
 
 - **ACP client**: a thin Swift layer we own, with Codable message types, NDJSON framing, and request-id correlation. The three community Swift SDKs (wiedymi/swift-acp, aptove/swift-sdk, rebornix/acp-swift-sdk) are young and their quality is unverified. The protocol surface is small enough that owning it beats tracking someone else's port, but I'll look at wiedymi's before deciding.
-- **Process model**: one adapter process per agent. A crash or hang only takes out that agent, it can be killed on its own, and env can differ per agent. It costs about 80–100 MB of node per agent. The alternative is one process per project, since the adapter handles many sessions per process.
+- **Process model**: one adapter process for the whole app, started at launch, with one session per agent. This replaced one process per agent, which gave isolation (a crash or hang only hit that agent, it could be killed alone, env could differ per agent) at about 35–100 MB of node each. We gave up the isolation because the node process is small next to the `claude` child each session spawns anyway, and a shared process starts agents faster and lists sessions without spawning another one. Costs:
+  - A crash takes every agent's running turn with it. Agents that were working or waiting on you reload through `session/load`; the rest resume on their next message. Three crashes in a minute stop the automatic reloads.
+  - A hung agent can't be killed on its own. Stopping one only sends `session/close`.
+  - One log (`~/Library/Logs/dashy/adapter.log`) and one stderr tail for all agents.
+  - Per-agent env would need the adapter's `_meta.claudeCode.options.env` on `session/new`. Not used today.
+  - Changing the adapter or claude path in Settings applies on the next launch.
 - **Claude binary**: set `CLAUDE_CODE_EXECUTABLE` to your installed `claude`. The adapter otherwise uses the CLI bundled in its own SDK package, which would give you a different version and settings from your terminal. Login is shared through `~/.claude`.
 - **Client capabilities**: advertise `fs` and `terminal`, so the agent's commands run in PTYs that we own and can show in the drawer. Advertise `elicitation.form`, which AskUserQuestion needs. Also advertise `session.notices`, `session.compaction` and `subagents`.
 - **Terminal emulator**: [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT, mature, pure Swift). Decided.
@@ -212,7 +217,7 @@ Recommendation: start with ACP, pin the adapter, and keep the escape hatches.
 - **Terminal**: SwiftTerm.
 - **Surviving quit**: no helper in v1. Quitting stops running turns, and sessions resume on relaunch. The ACP layer is kept movable so a launchd helper can own it later.
 - **Isolation default**: same directory. A jj workspace or git worktree is opt-in per agent at launch, with jj picked automatically when the repo has `.jj`.
-- **Process model**: one adapter process per agent.
+- **Process model**: one shared adapter process for all agents (see above).
 - **Review comments**: they stay on the diff after they're sent. You resolve them manually, and resolved threads collapse.
 - **Adapter delivery**: `flake.nix` provides node and a pinned `@agentclientprotocol/claude-agent-acp`. Dashy looks for it on `PATH`, or at a path set in settings.
 

@@ -1,6 +1,6 @@
 # Dashy
 
-A native macOS window for running many Claude Code agents at once. It talks to Claude Code over the [Agent Client Protocol](https://agentclientprotocol.com) through [`@agentclientprotocol/claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), one adapter process per agent.
+A native macOS window for running many Claude Code agents at once. It talks to Claude Code over the [Agent Client Protocol](https://agentclientprotocol.com) through [`@agentclientprotocol/claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), with one shared adapter process and one session per agent.
 
 The idea: your attention is the scarce resource. Dashy keeps the agents that are blocked on you at the top, lets you answer permissions and questions from wherever you are (the transcript, an overview card, the menu bar or a notification), and gives you a diff review with comments, a commit-history review and a terminal per session. Sessions are ordinary Claude Code sessions in `~/.claude`, so `claude --resume` keeps working.
 

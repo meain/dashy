@@ -7,12 +7,15 @@ Verified against `@agentclientprotocol/claude-agent-acp` 0.94.0. Code: `Sources/
 - **Install:** `make adapter` installs it to `~/Library/Application Support/dashy/adapter/node_modules/.bin/claude-agent-acp`.
 - **Lookup order:** Settings path, then `DASHY_ADAPTER`, then that path, then PATH. It's a node script, so node must be on the login PATH.
 - **Child env:** we set `CLAUDE_CODE_EXECUTABLE` to the user's `claude`, so the agent uses their CLI and login. We strip `ANTHROPIC_API_KEY`, `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`.
-- **Logs:** adapter stderr goes to `~/Library/Logs/dashy/<agent-uuid>.log`.
+- **Logs:** adapter stderr goes to `~/Library/Logs/dashy/adapter.log`, shared by all agents.
 
 ## Transport
 
 - **Framing:** NDJSON JSON-RPC 2.0 over stdio, `protocolVersion` 1. SIGPIPE is ignored.
-- **Processes:** one adapter process can host many sessions; Dashy runs one per root agent.
+- **Processes:** one adapter for the whole app, started at launch by `AgentStore.startHost` (or on the first need) and kept in `AgentRuntime`. Each agent is a session on it, with its own `cwd` on `session/new` and `session/load`.
+- **Routing:** `AgentRuntime` maps sessionId to `AgentSession`. Updates for an id nobody owns yet wait in a buffer and are flushed when the id is registered. If exactly one agent is working, an unknown id becomes its subagent. `session/new` runs one at a time, because its id isn't known until it returns.
+- **Stopping:** `session/close`. A reload of the same id waits for the close to finish.
+- **Crashes:** `AgentStore.hostExited` marks every agent stopped. Working agents and agents with a pending request reload through `session/load` on a fresh adapter; the others resume on their next message. A third crash within a minute stops the automatic reloads.
 - **Order:** notifications are handled in order on the `Connection` actor. Inbound requests (permissions) each run in their own task.
 
 ## Client capabilities we advertise
@@ -28,7 +31,8 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
 - **`session/new {cwd, mcpServers}`** starts a session.
 - **`session/load`** replays the history. Dashy uses it when resuming a stopped agent.
 - **`session/resume`** reconnects without a replay.
-- **`session/list {cwd, cursor}`** reads `~/.claude`. The new-agent sheet uses it via `SessionLister`, with a 15s timeout; cancelling kills the process.
+- **`session/list {cwd, cursor}`** reads `~/.claude`. The new-agent sheet uses it via `AgentStore.listSessions`, with a 15s timeout.
+- **`session/close {sessionId}`** drops a session. Used on stop, archive and restart.
 - **`session/set_config_option {sessionId, configId, value}`:**
   - `mode`: default, acceptEdits, plan, auto, bypassPermissions.
   - `model`: default, opus, sonnet, haiku, …
