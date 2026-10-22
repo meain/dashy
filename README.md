@@ -46,9 +46,10 @@ Notes for this toolchain:
 | Keys | Action |
 |---|---|
 | ⌘N | New agent |
-| ⌘J | Next agent that needs you (in Overview: highlight its card) |
+| ⌘J | Highlight the next agent that needs you |
 | ⌘K | Filter agents |
-| ⌘1 / ⌘2 | Overview (home) / Focus |
+| double-click / space | Open the highlighted agent full-window; esc or ⌘[ goes back |
+| ⌥⌘I | Toggle the side pane (Overview) / inspector (full window) |
 | ⌘D | Review changes |
 | ⌘+ / ⌘− / ⌘0 | Text size (fonts are in Settings → Appearance) |
 | ⌃\` | Terminal drawer; ⌘T new tab, ⇧⌘T pop out |

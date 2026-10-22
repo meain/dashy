@@ -1,41 +1,40 @@
 import DashyCore
 import SwiftUI
 
+/// One screen: Overview. Double-clicking a card opens that agent full-window until you go back.
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
         @Bindable var model = model
-        NavigationSplitView(columnVisibility: $columns) {
-            SidebarView()
-                .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 380)
-        } detail: {
-            Group {
-                switch model.mode {
-                case .overview:
-                    OverviewView()
-                case .focus:
-                    if let a = model.selected {
-                        if model.reviewOpen {
-                            ReviewView(agent: a).id(a.id)
-                        } else {
-                            FocusView(agent: a).id(a.id)
-                        }
-                    } else {
-                        EmptyStateView()
-                    }
+        Group {
+            if let a = model.expanded {
+                if model.reviewOpen {
+                    ReviewView(agent: a).id("review-\(a.id)")
+                } else {
+                    FocusView(agent: a).id(a.id)
                 }
+            } else if model.store.agents.isEmpty && model.store.archived.isEmpty {
+                EmptyStateView()
+            } else {
+                OverviewView()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dashyControls()
         .toolbar { MainToolbar() }
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
-        .onChange(of: model.mode) { _, m in columns = m == .overview ? .detailOnly : .all }
-        .onAppear { columns = model.mode == .overview ? .detailOnly : .all }
+        .onAppear {
+            // Esc (outside text inputs) leaves the full-window view.
+            let app = self.model
+            KeyRouter.shared.setEscape { [weak app] in
+                guard let app, app.expandedId != nil else { return false }
+                if app.reviewOpen { app.reviewOpen = false } else { app.collapse() }
+                return true
+            }
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { model.store.lastError != nil },
             set: { if !$0 { model.store.lastError = nil } })
@@ -51,9 +50,21 @@ struct MainToolbar: ToolbarContent {
     @Environment(AppModel.self) private var model
 
     var body: some ToolbarContent {
-        @Bindable var model = model
         ToolbarItem(placement: .navigation) {
-            SegmentedPicker(selection: $model.mode, options: MainMode.allCases.map { ($0, $0.rawValue) })
+            if model.expanded != nil {
+                Button { model.collapse() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Overview")
+                        Kbd("esc")
+                    }
+                }
+                .buttonStyle(.dashyBorderless)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Back to Overview (⌘[ or esc)")
+            } else {
+                Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
+            }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             let needs = model.store.needsYouCount

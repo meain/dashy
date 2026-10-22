@@ -11,7 +11,6 @@ enum SnapshotRunner {
         app.setActivationPolicy(.accessory)
         let model = Fixtures.model()
         model.isActive = false
-        model.mode = .focus // the app opens on Overview; most scenes show Focus
         // Font overrides for checking Appearance settings: DASHY_FONT_SCALE, DASHY_UI_FONT, DASHY_MONO_FONT.
         let env = ProcessInfo.processInfo.environment
         if let s = env["DASHY_FONT_SCALE"].flatMap(Double.init) { FontSettings.shared.scale = s }
@@ -22,10 +21,12 @@ enum SnapshotRunner {
 
         switch scene {
         case "overview":
-            model.mode = .overview
+            break
+        case "focus":
+            // Full-window agent (double-click in Overview).
+            model.expandedId = model.store.selectedId
         case "newagent":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
-            model.mode = .overview
             content = AnyView(ZStack {
                 RootView().environment(model).blur(radius: 2).opacity(0.6)
                 NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
@@ -36,6 +37,7 @@ enum SnapshotRunner {
             let a = model.store.agents[0]
             a.record.cwd = repo
             a.record.projectPath = repo
+            model.expandedId = a.id
             model.reviewOpen = true
             model.reviewTab = scene == "review" ? .changes : .history
             DemoRepo.seedComments(model.store, agent: a, repo: repo)

@@ -3,6 +3,8 @@ import SwiftUI
 
 struct TranscriptView: View {
     let agent: AgentSession
+    /// Tighter padding for Overview's right pane.
+    var compact = false
 
     var body: some View {
         ScrollView {
@@ -14,8 +16,8 @@ struct TranscriptView: View {
                     WorkingIndicator(agent: agent)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
+            .padding(.horizontal, compact ? 14 : 20)
+            .padding(.vertical, compact ? 10 : 16)
             .frame(maxWidth: 980, alignment: .leading)
             .frame(maxWidth: .infinity)
         }

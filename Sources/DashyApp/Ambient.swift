@@ -84,8 +84,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// Don't notify about what you're already looking at.
     private func isWatching(_ s: AgentSession) -> Bool {
-        let root = s.parent ?? s
-        return model.isActive && model.mode == .focus && model.store.selectedId == root.id
+        return model.isActive && model.isShowing(s)
     }
 
     private func pending(_ s: AgentSession, _ p: PendingRequest) {

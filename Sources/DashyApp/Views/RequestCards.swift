@@ -253,13 +253,23 @@ struct QuestionCard: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Palette.needBackground)
 
-            HStack(alignment: .top, spacing: 0) {
-                options.frame(maxWidth: .infinity, alignment: .topLeading)
-                if hasPreview {
-                    // A border, not a Divider: a vertical Divider is height-flexible and would stretch the card.
-                    previewPane.frame(maxWidth: .infinity)
-                        .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
+            if hasPreview {
+                // Side by side when there's room (full window), stacked in Overview's narrower pane.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 0) {
+                        options.frame(minWidth: 340, maxWidth: .infinity, alignment: .topLeading)
+                        // A border, not a Divider: a vertical Divider is height-flexible and would stretch the card.
+                        previewPane.frame(minWidth: 300, maxWidth: .infinity)
+                            .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        options.frame(maxWidth: .infinity, alignment: .topLeading)
+                        previewPane.frame(maxWidth: .infinity)
+                            .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+                    }
                 }
+            } else {
+                options.frame(maxWidth: .infinity, alignment: .topLeading)
             }
 
             Divider()

@@ -1,0 +1,24 @@
+import DashyCore
+import SwiftUI
+
+struct AgentContextMenu: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button("Open Full Window") { model.expand(agent) }
+        Button("Review Changes") { model.select(agent.id); model.toggleReview() }
+        Button("Toggle Terminal") { model.select(agent.id); model.toggleTerminal(agent) }
+        Button("Open in Terminal App") { model.openInTerminalApp(agent) }
+        Button("Reveal in Finder") { model.revealInFinder(agent.record.cwd) }
+        Button("Open Log") { model.openLog(agent) }
+        Divider()
+        if agent.isWorking { Button("Cancel Turn") { agent.cancel() } }
+        Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
+        Divider()
+        Button("Archive") { model.archive(agent, removeWorkspace: false) }
+        if agent.record.isolation != .sameDirectory {
+            Button("Archive and Remove Workspace") { model.archive(agent, removeWorkspace: true) }
+        }
+    }
+}

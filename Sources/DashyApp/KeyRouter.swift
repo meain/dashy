@@ -9,6 +9,10 @@ final class KeyRouter {
     static let shared = KeyRouter()
 
     private var digit: (owner: UUID, handler: (Int) -> Void)?
+    /// Esc outside text inputs (leaves the full-window agent view). Returns whether it handled it.
+    private var escape: (() -> Bool)?
+
+    func setEscape(_ handler: @escaping () -> Bool) { escape = handler }
     private var letters: [Character: (owner: UUID, handler: () -> Void)] = [:]
     private var monitor: Any?
 
@@ -18,7 +22,11 @@ final class KeyRouter {
             guard let self else { return e }
             let chars = e.charactersIgnoringModifiers
             let mods = e.modifierFlags.intersection([.command, .control, .option])
-            let handled = MainActor.assumeIsolated { self.handle(chars: chars, mods: mods) }
+            let isEscape = e.keyCode == 53
+            let handled = MainActor.assumeIsolated {
+                if isEscape { return mods.isEmpty && !KeyRouter.textInputFocused && (self.escape?() ?? false) }
+                return self.handle(chars: chars, mods: mods)
+            }
             return handled ? nil : e
         }
     }

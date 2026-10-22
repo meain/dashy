@@ -3,11 +3,6 @@ import DashyCore
 import Observation
 import SwiftUI
 
-enum MainMode: String, CaseIterable, Identifiable {
-    case overview = "Overview", focus = "Focus"
-    var id: String { rawValue }
-}
-
 enum ReviewTab: String, CaseIterable, Identifiable {
     case changes = "Changes", history = "History"
     var id: String { rawValue }
@@ -18,21 +13,28 @@ enum ReviewTab: String, CaseIterable, Identifiable {
 @Observable
 final class AppModel {
     let store: AgentStore
-    var mode: MainMode = .overview
+    /// An agent opened full-window (double-click in Overview); nil shows Overview.
+    var expandedId: UUID?
     var showNewAgent = false
     var newAgentPrefillProject: String?
+    /// Review screen inside the full-window view.
     var reviewOpen = false
     var reviewTab: ReviewTab = .changes
     var terminalOpen: Set<UUID> = []
-    /// The highlighted card in Overview (keyboard target).
-    var overviewCursor: UUID?
+    /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.
+    var overviewCursor: UUID? {
+        get { store.selectedId }
+        set { select(newValue) }
+    }
     /// Bump to give keyboard focus back to the Overview grid (e.g. Esc in a card's message box).
     var overviewFocusToken = 0
     /// Agents whose terminals are in a pop-out window.
     var poppedOut: Set<UUID> = []
+    /// Inspector in the full-window agent view.
     var inspectorOpen = true
-    /// Right pane in Overview with the highlighted agent's last message.
+    /// Overview's right pane (the highlighted agent).
     var overviewPaneOpen = true
+    var paneWidth: CGFloat = 520
     var filter = ""
     var composerFocusToken = 0
     var filterFocusToken = 0
@@ -51,11 +53,19 @@ final class AppModel {
         store.onTurnEnd = { [weak self] s, _ in
             // A turn that ends while you're looking at it isn't "unread".
             guard let self else { return }
-            if self.isActive, self.mode == .focus, self.store.selectedId == s.id { s.markRead() }
+            if self.isActive, self.isShowing(s) { s.markRead() }
         }
     }
 
     var selected: AgentSession? { store.selected }
+    var expanded: AgentSession? { store.agent(expandedId) }
+
+    /// The agent is on screen: in the right pane or full-window.
+    func isShowing(_ s: AgentSession) -> Bool {
+        let root = s.parent ?? s
+        if let e = expandedId { return e == root.id }
+        return overviewPaneOpen && store.selectedId == root.id
+    }
 
     /// Selecting doesn't start an agent; a stopped one shows its session-log preview
     /// until you send a message or press Resume.
@@ -65,23 +75,37 @@ final class AppModel {
         a.markRead()
     }
 
+    /// Show an agent in the right pane (or the full-window view if one is open) and put the cursor in its composer.
     func focus(_ a: AgentSession) {
-        mode = .focus
-        select(a.id)
+        let root = a.parent ?? a
+        select(root.id)
+        if expandedId != nil { expandedId = root.id }
+        overviewPaneOpen = true
         composerFocusToken += 1
     }
 
-    /// ⌘J. In Overview this moves the highlighted card; it only opens Focus from Focus.
+    /// Open an agent full-window.
+    func expand(_ a: AgentSession) {
+        let root = a.parent ?? a
+        select(root.id)
+        expandedId = root.id
+        composerFocusToken += 1
+    }
+
+    /// Back to Overview.
+    func collapse() {
+        expandedId = nil
+        reviewOpen = false
+        overviewFocusToken += 1
+    }
+
+    /// ⌘J: highlight the next agent waiting on you (and switch the full-window view to it, if open).
     func jumpToNextNeedingYou() {
-        if mode == .overview {
-            let waiting = store.ordered.filter { $0.state == .needsYou }
-            guard !waiting.isEmpty else { return }
-            let i = waiting.firstIndex { $0.id == overviewCursor }.map { ($0 + 1) % waiting.count } ?? 0
-            overviewCursor = waiting[i].id
-            return
-        }
-        guard let next = store.nextNeedingAttention() else { return }
-        select(next.id)
+        let waiting = store.ordered.filter { $0.state == .needsYou }
+        guard !waiting.isEmpty else { return }
+        let i = waiting.firstIndex { $0.id == store.selectedId }.map { ($0 + 1) % waiting.count } ?? 0
+        select(waiting[i].id)
+        if expandedId != nil { expandedId = waiting[i].id }
     }
 
     func toggleTerminal(_ a: AgentSession?) {
@@ -89,22 +113,22 @@ final class AppModel {
         if terminalOpen.contains(a.id) { terminalOpen.remove(a.id) } else { terminalOpen.insert(a.id) }
     }
 
+    /// ⌘D. Review needs the width, so it opens in the full-window view.
     func toggleReview() {
-        guard selected != nil else { return }
-        reviewOpen.toggle()
-        if reviewOpen { mode = .focus }
+        guard let a = expanded ?? selected else { return }
+        if reviewOpen && expandedId == a.id {
+            reviewOpen = false
+        } else {
+            expand(a)
+            reviewOpen = true
+        }
     }
 
-    var filteredGroups: [(AgentStore.Group, [AgentSession])] {
+    func matchesFilter(_ a: AgentSession) -> Bool {
         let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return store.grouped }
-        return store.grouped.compactMap { g, items in
-            let f = items.filter {
-                $0.title.lowercased().contains(q) || $0.record.projectName.lowercased().contains(q)
-                    || $0.record.cwd.lowercased().contains(q)
-            }
-            return f.isEmpty ? nil : (g, f)
-        }
+        guard !q.isEmpty else { return true }
+        return a.title.lowercased().contains(q) || a.record.projectName.lowercased().contains(q)
+            || a.record.cwd.lowercased().contains(q)
     }
 
     // MARK: Fonts
@@ -128,7 +152,7 @@ final class AppModel {
         TerminalManager.shared.closeAll(for: a.id)
         terminalOpen.remove(a.id)
         drafts[a.id] = nil
-        if store.selectedId == a.id { reviewOpen = false }
+        if expandedId == a.id { collapse() }
         Task { await store.archive(a, removeWorkspace: removeWorkspace) }
     }
 

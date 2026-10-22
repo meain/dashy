@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidBecomeActive(_ notification: Notification) {
         model.isActive = true
         // A turn that finished while you were away is read once you're looking at it.
-        if model.mode == .focus { model.selected?.markRead() }
+        if let s = model.expanded ?? (model.overviewPaneOpen ? model.selected : nil) { s.markRead() }
     }
     func applicationDidResignActive(_ notification: Notification) { model.isActive = false }
 
@@ -102,9 +102,9 @@ struct DashyCommands: Commands {
         }
         CommandMenu("Agents") {
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
-            Button("Filter Agents") { model.mode = .focus; model.filterFocusToken += 1 }.keyboardShortcut("k")
-            Button("Overview") { model.mode = .overview }.keyboardShortcut("1")
-            Button("Focus") { model.mode = .focus }.keyboardShortcut("2")
+            Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
+            Button("Open Full Window") { if let a = model.selected { model.expand(a) } }.keyboardShortcut(.return, modifiers: [.command, .shift, .option])
+            Button("Back to Overview") { model.collapse() }.disabled(model.expandedId == nil)
             Divider()
             Button("Review Changes") { model.toggleReview() }.keyboardShortcut("d")
             Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.keyboardShortcut("`", modifiers: .control)
@@ -114,8 +114,8 @@ struct DashyCommands: Commands {
                     openWindow(id: "terminal", value: id)
                 }
             }.keyboardShortcut("t", modifiers: [.command, .shift])
-            Button("Toggle Inspector") {
-                if model.mode == .overview { model.overviewPaneOpen.toggle() } else { model.inspectorOpen.toggle() }
+            Button("Toggle Side Pane") {
+                if model.expandedId == nil { model.overviewPaneOpen.toggle() } else { model.inspectorOpen.toggle() }
             }.keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
             Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")

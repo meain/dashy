@@ -216,5 +216,5 @@ Recommendation: start with ACP, pin the adapter, and keep the escape hatches.
 - **Review comments**: they stay on the diff after they're sent. You resolve them manually, and resolved threads collapse.
 - **Adapter delivery**: `flake.nix` provides node and a pinned `@agentclientprotocol/claude-agent-acp`. Dashy looks for it on `PATH`, or at a path set in settings.
 
-- **Home view**: Overview (`⌘1`), with Focus a toggle away (`⌘2`).
+- **One screen**: Overview only — no Focus tab or sidebar. The right pane is a compact Focus for the highlighted agent (controls, transcript, requests, composer, terminal); double-click a card to open it full-window, esc to come back.
 - **Name**: Dashy.

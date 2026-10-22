@@ -15,8 +15,10 @@ struct OverviewView: View {
     @ViewState private var showArchived = false
 
     private var archivedRecords: [AgentRecord] {
-        model.store.archived
+        let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
+        return model.store.archived
             .filter { project == nil || $0.projectPath == project }
+            .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.projectName.lowercased().contains(q) }
             .sorted { $0.lastActivityAt > $1.lastActivityAt }
     }
     @FocusState private var focused: Bool
@@ -28,6 +30,7 @@ struct OverviewView: View {
         model.store.ordered.filter { a in
             (stateFilter == nil || AgentStore.group(for: a.state) == stateFilter)
                 && (project == nil || a.record.projectPath == project)
+                && model.matchesFilter(a)
         }
     }
 
@@ -41,7 +44,7 @@ struct OverviewView: View {
                         ForEach(agents) { a in
                             OverviewCard(agent: a, selected: current?.id == a.id && focused)
                                 .id(a.id)
-                                .onTapGesture(count: 2) { model.focus(a) }
+                                .onTapGesture(count: 2) { model.expand(a) }
                                 .onTapGesture { cursor = a.id; focused = true }
                                 .contextMenu { AgentContextMenu(agent: a) }
                         }
@@ -80,9 +83,17 @@ struct OverviewView: View {
         .padding(.horizontal, 22)
         .padding(.top, 14)
             if model.overviewPaneOpen {
-                Divider()
-                LastMessagePane(agent: current)
-                    .frame(width: 400)
+                PaneResizeHandle()
+                Group {
+                    if let a = current {
+                        AgentPane(agent: a).id(a.id)
+                    } else {
+                        Text("Select an agent").foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .frame(width: model.paneWidth)
+                .background(Color(nsColor: .textBackgroundColor))
             }
         }
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
@@ -108,7 +119,7 @@ struct OverviewView: View {
         }
         .onKeyPress(.space) {
             guard gridKeysActive else { return .ignored }
-            if let a = current { model.focus(a) }
+            if let a = current { model.expand(a) }
             return .handled
         }
         .onKeyPress(characters: .decimalDigits) { press in
@@ -146,14 +157,7 @@ struct OverviewView: View {
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
             Spacer()
-            HStack(spacing: 4) {
-                Text("Answer from here:")
-                Kbd("↩"); Text("allow ·")
-                Kbd("⌫"); Text("deny ·")
-                Kbd("1–9"); Text("pick ·")
-                Kbd("space"); Text("open")
-            }
-            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            FilterField()
         }
     }
 
@@ -210,6 +214,56 @@ struct OverviewView: View {
     }
 }
 
+/// Search agents by title, project or directory (⌘K).
+struct FilterField: View {
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            TextField("Filter agents", text: $model.filter).textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit { model.overviewFocusToken += 1 }
+                .onKeyPress(.escape) {
+                    if model.filter.isEmpty { model.overviewFocusToken += 1 } else { model.filter = "" }
+                    return .handled
+                }
+            if model.filter.isEmpty { Kbd("⌘K") } else {
+                Button { model.filter = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+            }
+        }
+        .font(Typo.ui(size: 12))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .frame(width: 220)
+        .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 7))
+        .onChange(of: model.filterFocusToken) { _, _ in focused = true }
+    }
+}
+
+/// Drag to resize Overview's right pane.
+struct PaneResizeHandle: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var start: CGFloat?
+
+    var body: some View {
+        Rectangle()
+            .fill(Palette.line)
+            .frame(width: 1)
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1).onChanged { g in
+                        let s = start ?? model.paneWidth
+                        start = s
+                        model.paneWidth = min(1000, max(380, s - g.translation.width))
+                    }.onEnded { _ in start = nil })
+            }
+    }
+}
+
 /// A dimmed card for an archived agent: its last message from the session log, and Restore.
 struct ArchivedCard: View {
     let record: AgentRecord
@@ -260,73 +314,6 @@ struct ArchivedCard: View {
             lastMessage = text?.trimmingCharacters(in: .whitespacesAndNewlines)
             loaded = true
         }
-    }
-}
-
-/// Overview's right pane: the highlighted agent's latest reply, in full.
-struct LastMessagePane: View {
-    let agent: AgentSession?
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if let agent {
-            content(agent)
-        } else {
-            Text("Select an agent to read its last message").foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    private func content(_ a: AgentSession) -> some View {
-        let reply = a.entries.last { $0.kind == .agent }
-        // The prompt that reply was answering (or the latest one, if Claude hasn't answered yet).
-        let prompt = a.entries.last { $0.kind == .user && $0.turn <= (reply?.turn ?? Int.max) }
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                StateDot(state: a.state)
-                Text(a.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
-                Spacer()
-                Button { model.focus(a) } label: { HStack(spacing: 4) { Text("Open"); Kbd("space") } }
-                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            HStack(spacing: 6) {
-                Text(a.state.label).foregroundStyle(a.state.color)
-                if let r = reply { Text("· \(Format.agoPhrase(r.date))") }
-                if a.isPreview { Text("· from session log") }
-            }
-            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-            .padding(.horizontal, 16).padding(.bottom, 10)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let p = prompt {
-                        Text(p.text)
-                            .font(Typo.ui(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(4)
-                            .padding(.horizontal, 10).padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    if let r = reply {
-                        MarkdownText(text: r.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text(a.isWorking ? a.activityLine : "No reply yet")
-                            .font(Typo.ui(size: 12.5)).foregroundStyle(.secondary)
-                    }
-                    if a.isWorking, reply != nil {
-                        Label(a.activityLine, systemImage: "ellipsis")
-                            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                .padding(16)
-            }
-            .defaultScrollAnchor(.top)
-            .id(reply?.id ?? a.id.uuidString) // new reply → start at its top
-        }
-        .background(Color(nsColor: .textBackgroundColor))
     }
 }
 
@@ -468,7 +455,7 @@ struct OverviewCard: View {
                 Text(msg).font(Typo.ui(size: 12.5)).lineLimit(5)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Button("Review diff") { model.select(agent.id); model.reviewOpen = true; model.mode = .focus }
+                    Button("Review diff") { model.select(agent.id); model.toggleReview() }
                     Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }
                 }
