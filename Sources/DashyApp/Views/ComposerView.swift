@@ -46,7 +46,7 @@ struct ComposerView: View {
                                      agent.cancel()
                                      return true
                                  })
-                    .frame(height: min(160, max(22, height)))
+                    .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
                     Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     Spacer()
@@ -70,13 +70,15 @@ struct ComposerView: View {
         if agent.pending.contains(where: { if case .question = $0.kind { return true }; return false }) {
             return "Or just reply in your own words — the questions are skipped and your message goes to Claude…"
         }
+        if agent.status != .ready && agent.status != .connecting { return "Message Claude… (resumes the session)" }
         return agent.isWorking ? "Steer this agent… (queued until the current turn ends, ⌘↩ to interrupt)" : "Message Claude…"
     }
 
     private func submit(_ interrupt: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, agent.status == .ready else { return }
-        if interrupt && agent.isWorking { agent.interrupt(with: t) } else { agent.send(t) }
+        guard !t.isEmpty else { return }
+        // Starts (resumes) the agent first when it isn't running.
+        model.store.send(t, to: agent, interrupt: interrupt)
         text = ""
     }
 }

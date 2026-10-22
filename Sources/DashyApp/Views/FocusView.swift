@@ -24,7 +24,7 @@ struct FocusView: View {
             InspectorView(agent: agent)
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
-        .onAppear { model.store.ensureStarted(agent); agent.markRead() }
+        .onAppear { agent.markRead() }
     }
 }
 
@@ -90,13 +90,16 @@ struct StatusBanner: View {
                 Button("Restart") { model.store.restart(agent) }
                 Button("Open Log") { model.openLog(agent) }
             }
-        case .connecting, .notStarted:
+        case .connecting:
             banner(icon: "hourglass", color: .secondary, text: agent.record.sessionId == nil ? "Starting agent…" : "Loading session…") {
                 ProgressView().controlSize(.small)
             }
-        case .stopped:
-            banner(icon: "pause.circle", color: .secondary, text: "Agent stopped") {
-                Button("Start") { model.store.restart(agent) }
+        case .notStarted, .stopped:
+            banner(icon: agent.isPreview ? "doc.text" : "pause.circle", color: .secondary,
+                   text: agent.isPreview
+                       ? "Preview from the session log — not running. Send a message or resume to continue."
+                       : "Not running. Send a message or resume to continue.") {
+                Button("Resume") { model.store.restart(agent) }
             }
         case .ready:
             if let e = agent.lastError {

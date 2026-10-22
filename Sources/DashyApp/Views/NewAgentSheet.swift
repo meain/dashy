@@ -2,6 +2,33 @@ import AppKit
 import DashyCore
 import SwiftUI
 
+/// The last few prompts/replies of a session, read from its log.
+struct SessionPreviewBox: View {
+    let lines: [(role: String, text: String)]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let lines {
+                if lines.isEmpty { Text("No messages in the session log").foregroundStyle(.tertiary) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(l.role).font(Typo.ui(size: 11, weight: .semibold))
+                            .foregroundStyle(l.role == "You" ? Color.accentColor : .secondary)
+                            .frame(width: 44, alignment: .leading)
+                        Text(l.text.replacingOccurrences(of: "\n", with: " ")).lineLimit(2)
+                    }
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .font(Typo.ui(size: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Palette.subtle.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
 struct NewAgentSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -18,6 +45,7 @@ struct NewAgentSheet: View {
     @ViewState private var starting = false
     @ViewState private var listTask: Task<Void, Never>?
     @ViewState private var sessionsError: String?
+    @ViewState private var resumePreview: [(role: String, text: String)]?
     @FocusState private var promptFocused: Bool
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan first"), ("auto", "Auto")]
@@ -115,8 +143,13 @@ struct NewAgentSheet: View {
                     }
                 }
                 .frame(maxHeight: 150)
+                if resume != nil {
+                    SessionPreviewBox(lines: resumePreview)
+                        .padding(.horizontal, 18).padding(.top, 6)
+                }
             }
             .padding(.bottom, 6)
+            .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
 
             Divider()
             HStack(spacing: 8) {
@@ -207,6 +240,16 @@ struct NewAgentSheet: View {
                 sessionsError = error is TimeoutError ? "Timed out listing sessions" : "\(error)"
             }
             loadingSessions = false
+        }
+    }
+
+    private func loadPreview(_ sid: String?) {
+        resumePreview = nil
+        guard let sid, let s = sessions.first(where: { $0.sessionId == sid }) else { return }
+        let cwd = s.cwd
+        Task.detached(priority: .userInitiated) {
+            let lines = SessionLog.preview(sessionId: sid, cwd: cwd).map { Array($0.lines.suffix(6)) } ?? []
+            await MainActor.run { if resume?.sessionId == sid { resumePreview = lines } }
         }
     }
 

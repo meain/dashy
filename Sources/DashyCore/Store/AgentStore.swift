@@ -71,6 +71,19 @@ public final class AgentStore {
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
         restoring = false
+        loadPreviews()
+    }
+
+    /// Fill not-started agents' transcripts from Claude Code's session logs, off the main thread.
+    public func loadPreviews() {
+        for a in agents where a.status == .notStarted {
+            guard let sid = a.sessionId else { continue }
+            let cwd = a.record.cwd
+            Task.detached(priority: .utility) {
+                guard let p = SessionLog.preview(sessionId: sid, cwd: cwd) else { return }
+                await MainActor.run { a.applyPreview(p) }
+            }
+        }
     }
 
     public func save(immediately: Bool = false) {
@@ -205,19 +218,27 @@ public final class AgentStore {
         return s
     }
 
-    /// Send a message, starting the agent first if it isn't running yet.
+    /// Called when a message couldn't be delivered (the agent failed to start), so the UI can restore the draft.
+    @ObservationIgnored public var onSendFailed: ((AgentSession, String) -> Void)?
+    @ObservationIgnored private var starting: Set<UUID> = []
+
+    /// Send a message, starting (resuming) the agent first if it isn't running yet.
     public func send(_ text: String, to s: AgentSession, interrupt: Bool = false) {
-        switch s.status {
-        case .ready:
+        if s.status == .ready {
             if interrupt && s.isWorking { s.interrupt(with: text) } else { s.send(text) }
-        case .notStarted, .stopped, .failed:
-            Task { await start(s, initialPrompt: text, effort: nil) }
-        case .connecting:
-            // Starting already; send once it's ready.
-            Task {
-                while s.status == .connecting { try? await Task.sleep(for: .milliseconds(100)) }
-                if s.status == .ready { s.send(text) }
+            return
+        }
+        Task {
+            if s.status == .connecting || starting.contains(s.id) {
+                // Already starting: wait for it, then send.
+                while s.status == .connecting || starting.contains(s.id) { try? await Task.sleep(for: .milliseconds(100)) }
+                if s.status == .ready { s.send(text) } else { onSendFailed?(s, text) }
+                return
             }
+            starting.insert(s.id)
+            await start(s, initialPrompt: nil, effort: nil)
+            starting.remove(s.id)
+            if s.status == .ready { s.send(text) } else { onSendFailed?(s, text) }
         }
     }
 
@@ -353,6 +374,7 @@ public final class AgentStore {
         r.archived = false
         agents.append(makeSession(r))
         save()
+        loadPreviews()
     }
 
     public func shutdown() {

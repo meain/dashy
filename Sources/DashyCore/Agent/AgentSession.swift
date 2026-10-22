@@ -197,6 +197,8 @@ public final class AgentSession: Identifiable {
         do {
             try await rt.launch()
             if let sid = record.sessionId {
+                // session/load replays the whole history, so drop the log preview first.
+                if isPreview { resetTranscript() }
                 isReplaying = true
                 let r: SessionStateResponse
                 do {
@@ -526,6 +528,36 @@ public final class AgentSession: Identifiable {
         runtimeGeneration += 1
         cancelPending()
         for c in children { c.status = .failed("Parent disconnected") }
+    }
+
+    // MARK: Session-log preview
+
+    /// True while the transcript comes from the session log rather than a running adapter.
+    public private(set) var isPreview = false
+
+    /// Show a session-log transcript for an agent that isn't running. Replaced by the real replay on start.
+    public func applyPreview(_ p: SessionPreview) {
+        guard status == .notStarted || status == .stopped, entries.isEmpty || isPreview else { return }
+        resetTranscript()
+        let lastActivity = record.lastActivityAt
+        isReplaying = true
+        for u in p.updates { handle(u) }
+        isReplaying = false
+        // A preview isn't activity: keep ordering by when the agent actually last did something.
+        record.lastActivityAt = p.lastActivity.map { max($0, lastActivity) } ?? lastActivity
+        // Tools that never got a result in the log aren't running now.
+        for (id, t) in tools where t.isRunning { tools[id]?.status = .completed }
+        turn = max(turn, p.turns)
+        if (record.title == "New agent" || record.title.isEmpty), let t = p.title { record.title = t }
+        isPreview = true
+    }
+
+    private func resetTranscript() {
+        entries = []
+        tools = [:]
+        toolOrder = []
+        plan = []
+        isPreview = false
     }
 
     // MARK: Fixtures

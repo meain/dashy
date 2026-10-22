@@ -298,6 +298,16 @@ func run() async -> Int32 {
     let o = parse()
     if o.command == "session" { return await runSession(o) }
     if o.command == "store" { return await runStore(o) }
+    if o.command == "preview" {
+        // dashy-cli preview SESSION_ID --cwd DIR : transcript rebuilt from Claude Code's session log
+        guard let sid = o.positional.first, let p = SessionLog.preview(sessionId: sid, cwd: o.cwd) else {
+            out("no session log found")
+            return 1
+        }
+        out("title: \(p.title ?? "-") turns: \(p.turns) updates: \(p.updates.count) last: \(p.lastActivity.map { "\($0)" } ?? "-")")
+        for l in p.lines.suffix(8) { out("\(l.role): \(l.text.prefix(120).replacingOccurrences(of: "\n", with: " "))") }
+        return 0
+    }
     let config: AdapterConfig
     do { config = try AdapterConfig.discover(cwd: o.cwd, logName: "cli") } catch {
         out("error: \(error)")
