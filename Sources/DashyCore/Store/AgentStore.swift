@@ -161,14 +161,6 @@ public final class AgentStore {
         return waiting.first
     }
 
-    /// Spend today across all agents, archived ones included.
-    public var costToday: Double {
-        let start = Calendar.current.startOfDay(for: Date())
-        let live = agents.filter { $0.record.lastActivityAt >= start }.reduce(0) { $0 + $1.cost }
-        let gone = archived.filter { $0.lastActivityAt >= start }.reduce(0) { $0 + ($1.cost ?? 0) }
-        return live + gone
-    }
-
     /// All agents, archived included (the toolbar total).
     public var totalAgentCount: Int { agents.count + archived.count }
 

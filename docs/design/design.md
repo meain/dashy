@@ -30,7 +30,7 @@ Nobody does these well yet, and they're where Dashy can stand out:
 
 - Answering permissions inline from a list or notification, with the actual command or diff shown.
 - Warning when two agents in the same repo touch the same files.
-- Context and cost per agent, plus a daily total.
+- Context and cost per agent. (A daily total needs per-day snapshots of each agent's running cost; the adapter only reports the session total, so Dashy doesn't show one.)
 - Cleaning up worktrees and workspaces when an agent is archived.
 
 ## Screens

@@ -70,7 +70,7 @@ struct MainToolbar: ToolbarContent {
                 .buttonStyle(.dashyBorderless)
                 .help("Jump to the next agent waiting on you")
             }
-            Text("\(model.store.totalAgentCount) agents · \(Format.cost(model.store.costToday)) today")
+            Text("\(model.store.totalAgentCount) agents")
                 .help(model.store.archived.isEmpty ? "" : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
                 .font(Typo.ui(size: 12))
                 .foregroundStyle(.secondary)
