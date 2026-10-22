@@ -460,10 +460,11 @@ struct OverviewCard: View {
                 }
             }
             if let (owner, req) = agent.allPending.first {
+                exchange(userLines: 1, agentLines: 0)
                 if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)
-            } else if agent.state == .unread || agent.state == .idle, let msg = lastMessage {
-                Text(msg).font(Typo.ui(size: 12.5)).lineLimit(5)
+            } else if agent.state == .unread || agent.state == .idle, lastMessage != nil {
+                exchange(userLines: 2, agentLines: 5)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     Button("Review diff") { model.select(agent.id); model.toggleReview() }
@@ -472,13 +473,33 @@ struct OverviewCard: View {
                 }
                 .controlSize(.small)
             } else {
-                tail(limit: 4)
+                exchange(userLines: 1, agentLines: 2)
+                tail(limit: 3)
             }
         }
     }
 
-    private var lastMessage: String? {
-        agent.entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var lastMessage: String? { lastText(.agent) }
+    private var lastSent: String? { lastText(.user) }
+
+    private func lastText(_ kind: TranscriptEntry.Kind) -> String? {
+        let t = agent.entries.last { $0.kind == kind && !$0.text.isEmpty }?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t?.isEmpty == false ? t : nil
+    }
+
+    /// The last message you sent and the agent's last reply; a zero line count hides that half.
+    @ViewBuilder private func exchange(userLines: Int, agentLines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if userLines > 0, let sent = lastSent {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("You").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                    Text(sent).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
+                }
+            }
+            if agentLines > 0, let msg = lastMessage {
+                Text(msg).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
+            }
+        }
     }
 
     private func tail(limit: Int) -> some View {
