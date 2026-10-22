@@ -515,11 +515,11 @@ struct OverviewCard: View {
             if userLines > 0, let sent = lastSent {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("You").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    Text(sent).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
+                    Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
                 }
             }
             if agentLines > 0, let msg = lastMessage {
-                Text(msg).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
+                Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
             }
         }
     }

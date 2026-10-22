@@ -149,3 +149,27 @@ struct MarkdownText: View {
         return out
     }
 }
+
+extension MarkdownText {
+    /// Flattens markdown into one styled string so a card can clamp it with `lineLimit`.
+    static func preview(_ text: String) -> AttributedString {
+        var out = AttributedString()
+        for b in blocks(text) {
+            var piece: AttributedString
+            switch b {
+            case .paragraph(let p):
+                piece = inline(p)
+            case .heading(_, let h):
+                piece = inline("**\(h)**")
+            case .code(_, let body):
+                piece = AttributedString(body)
+                piece.inlinePresentationIntent = .code
+            case .table(let header, let rows):
+                piece = inline(([header] + rows).map { $0.joined(separator: " · ") }.joined(separator: "\n"))
+            }
+            if !out.characters.isEmpty { out += AttributedString("\n") }
+            out += piece
+        }
+        return out
+    }
+}
