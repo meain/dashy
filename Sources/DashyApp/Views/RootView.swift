@@ -22,7 +22,7 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dashyControls()
-        .toolbar { MainToolbar() }
+        .mainToolbars()
         .toolbar(removing: .title)
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
@@ -47,26 +47,47 @@ struct RootView: View {
     }
 }
 
+/// The leading toolbar content: the Dashy label, or the back button in a full-window view.
+struct NavLeading: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.expanded != nil {
+            Button { model.collapse() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left")
+                    Text("Overview")
+                    Kbd("esc")
+                }
+            }
+            .buttonStyle(.dashyBorderless)
+            .keyboardShortcut("[", modifiers: .command)
+            .help("Back to Overview (⌘[ or esc)")
+        } else {
+            Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
+        }
+    }
+}
+
+/// macOS 26 draws a glass capsule around toolbar items; this drops it from the leading one.
+@available(macOS 26.0, *)
+struct NavToolbar: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { NavLeading() }
+            .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+struct NavToolbarLegacy: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) { NavLeading() }
+    }
+}
+
 struct MainToolbar: ToolbarContent {
     @Environment(AppModel.self) private var model
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            if model.expanded != nil {
-                Button { model.collapse() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Overview")
-                        Kbd("esc")
-                    }
-                }
-                .buttonStyle(.dashyBorderless)
-                .keyboardShortcut("[", modifiers: .command)
-                .help("Back to Overview (⌘[ or esc)")
-            } else {
-                Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
-            }
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             let needs = model.store.needsYouCount
             if needs > 0 {
@@ -102,6 +123,22 @@ struct EmptyStateView: View {
             Text("No agent selected").font(Typo.ui(size: 16, weight: .semibold))
             Text("Start one with ⌘N, or pick one from the sidebar.").foregroundStyle(.secondary)
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+extension View {
+    func mainToolbars() -> some View {
+        modifier(MainToolbars())
+    }
+}
+
+private struct MainToolbars: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.toolbar { NavToolbar() }.toolbar { MainToolbar() }
+        } else {
+            content.toolbar { NavToolbarLegacy() }.toolbar { MainToolbar() }
         }
     }
 }
