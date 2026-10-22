@@ -176,7 +176,6 @@ enum Fixtures {
         let s = AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
                                                            text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server.")],
                                      prompts: ["Fix the eglot hook so it doesn't run in non-LSP buffers."])
-        s.setFixtureStatus(.notStarted)
         return s
     }
 

@@ -147,7 +147,7 @@ struct MenuBarContent: View {
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(hl ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
             .overlay {
-                if isUnstarted(a) && !hl {
+                if isPlanned(a) && !hl {
                     RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 }
             }
@@ -199,8 +199,8 @@ struct MenuBarContent: View {
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(needs ? tint.opacity(0.1) : Palette.card, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(isUnstarted(a) ? 1 : 0.5)),
-                              style: StrokeStyle(lineWidth: hl ? 1.5 : 1, dash: isUnstarted(a) ? [3, 3] : [])))
+                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(isPlanned(a) ? 1 : 0.5)),
+                              style: StrokeStyle(lineWidth: hl ? 1.5 : 1, dash: isPlanned(a) ? [3, 3] : [])))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -245,13 +245,13 @@ struct MenuBarContent: View {
 
     // MARK: Actions
 
-    /// Agents that aren't running get a Start action in place of Message.
-    private func isUnstarted(_ a: AgentSession) -> Bool { a.status == .notStarted || a.status == .stopped }
+    /// An agent planned for later that hasn't started: it gets a dotted border and Start in place of Message.
+    private func isPlanned(_ a: AgentSession) -> Bool { a.record.plannedPrompt != nil && a.status != .ready }
 
-    private func messageLabel(_ a: AgentSession) -> String { isUnstarted(a) ? "Start ⌘↩" : "Message ⌘↩" }
+    private func messageLabel(_ a: AgentSession) -> String { isPlanned(a) ? "Start ⌘↩" : "Message ⌘↩" }
 
     private func compose(_ a: AgentSession) {
-        if isUnstarted(a) { model.store.ensureStarted(a) } else { model.menuComposeTarget = a.id }
+        if isPlanned(a) { model.store.startPlanned(a) } else { model.menuComposeTarget = a.id }
     }
 
     private func open(_ a: AgentSession) {

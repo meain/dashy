@@ -166,13 +166,20 @@ final class AppModel {
     /// Subagents and archived agents are left out.
     var menuAgents: [AgentSession] {
         let all = store.ordered.filter { !$0.isSubagent && $0.matches(query: menuQuery) }
-        return Array(MenuSection.allCases.flatMap { s in all.filter { menuSection($0) == s } }.prefix(Self.menuLimit))
+        let sections = MenuSection.allCases.flatMap { s -> [AgentSession] in
+            let inSection = all.filter { menuSection($0) == s }
+            // Completed work reads newest first; running and waiting agents keep their own order.
+            return s == .finished || s == .idle || s == .quiet
+                ? inSection.sorted { $0.record.lastActivityAt > $1.record.lastActivityAt } : inSection
+        }
+        return Array(sections.prefix(Self.menuLimit))
     }
     static let menuLimit = 10
 
-    /// The popover's grouping, in display order: what needs you, what finished and awaits you, what's
-    /// still running, then idle agents, with ones untouched for `quietAfter` as a compact tail.
-    enum MenuSection: Int, CaseIterable { case needsYou, finished, working, idle, quiet }
+    /// The popover's grouping, in display order: what needs you, then everything that has completed
+    /// (unread first, newest first), then what's still running, then idle agents untouched for
+    /// `quietAfter` as a compact tail.
+    enum MenuSection: Int, CaseIterable { case needsYou, finished, idle, working, quiet }
     static let quietAfter: TimeInterval = 30 * 60
 
     func menuSection(_ a: AgentSession) -> MenuSection {
