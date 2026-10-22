@@ -1,0 +1,61 @@
+# ACP and the claude-agent-acp adapter
+
+Verified against `@agentclientprotocol/claude-agent-acp` 0.94.0. Code: `Sources/DashyCore/ACP/`, `Agent/AgentRuntime.swift`, `Agent/AgentSession.swift`.
+
+## Install and discovery
+
+- **Install:** `make adapter` installs it to `~/Library/Application Support/dashy/adapter/node_modules/.bin/claude-agent-acp`.
+- **Lookup order:** Settings path, then `DASHY_ADAPTER`, then that path, then PATH. It's a node script, so node must be on the login PATH.
+- **Child env:** we set `CLAUDE_CODE_EXECUTABLE` to the user's `claude`, so the agent uses their CLI and login. We strip `ANTHROPIC_API_KEY`, `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`.
+- **Logs:** adapter stderr goes to `~/Library/Logs/dashy/<agent-uuid>.log`.
+
+## Transport
+
+- **Framing:** NDJSON JSON-RPC 2.0 over stdio, `protocolVersion` 1. SIGPIPE is ignored.
+- **Processes:** one adapter process can host many sessions; Dashy runs one per root agent.
+- **Order:** notifications are handled in order on the `Connection` actor. Inbound requests (permissions) each run in their own task.
+
+## Client capabilities we advertise
+
+These are in `ACPClient.swift` as `ClientCapabilities.all`:
+- `fs` read/write, `terminal`.
+- `elicitation.form` (**required**: without it the adapter disables AskUserQuestion).
+- `session.notices`, `session.compaction`, `session.configOptions.boolean`, `subagents`.
+- `_meta.terminal_output: true`. Bash output then arrives on tool calls as `_meta.terminal_output.data` plus `_meta.terminal_exit.exit_code`. The adapter runs Bash itself and never calls `terminal/create`.
+
+## Sessions and config
+
+- **`session/new {cwd, mcpServers}`** starts a session.
+- **`session/load`** replays the history. Dashy uses it when resuming a stopped agent.
+- **`session/resume`** reconnects without a replay.
+- **`session/list {cwd, cursor}`** reads `~/.claude`. The new-agent sheet uses it via `SessionLister`, with a 15s timeout; cancelling kills the process.
+- **`session/set_config_option {sessionId, configId, value}`:**
+  - `mode`: default, acceptEdits, plan, auto, bypassPermissions.
+  - `model`: default, opus, sonnet, haiku, …
+  - `effort`.
+  - Setting one option rewrites the others in our record, so capture the desired values before applying any (`AgentSession.start`).
+- **Prompt queueing:** prompts queue inside the adapter while a turn runs (`promptQueueing`). The result is `{stopReason}`.
+
+## Updates (`params.update.sessionUpdate`)
+
+- **Standard ACP updates:** message, thought and user chunks; `tool_call` / `tool_call_update`; `plan`; `available_commands_update`; `current_mode_update`; `config_option_update`; `session_info_update` (title); `notice`; `compaction_*`.
+- **Adapter extras:**
+  - `usage_update {used, size, cost{amount,currency}}`. The cost is **cumulative for the session**.
+  - `subagent_update {sessionId: <child>, title, description, state:{state, stopReason}}`, sent on the parent's session. The child's own traffic then arrives on the child's sessionId. Unknown ids become children of the root agent.
+
+## Requests the agent makes
+
+- **`session/request_permission`:**
+  - Option kinds: allow_once, allow_always, reject_once, reject_always.
+  - Reply with `{outcome:{outcome:"selected", optionId}}` or `{outcome:{outcome:"cancelled"}}`.
+  - Plan approval is a permission with kind `switch_mode` or the `ExitPlanMode` tool.
+- **`elicitation/create`, mode form (AskUserQuestion):**
+  - Fields: `question_<n>` (a string with `oneOf` for single choice, or an array with `items.anyOf` for multiple), plus `question_<n>_custom` for free text.
+  - Option preview text is in `_meta["_claude/askUserQuestionOption"].preview`.
+  - Reply `{action:"accept", content}`, `decline` (skip) or `cancel`.
+- **Cancelling:** on cancel or turn end, every pending request must be answered. `AgentSession.cancelPending` does this.
+
+## References
+
+- **ACP schema:** `npm pack @agentclientprotocol/sdk`, then `dist/v1/schema/types.gen.d.ts`.
+- **Adapter source:** `npm pack @agentclientprotocol/claude-agent-acp`, then `dist/acp-agent.js` (also `elicitation.js`, `tool-calls/`). Unpack into an empty /tmp dir and don't execute it.

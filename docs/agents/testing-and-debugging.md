@@ -1,0 +1,46 @@
+# Testing and debugging
+
+## Unit tests
+
+- **Run:** `make test` (about 50 tests).
+- **Repos:** tests create temp jj and git repos, so jj and git must be on the login PATH.
+- **`M4Review*` files:** a reviewer agent wrote these. Keep them `@Suite(.serialized)`.
+
+## UI snapshots (no live UI needed)
+
+- **Commands:** `make snapshot SCENE=<scene>` or `make snapshots` write PNGs to `build/shots/`. Look at them with the Read tool.
+- **How it works:** scenes are rendered offscreen from `Fixtures.swift` by `Snapshot.swift`.
+- **Scenes:** overview, focus (full window), question, plan, newagent, review, history, terminal, menubar, empty.
+- **Font overrides:** `DASHY_FONT_SCALE=1.3 DASHY_UI_FONT="Avenir Next" DASHY_MONO_FONT=Menlo`.
+- **Capture artifacts (not bugs):** SwiftTerm views draw blank; the terminal scene writes the shell buffer to `<png>.txt` instead. The window renders as inactive.
+- **Demo repo:** the review and history scenes build a demo jj repo at `/tmp/dashy-demo-repo`.
+
+## Real agents, headless: `dashy-cli`
+
+Build it with `make cli`, then run `.build/debug/dashy-cli <command>`:
+- **`handshake --cwd DIR`:** lists the modes, models and effort options.
+- **`prompt "…" [--mode default] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace]`:** raw ACP. `--trace` prints the JSON to stderr.
+- **`session "…"`:** drives `AgentSession` exactly as the app does, and prints entries and subagent children.
+- **`list` and `resume ID "…"`:** session listing and resume.
+- **`preview SESSION_ID --cwd DIR`:** shows the session-log preview.
+- **`store` (= `make e2e`):** 15 PASS/FAIL checks through `AgentStore`. It covers the jj workspace, an agent edit, the diff, a review comment and its fix, archive, and persistence.
+
+The default model is haiku and prompts are tiny (cents). Use scratch dirs under /tmp, never the user's repos.
+
+## Live app
+
+- **Restart:** `make restart` builds the release bundle, quits the running app and reopens it. The user expects this after app changes.
+- **Is it running?** `pgrep -fl 'Dashy.app/Contents/MacOS/dashy'`.
+- **Window title:** `osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "dashy")'`.
+- **Crashes:** `log show --last 2m --predicate 'process == "dashy"' --style compact`.
+- **Agent stderr:** `~/Library/Logs/dashy/<agent-uuid>.log` (context menu: Open Log).
+- **Bundle-only features:** notifications, the Dock badge and the menu bar item only work from the bundle. `UNUserNotificationCenter` traps without a bundle id; `Notifier` guards against that.
+
+## Sub-agent test passes
+
+The user likes an independent Sonnet "test pass" after each feature. In the brief:
+- Name the files, scenes and risks.
+- Tell it not to edit Sources/ and not to relaunch the user's running app.
+- Tell it to build with its own `--scratch-path`.
+
+Then fix what it finds, re-verify and commit.

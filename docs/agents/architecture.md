@@ -1,0 +1,48 @@
+# Code map and UI model
+
+## Layout
+
+```
+Sources/DashyCore/          no UI; testable headless
+  ACP/                      JSONValue, Protocol (v1 types + adapter extensions), Connection (actor), ACPClient, AdapterProcess
+  Agent/AgentSession.swift  @MainActor @Observable per agent: transcript, tools, plan, usage, config, pending requests, state, preview
+  Agent/AgentRuntime.swift  process + connection per root agent; routes by sessionId; subagents become children
+  Agent/Transcript.swift    TranscriptEntry, ToolCallState (diffs cached when content changes)
+  Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm
+  Agent/SessionLog.swift    Claude Code session-log previews
+  Agent/ClientHandlers.swift fs/* and terminal/* for the agent
+  Store/AgentStore.swift    agents, create/resume/archive, isolation, comments, review marks, send()
+  Store/Persistence.swift   state.json + AppSettings
+  Store/Environment.swift   login PATH, adapter/claude discovery, paths
+  VCS/                      Shell, DiffParser, LineDiff (Myers), JJ/Git
+  Review/ReviewModel.swift  comments (draft/sent/resolved), marks, ReviewPrompt
+Sources/DashyApp/           SwiftUI app, executable "dashy"
+  DashyApp.swift            @main Entry (--snapshot), AppDelegate, scenes, menu commands
+  AppModel.swift            UI state (see below)
+  Theme.swift, Typography.swift, KeyRouter.swift   look, fonts, bare-key shortcuts
+  Views/RootView.swift      Overview, or the expanded agent, + toolbar
+  Views/OverviewView.swift  grid, filters/search, QuickReply on cards, ArchivedCard, pane resize handle
+  Views/AgentPane.swift     right pane = compact Focus
+  Views/FocusView.swift     full-window agent view (+ InspectorView), StatusBanner, PendingStack
+  Views/RequestCards.swift  permission / question / form / url cards
+  Views/ReviewView.swift, ReviewModel.swift   Changes/History review with comments
+  Views/TerminalDrawer.swift SwiftTerm shells; TerminalManager keeps the NSViews alive per agent
+  Ambient.swift             notifications (actions), menu bar, Dock badge, Settings (Appearance)
+  Fixtures.swift, DemoRepo.swift, Snapshot.swift   fixtures + offscreen renderer
+Sources/dashy-cli/main.swift headless harness
+```
+
+## UI model
+
+- **One screen:** Overview is the only screen. No Focus tab and no sidebar.
+- **Selection:** `AgentStore.selectedId` is the highlighted card and the agent the right pane shows. `AppModel.overviewCursor` proxies it.
+- **Full window:** when `AppModel.expandedId` is set, that agent fills the window (`FocusView`, or `ReviewView` when `reviewOpen`). Esc or ⌘[ calls `collapse()`.
+- **Navigation calls:**
+  - `focus(a)` highlights the agent and focuses the pane's composer. The menu bar and notifications use it.
+  - `expand(a)` opens it full-window (double-click or space).
+  - `toggleReview()` opens Review full-window.
+- **Drafts:** each agent has its draft in `AppModel.drafts`, shared by the card's QuickReply and both composers. If the agent couldn't start, the text comes back via `AgentStore.onSendFailed`.
+- **Being watched:** `AppModel.isShowing(s)` decides whether you're looking at an agent. It drives unread marking and suppresses notifications.
+- **States:** needsYou, error, working, connecting, unread (finished, unseen) and idle, in that sort order.
+- **Archived agents** are `AgentRecord`s in `store.archived`. Overview shows them behind the "Archived" pill, and they count towards the toolbar total.
+- **Subagents** are child `AgentSession`s (`isSubagent`). Their requests bubble up to the parent's `allPending`.
