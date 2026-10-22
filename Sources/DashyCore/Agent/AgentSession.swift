@@ -1,0 +1,556 @@
+import Foundation
+import Observation
+
+public enum AgentState: Int, Sendable, Comparable, CaseIterable {
+    case needsYou = 0
+    case error
+    case working
+    case connecting
+    case unread
+    case idle
+
+    public static func < (a: AgentState, b: AgentState) -> Bool { a.rawValue < b.rawValue }
+
+    public var label: String {
+        switch self {
+        case .needsYou: return "Needs you"
+        case .error: return "Error"
+        case .working: return "Working"
+        case .connecting: return "Starting"
+        case .unread: return "Done"
+        case .idle: return "Idle"
+        }
+    }
+}
+
+public enum ConnectionStatus: Sendable, Equatable {
+    case notStarted
+    case connecting
+    case ready
+    case stopped
+    case failed(String)
+}
+
+/// One agent (or subagent) as the UI sees it. Root sessions own an `AgentRuntime`;
+/// subagents share their parent's runtime and arrive on their own sessionId.
+@MainActor
+@Observable
+public final class AgentSession: Identifiable {
+    public nonisolated let id: UUID
+    public var record: AgentRecord
+    public private(set) weak var parent: AgentSession?
+    public private(set) var children: [AgentSession] = []
+    public var subagentName: String?
+    public var subagentTask: String?
+    public var subagentState: String?
+
+    // Transcript
+    public private(set) var entries: [TranscriptEntry] = []
+    public private(set) var tools: [String: ToolCallState] = [:]
+    public private(set) var plan: [PlanEntry] = []
+    public private(set) var usage: UsageInfo?
+    public private(set) var configOptions: [SessionConfigOption] = []
+    public private(set) var availableCommands: [AvailableCommand] = []
+    public private(set) var currentModeId: String?
+    public private(set) var notices: [String] = []
+
+    // Turn state
+    public private(set) var pending: [PendingRequest] = []
+    public private(set) var inFlightPrompts = 0
+    public private(set) var turn = 0
+    public private(set) var turnStartedAt: Date?
+    public private(set) var lastStopReason: StopReason?
+    public var unread = false
+    public private(set) var status: ConnectionStatus = .notStarted
+    public private(set) var isReplaying = false
+    /// Error from the last prompt (cleared on the next send).
+    public private(set) var lastError: String?
+    /// Last time each path was read or edited, for overlap warnings.
+    public private(set) var touched: [String: Date] = [:]
+    /// Output of agent-requested terminals (ACP terminal/*).
+    public private(set) var agentTerminals: [String: TerminalSnapshot] = [:]
+
+    @ObservationIgnored var runtime: AgentRuntime? {
+        didSet { if runtime !== oldValue { runtimeGeneration += 1 } }
+    }
+    /// Bumped whenever the runtime changes, so prompts from a dead runtime don't touch state.
+    @ObservationIgnored private var runtimeGeneration = 0
+    @ObservationIgnored private var continuations: [String: CheckedContinuation<PendingResolution, Never>] = [:]
+
+    /// Called before each prompt is sent (store records VCS snapshots).
+    @ObservationIgnored public var onTurnStart: ((AgentSession, Int) -> Void)?
+    /// Called when a turn ends.
+    @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
+    /// Called when a new pending request appears (notifications).
+    @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
+    /// Called when the record changes in a way worth persisting.
+    @ObservationIgnored public var onRecordChange: ((AgentSession) -> Void)?
+
+    public init(record: AgentRecord) {
+        id = record.id
+        self.record = record
+    }
+
+    init(subagentOf parent: AgentSession, sessionId: String, name: String?, task: String?) {
+        id = UUID()
+        var r = AgentRecord(title: name ?? "Subagent", cwd: parent.record.cwd, projectPath: parent.record.projectPath)
+        r.sessionId = sessionId
+        record = r
+        self.parent = parent
+        subagentName = name
+        subagentTask = task
+        subagentState = "running"
+        runtime = parent.runtime
+        status = .ready
+    }
+
+    public var sessionId: String? { record.sessionId }
+    public var isSubagent: Bool { parent != nil }
+    public var title: String { record.title }
+
+    // MARK: Derived state
+
+    public var isWorking: Bool { inFlightPrompts > 0 || (isSubagent && subagentState == "running") }
+
+    public var state: AgentState {
+        if !pending.isEmpty || children.contains(where: { $0.state == .needsYou }) { return .needsYou }
+        if case .failed = status { return .error }
+        if status == .connecting { return .connecting }
+        if isWorking { return .working }
+        if lastError != nil { return .error }
+        if let s = lastStopReason, s == .refusal || s == .maxTokens { return .error }
+        if unread { return .unread }
+        return .idle
+    }
+
+    /// Requests from this agent and its subagents, oldest first.
+    public var allPending: [(AgentSession, PendingRequest)] {
+        (pending.map { (self, $0) } + children.flatMap { $0.allPending }).sorted { $0.1.createdAt < $1.1.createdAt }
+    }
+
+    public var modeOption: SessionConfigOption? { configOptions.first { $0.category == "mode" || $0.id == "mode" } }
+    public var modelOption: SessionConfigOption? { configOptions.first { $0.category == "model" || $0.id == "model" } }
+    public var effortOption: SessionConfigOption? {
+        configOptions.first { $0.category == "thought_level" || $0.id == "effort" }
+    }
+
+    /// Tool call ids in arrival order (cheaper than sorting `tools` on every render).
+    public private(set) var toolOrder: [String] = []
+    public var orderedTools: [ToolCallState] { toolOrder.compactMap { tools[$0] } }
+
+    public var runningTool: ToolCallState? { orderedTools.last { $0.isRunning } }
+
+    /// One-line description of what the agent is doing or waiting for.
+    public var activityLine: String {
+        if let p = allPending.first { return p.1.summary }
+        if case .failed(let msg) = status { return msg }
+        if let e = lastError { return e }
+        if status == .connecting { return "Starting…" }
+        if let t = runningTool { return t.command.map { "Running \($0)" } ?? t.title }
+        if isWorking {
+            if let last = entries.last, last.kind == .thought { return "Thinking…" }
+            return "Working…"
+        }
+        if let last = entries.last(where: { $0.kind == .agent }) {
+            let line = last.text.split(separator: "\n").first.map(String.init) ?? ""
+            return line.isEmpty ? "Waiting for your next prompt" : line
+        }
+        return "Waiting for your next prompt"
+    }
+
+    public var changedFiles: [ChangedFile] {
+        var byPath: [String: ChangedFile] = [:]
+        var order: [String] = []
+        for t in orderedTools where t.status != .failed {
+            for d in t.fileDiffs {
+                if var f = byPath[d.path] {
+                    f.added += d.added
+                    f.removed += d.removed
+                    byPath[d.path] = f
+                } else {
+                    byPath[d.path] = ChangedFile(path: d.path, added: d.added, removed: d.removed, isNew: d.status == .added)
+                    order.append(d.path)
+                }
+            }
+        }
+        return order.compactMap { byPath[$0] }
+    }
+
+    public var cost: Double { usage?.cost?.amount ?? record.cost ?? 0 }
+
+    public var lastTool: ToolCallState? { orderedTools.last }
+
+    // MARK: Lifecycle
+
+    /// Start the adapter and create (or load) the ACP session.
+    public func start(config: AdapterConfig, initialPrompt: String? = nil) async {
+        switch status {
+        case .notStarted, .stopped, .failed: break
+        default: return
+        }
+        lastError = nil
+        status = .connecting
+        runtime?.shutdown()
+        let rt = AgentRuntime(config: config)
+        runtime = rt
+        rt.register(self)
+        do {
+            try await rt.launch()
+            if let sid = record.sessionId {
+                isReplaying = true
+                let r: SessionStateResponse
+                do {
+                    r = try await rt.client.loadSession(id: sid, cwd: record.cwd)
+                } catch {
+                    isReplaying = false
+                    throw error
+                }
+                isReplaying = false
+                apply(configOptions: r.configOptions, modes: r.modes)
+                rt.register(self)
+            } else {
+                let r = try await rt.client.newSession(cwd: record.cwd)
+                record.sessionId = r.sessionId
+                rt.register(self)
+                apply(configOptions: r.configOptions, modes: r.modes)
+                // Capture both first: each change writes the session's current values back into the record.
+                let wantModel = record.model, wantMode = record.mode
+                if let m = wantModel { await setOption(categoryOrId: "model", value: m) }
+                if let m = wantMode { await setOption(categoryOrId: "mode", value: m) }
+                onRecordChange?(self)
+            }
+            status = .ready
+            if let p = initialPrompt, !p.isEmpty { send(p) }
+        } catch {
+            status = .failed(describe(error))
+            rt.shutdown()
+            runtime = nil
+        }
+    }
+
+    public func stop() {
+        cancelPending()
+        runtime?.shutdown()
+        runtime = nil
+        status = .stopped
+        inFlightPrompts = 0
+    }
+
+    private func describe(_ error: Error) -> String {
+        var msg = (error as? ACPError)?.message ?? "\(error)"
+        if let tail = runtime?.process.recentStderr.split(separator: "\n").last(where: { !$0.isEmpty }) {
+            msg += " — \(tail)"
+        }
+        return msg
+    }
+
+    // MARK: Prompting
+
+    /// Send a prompt. If a turn is running the adapter queues it (promptQueueing).
+    public func send(_ text: String) {
+        send(blocks: [.text(text)], display: text)
+    }
+
+    public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil) {
+        guard let rt = runtime, let sid = record.sessionId else { return }
+        lastError = nil
+        // Typing a reply while a question is open answers it by declining, then sends the message.
+        for p in pending {
+            switch p.kind {
+            case .question, .form: resolve(p.id, .elicitation(.decline))
+            default: break
+            }
+        }
+        turn += 1
+        let thisTurn = turn
+        onTurnStart?(self, thisTurn)
+        entries.append(TranscriptEntry(kind: .user, text: display, turn: thisTurn))
+        if inFlightPrompts == 0 { turnStartedAt = Date() }
+        inFlightPrompts += 1
+        unread = false
+        record.lastActivityAt = Date()
+        if record.title == "New agent" || record.title.isEmpty {
+            record.title = String(display.split(separator: "\n").first ?? "New agent").prefix(60).description
+        }
+        onRecordChange?(self)
+        let generation = runtimeGeneration
+        Task {
+            await cancelling?.value
+            let stop: StopReason
+            do {
+                stop = try await rt.client.prompt(sessionId: sid, blocks)
+            } catch {
+                // A prompt that died with its runtime was already accounted for by disconnected()/stop().
+                guard generation == self.runtimeGeneration else { return }
+                let msg = self.describe(error)
+                self.lastError = msg
+                self.entries.append(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
+                stop = .cancelled
+            }
+            guard generation == self.runtimeGeneration else { return }
+            self.finishPrompt(stop, turn: thisTurn)
+        }
+    }
+
+    private func finishPrompt(_ stop: StopReason, turn: Int) {
+        inFlightPrompts = max(0, inFlightPrompts - 1)
+        lastStopReason = stop
+        if inFlightPrompts == 0 {
+            turnStartedAt = nil
+            if stop != .cancelled { unread = true }
+            entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
+            // Nothing can answer a request once its turn is over.
+            cancelPending()
+        }
+        record.lastActivityAt = Date()
+        if let c = usage?.cost?.amount { record.cost = c }
+        onRecordChange?(self)
+        onTurnEnd?(self, stop)
+    }
+
+    /// Cancel the running turn (and every pending request, as ACP requires).
+    @discardableResult
+    public func cancel() -> Task<Void, Never>? {
+        guard let rt = runtime, let sid = record.sessionId else { return nil }
+        cancelPending()
+        return Task { await rt.client.cancel(sessionId: sid) }
+    }
+
+    /// Cancel the current turn, then send a new prompt (the prompt goes out after the cancel).
+    public func interrupt(with text: String) {
+        let c = cancel()
+        send(blocks: [.text(text)], display: text, after: c)
+    }
+
+    public func markRead() { unread = false }
+
+    // MARK: Config
+
+    public func setOption(_ option: SessionConfigOption, value: String) async {
+        await setOption(configId: option.id, value: .string(value))
+    }
+
+    /// Set a config option by category/id ("mode", "model", "effort") with fuzzy value matching.
+    public func setOption(categoryOrId: String, value: String) async {
+        let opt = configOptions.first { $0.category == categoryOrId || $0.id == categoryOrId }
+            ?? (categoryOrId == "effort" ? effortOption : nil)
+        guard let opt else { return }
+        let match = opt.options.first { $0.value == value }
+            ?? opt.options.first { $0.value.lowercased().contains(value.lowercased()) || $0.name.lowercased().contains(value.lowercased()) }
+        guard let match else { return }
+        await setOption(configId: opt.id, value: .string(match.value))
+    }
+
+    public func setOption(configId: String, value: JSONValue) async {
+        guard let rt = runtime, let sid = record.sessionId else { return }
+        do {
+            let opts = try await rt.client.setConfigOption(sessionId: sid, configId: configId, value: value)
+            if !opts.isEmpty { configOptions = opts }
+            if let m = modeOption?.currentString { currentModeId = m; record.mode = m }
+            if let m = modelOption?.currentString { record.model = m }
+            onRecordChange?(self)
+        } catch {
+            notices.append("Couldn't change \(configId): \(describe(error))")
+        }
+    }
+
+    private func apply(configOptions opts: [SessionConfigOption]?, modes: SessionModeState?) {
+        if let opts, !opts.isEmpty { configOptions = opts }
+        currentModeId = modeOption?.currentString ?? modes?.currentModeId
+    }
+
+    // MARK: Pending requests
+
+    func waitFor(_ kind: PendingRequest.Kind, toolCallId: String?) async -> PendingResolution {
+        let req = PendingRequest(kind: kind, toolCallId: toolCallId)
+        return await withCheckedContinuation { cont in
+            continuations[req.id] = cont
+            pending.append(req)
+            record.lastActivityAt = Date()
+            onPending?(self, req)
+        }
+    }
+
+    func resolve(_ id: String, _ resolution: PendingResolution) {
+        let cont = continuations.removeValue(forKey: id)
+        pending.removeAll { $0.id == id }
+        cont?.resume(returning: resolution)
+    }
+
+    public func answerPermission(_ id: String, optionId: String) {
+        resolve(id, .permission(.selected(optionId)))
+    }
+
+    public func rejectPermission(_ id: String) {
+        guard let p = pending.first(where: { $0.id == id }), case .permission(let r) = p.kind else { return }
+        if let o = r.options.first(where: { $0.kind == .rejectOnce }) ?? r.options.first(where: { !$0.isAllow }) {
+            resolve(id, .permission(.selected(o.optionId)))
+        } else {
+            resolve(id, .permission(.cancelled))
+        }
+    }
+
+    public func answerQuestion(_ id: String, form: QuestionForm, answers: QuestionAnswers) {
+        resolve(id, .elicitation(.accept(form.content(for: answers))))
+    }
+
+    public func answerForm(_ id: String, content: [String: JSONValue]) {
+        resolve(id, .elicitation(.accept(content)))
+    }
+
+    public func declineElicitation(_ id: String) { resolve(id, .elicitation(.decline)) }
+    public func cancelElicitation(_ id: String) { resolve(id, .elicitation(.cancel)) }
+
+    private func cancelPending() {
+        for p in pending {
+            switch p.kind {
+            case .permission: resolve(p.id, .permission(.cancelled))
+            default: resolve(p.id, .elicitation(.cancel))
+            }
+        }
+        for c in children { c.cancelPending() }
+    }
+
+    // MARK: Updates
+
+    func handle(_ update: SessionUpdate) {
+        record.lastActivityAt = Date()
+        switch update {
+        case .userMessageChunk(let b, let mid):
+            // Only replays (session/load) echo user messages; live prompts are added locally.
+            if isReplaying { appendChunk(.user, b.text ?? "", messageId: mid) }
+        case .agentMessageChunk(let b, let mid):
+            appendChunk(.agent, b.text ?? "", messageId: mid)
+        case .agentThoughtChunk(let b, let mid):
+            appendChunk(.thought, b.text ?? "", messageId: mid)
+        case .toolCall(let f):
+            var t = tools[f.toolCallId] ?? ToolCallState(id: f.toolCallId, turn: turn)
+            t.merge(f)
+            if tools[f.toolCallId] == nil {
+                entries.append(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
+                toolOrder.append(f.toolCallId)
+            }
+            tools[f.toolCallId] = t
+            touch(t)
+        case .toolCallUpdate(let f):
+            if var t = tools[f.toolCallId] {
+                t.merge(f)
+                tools[f.toolCallId] = t
+                touch(t)
+            } else {
+                var t = ToolCallState(id: f.toolCallId, turn: turn)
+                t.merge(f)
+                tools[f.toolCallId] = t
+                toolOrder.append(f.toolCallId)
+                entries.append(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
+            }
+        case .plan(let e):
+            plan = e
+        case .availableCommands(let c):
+            availableCommands = c
+        case .currentMode(let m):
+            currentModeId = m
+            record.mode = m
+        case .configOptions(let c):
+            if !c.isEmpty { configOptions = c }
+            currentModeId = modeOption?.currentString ?? currentModeId
+        case .sessionInfo(let title, _):
+            if let title, !title.isEmpty, !isSubagent { record.title = title; onRecordChange?(self) }
+        case .usage(let u):
+            usage = u
+            if let c = u.cost?.amount { record.cost = c }
+        case .notice(let severity, let title, let description):
+            entries.append(TranscriptEntry(kind: .notice(severity: severity),
+                                           text: [title, description].compactMap { $0 }.joined(separator: " — "), turn: turn))
+        case .compaction(_, let status, let error):
+            if status == "in_progress" {
+                entries.append(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn))
+            } else if let i = entries.lastIndex(where: { $0.kind == .compaction }) {
+                entries[i].text = status == "completed" ? "Conversation compacted" : "Compaction \(status)\(error.map { ": \($0)" } ?? "")"
+            }
+        case .compactionSummaryChunk:
+            break
+        case .subagentSpawned(let sid, let name, let task):
+            _ = child(for: sid, name: name, task: task)
+        case .subagentState(let sid, let state):
+            child(for: sid, name: nil, task: nil)?.subagentState = state
+        case .subagentUpdate(let sid, let title, let description, let state, _):
+            guard let c = child(for: sid, name: title, task: description) else { return }
+            if let title, !title.isEmpty { c.subagentName = title; c.record.title = title }
+            if let description, !description.isEmpty { c.subagentTask = description }
+            if let state { c.subagentState = state }
+        case .unknown:
+            break
+        }
+    }
+
+    /// The subagent with this sessionId, created on first sight.
+    @discardableResult
+    func child(for sid: String, name: String?, task: String?) -> AgentSession? {
+        guard !sid.isEmpty, sid != record.sessionId else { return nil }
+        if let existing = children.first(where: { $0.sessionId == sid }) { return existing }
+        let c = AgentSession(subagentOf: self, sessionId: sid, name: name, task: task)
+        c.onPending = { [weak self] s, p in self?.onPending?(s, p) }
+        children.append(c)
+        runtime?.register(c)
+        return c
+    }
+
+    private func appendChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {
+        guard !text.isEmpty else { return }
+        if let i = entries.indices.last, entries[i].kind == kind,
+           messageId == nil || entries[i].messageId == nil || entries[i].messageId == messageId
+        {
+            entries[i].text += text
+            if entries[i].messageId == nil { entries[i].messageId = messageId }
+        } else {
+            entries.append(TranscriptEntry(kind: kind, text: text, messageId: messageId, turn: turn))
+        }
+    }
+
+    private func touch(_ t: ToolCallState) {
+        let now = Date()
+        for p in t.paths { touched[p] = now }
+    }
+
+    func updateAgentTerminal(_ s: TerminalSnapshot) {
+        agentTerminals[s.id] = s
+    }
+
+    func disconnected(error: Error?) {
+        guard status != .stopped else { return }
+        let tail = runtime?.process.recentStderr.split(separator: "\n").last.map(String.init)
+        status = .failed("Agent process exited" + (tail.map { ": \($0)" } ?? ""))
+        inFlightPrompts = 0
+        turnStartedAt = nil
+        runtimeGeneration += 1
+        cancelPending()
+        for c in children { c.status = .failed("Parent disconnected") }
+    }
+
+    // MARK: Fixtures
+
+    /// Build a session from canned updates (previews, snapshot tests).
+    public static func fixture(record: AgentRecord, updates: [SessionUpdate], prompts: [String] = [],
+                               working: Bool = false, unread: Bool = false) -> AgentSession
+    {
+        let s = AgentSession(record: record)
+        s.status = .ready
+        for p in prompts {
+            s.turn += 1
+            s.entries.append(TranscriptEntry(kind: .user, text: p, turn: s.turn))
+        }
+        for u in updates { s.handle(u) }
+        s.record.lastActivityAt = record.lastActivityAt
+        if working { s.inFlightPrompts = 1; s.turnStartedAt = Date().addingTimeInterval(-192) }
+        s.unread = unread
+        return s
+    }
+
+    /// Attach a fake pending request (fixtures only; never resolved by an agent).
+    public func addFixturePending(_ kind: PendingRequest.Kind, toolCallId: String? = nil) {
+        pending.append(PendingRequest(kind: kind, toolCallId: toolCallId))
+    }
+
+    public func setFixtureStatus(_ s: ConnectionStatus) { status = s }
+}

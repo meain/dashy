@@ -1,0 +1,529 @@
+import DashyCore
+import SwiftUI
+
+/// A request the agent is blocked on. `compact` is the Overview-card variant.
+struct RequestCard: View {
+    let agent: AgentSession
+    let request: PendingRequest
+    var compact: Bool
+    /// Only the frontmost card gets bare-key shortcuts.
+    var primary = true
+
+    var body: some View {
+        Group {
+            switch request.kind {
+            case .permission(let r):
+                PermissionCard(agent: agent, request: request, permission: r, compact: compact, primary: primary)
+            case .question(let f):
+                QuestionCard(agent: agent, request: request, form: f, compact: compact, primary: primary)
+            case .form(let f):
+                FormCard(agent: agent, request: request, form: f, compact: compact)
+            case .url(let message, let url):
+                URLCard(agent: agent, request: request, message: message, url: url)
+            }
+        }
+    }
+}
+
+// MARK: - Permission
+
+struct PermissionCard: View {
+    let agent: AgentSession
+    let request: PendingRequest
+    let permission: RequestPermissionRequest
+    let compact: Bool
+    let primary: Bool
+
+    private var tool: ToolCallFields { permission.toolCall }
+    private var existing: ToolCallState? { agent.tools[tool.toolCallId] }
+    private var command: String? { tool.rawInput?["command"]?.stringValue ?? existing?.command }
+    private var planText: String? { tool.rawInput?["plan"]?.stringValue ?? existing?.rawInput?["plan"]?.stringValue }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            HStack(spacing: 8) {
+                if !compact { StateDot(state: .needsYou) }
+                Text(question).font(Typo.ui(size: compact ? 12 : 13, weight: .semibold))
+                if agent.isSubagent { Pill(text: agent.subagentName ?? "subagent") }
+                Spacer()
+            }
+            preview
+            buttons
+        }
+        .padding(compact ? 9 : 13)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
+        .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 10).strokeBorder(compact ? .clear : Palette.need, lineWidth: 1.5))
+    }
+
+    private var question: String {
+        if request.isPlanApproval { return compact ? "Exit plan mode and start implementing?" : "Plan ready — exit plan mode and start implementing?" }
+        if command != nil { return compact ? "Run command" : "Allow Claude to run this command?" }
+        let title = tool.title ?? existing?.title ?? "this action"
+        return compact ? title : "Allow \(title)?"
+    }
+
+    @ViewBuilder private var preview: some View {
+        if request.isPlanApproval, let plan = planText {
+            if compact {
+                // Strip only leading markdown markers (#, -, *), so inline **bold** survives.
+                let flat = plan.split(separator: "\n")
+                    .map { $0.replacingOccurrences(of: #"^\s*(#+|[-*]|\d+\.)\s+"#, with: "", options: .regularExpression) }
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty && $0.lowercased() != "plan" }
+                    .joined(separator: " · ")
+                Text(MarkdownText.inline(flat)).font(Typo.ui(size: 12)).lineLimit(3)
+            } else {
+                let lines = plan.split(separator: "\n", omittingEmptySubsequences: false).count
+                ScrollView { MarkdownText(text: plan).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
+                    .frame(height: min(280, CGFloat(lines) * 21 + 24))
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+            }
+        } else if let command {
+            Text(command)
+                .font(Typo.ui(size: 12, design: .monospaced))
+                .lineLimit(compact ? 2 : 8)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(compact ? 0 : 8)
+                .background(compact ? Color.clear : Palette.card, in: RoundedRectangle(cornerRadius: 6))
+        } else if !compact, let diffs = cachedDiffs, !diffs.isEmpty {
+            ForEach(Array(diffs.enumerated()), id: \.offset) { _, d in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Format.relative(d.path, to: agent.record.cwd)).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                    DiffHunksView(hunks: d.hunks, maxLines: 30).background(Palette.card)
+                }
+            }
+        } else if let p = (tool.locations ?? existing?.locations)?.first?.path {
+            Text(Format.relative(p, to: agent.record.cwd)).font(Typo.ui(size: 12, design: .monospaced))
+        }
+    }
+
+    /// Prefer the diffs the tool call already computed; fall back to the request's own content.
+    private var cachedDiffs: [FileDiff]? {
+        if let e = existing, !e.fileDiffs.isEmpty { return e.fileDiffs }
+        return tool.content?.compactMap(diffOf)
+    }
+
+    private func diffOf(_ c: ToolCallContent) -> FileDiff? {
+        if case .diff(let p, let o, let n) = c { return FileDiff.fromTexts(path: p, old: o, new: n, context: 2) }
+        return nil
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            ForEach(ordered) { o in
+                Button { choose(o) } label: {
+                    HStack(spacing: 5) {
+                        Text(label(o))
+                        if primary && !compact, let k = keyHint(o) { Kbd(k) }
+                    }
+                }
+                .modifier(PermissionShortcut(option: o, enabled: primary && !compact))
+                .buttonStyle(o.kind == .allowOnce ? AnyButtonStyle(.borderedProminent) : AnyButtonStyle(.bordered))
+                .controlSize(compact ? .small : .regular)
+            }
+            Spacer()
+            if !compact {
+                Text("Next waiting agent").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                Kbd("⌘J")
+            }
+        }
+    }
+
+    private var ordered: [PermissionOption] {
+        let rank: [PermissionOption.Kind: Int] = [.allowOnce: 0, .allowAlways: 1, .rejectOnce: 2, .rejectAlways: 3]
+        return permission.options.sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
+    }
+
+    private func label(_ o: PermissionOption) -> String {
+        if compact {
+            switch o.kind {
+            case .allowOnce: return request.isPlanApproval ? "Approve" : "Allow"
+            case .allowAlways: return "Always"
+            case .rejectOnce: return request.isPlanApproval ? "Keep planning" : "Deny"
+            case .rejectAlways: return "Never"
+            }
+        }
+        return o.name
+    }
+
+    private func keyHint(_ o: PermissionOption) -> String? {
+        switch o.kind {
+        // Modified so typing in the composer can never trigger them.
+        case .allowOnce: return "⇧⌘↩"
+        case .allowAlways: return "⌥⌘↩"
+        case .rejectOnce: return "⇧⌘⌫"
+        case .rejectAlways: return nil
+        }
+    }
+
+    private func choose(_ o: PermissionOption) {
+        agent.answerPermission(request.id, optionId: o.optionId)
+    }
+}
+
+struct PermissionShortcut: ViewModifier {
+    let option: PermissionOption
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if !enabled {
+            content
+        } else {
+            switch option.kind {
+            case .allowOnce: content.keyboardShortcut(.return, modifiers: [.command, .shift])
+            case .allowAlways: content.keyboardShortcut(.return, modifiers: [.command, .option])
+            case .rejectOnce: content.keyboardShortcut(.delete, modifiers: [.command, .shift])
+            case .rejectAlways: content
+            }
+        }
+    }
+}
+
+struct AnyButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ s: S) { make = { AnyView(s.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
+// MARK: - AskUserQuestion
+
+struct QuestionCard: View {
+    let agent: AgentSession
+    let request: PendingRequest
+    let form: QuestionForm
+    let compact: Bool
+    let primary: Bool
+    @ViewState private var answers = QuestionAnswers()
+    @ViewState private var index = 0
+    @ViewState private var focusedOption: String?
+    @FocusState private var otherFocused: Bool
+    @Environment(AppModel.self) private var model
+
+    private var q: Question { form.questions[min(index, form.questions.count - 1)] }
+    private var isLast: Bool { index >= form.questions.count - 1 }
+
+    var body: some View {
+        if compact { compactBody } else { fullBody }
+    }
+
+    // Overview card: answer a single single-select question with number keys.
+    private var compactBody: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(form.questions.first?.question ?? form.message).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(2)
+            if form.questions.count == 1, let q1 = form.questions.first, !q1.multiSelect {
+                FlowRow {
+                    ForEach(Array(q1.options.enumerated()), id: \.offset) { i, o in
+                        Button {
+                            var a = QuestionAnswers()
+                            a.select(q1, o.label)
+                            agent.answerQuestion(request.id, form: form, answers: a)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("\(i + 1)").font(Typo.ui(size: 10.5, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                Text(o.label)
+                            }
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+            } else {
+                Text("\(form.questions.count) question\(form.questions.count == 1 ? "" : "s") — open to answer")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(9)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var fullBody: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                StateDot(state: .needsYou)
+                Text(form.questions.count == 1 ? "Claude has a question" : "Claude has \(form.questions.count) questions")
+                    .font(Typo.ui(size: 13, weight: .semibold))
+                if agent.isSubagent { Pill(text: agent.subagentName ?? "subagent") }
+                Spacer()
+                if form.questions.count > 1 {
+                    ForEach(Array(form.questions.enumerated()), id: \.offset) { i, qq in
+                        Button { index = i } label: {
+                            Text(qq.header ?? "Q\(i + 1)")
+                                .font(Typo.ui(size: 11.5, weight: i == index ? .semibold : .regular))
+                                .padding(.horizontal, 9).padding(.vertical, 2)
+                                .foregroundStyle(i == index ? Color.white : (answers.isAnswered(qq) ? Palette.work : .secondary))
+                                .background(i == index ? Palette.need : Palette.card, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Palette.needBackground)
+
+            HStack(alignment: .top, spacing: 0) {
+                options.frame(maxWidth: .infinity, alignment: .topLeading)
+                if hasPreview {
+                    Divider()
+                    previewPane.frame(maxWidth: .infinity)
+                }
+            }
+
+            Divider()
+            HStack(spacing: 8) {
+                Text(q.multiSelect ? "1–\(q.options.count) toggle" : "1–\(q.options.count) pick")
+                    .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                Spacer()
+                Button { agent.declineElicitation(request.id) } label: {
+                    HStack(spacing: 4) { Text("Skip"); if primary { Kbd("⌥⌘⌫") } }
+                }
+                .modifier(OptionalShortcut(key: .delete, modifiers: [.command, .option], enabled: primary))
+                Button("Cancel turn") { agent.cancel() }
+                if isLast {
+                    Button { submit() } label: {
+                        HStack(spacing: 4) { Text("Submit"); if primary { Kbd("⇧⌘↩") } }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: primary))
+                    .disabled(!form.questions.contains { answers.isAnswered($0) })
+                } else {
+                    Button { index += 1 } label: {
+                        HStack(spacing: 4) { Text("Next"); if primary { Kbd("⇧⌘↩") } }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: primary))
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+        }
+        .background(Palette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.need, lineWidth: 1.5))
+        .onChange(of: index) { _, _ in focusedOption = q.options.first?.label }
+        .onAppear { focusedOption = q.options.first?.label; registerKeys() }
+        .onDisappear { KeyRouter.shared.clearDigits(owner: keyOwner) }
+    }
+
+    private var hasPreview: Bool { q.options.contains { $0.preview != nil } }
+
+    private var options: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(q.question).font(Typo.ui(size: 14, weight: .semibold)).padding(.bottom, 2)
+            ForEach(Array(q.options.enumerated()), id: \.offset) { i, o in
+                let on = answers.isSelected(q, o.label)
+                Button { pick(i) } label: {
+                    HStack(alignment: .top, spacing: 9) {
+                        Text("\(i + 1)")
+                            .font(Typo.ui(size: 11, weight: .semibold, design: .monospaced))
+                            .frame(width: 20, height: 18)
+                            .foregroundStyle(on ? Color.white : .secondary)
+                            .background(on ? Color.accentColor : Palette.subtle, in: RoundedRectangle(cornerRadius: 4))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(o.label).font(Typo.ui(size: 13))
+                            if let d = o.description { Text(d).font(Typo.ui(size: 12)).foregroundStyle(.secondary) }
+                        }
+                        Spacer(minLength: 0)
+                        if q.multiSelect { Image(systemName: on ? "checkmark.square.fill" : "square").foregroundStyle(on ? Color.accentColor : .secondary) }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                    .background(on ? Color.accentColor.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor : Palette.line))
+                }
+                .buttonStyle(.plain)
+                .onHover { if $0 { focusedOption = o.label } }
+            }
+            TextField(q.multiSelect ? "Other — add your own answer…" : "Other — type your own answer or add a note…",
+                      text: Binding(get: { answers.custom[q.key] ?? "" }, set: { answers.custom[q.key] = $0 }))
+                .textFieldStyle(.roundedBorder)
+                .focused($otherFocused)
+                .onSubmit {
+                    if !isLast { index += 1 } else if form.questions.contains(where: { answers.isAnswered($0) }) { submit() }
+                }
+        }
+        .padding(14)
+    }
+
+    private var previewPane: some View {
+        let o = q.options.first { $0.label == focusedOption } ?? q.options.first
+        return VStack(alignment: .leading, spacing: 6) {
+            SectionHeader("Preview · \(o?.label ?? "")")
+            ScrollView {
+                Text(o?.preview ?? "No preview for this option")
+                    .font(Typo.ui(size: 11.5, design: .monospaced))
+                    .foregroundStyle(o?.preview == nil ? .secondary : .primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .frame(minHeight: 80, maxHeight: 220)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+        }
+        .padding(14)
+        .background(Palette.subtle.opacity(0.3))
+    }
+
+    private func submit() {
+        agent.answerQuestion(request.id, form: form, answers: answers)
+    }
+
+    /// Pick option `i` of the current question (click or number key).
+    private func pick(_ i: Int) {
+        guard q.options.indices.contains(i) else { return }
+        let o = q.options[i]
+        answers.select(q, o.label)
+        focusedOption = o.label
+        if !q.multiSelect && form.questions.count == 1 && (answers.custom[q.key] ?? "").isEmpty {
+            // Single question, single select: picking is answering.
+            submit()
+        } else if !q.multiSelect && !isLast {
+            index += 1
+        }
+    }
+
+    private var keyOwner: UUID { UUID(uuidString: request.id) ?? agent.id }
+
+    private func registerKeys() {
+        guard primary, !compact else { return }
+        KeyRouter.shared.setDigits(owner: keyOwner) { n in pick(n - 1) }
+    }
+}
+
+struct OptionalShortcut: ViewModifier {
+    let key: KeyEquivalent
+    let modifiers: EventModifiers
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.keyboardShortcut(key, modifiers: modifiers) } else { content }
+    }
+}
+
+/// Wrapping horizontal layout for option chips.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 400
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for s in subviews {
+            let sz = s.sizeThatFits(.unspecified)
+            if x + sz.width > width, x > 0 { x = 0; y += rowH + spacing; rowH = 0 }
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
+        return CGSize(width: width, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for s in subviews {
+            let sz = s.sizeThatFits(.unspecified)
+            if x + sz.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
+    }
+}
+
+// MARK: - Generic form
+
+struct FormCard: View {
+    let agent: AgentSession
+    let request: PendingRequest
+    let form: GenericForm
+    let compact: Bool
+    @ViewState private var values: [String: JSONValue] = [:]
+    @ViewState private var numberText: [String: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                StateDot(state: .needsYou)
+                Text(form.message.isEmpty ? "Input requested" : form.message).font(Typo.ui(size: 13, weight: .semibold))
+            }
+            if compact {
+                Text("\(form.fields.count) field\(form.fields.count == 1 ? "" : "s") — open to answer").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            } else {
+                ForEach(form.fields) { f in field(f) }
+                HStack {
+                    Spacer()
+                    Button("Decline") { agent.declineElicitation(request.id) }
+                    Button("Cancel") { agent.cancelElicitation(request.id) }
+                    Button("Submit") { agent.answerForm(request.id, content: values) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(form.fields.contains { $0.required && values[$0.key] == nil })
+                }
+            }
+        }
+        .padding(13)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.need, lineWidth: compact ? 0 : 1.5))
+        .onAppear {
+            for f in form.fields {
+                if let d = f.defaultValue, values[f.key] == nil { values[f.key] = d }
+                // A toggle always shows a value, so it always has one.
+                if case .boolean = f.kind, values[f.key] == nil { values[f.key] = .bool(false) }
+            }
+        }
+    }
+
+    @ViewBuilder private func field(_ f: FormField) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(f.title + (f.required ? " *" : "")).font(Typo.ui(size: 12, weight: .medium))
+            if let d = f.description { Text(d).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary) }
+            switch f.kind {
+            case .text:
+                TextField("", text: Binding(get: { values[f.key]?.stringValue ?? "" },
+                                            set: { values[f.key] = $0.isEmpty ? nil : .string($0) }))
+                    .textFieldStyle(.roundedBorder)
+            case .number(let integer):
+                // Keep the raw text so partial input like "-" or "1." survives; only the parsed value is sent.
+                TextField("", text: Binding(get: { numberText[f.key] ?? values[f.key]?.doubleValue.map { integer ? String(Int($0)) : String($0) } ?? "" },
+                                            set: { s in
+                                                numberText[f.key] = s
+                                                if integer, let i = Int(s) { values[f.key] = .int(i) }
+                                                else if !integer, let d = Double(s) { values[f.key] = .double(d) }
+                                                else { values[f.key] = nil }
+                                            }))
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 160)
+            case .boolean:
+                Toggle(f.title, isOn: Binding(get: { values[f.key]?.boolValue ?? false }, set: { values[f.key] = .bool($0) }))
+                    .labelsHidden()
+            case .choice(let opts):
+                Picker("", selection: Binding(get: { values[f.key]?.stringValue ?? "" }, set: { values[f.key] = $0.isEmpty ? nil : .string($0) })) {
+                    Text("—").tag("")
+                    ForEach(opts) { Text($0.label).tag($0.label) }
+                }
+                .labelsHidden().frame(maxWidth: 280)
+            case .multiChoice(let opts):
+                ForEach(opts) { o in
+                    let cur = values[f.key]?.arrayValue?.compactMap(\.stringValue) ?? []
+                    Toggle(o.label, isOn: Binding(get: { cur.contains(o.label) }, set: { on in
+                        var n = cur.filter { $0 != o.label }
+                        if on { n.append(o.label) }
+                        values[f.key] = .array(n.map { .string($0) })
+                    }))
+                }
+            }
+        }
+    }
+}
+
+struct URLCard: View {
+    let agent: AgentSession
+    let request: PendingRequest
+    let message: String
+    let url: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            StateDot(state: .needsYou)
+            Text(message).font(Typo.ui(size: 13, weight: .semibold))
+            Spacer()
+            Button("Open") { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
+            Button("Done") { agent.answerForm(request.id, content: [:]) }.buttonStyle(.borderedProminent)
+            Button("Cancel") { agent.cancelElicitation(request.id) }
+        }
+        .padding(13)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
+    }
+}

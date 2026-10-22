@@ -1,0 +1,117 @@
+# Dashy — build plan
+
+Implementation plan for [design/design.md](design/design.md). Each milestone is built, then verified by a separate test pass before moving on. The checklist at the bottom is the to-do list.
+
+## Layout
+
+```
+Package.swift
+flake.nix                      node + jj/git for the dev shell
+scripts/
+  install-adapter.sh           npm-installs the pinned adapter into ~/Library/Application Support/dashy/adapter
+  bundle.sh                    swift build → build/dashy.app (Info.plist, ad-hoc codesign)
+Sources/
+  DashyCore/                   no UI imports; everything testable headless
+    ACP/
+      JSONValue.swift          dynamic JSON for _meta, rawInput, schemas
+      Protocol.swift           Codable request/response/notification types (ACP v1)
+      Connection.swift         actor: NDJSON framing, id correlation, inbound request dispatch
+      AdapterProcess.swift     spawns claude-agent-acp, wires pipes, stderr log, termination
+    Agent/
+      AgentSession.swift       @MainActor @Observable: transcript, tool calls, plan, usage, config, state
+      TranscriptItem.swift     message / thought / tool call / notice / compaction items
+      PendingRequest.swift     permission + elicitation (question form / generic form)
+      ClientHandlers.swift     fs/*, terminal/* handling for the agent
+      AgentTerminals.swift     PTY-less process runner for ACP terminal/* (output buffer, exit)
+    Store/
+      AgentStore.swift         all sessions, selection, ordering by state, ⌘J, totals, overlap
+      Persistence.swift        JSON state in Application Support (open agents, comments, marks, defaults)
+      Environment.swift        login-shell PATH resolution, adapter + claude discovery
+    VCS/
+      VCS.swift                protocol + detection (jj first, then git)
+      JJ.swift / Git.swift     log, diff, range diff, evolog interdiff, snapshot, workspace/worktree create/remove
+      DiffParser.swift         unified diff → files/hunks/lines
+    Review/
+      ReviewModel.swift        comment threads (draft/sent/resolved), anchors, review marks, prompt building
+  DashyApp/                    SwiftUI app (executable "dashy")
+    DashyApp.swift             App, scenes, commands, MenuBarExtra, notifications, dock badge
+    Views/…                    Sidebar, Focus, Transcript, Composer, Inspector, Overview, NewAgent,
+                               PermissionCard, QuestionCard, FormCard, Review (Changes/History), TerminalDrawer
+    Snapshot.swift             `dashy --snapshot <scene> <out.png>` renders views with fixture data (for tests)
+  dashy-cli/                   headless harness: drives a real adapter end to end (for tests)
+Tests/DashyCoreTests/          framing, decoding, state derivation, elicitation mapping, diff parser, jj/git
+```
+
+## Key decisions
+
+- **macOS 15+, Swift 6 language mode**, SwiftPM only (no Xcode project). `scripts/bundle.sh` wraps the binary in an `.app` so notifications, the Dock badge and the menu bar item work.
+- **Persistence is a JSON file** (`state.json` in Application Support) rather than SQLite. The data is small (open agents, comments, review marks, per-project defaults), and a file keeps it dependency-free. It sits behind `Persistence`, so swapping in SQLite later is local.
+- **Only dependency is SwiftTerm** (terminal drawer).
+- **One adapter process per agent.** `AgentSession` owns its `Connection` + `AdapterProcess`. Subagent traffic arrives on the same connection with a different `sessionId`, and it's routed to child `AgentSession`s nested under the parent.
+- **Environment**: GUI apps don't get the nix `PATH`. On launch, run `$SHELL -lc 'printf %s "$PATH"'` once and use that for every child process. Adapter lookup: `DASHY_ADAPTER` env → settings → `~/Library/Application Support/dashy/adapter/node_modules/.bin/claude-agent-acp` → `PATH`. `CLAUDE_CODE_EXECUTABLE` is set to `which claude`, so the agent uses your installed CLI and login.
+- **Client capabilities sent**: `fs.readTextFile/writeTextFile`, `terminal`, `elicitation.form`, `session.notices`, `session.compaction`, `session.configOptions.boolean`, `subagents`.
+- **Agent state** is derived from the session (pending request → needs you; prompt in flight → working; ended, unseen → unread; seen → idle; process died / refusal → error).
+- **Prompt queueing**: the composer always calls `session/prompt`. The adapter queues when a turn is active (`promptQueueing`). `⌘↩` sends `session/cancel` first, then the prompt.
+- **Snapshots per turn**: at each prompt, record `jj op log -n1 -T id` or `git rev-parse HEAD` + `git stash create`. These power "last turn" diffs and commit↔turn linking.
+- **Testing**: core logic has unit tests (`swift test`). End to end, `dashy-cli` runs a real adapter session (Haiku, tiny prompt) and exercises permissions and questions. UI is checked through `dashy --snapshot`, which renders each scene to PNG with fixture data so a reviewer can look at it.
+
+## Milestones
+
+Each milestone ends with a test pass by a separate agent (build, unit tests, harness, snapshots) and fixes.
+
+### M1 Scaffold
+Package.swift, flake.nix, scripts, `.gitignore`, empty targets that build, adapter install script run once, `swift test` working.
+
+### M2 ACP core
+JSONValue, protocol types, NDJSON connection with request/response correlation, inbound request handlers, notifications, adapter process spawn + environment resolution. Unit tests over an in-memory pipe with a fake agent. `dashy-cli` handshake: initialize → session/new → prompt "say hi" → print updates → exit.
+
+### M3 Agent session model
+AgentSession: transcript building from chunks (merge by messageId), tool call upsert, plan, usage/cost, modes/config options, session info title, notices, compaction, subagents. Permission and elicitation as pending requests with async resolution. Cancel, prompt, set config. fs + terminal client handlers. State derivation. Unit tests with recorded update fixtures. Harness: real session that hits a permission prompt and answers it, plus an AskUserQuestion round-trip.
+
+### M4 Store, persistence, VCS
+AgentStore (create/resume/archive, ordering, ⌘J target, totals, overlap detection), JSON persistence, resume on launch with `session/resume`, session listing for the resume picker. VCS: detection, log, diffs, evolog, snapshots, jj workspace/git worktree create/remove, diff parser. Unit tests against temp jj and git repos.
+
+### M5 App shell + Focus view
+App scene, title bar (Focus/Overview toggle, needs-you pill, totals, +), sidebar grouped by state with subagents, transcript (messages with markdown, collapsible tool calls, inline diffs), composer (send, queue, interrupt, mode/model pickers), inspector (plan, changed files, overlap, usage). Snapshot scenes.
+
+### M6 Requests: permissions, questions, forms
+PermissionCard (options → buttons, ↩/⌥↩/⌫), QuestionCard (multi-question tabs, numbers, preview pane, Other, skip/cancel), generic FormCard for other elicitations, composer-declines-question behaviour. Snapshot scenes + harness round-trip.
+
+### M7 Overview + New agent sheet
+Overview grid ordered by state with inline answering. New agent sheet: prompt, project picker (recents + folder chooser), isolation (same dir / jj workspace / git worktree), mode, model, resume list from `session/list`. Snapshot scenes.
+
+### M8 Review: Changes + History
+Changes view (bases: workspace base, last turn, uncommitted), diff renderer (unified), line/range comments, threads with draft/sent/resolved, send review prompt. History view: commit graph for the session revset, select commit or range, review marks, changed-since-review interdiff, comments anchored to change id. Snapshot scenes.
+
+### M9 Terminal drawer
+SwiftTerm-backed tabs per session in its cwd, toggle `⌃\``, new tab, pop-out window, agent terminals as read-only tabs, send selection to agent, open in Ghostty.
+
+### M10 Ambient + polish
+MenuBarExtra with needs-you list, actionable notifications (permission buttons, question buttons where it fits, reply), Dock badge, ⌘J/⌘N/⌘K/⌘1/⌘2/⌘D shortcuts, archive (with workspace cleanup), error states, settings (adapter path, claude path).
+
+### M11 Final verification
+Full build + bundle, all unit tests, harness end to end, all snapshots reviewed, the app is launched and a real agent is driven through permission + question + review + terminal flows.
+
+## Checklist
+
+- [x] M1 Scaffold
+- [x] M1 test pass
+- [x] M2 ACP core
+- [x] M2 test pass (fixed: SIGPIPE ignored, stopReason errors surfaced, ordered terminal output)
+- [x] M3 Agent session model
+- [x] M3 test pass (fixed: subagent_update wire format + routing, prompt errors → error state, pending cleared at turn end, start guard, cancel-before-interrupt ordering)
+- [x] M4 Store, persistence, VCS
+- [x] M4 test pass (fixed: Shell deadlock under concurrency, git/user-config diff quirks, jj base fallback, JJ-COMMIT-DESCRIPTION in interdiff, git last-turn untracked files, root-commit ranges)
+- [x] M5 App shell + Focus view
+- [x] M5 test pass (fixed: shortcut collisions → KeyRouter, fixedSize constraint loops, composer IME/esc, drafts per agent, form edge cases, cached diffs)
+- [x] M6 Requests: permissions, questions, forms
+- [x] M6 test pass (combined with M5)
+- [x] M7 Overview + New agent sheet
+- [x] M7 test pass (fixed: per-project defaults, session list timeout/cancel, overview columns + cursor)
+- [x] M8 Review: Changes + History
+- [x] M8 test pass (fixed: stale loads, `m` on amended commits, no comments on range diffs, flattened lazy diff rows, reply/delete)
+- [x] M9 Terminal drawer
+- [x] M9 test pass (fixed: terminal view in two places when popped out, dead shells restart, LANG)
+- [x] M10 Ambient + polish
+- [x] M10 test pass (fixed: notification categories, stale notifications cleared, badge/menu count agree)
+- [x] M11 Final verification — 48 unit tests; `dashy-cli store` end to end with a real agent (jj workspace → edit → review comment → fix → archive); all snapshot scenes; Dashy.app launches and quits cleanly

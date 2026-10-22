@@ -1,0 +1,60 @@
+import Foundation
+
+public enum Isolation: String, Codable, Sendable, CaseIterable, Identifiable {
+    case sameDirectory
+    case jjWorkspace
+    case gitWorktree
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .sameDirectory: return "Same directory"
+        case .jjWorkspace: return "New jj workspace"
+        case .gitWorktree: return "New git worktree"
+        }
+    }
+}
+
+/// What dashy persists about an agent. Transcripts stay in ~/.claude.
+public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
+    public var id: UUID
+    public var sessionId: String?
+    public var title: String
+    /// Directory the agent runs in (workspace/worktree path when isolated).
+    public var cwd: String
+    /// The project the user picked (repo root for isolated agents).
+    public var projectPath: String
+    public var isolation: Isolation
+    public var workspaceName: String?
+    public var createdAt: Date
+    public var lastActivityAt: Date
+    public var archived: Bool
+    public var model: String?
+    public var mode: String?
+    /// VCS state at each turn start, indexed by turn number.
+    public var turnSnapshots: [Int: String]
+    /// Cumulative cost reported by the adapter.
+    public var cost: Double?
+
+    public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
+                isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),
+                model: String? = nil, mode: String? = nil)
+    {
+        self.id = id
+        self.sessionId = sessionId
+        self.title = title
+        self.cwd = cwd
+        self.projectPath = projectPath
+        self.isolation = isolation
+        self.workspaceName = workspaceName
+        self.createdAt = createdAt
+        lastActivityAt = createdAt
+        archived = false
+        self.model = model
+        self.mode = mode
+        turnSnapshots = [:]
+    }
+
+    public var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
+    public var directoryName: String { URL(fileURLWithPath: cwd).lastPathComponent }
+}

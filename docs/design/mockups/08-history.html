@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.body { flex: 1; display: flex; min-height: 0; }
+.graph { width: 360px; background: var(--side); border-right: 1px solid var(--line); padding: 10px 8px; display: flex; flex-direction: column; }
+.ghead { display: flex; align-items: center; gap: 6px; padding: 2px 6px 10px; }
+.revset { font: 11.5px var(--mono); background: #e2e2e6; border-radius: 6px; padding: 4px 8px; margin: 0 6px 10px; color: var(--muted); display: flex; justify-content: space-between; }
+.c { display: grid; grid-template-columns: 30px 1fr; padding: 0 6px; border-radius: 8px; }
+.c.sel { background: var(--side-sel); }
+.c.inrange { background: #e4e4ea; }
+.rail { position: relative; }
+.rail::before { content: ""; position: absolute; left: 13px; top: 0; bottom: 0; width: 2px; background: #c7c7cd; }
+.c:first-of-type .rail::before { top: 50%; }
+.c.root .rail::before { bottom: 50%; }
+.node { position: absolute; left: 8px; top: 13px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #8e8e93; }
+.node.wc { border-color: var(--work); background: var(--work); }
+.node.agent { border-color: var(--accent); }
+.node.rev { border-color: var(--accent); background: var(--accent); }
+.node.base { border-radius: 3px; border-color: #8e8e93; background: #8e8e93; }
+.ci { padding: 7px 4px 7px 0; }
+.ci .t { font-weight: 500; font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+.ci .m { font: 11px var(--mono); color: var(--muted); display: flex; gap: 8px; margin-top: 1px; }
+.ci .m .id { color: #b04fd6; font-weight: 600; }
+.tag { font: 500 10.5px -apple-system, sans-serif; padding: 0 6px; border-radius: 4px; }
+.tag.ok { background: #e4f5ea; color: var(--work); }
+.tag.chg { background: var(--need-bg); color: var(--need); }
+.tag.cm { background: #eaf2ff; color: var(--accent); }
+.tag.turn { background: #f0f0f3; color: var(--muted); }
+.ghint { margin-top: auto; padding: 8px 6px 2px; font-size: 11.5px; color: var(--muted); }
+
+.mid { width: 230px; border-right: 1px solid var(--line); padding: 12px 8px; font-size: 12.5px; background: #fcfcfd; }
+.mid .h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 4px 8px 8px; }
+.f { padding: 6px 8px; border-radius: 7px; display: flex; gap: 8px; align-items: center; }
+.f.sel { background: #ececf0; }
+.f .n { font: 12px var(--mono); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st { width: 14px; font: 600 11px var(--mono); }
+.st.M { color: #b7791f; } .st.A { color: var(--work); }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.chead { padding: 12px 20px; border-bottom: 1px solid var(--line); }
+.chead .row1 { display: flex; gap: 10px; align-items: center; }
+.chead h1 { font-size: 15px; font-weight: 600; }
+.chead .desc { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.chead .meta { font: 11.5px var(--mono); color: var(--faint); margin-top: 6px; display: flex; gap: 12px; }
+.chead .meta .id { color: #b04fd6; font-weight: 600; }
+.banner { margin: 10px 20px 0; padding: 8px 12px; border-radius: 8px; background: var(--need-bg); border: 1px solid #f1d3b3; font-size: 12.5px; display: flex; gap: 10px; align-items: center; }
+.code { flex: 1; font: 12px/1.7 var(--mono); overflow: hidden; padding-top: 8px; }
+.fh { padding: 4px 20px; color: var(--muted); font-size: 11.5px; background: #f6f6f8; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ln { display: grid; grid-template-columns: 46px 46px 18px 1fr; white-space: pre; }
+.ln span:nth-child(-n+2) { color: var(--faint); text-align: right; padding-right: 10px; font-size: 11px; }
+.ln.a { background: #e9f8ee; } .ln.r { background: #fdecec; }
+.thread { margin: 4px 20px 8px 110px; border: 1px solid #c9dcf8; background: #f5f9ff; border-radius: 8px; padding: 9px 12px; font: 12.5px/1.45 -apple-system, sans-serif; white-space: normal; }
+.thread .who { font-weight: 600; font-size: 12px; display: flex; gap: 8px; align-items: center; margin-bottom: 3px; }
+.reviewbar { border-top: 1px solid var(--line); padding: 10px 20px; display: flex; align-items: center; gap: 10px; background: #fafafb; }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span class="on">Focus</span><span>Overview</span></div>
+    <span class="subtitle">Migrate audit events to v2 › Review</span>
+    <div class="spacer"></div>
+    <div class="seg"><span>Changes</span><span class="on">History</span></div>
+    <span class="btn" style="padding:2px 10px">Back to chat <span class="kbd">⌘D</span></span>
+  </div>
+  <div class="body">
+    <aside class="graph">
+      <div class="revset"><span>main..@  ·  this session</span><span>▾</span></div>
+      <div class="c"><div class="rail"><span class="node wc"></span></div><div class="ci">
+        <div class="t">Working copy <span class="tag turn">uncommitted · 2 files</span></div>
+        <div class="m"><span class="id">qzlv</span><span>@</span></div></div></div>
+      <div class="c sel"><div class="rail"><span class="node rev"></span></div><div class="ci">
+        <div class="t">Switch consumers to AuditV2 <span class="tag chg">changed since review</span></div>
+        <div class="m"><span class="id">rmtx</span><span>turn 5</span><span>+212 −148</span></div></div></div>
+      <div class="c"><div class="rail"><span class="node agent"></span></div><div class="ci">
+        <div class="t">Add v1→v2 translation shim <span class="tag cm">2 open</span></div>
+        <div class="m"><span class="id">kpwo</span><span>turn 3</span><span>+96 −4</span></div></div></div>
+      <div class="c"><div class="rail"><span class="node agent"></span></div><div class="ci">
+        <div class="t">Define AuditV2 schema <span class="tag ok">✓ reviewed</span></div>
+        <div class="m"><span class="id">yvsn</span><span>turn 2</span><span>+74 −0</span></div></div></div>
+      <div class="c root"><div class="rail"><span class="node base"></span></div><div class="ci">
+        <div class="t" style="color:var(--muted)">main</div>
+        <div class="m"><span>base · not by this agent</span></div></div></div>
+      <div class="ghint">Click a commit · <span class="kbd">⇧</span>-click for a range diff · <span class="kbd">e</span> evolution · <span class="kbd">m</span> mark reviewed<br><br>
+        <span class="muted">Commit ids are jj change ids, so comments and review marks follow a commit through amend, squash and rebase.</span></div>
+    </aside>
+    <aside class="mid">
+      <div class="h">rmtx · 4 files</div>
+      <div class="f sel"><span class="st M">M</span><span class="n">internal/audit/consumer.go</span></div>
+      <div class="f"><span class="st M">M</span><span class="n">internal/audit/export.go</span></div>
+      <div class="f"><span class="st M">M</span><span class="n">internal/reports/daily.go</span></div>
+      <div class="f"><span class="st A">A</span><span class="n">internal/audit/v2_test.go</span></div>
+      <div class="h" style="margin-top:16px">Show</div>
+      <div style="padding:0 8px"><div class="seg" style="display:inline-flex"><span>Full commit</span><span class="on">Since my review</span></div></div>
+    </aside>
+    <main class="main">
+      <div class="chead">
+        <div class="row1"><h1>Switch consumers to AuditV2</h1><div class="spacer"></div><span class="btn" style="padding:2px 10px">✓ Mark reviewed <span class="kbd">m</span></span></div>
+        <div class="desc">Route all consumers through the v2 reader; keep the shim for the reports job until it migrates.</div>
+        <div class="meta"><span class="id">rmtx</span><span>commit 3f9a1c2</span><span>by Claude · turn 5 · 4 min ago</span><span>rewritten 2× since created</span></div>
+      </div>
+      <div class="banner"><span class="dot need"></span>You reviewed this commit at version 2. Showing only what changed since then (jj evolog interdiff).<span style="margin-left:auto" class="muted">Full commit ⌘⇧F</span></div>
+      <div class="code">
+        <div class="fh">internal/audit/consumer.go</div>
+        <div class="ln"><span>61</span><span>61</span><span></span>func (c *Consumer) handle(ctx context.Context, msg Message) error {</div>
+        <div class="ln r"><span>62</span><span></span><span>−</span>	ev, err := v2.Decode(msg.Body)</div>
+        <div class="ln a"><span></span><span>62</span><span>+</span>	ev, err := v2.DecodeStrict(msg.Body, c.schemaVersion)</div>
+        <div class="ln"><span>63</span><span>63</span><span></span>	if err != nil {</div>
+        <div class="ln r"><span>64</span><span></span><span>−</span>		return err</div>
+        <div class="ln a"><span></span><span>64</span><span>+</span>		c.metrics.decodeErrors.Add(ctx, 1)</div>
+        <div class="ln a"><span></span><span>65</span><span>+</span>		return fmt.Errorf("decode audit v2: %w", err)</div>
+        <div class="thread">
+          <div class="who">You <span class="pill">rmtx · consumer.go:64</span><span class="pill" style="background:#efe9fb;color:var(--done)">sent · lines changed</span></div>
+          <div>Wrap the error and count decode failures.</div>
+          <div class="acts" style="display:flex;gap:6px;margin-top:8px"><span class="btn" style="padding:2px 10px;font-size:12px">✓ Resolve</span><span class="btn" style="padding:2px 10px;font-size:12px">Reply</span></div>
+        </div>
+        <div class="ln"><span>65</span><span>66</span><span></span>	}</div>
+        <div class="ln"><span>66</span><span>67</span><span></span>	return c.sink.Write(ctx, ev)</div>
+      </div>
+      <div class="reviewbar">
+        <span class="pill">Commits reviewed 1 / 3</span>
+        <span class="pill" style="background:#eaf2ff;color:var(--accent);font-weight:600">3 open threads</span>
+        <div class="spacer"></div>
+        <span class="muted" style="font-size:12px"><span class="kbd">j</span>/<span class="kbd">k</span> next/prev commit · <span class="kbd">c</span> comment</span>
+        <span class="btn primary">Send review to agent <span class="kbd">⇧⌘↩</span></span>
+      </div>
+    </main>
+  </div>
+</div></body></html>

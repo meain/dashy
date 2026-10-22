@@ -1,0 +1,302 @@
+import Foundation
+
+public struct Commit: Identifiable, Sendable, Hashable {
+    /// Stable identity: jj change id, or git sha.
+    public var id: String
+    public var commitId: String
+    public var shortId: String
+    public var subject: String
+    public var author: String
+    public var date: Date
+    public var parents: [String]
+    public var isWorkingCopy: Bool
+    public var isEmpty: Bool
+    public var bookmarks: [String]
+    public var isImmutable: Bool
+
+    public init(id: String, commitId: String, shortId: String, subject: String, author: String, date: Date,
+                parents: [String], isWorkingCopy: Bool = false, isEmpty: Bool = false, bookmarks: [String] = [],
+                isImmutable: Bool = false)
+    {
+        self.id = id
+        self.commitId = commitId
+        self.shortId = shortId
+        self.subject = subject
+        self.author = author
+        self.date = date
+        self.parents = parents
+        self.isWorkingCopy = isWorkingCopy
+        self.isEmpty = isEmpty
+        self.bookmarks = bookmarks
+        self.isImmutable = isImmutable
+    }
+}
+
+public enum VCSKind: String, Sendable, Codable { case jj, git }
+
+/// What the review UI can compare.
+public enum DiffBase: Sendable, Hashable {
+    case workspaceBase          // everything since trunk / merge-base
+    case lastTurn(String)       // snapshot recorded at the last prompt
+    case uncommitted            // working copy only
+    case commit(String)         // a single commit (change id / sha)
+    case range(from: String, to: String)
+}
+
+public protocol VCS: Sendable {
+    var kind: VCSKind { get }
+    var root: String { get }
+    func log(revset: String?) async throws -> [Commit]
+    func diff(_ base: DiffBase) async throws -> [FileDiff]
+    /// Opaque marker of the current working state, used as a "last turn" base.
+    func snapshot() async throws -> String
+    /// Previous versions of a commit, newest first (commit ids).
+    func evolution(of change: String) async throws -> [String]
+    /// What changed in `change` since an older version of it.
+    func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff]
+    /// The current commit id for a change id (jj) or the sha itself (git).
+    func resolve(_ change: String) async throws -> String?
+    var defaultRevset: String { get }
+}
+
+public enum VCSDetector {
+    /// Find the enclosing repository, preferring jj (colocated repos have both).
+    public static func detect(_ path: String) -> (any VCS)? {
+        var url = URL(fileURLWithPath: path).standardizedFileURL
+        let fm = FileManager.default
+        while true {
+            if fm.fileExists(atPath: url.appendingPathComponent(".jj").path) { return JJ(root: url.path) }
+            let git = url.appendingPathComponent(".git").path
+            if fm.fileExists(atPath: git) { return Git(root: url.path) }
+            let parent = url.deletingLastPathComponent()
+            if parent.path == url.path { return nil }
+            url = parent
+        }
+    }
+}
+
+// MARK: - jj
+
+public struct JJ: VCS {
+    public let root: String
+    /// What "workspace base" means: trunk(), or a local main/master when there's no remote trunk.
+    public let base: String
+    public var kind: VCSKind { .jj }
+    public var defaultRevset: String { "\(base)..@" }
+
+    public init(root: String) {
+        self.root = root
+        base = JJ.resolveBase(root)
+    }
+
+    static func resolveBase(_ root: String) -> String {
+        func exists(_ rev: String) -> String? {
+            let out = try? Shell.runSync("jj", ["--no-pager", "--ignore-working-copy", "log", "--no-graph", "-r", rev, "-T", "change_id ++ \"\\n\""],
+                                         cwd: root, allowFailure: true)
+            let ids = (out ?? "").split(separator: "\n")
+            return ids.count == 1 ? String(ids[0]) : nil
+        }
+        // trunk() falls back to root() (all z's) when no remote bookmark matches.
+        if let t = exists("trunk()"), !t.allSatisfy({ $0 == "z" }) { return "trunk()" }
+        for b in ["main", "master", "trunk"] where exists("bookmarks(exact:\"\(b)\")") != nil { return b }
+        return "trunk()"
+    }
+
+    static let template = [
+        "change_id.short(12)", "commit_id", "description.first_line()", "author.name()",
+        "author.timestamp().format(\"%s\")", "parents.map(|c| c.change_id().short(12)).join(\",\")",
+        "current_working_copy", "empty", "bookmarks.map(|b| b.name()).join(\",\")", "immutable",
+    ].joined(separator: " ++ \"\\x1f\" ++ ") + " ++ \"\\x1e\""
+
+    func jj(_ args: [String]) async throws -> String {
+        try await Shell.run("jj", ["--no-pager", "--color=never"] + args, cwd: root)
+    }
+
+    public func log(revset: String?) async throws -> [Commit] {
+        let out = try await jj(["log", "--no-graph", "-r", revset ?? defaultRevset, "-T", JJ.template])
+        return out.split(separator: "\u{1e}").compactMap { rec in
+            let f = rec.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1f}")
+            guard f.count >= 10 else { return nil }
+            return Commit(id: f[0], commitId: f[1], shortId: f[0], subject: f[2], author: f[3],
+                          date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
+                          parents: f[5].split(separator: ",").map(String.init),
+                          isWorkingCopy: f[6] == "true", isEmpty: f[7] == "true",
+                          bookmarks: f[8].split(separator: ",").map(String.init), isImmutable: f[9] == "true")
+        }
+    }
+
+    public func diff(_ base: DiffBase) async throws -> [FileDiff] {
+        let args: [String]
+        switch base {
+        case .workspaceBase: args = ["diff", "--git", "--from", self.base, "--to", "@"]
+        case .lastTurn(let snap): args = ["diff", "--git", "--from", snap, "--to", "@"]
+        case .uncommitted: args = ["diff", "--git", "-r", "@"]
+        case .commit(let c): args = ["diff", "--git", "-r", c]
+        case .range(let from, let to): args = ["diff", "--git", "--from", "\(from)-", "--to", to]
+        }
+        return DiffParser.parse(try await jj(args))
+    }
+
+    /// The working-copy commit id; jj snapshots the working copy when the command runs.
+    public func snapshot() async throws -> String {
+        try await jj(["log", "--no-graph", "-r", "@", "-T", "commit_id"]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func evolution(of change: String) async throws -> [String] {
+        try await jj(["evolog", "--no-graph", "-r", change, "-T", "commit.commit_id() ++ \"\\n\""])
+            .split(separator: "\n").map(String.init)
+    }
+
+    public func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff] {
+        // jj reports a re-described commit as a change to a pseudo-file; it isn't code.
+        DiffParser.parse(try await jj(["interdiff", "--git", "--from", oldCommit, "--to", change]))
+            .filter { $0.path != "JJ-COMMIT-DESCRIPTION" }
+    }
+
+    public func resolve(_ change: String) async throws -> String? {
+        let out = try await Shell.run("jj", ["--no-pager", "log", "--no-graph", "-r", change, "-T", "commit_id"],
+                                      cwd: root, allowFailure: true)
+        let s = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+
+    public func addWorkspace(name: String, path: String) async throws {
+        _ = try await jj(["workspace", "add", "--name", name, path])
+    }
+
+    public func forgetWorkspace(name: String) async throws {
+        _ = try await jj(["workspace", "forget", name])
+    }
+}
+
+// MARK: - git
+
+public struct Git: VCS {
+    public let root: String
+    public var kind: VCSKind { .git }
+    public var defaultRevset: String { "@base..HEAD" }
+
+    public init(root: String) { self.root = root }
+
+    func git(_ args: [String], allowFailure: Bool = false) async throws -> String {
+        // Neutralise user diff settings that change the output format (mnemonic/no prefixes, external tools, color).
+        let pinned = ["-c", "core.quotepath=off", "-c", "diff.mnemonicPrefix=false", "-c", "diff.noprefix=false",
+                      "-c", "color.ui=never", "-c", "diff.external=", "--no-pager"]
+        var a = args
+        if let first = a.first, ["diff", "show", "log"].contains(first) {
+            a.insert(contentsOf: ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"], at: 1)
+        }
+        return try await Shell.run("git", pinned + a, cwd: root, allowFailure: allowFailure)
+    }
+
+    /// Merge base with the default branch (origin/HEAD, main, master), or the root commit.
+    public func base() async throws -> String {
+        for ref in ["origin/HEAD", "origin/main", "main", "origin/master", "master"] {
+            let mb = try await git(["merge-base", "HEAD", ref], allowFailure: true).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !mb.isEmpty { return mb }
+        }
+        return try await git(["rev-list", "--max-parents=0", "HEAD"]).split(separator: "\n").last.map(String.init) ?? "HEAD"
+    }
+
+    public func log(revset: String?) async throws -> [Commit] {
+        var range = revset ?? defaultRevset
+        if range.contains("@base") { range = range.replacingOccurrences(of: "@base", with: try await base()) }
+        let fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1e"
+        let out = try await git(["log", "--format=\(fmt)", range])
+        var commits: [Commit] = out.split(separator: "\u{1e}").compactMap { rec in
+            let f = rec.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1f}")
+            guard f.count >= 6 else { return nil }
+            return Commit(id: f[0], commitId: f[0], shortId: f[1], subject: f[2], author: f[3],
+                          date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
+                          parents: f[5].split(separator: " ").map(String.init))
+        }
+        // Represent uncommitted changes as a pseudo working-copy node, like jj's @.
+        let status = try await git(["status", "--porcelain"])
+        if !status.isEmpty {
+            var head = commits.first?.id
+            if head == nil { head = try await git(["rev-parse", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines) }
+            commits.insert(Commit(id: "WORKTREE", commitId: "WORKTREE", shortId: "worktree", subject: "Working copy",
+                                  author: "", date: Date(), parents: [head ?? ""], isWorkingCopy: true), at: 0)
+        }
+        return commits
+    }
+
+    public func diff(_ base: DiffBase) async throws -> [FileDiff] {
+        switch base {
+        case .workspaceBase:
+            return try await DiffParser.parse(git(["diff", try await self.base()])) + untracked()
+        case .lastTurn(let snap):
+            // Snapshot = "<commit>\n<untracked signatures…>"; untracked files unchanged since then aren't this turn's work.
+            let lines = snap.split(separator: "\n").map(String.init)
+            let commit = lines.first ?? snap
+            let before = Set(lines.dropFirst())
+            return try await DiffParser.parse(git(["diff", commit])) + untracked(excluding: before)
+        case .uncommitted, .commit("WORKTREE"):
+            return try await DiffParser.parse(git(["diff", "HEAD"])) + untracked()
+        case .commit(let c):
+            return DiffParser.parse(try await git(["show", "--format=", "--patch", c]))
+        case .range(let from, let to):
+            let toRef = to == "WORKTREE" ? nil : to
+            // A root commit has no parent; diff from the empty tree instead.
+            let hasParent = try await resolve("\(from)^") != nil
+            let start = hasParent ? "\(from)^" : Git.emptyTree
+            return DiffParser.parse(try await git(["diff", start] + (toRef.map { [$0] } ?? [])))
+        }
+    }
+
+    static let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+    func untrackedPaths() async throws -> [String] {
+        try await git(["ls-files", "--others", "--exclude-standard"]).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+    }
+
+    /// "path\tsize\tmtime" — cheap enough to take at every turn.
+    func signature(_ p: String) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: (root as NSString).appendingPathComponent(p))
+        let size = (attrs?[.size] as? NSNumber)?.intValue ?? -1
+        let mtime = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(p)\t\(size)\t\(Int(mtime))"
+    }
+
+    /// Untracked files as new-file diffs (git diff ignores them).
+    func untracked(excluding before: Set<String> = []) async throws -> [FileDiff] {
+        var diffs: [FileDiff] = []
+        for p in try await untrackedPaths() where !before.contains(signature(p)) {
+            let full = (root as NSString).appendingPathComponent(p)
+            guard let data = FileManager.default.contents(atPath: full), data.count < 1_000_000 else { continue }
+            let text = String(decoding: data, as: UTF8.self)
+            diffs.append(FileDiff.fromTexts(path: p, old: nil, new: text))
+        }
+        return diffs
+    }
+
+    /// `git stash create` captures tracked changes without touching the tree (HEAD when clean);
+    /// untracked files are recorded by signature on the following lines.
+    public func snapshot() async throws -> String {
+        var commit = try await git(["stash", "create"], allowFailure: true).trimmingCharacters(in: .whitespacesAndNewlines)
+        if commit.isEmpty { commit = try await git(["rev-parse", "HEAD"]).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let untracked = try await untrackedPaths().map(signature)
+        return ([commit] + untracked).joined(separator: "\n")
+    }
+
+    /// git has no evolution log; reflog of the branch is the closest thing.
+    public func evolution(of change: String) async throws -> [String] { [change] }
+
+    public func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff] {
+        DiffParser.parse(try await git(["diff", oldCommit, change]))
+    }
+
+    public func resolve(_ change: String) async throws -> String? {
+        let s = try await git(["rev-parse", "--verify", "--quiet", "\(change)^{commit}"], allowFailure: true)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+
+    public func addWorktree(path: String, branch: String) async throws {
+        _ = try await git(["worktree", "add", "-b", branch, path])
+    }
+
+    public func removeWorktree(path: String) async throws {
+        _ = try await git(["worktree", "remove", "--force", path])
+    }
+}

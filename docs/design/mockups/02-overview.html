@@ -1,0 +1,92 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.wrap { flex: 1; padding: 18px 22px; background: #f6f6f8; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+.filters { display: flex; gap: 8px; align-items: center; }
+.filters .pill.on { background: #1d1d1f; color: #fff; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; height: 238px; }
+.card.need { border: 1.5px solid var(--need); box-shadow: 0 0 0 4px rgba(232,120,12,.08); }
+.card .top { display: flex; align-items: center; gap: 8px; }
+.card .top b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .top .age { margin-left: auto; font-size: 11px; color: var(--faint); }
+.card .where { font-size: 11.5px; color: var(--muted); margin-top: -4px; }
+.tail { flex: 1; font: 11.5px/1.6 var(--mono); color: var(--muted); background: #fafafb; border-radius: 6px; padding: 7px 9px; overflow: hidden; }
+.tail .now { color: var(--text); }
+.req { background: var(--need-bg); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
+.req .mono { display: block; margin: 3px 0 8px; color: var(--text); }
+.req .btns { display: flex; gap: 6px; }
+.req .btn { padding: 2px 10px; font-size: 12px; }
+.foot { display: flex; gap: 10px; align-items: center; font-size: 11.5px; color: var(--muted); }
+.foot .meter { flex: 1; }
+.planline { font-size: 12px; }
+.planline .bar { display: flex; gap: 3px; margin-top: 4px; }
+.planline .bar i { flex: 1; height: 4px; border-radius: 2px; background: #e6e6ea; display: block; }
+.planline .bar i.ok { background: var(--work); }
+.planline .bar i.cur { background: #9fd8b6; }
+.summary { font-size: 12.5px; flex: 1; }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span>Focus</span><span class="on">Overview</span></div>
+    <div class="spacer"></div>
+    <span class="pill need">● 2 need you <span class="kbd">⌘J</span></span>
+    <span class="pill">7 agents · $8.41 today</span>
+    <div class="tbtn">＋</div>
+  </div>
+  <div class="wrap">
+    <div class="filters">
+      <span class="pill on">All 7</span><span class="pill">Needs you 2</span><span class="pill">Working 3</span><span class="pill">Idle 2</span>
+      <span class="faint" style="margin:0 4px">|</span>
+      <span class="pill">Group: State ▾</span><span class="pill">Project: any ▾</span>
+      <div class="spacer"></div>
+      <span class="muted" style="font-size:12px">Answer from here: <span class="kbd">↩</span> allow · <span class="kbd">⌫</span> deny · <span class="kbd">space</span> open</span>
+    </div>
+    <div class="grid">
+      <div class="card need">
+        <div class="top"><span class="dot need"></span><b>Fix token refresh race</b><span class="age">now</span></div>
+        <div class="where">api-server · meain/token-refresh</div>
+        <div class="tail">✎ refresh.go +14 −6<br>✎ refresh_race_test.go +58<br><span class="now">⏸ waiting for permission</span></div>
+        <div class="req">Run command<span class="mono">go test -race ./internal/auth/...</span>
+          <div class="btns"><span class="btn primary">Allow</span><span class="btn">Always</span><span class="btn">Deny</span></div></div>
+        <div class="foot"><span>$1.84</span><div class="meter"><b class="hot" style="width:72%"></b></div><span>72%</span></div>
+      </div>
+      <div class="card need">
+        <div class="top"><span class="dot need"></span><b>ADX SKU downsize plan</b><span class="age">3m</span></div>
+        <div class="where">data-infra · plan mode</div>
+        <div class="summary">Plan ready: downsize prod ADX from E16 to E8, move 3 tables to cold cache, add a rollback gate on ingestion latency.</div>
+        <div class="req">Exit plan mode and start implementing?
+          <div class="btns" style="margin-top:6px"><span class="btn primary">Approve</span><span class="btn">Approve, ask on edits</span><span class="btn">Keep planning</span></div></div>
+        <div class="foot"><span>$0.62</span><div class="meter"><b style="width:31%"></b></div><span>31%</span></div>
+      </div>
+      <div class="card">
+        <div class="top"><span class="dot work"></span><b>Migrate audit events to v2</b><span class="age">12s</span></div>
+        <div class="where">pipeline · ws: audit-v2 · 1 subagent</div>
+        <div class="planline">Step 3 of 6 · Update schema
+          <div class="bar"><i class="ok"></i><i class="ok"></i><i class="cur"></i><i></i><i></i><i></i></div></div>
+        <div class="tail">◎ grep "AuditV1" → 23 hits<br>↳ Explore: find v1 consumers…<br><span class="now">✎ internal/audit/schema.go</span></div>
+        <div class="foot"><span>$2.10</span><div class="meter"><b style="width:48%"></b></div><span>48%</span></div>
+      </div>
+      <div class="card">
+        <div class="top"><span class="dot work"></span><b>Flaky e2e: org invite</b><span class="age">40s</span></div>
+        <div class="where">api-server · ws: e2e-invite</div>
+        <div class="tail">▸ npm test -- invite.spec.ts<br>  ✓ creates invite (812ms)<br>  ✓ accepts invite (1.2s)<br><span class="now">  … retrying expired invite (run 7/20)</span></div>
+        <div class="foot"><span>$0.95</span><div class="meter"><b style="width:22%"></b></div><span>22%</span></div>
+      </div>
+      <div class="card">
+        <div class="top"><span class="dot work"></span><b>dashy: ACP client skeleton</b><span class="age">2s</span></div>
+        <div class="where">dashy · main</div>
+        <div class="tail">✎ Sources/ACP/Transport.swift +88<br>✎ Sources/ACP/Messages.swift +140<br><span class="now">💭 thinking about request id correlation…</span></div>
+        <div class="foot"><span>$1.32</span><div class="meter"><b style="width:39%"></b></div><span>39%</span></div>
+      </div>
+      <div class="card">
+        <div class="top"><span class="dot done"></span><b>Bump Go to 1.27</b><span class="age">1h</span></div>
+        <div class="where">user-management · ws: go127</div>
+        <div class="summary">Finished. Bumped go.mod and toolchain, fixed 2 vet warnings, all tests pass. 6 files changed.</div>
+        <div class="btns" style="display:flex;gap:6px"><span class="btn">Review diff</span><span class="btn">Open in terminal</span><span class="btn">Archive</span></div>
+        <div class="foot"><span>$0.58</span><div class="meter"><b style="width:18%"></b></div><span>18%</span></div>
+      </div>
+    </div>
+  </div>
+</div></body></html>

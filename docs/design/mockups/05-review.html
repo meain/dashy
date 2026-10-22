@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.body { flex: 1; display: flex; min-height: 0; }
+.files { width: 280px; background: var(--side); border-right: 1px solid var(--line); padding: 12px 8px; font-size: 12.5px; }
+.files .h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 4px 10px 8px; display: flex; justify-content: space-between; }
+.files .f { padding: 6px 10px; border-radius: 7px; display: flex; gap: 8px; align-items: center; }
+.files .f.sel { background: var(--side-sel); }
+.files .f .n { font-family: var(--mono); font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.files .f .c { font-size: 11px; color: var(--accent); font-weight: 600; }
+.st { width: 16px; font: 600 11px var(--mono); text-align: center; }
+.st.M { color: #b7791f; } .st.A { color: var(--work); }
+.basebox { margin: 14px 10px 0; padding: 10px; background: #fff; border-radius: 8px; border: 1px solid var(--line); font-size: 12px; }
+.basebox .seg { margin-top: 6px; }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.head { padding: 10px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.head h1 { font-size: 14px; font-weight: 600; font-family: var(--mono); }
+.code { flex: 1; overflow: hidden; font: 12px/1.7 var(--mono); }
+.ln { display: grid; grid-template-columns: 46px 46px 18px 1fr; white-space: pre; }
+.ln span:nth-child(-n+2) { color: var(--faint); text-align: right; padding-right: 10px; font-size: 11px; }
+.ln.a { background: #e9f8ee; } .ln.r { background: #fdecec; }
+.ln.hunk { background: #f3f6fb; color: var(--muted); grid-template-columns: 1fr; padding-left: 20px; }
+.ln.sel { box-shadow: inset 3px 0 0 var(--accent); }
+.ln.a.sel { background: #d7f0e0; }
+.gutterplus { color: #fff; background: var(--accent); border-radius: 4px; width: 16px; height: 16px; display: inline-grid; place-items: center; font-size: 12px; line-height: 1; }
+.thread { margin: 4px 20px 8px 110px; border: 1px solid #c9dcf8; background: #f5f9ff; border-radius: 8px; padding: 10px 12px; font: 12.5px/1.45 -apple-system, sans-serif; white-space: normal; }
+.thread .who { font-weight: 600; font-size: 12px; display: flex; gap: 8px; align-items: center; margin-bottom: 3px; }
+.thread .who .pill { font-weight: 500; }
+.thread textarea { width: 100%; border: 1px solid #c9dcf8; border-radius: 6px; padding: 6px 8px; font: 12.5px -apple-system, sans-serif; height: 46px; resize: none; background: #fff; margin-top: 6px; }
+.thread .acts { display: flex; gap: 6px; margin-top: 8px; }
+.thread .acts .btn { padding: 2px 10px; font-size: 12px; }
+.thread.agent { border-color: #ddd4f5; background: #faf8ff; }
+.reviewbar { border-top: 1px solid var(--line); padding: 10px 20px; display: flex; align-items: center; gap: 10px; background: #fafafb; }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span class="on">Focus</span><span>Overview</span></div>
+    <span class="subtitle">Fix token refresh race › Review</span>
+    <div class="spacer"></div>
+    <span class="pill need">● 1 needs you <span class="kbd">⌘J</span></span>
+    <span class="btn" style="padding:2px 10px">Back to chat <span class="kbd">⌘D</span></span>
+  </div>
+  <div class="body">
+    <aside class="files">
+      <div class="h"><span>Changes · 3 files</span><span>+79 −9</span></div>
+      <div class="f sel"><span class="st M">M</span><span class="n">middleware/refresh.go</span><span class="c">2</span></div>
+      <div class="f"><span class="st A">A</span><span class="n">middleware/refresh_race_test.go</span><span class="c">1</span></div>
+      <div class="f"><span class="st M">M</span><span class="n">token/store.go</span><span></span></div>
+      <div class="basebox">
+        <div class="muted">Compare against</div>
+        <div class="seg"><span class="on">Workspace base</span><span>Last turn</span><span>Uncommitted</span></div>
+        <div class="faint" style="margin-top:8px;font-size:11.5px">jj diff -r main..@ in<br><span class="mono" style="font-size:11px">~/worksapces/work/api-token-refresh</span></div>
+      </div>
+    </aside>
+    <main class="main">
+      <div class="head">
+        <h1>internal/auth/middleware/refresh.go</h1><span class="plus mono">+14</span><span class="minus mono">−6</span>
+        <div class="spacer"></div>
+        <div class="seg"><span class="on">Unified</span><span>Split</span></div>
+        <span class="pill">Open in editor ⌘O</span>
+      </div>
+      <div class="code">
+        <div class="ln hunk">@@ -38,12 +38,20 @@ func (m *Refresher) ensureFresh(ctx context.Context, s Subject) (*Token, error)</div>
+        <div class="ln"><span>38</span><span>38</span><span></span>	tok, err := m.store.Get(ctx, s.ID)</div>
+        <div class="ln"><span>39</span><span>39</span><span></span>	if err != nil {</div>
+        <div class="ln"><span>40</span><span>40</span><span></span>		return nil, err</div>
+        <div class="ln"><span>41</span><span>41</span><span></span>	}</div>
+        <div class="ln r"><span>42</span><span></span><span>−</span>	if tok.Expired() {</div>
+        <div class="ln r"><span>43</span><span></span><span>−</span>		tok, err = m.issuer.Refresh(ctx, tok)</div>
+        <div class="ln a"><span></span><span>42</span><span>+</span>	if tok.ExpiresWithin(m.skew) {</div>
+        <div class="ln a sel"><span></span><span>43</span><span><i class="gutterplus">+</i></span>		v, err, _ := m.sf.Do(s.ID, func() (any, error) {</div>
+        <div class="ln a sel"><span></span><span>44</span><span>+</span>			return m.issuer.Refresh(context.Background(), tok)</div>
+        <div class="ln a"><span></span><span>45</span><span>+</span>		})</div>
+        <div class="thread">
+          <div class="who">You <span class="pill">lines 43–44</span><span class="faint" style="font-weight:400">draft</span></div>
+          <textarea>Don't drop the caller's ctx here. Use context.WithoutCancel(ctx) so trace and tenant values still flow, and add a timeout.</textarea>
+          <div class="acts"><span class="btn primary">Add to review <span class="kbd">⌘↩</span></span><span class="btn">Send now</span><span class="btn">Cancel</span></div>
+        </div>
+        <div class="ln a"><span></span><span>46</span><span>+</span>		if err != nil {</div>
+        <div class="ln a"><span></span><span>47</span><span>+</span>			return nil, err</div>
+        <div class="ln a"><span></span><span>48</span><span>+</span>		}</div>
+        <div class="ln a"><span></span><span>49</span><span>+</span>		tok = v.(*Token)</div>
+        <div class="thread agent">
+          <div class="who">You <span class="pill">line 49</span><span class="pill" style="background:#efe9fb;color:var(--done)">sent · lines changed in turn 4</span></div>
+          <div>Unchecked type assertion — return a typed result from Do instead.</div>
+          <div class="muted" style="margin-top:6px;font-size:12px">Claude: Switched to a typed wrapper; see <span class="mono">sfDo[T]</span> in the same file.</div>
+          <div class="acts"><span class="btn">✓ Resolve <span class="kbd">r</span></span><span class="btn">Reply</span></div>
+        </div>
+        <div class="thread" style="background:#f7f7f9;border-color:var(--line);padding:6px 12px;color:var(--muted);font-size:12px">
+          ✓ Resolved · line 52 · “Log the refresh failure with the subject id” <span class="faint">— show</span>
+        </div>
+        <div class="ln"><span>44</span><span>50</span><span></span>	}</div>
+        <div class="ln"><span>45</span><span>51</span><span></span>	return tok, nil</div>
+      </div>
+      <div class="reviewbar">
+        <span class="pill" style="background:#eaf2ff;color:var(--accent);font-weight:600">2 comments pending</span>
+        <span class="muted" style="font-size:12px">across 2 files</span>
+        <div class="spacer"></div>
+        <span class="muted" style="font-size:12px"><span class="kbd">c</span> comment on line · <span class="kbd">n</span>/<span class="kbd">p</span> next/prev hunk</span>
+        <span class="btn">Discard</span>
+        <span class="btn primary">Send review to agent <span class="kbd">⇧⌘↩</span></span>
+      </div>
+    </main>
+  </div>
+</div></body></html>

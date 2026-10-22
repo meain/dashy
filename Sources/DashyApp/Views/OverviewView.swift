@@ -1,0 +1,352 @@
+import DashyCore
+import SwiftUI
+
+struct OverviewView: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var stateFilter: AgentStore.Group?
+    @ViewState private var project: String?
+    /// Lives on AppModel so ⌘J and newly created agents can move it.
+    private var cursor: UUID? {
+        get { model.overviewCursor }
+        nonmutating set { model.overviewCursor = newValue }
+    }
+    @ViewState private var gridWidth: CGFloat = 1100
+    @FocusState private var focused: Bool
+
+    /// Matches the adaptive grid: minimum 340pt per column, 14pt spacing.
+    private var columns: Int { max(1, Int((gridWidth + 14) / (340 + 14))) }
+
+    private var agents: [AgentSession] {
+        model.store.ordered.filter { a in
+            (stateFilter == nil || AgentStore.group(for: a.state) == stateFilter)
+                && (project == nil || a.record.projectPath == project)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            filters
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                    ForEach(agents) { a in
+                        OverviewCard(agent: a, selected: current?.id == a.id && focused)
+                            .onTapGesture(count: 2) { model.focus(a) }
+                            .onTapGesture { cursor = a.id; focused = true }
+                            .contextMenu { AgentContextMenu(agent: a) }
+                    }
+                }
+                .padding(.bottom, 20)
+                .background(GeometryReader { g in
+                    Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
+                })
+            }
+            .overlay {
+                if agents.isEmpty {
+                    Text(model.store.agents.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 14)
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        // Grid shortcuts only apply when no text field (a card's message box) has focus;
+        // otherwise these handlers would swallow typing.
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            guard gridKeysActive else { return .ignored }
+            move(press.key)
+            return .handled
+        }
+        .onKeyPress(.return) {
+            guard gridKeysActive else { return .ignored }
+            answer(allow: true)
+            return .handled
+        }
+        .onKeyPress(.delete) {
+            guard gridKeysActive else { return .ignored }
+            answer(allow: false)
+            return .handled
+        }
+        .onKeyPress(.space) {
+            guard gridKeysActive else { return .ignored }
+            if let a = current { model.focus(a) }
+            return .handled
+        }
+        .onKeyPress(characters: .decimalDigits) { press in
+            guard gridKeysActive, let n = Int(press.characters), let a = current else { return .ignored }
+            pick(n, on: a)
+            return .handled
+        }
+        .onAppear {
+            if cursor == nil { cursor = agents.first?.id }
+            focused = true
+        }
+    }
+
+    private var gridKeysActive: Bool { !KeyRouter.textInputFocused }
+
+    private var current: AgentSession? { agents.first { $0.id == cursor } ?? agents.first }
+
+    private var filters: some View {
+        HStack(spacing: 6) {
+            filterPill("All \(model.store.agents.count)", on: stateFilter == nil) { stateFilter = nil }
+            ForEach(AgentStore.Group.allCases) { g in
+                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
+                filterPill("\(g.rawValue) \(n)", on: stateFilter == g) { stateFilter = g }
+            }
+            Divider().frame(height: 14).padding(.horizontal, 4)
+            Menu {
+                Button("Any project") { project = nil }
+                let projects = Array(Set(model.store.agents.map(\.record.projectPath))).sorted()
+                ForEach(projects, id: \.self) { p in Button(URL(fileURLWithPath: p).lastPathComponent) { project = p } }
+            } label: {
+                Pill(text: "Project: \(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "any") ▾")
+            }
+            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            Spacer()
+            HStack(spacing: 4) {
+                Text("Answer from here:")
+                Kbd("↩"); Text("allow ·")
+                Kbd("⌫"); Text("deny ·")
+                Kbd("1–9"); Text("pick ·")
+                Kbd("space"); Text("open")
+            }
+            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func filterPill(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
+                .background(on ? Color.primary : Palette.subtle, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func move(_ key: KeyEquivalent) {
+        guard !agents.isEmpty else { return }
+        guard let i = agents.firstIndex(where: { $0.id == cursor }) else { cursor = agents.first?.id; return }
+        let cols = columns
+        var j = i
+        switch key {
+        case .leftArrow: j = i - 1
+        case .rightArrow: j = i + 1
+        case .upArrow: j = i - cols
+        case .downArrow: j = i + cols
+        default: break
+        }
+        cursor = agents[max(0, min(agents.count - 1, j))].id
+    }
+
+    private func answer(allow: Bool) {
+        guard let a = current, let (owner, req) = a.allPending.first else { return }
+        switch req.kind {
+        case .permission(let r):
+            if allow {
+                if let o = r.options.first(where: { $0.kind == .allowOnce }) ?? r.options.first(where: { $0.isAllow }) {
+                    owner.answerPermission(req.id, optionId: o.optionId)
+                }
+            } else {
+                owner.rejectPermission(req.id)
+            }
+        case .question:
+            if !allow { owner.declineElicitation(req.id) } else { model.focus(a) }
+        default:
+            model.focus(a)
+        }
+    }
+
+    private func pick(_ n: Int, on a: AgentSession) {
+        guard let (owner, req) = a.allPending.first, case .question(let f) = req.kind,
+              f.questions.count == 1, let q = f.questions.first, !q.multiSelect, n >= 1, n <= q.options.count else { return }
+        var ans = QuestionAnswers()
+        ans.select(q, q.options[n - 1].label)
+        owner.answerQuestion(req.id, form: f, answers: ans)
+    }
+}
+
+/// One-line composer on an Overview card. Shares the draft with the agent's main composer.
+struct QuickReply: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    private var hasQuestion: Bool {
+        agent.allPending.contains { if case .question = $0.1.kind { return true }; return false }
+    }
+
+    var body: some View {
+        let text = Binding(get: { model.drafts[agent.id] ?? "" },
+                           set: { model.drafts[agent.id] = $0.isEmpty ? nil : $0 })
+        HStack(spacing: 6) {
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(Typo.ui(size: 12.5))
+                .focused($focused)
+                .onSubmit { send(interrupt: false) }
+                .onKeyPress(.escape) {
+                    if agent.isWorking { agent.cancel() } else { focused = false }
+                    return .handled
+                }
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.contains(.command) else { return .ignored }
+                    send(interrupt: true)
+                    return .handled
+                }
+            if !(model.drafts[agent.id] ?? "").isEmpty {
+                Button { send(interrupt: false) } label: { Image(systemName: "arrow.up.circle.fill") }
+                    .buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+                    .help(agent.isWorking ? "Queue for after the current turn (⌘↩ interrupts)" : "Send")
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .background(Palette.subtle.opacity(focused ? 0.6 : 0.35), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focused ? Color.accentColor.opacity(0.5) : .clear))
+    }
+
+    private var placeholder: String {
+        if hasQuestion { return "Reply in your own words (skips the question)…" }
+        if agent.isWorking { return "Message — queued until this turn ends…" }
+        if agent.status != .ready { return "Message — starts the agent…" }
+        return "Message \(agent.isSubagent ? "subagent" : "this agent")…"
+    }
+
+    private func send(interrupt: Bool) {
+        let t = (model.drafts[agent.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        model.store.send(t, to: agent, interrupt: interrupt)
+        model.drafts[agent.id] = nil
+    }
+}
+
+struct OverviewCard: View {
+    let agent: AgentSession
+    var selected = false
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { ctx in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    StateDot(state: agent.state)
+                    Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
+                Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).padding(.top, -4)
+
+                middle.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+                QuickReply(agent: agent)
+
+                HStack(spacing: 10) {
+                    Text(Format.cost(agent.cost))
+                    if let u = agent.usage {
+                        Meter(fraction: u.fraction)
+                        Text("\(Int(u.fraction * 100))%")
+                    } else {
+                        Spacer()
+                    }
+                }
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(height: 280)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(border, lineWidth: agent.state == .needsYou || selected ? 1.5 : 1))
+            .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)
+        }
+    }
+
+    private var border: Color {
+        if selected { return .accentColor }
+        return agent.state == .needsYou ? Palette.need : Palette.line
+    }
+
+    private var whereLine: String {
+        var parts = [agent.record.projectName]
+        if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
+        if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
+        if !agent.children.isEmpty { parts.append("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")") }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var middle: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !agent.plan.isEmpty, agent.allPending.isEmpty {
+                let done = agent.plan.filter { $0.status == .completed }.count
+                let cur = agent.plan.first { $0.status == .inProgress }?.content
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Step \(min(done + 1, agent.plan.count)) of \(agent.plan.count)\(cur.map { " · \($0)" } ?? "")")
+                        .font(Typo.ui(size: 12)).lineLimit(1)
+                    HStack(spacing: 3) {
+                        ForEach(Array(agent.plan.enumerated()), id: \.offset) { _, e in
+                            Capsule().fill(e.status == .completed ? Palette.work : e.status == .inProgress ? Palette.work.opacity(0.45) : Palette.subtle)
+                                .frame(height: 4)
+                        }
+                    }
+                }
+            }
+            if let (owner, req) = agent.allPending.first {
+                if !req.isPlanApproval { tail(limit: 2) }
+                RequestCard(agent: owner, request: req, compact: true, primary: false)
+            } else if agent.state == .unread || agent.state == .idle, let msg = lastMessage {
+                Text(msg).font(Typo.ui(size: 12.5)).lineLimit(5)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button("Review diff") { model.select(agent.id); model.reviewOpen = true; model.mode = .focus }
+                    Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
+                    Button("Archive") { model.archive(agent, removeWorkspace: false) }
+                }
+                .controlSize(.small)
+            } else {
+                tail(limit: 4)
+            }
+        }
+    }
+
+    private var lastMessage: String? {
+        agent.entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func tail(limit: Int) -> some View {
+        let tools = agent.orderedTools.suffix(limit)
+        return VStack(alignment: .leading, spacing: 3) {
+            ForEach(Array(tools), id: \.id) { t in
+                HStack(spacing: 6) {
+                    Image(systemName: t.isRunning ? "circle.dotted" : t.status == .failed ? "xmark" : "checkmark")
+                        .font(Typo.ui(size: 9)).frame(width: 12)
+                    Text(line(for: t)).lineLimit(1)
+                }
+                .foregroundStyle(t.isRunning ? .primary : .secondary)
+            }
+            if agent.isWorking, agent.allPending.isEmpty {
+                Text(agent.activityLine).foregroundStyle(.primary).lineLimit(1)
+            }
+            if let out = agent.runningTool?.terminalOutput, agent.allPending.isEmpty {
+                Text(out.split(separator: "\n").suffix(3).joined(separator: "\n")).lineLimit(3).foregroundStyle(.secondary)
+            }
+        }
+        .font(Typo.ui(size: 11.5, design: .monospaced))
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.subtle.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func line(for t: ToolCallState) -> String {
+        if let c = t.command { return "▸ \(c)" }
+        let s = t.diffStats
+        let path = t.paths.first.map { Format.relative($0, to: agent.record.cwd) }
+        if s.added + s.removed > 0, let path {
+            return "✎ \(path) +\(s.added)" + (s.removed > 0 ? " −\(s.removed)" : "")
+        }
+        if let path { return "\(t.title.split(separator: " ").first ?? "") \(path)" }
+        return t.title
+    }
+}

@@ -1,0 +1,319 @@
+import DashyCore
+import SwiftUI
+
+struct TranscriptView: View {
+    let agent: AgentSession
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(agent.entries) { e in
+                    EntryView(agent: agent, entry: e)
+                }
+                if agent.isWorking && agent.pending.isEmpty {
+                    WorkingIndicator(agent: agent)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
+            .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.bottom)
+    }
+}
+
+struct WorkingIndicator: View {
+    let agent: AgentSession
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(agent.activityLine).foregroundStyle(.secondary).lineLimit(1)
+                if let start = agent.turnStartedAt {
+                    Text(Format.duration(ctx.date.timeIntervalSince(start))).foregroundStyle(.tertiary).monospacedDigit()
+                }
+            }
+            .font(Typo.ui(size: 12))
+        }
+    }
+}
+
+struct EntryView: View {
+    let agent: AgentSession
+    let entry: TranscriptEntry
+    @ViewState private var thoughtOpen = false
+
+    var body: some View {
+        switch entry.kind {
+        case .user:
+            HStack {
+                Spacer(minLength: 80)
+                Text(entry.text)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+            }
+        case .agent:
+            MarkdownText(text: entry.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        case .thought:
+            DisclosureGroup(isExpanded: $thoughtOpen) {
+                Text(entry.text).font(Typo.ui(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Label(thoughtOpen ? "Thinking" : (entry.text.split(separator: "\n").first.map(String.init) ?? "Thinking"),
+                      systemImage: "brain")
+                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+            }
+        case .tool(let id):
+            if let t = agent.tools[id] { ToolCallView(agent: agent, tool: t) }
+        case .notice(let severity):
+            Label(entry.text, systemImage: severity == "error" ? "xmark.octagon" : severity == "warning" ? "exclamationmark.triangle" : "info.circle")
+                .font(Typo.ui(size: 12))
+                .foregroundStyle(severity == "error" ? Palette.error : .secondary)
+        case .compaction:
+            Label(entry.text, systemImage: "rectangle.compress.vertical").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+        case .error:
+            Label(entry.text, systemImage: "exclamationmark.triangle.fill")
+                .font(Typo.ui(size: 12.5)).foregroundStyle(Palette.error).textSelection(.enabled)
+        case .turnEnd(let stop):
+            HStack(spacing: 8) {
+                Rectangle().fill(Palette.line).frame(height: 1)
+                Text(turnEndLabel(stop)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).fixedSize()
+                Rectangle().fill(Palette.line).frame(height: 1)
+            }
+        }
+    }
+
+    private func turnEndLabel(_ s: StopReason) -> String {
+        switch s {
+        case .endTurn: return "turn \(entry.turn) done"
+        case .cancelled: return "cancelled"
+        case .maxTokens: return "stopped: max tokens"
+        case .maxTurnRequests: return "stopped: too many requests"
+        case .refusal: return "refused"
+        }
+    }
+}
+
+// MARK: - Tool calls
+
+struct ToolCallView: View {
+    let agent: AgentSession
+    let tool: ToolCallState
+    @ViewState private var expanded: Bool?
+
+    private var isOpen: Bool { expanded ?? defaultOpen }
+
+    private var defaultOpen: Bool {
+        if tool.status == .failed { return true }
+        if !tool.diffs.isEmpty { return tool.diffStats.added + tool.diffStats.removed <= 40 }
+        if tool.toolName == "Bash" || tool.kind == .execute { return tool.isRunning }
+        return false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { expanded = !isOpen } label: { header }
+                .buttonStyle(.plain)
+            if isOpen { details }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .card()
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).frame(width: 16).foregroundStyle(.secondary)
+            let titleOnly = tool.command == nil && tool.paths.isEmpty
+            Text(titleOnly ? tool.title : verb).foregroundStyle(.primary).lineLimit(1)
+            Text(titleOnly ? "" : subject).font(Typo.ui(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1)
+                .truncationMode(.middle)
+            let s = tool.diffStats
+            if s.added > 0 {
+                Text("+\(s.added)").font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(Palette.added)
+            }
+            if s.removed > 0 {
+                Text("−\(s.removed)").font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(Palette.removed)
+            }
+            Spacer(minLength: 8)
+            status
+            Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
+        }
+        .font(Typo.ui(size: 12.5))
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var status: some View {
+        switch tool.status {
+        case .pending, .inProgress:
+            ProgressView().controlSize(.mini)
+        case .failed:
+            Text(tool.exitCode.map { "exit \($0)" } ?? "failed").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
+        case .completed:
+            if let end = tool.finishedAt, end.timeIntervalSince(tool.startedAt) >= 1 {
+                Text(Format.duration(end.timeIntervalSince(tool.startedAt)))
+                    .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            } else if tool.toolName == "Bash", let code = tool.exitCode, code != 0 {
+                Text("exit \(code)").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
+            }
+        }
+    }
+
+    @ViewBuilder private var details: some View {
+        if !tool.fileDiffs.isEmpty {
+            ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
+                DiffHunksView(hunks: fd.hunks, maxLines: 60)
+            }
+        } else if let out = tool.terminalOutput, !out.isEmpty {
+            OutputBlock(text: out)
+        } else if !tool.textContent.isEmpty {
+            OutputBlock(text: tool.textContent)
+        } else if let raw = tool.rawInput {
+            OutputBlock(text: raw.prettyString)
+        }
+    }
+
+    private var icon: String {
+        switch tool.kind {
+        case .read: return "doc.text.magnifyingglass"
+        case .edit: return "pencil"
+        case .delete: return "trash"
+        case .move: return "arrow.right.doc.on.clipboard"
+        case .search: return "magnifyingglass"
+        case .execute: return "terminal"
+        case .think: return "person.2"
+        case .fetch: return "globe"
+        case .switchMode: return "arrow.triangle.swap"
+        case .other: return tool.toolName == "AskUserQuestion" ? "questionmark.bubble" : "wrench.and.screwdriver"
+        }
+    }
+
+    private var verb: String {
+        if let n = tool.toolName, n == "Write", tool.diffs.first?.oldText == nil { return "Write" }
+        switch tool.kind {
+        case .read: return "Read"
+        case .edit: return tool.toolName ?? "Edit"
+        case .execute: return "Run"
+        case .search: return "Search"
+        case .fetch: return "Fetch"
+        case .think: return tool.toolName == "Agent" || tool.toolName == "Task" ? "Subagent" : "Think"
+        default: return tool.toolName ?? "Tool"
+        }
+    }
+
+    private var subject: String {
+        if let c = tool.command { return c }
+        if let p = tool.paths.first { return Format.relative(p, to: agent.record.cwd) }
+        return tool.title
+    }
+}
+
+struct OutputBlock: View {
+    let text: String
+    var body: some View {
+        ScrollView {
+            Text(text.count > 20000 ? "…" + text.suffix(20000) : text)
+                .font(Typo.ui(size: 11.5, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+        }
+        // An explicit height (not fixedSize) — fixedSize on wrapping content loops AppKit's constraint pass.
+        .frame(height: min(240, CGFloat(text.split(separator: "\n", omittingEmptySubsequences: false).count) * 15 + 18))
+        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// Read-only diff hunks (transcript). The review screen has its own commentable renderer.
+struct DiffHunksView: View {
+    let hunks: [DiffHunk]
+    var maxLines = Int.max
+
+    var body: some View {
+        let budget = budgeted
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(budget.hunks.enumerated()), id: \.offset) { _, h in
+                Text(h.title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 3)
+                    .background(Palette.hunkBackground)
+                ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in
+                    DiffLineRow(line: l)
+                }
+            }
+            if budget.hidden > 0 {
+                Text("\(budget.hidden) more lines — open the review (⌘D) to see everything")
+                    .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(6)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+    }
+
+    private var budgeted: (hunks: [DiffHunk], hidden: Int) {
+        var left = maxLines
+        var out: [DiffHunk] = []
+        var hidden = 0
+        for var h in hunks {
+            if left <= 0 { hidden += h.lines.count; continue }
+            if h.lines.count > left {
+                hidden += h.lines.count - left
+                h.lines = Array(h.lines.prefix(left))
+            }
+            left -= h.lines.count
+            out.append(h)
+        }
+        return (out, hidden)
+    }
+}
+
+struct DiffLineRow: View {
+    let line: DiffLine
+    var showNumbers = true
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if showNumbers {
+                Text(line.oldLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
+                Text(line.newLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
+            }
+            Text(sign).frame(width: 18)
+            Text(line.text.isEmpty ? " " : line.text)
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Typo.ui(size: 11.5, design: .monospaced))
+        .foregroundStyle(.tertiary)
+        .padding(.vertical, 0.5)
+        .background(background)
+        .textSelection(.enabled)
+    }
+
+    private var sign: String {
+        switch line.kind {
+        case .added: return "+"
+        case .removed: return "−"
+        case .context: return ""
+        }
+    }
+
+    private var background: Color {
+        switch line.kind {
+        case .added: return Palette.addedBackground
+        case .removed: return Palette.removedBackground
+        case .context: return .clear
+        }
+    }
+}
+
+extension JSONValue {
+    var prettyString: String {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? String(decoding: e.encode(self), as: UTF8.self)) ?? compactString
+    }
+}

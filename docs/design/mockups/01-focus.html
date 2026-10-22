@@ -1,0 +1,146 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.body { flex: 1; display: flex; min-height: 0; }
+.side { width: 290px; background: var(--side); border-right: 1px solid var(--line); padding: 10px 8px; overflow: hidden; }
+.search { background: #e2e2e6; border-radius: 7px; padding: 5px 10px; color: var(--faint); margin: 0 4px 12px; font-size: 12.5px; display: flex; justify-content: space-between; }
+.group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 8px 10px 4px; display: flex; justify-content: space-between; text-transform: uppercase; letter-spacing: .03em; }
+.group.need { color: var(--need); }
+.row { padding: 7px 10px; border-radius: 8px; display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 8px; align-items: center; }
+.row.sel { background: var(--side-sel); }
+.row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .m { grid-column: 2 / 4; margin-top: 3px; }
+.row .age { font-size: 11px; color: var(--faint); }
+.row.child { margin-left: 18px; padding-top: 4px; padding-bottom: 4px; }
+.row.child .t { font-weight: 400; font-size: 12px; color: var(--muted); }
+
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.head { padding: 12px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.head h1 { font-size: 15px; font-weight: 600; }
+.log { flex: 1; overflow: hidden; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+.u { align-self: flex-end; max-width: 70%; background: #f0f0f3; padding: 8px 12px; border-radius: 12px; }
+.a { max-width: 88%; }
+.tool { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
+.tool .k { color: var(--faint); width: 16px; text-align: center; }
+.tool .r { margin-left: auto; color: var(--faint); font-size: 11.5px; }
+.tool.open { flex-direction: column; align-items: stretch; }
+.tool.open .line { display: flex; gap: 8px; align-items: center; }
+.plus { color: var(--work); } .minus { color: var(--err); }
+.ask { border: 1.5px solid var(--need); background: var(--need-bg); border-radius: 10px; padding: 12px 14px; }
+.ask .q { font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+.ask pre { font: 12px var(--mono); background: #fff; border: 1px solid #f1d3b3; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; }
+.ask .btns { display: flex; gap: 8px; }
+.composer { margin: 0 22px 16px; border: 1px solid #d2d2d7; border-radius: 10px; padding: 10px 12px; }
+.composer .ph { color: var(--faint); margin-bottom: 10px; }
+.composer .bar { display: flex; gap: 8px; align-items: center; }
+
+.insp { width: 300px; border-left: 1px solid var(--line); padding: 16px; display: flex; flex-direction: column; gap: 18px; background: #fcfcfd; }
+.insp h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 8px; }
+.plan div { display: flex; gap: 8px; padding: 2px 0; font-size: 12.5px; }
+.plan .ok { color: var(--work); } .plan .cur { font-weight: 600; } .plan .todo { color: var(--faint); }
+.files div { display: flex; justify-content: space-between; font-size: 12px; padding: 2px 0; }
+.warn { background: #fff8e6; border: 1px solid #f3dc9b; border-radius: 8px; padding: 9px 10px; font-size: 12px; }
+.stat { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span class="on">Focus</span><span>Overview</span></div>
+    <div class="spacer"></div>
+    <span class="pill need">● 2 need you <span class="kbd">⌘J</span></span>
+    <span class="pill">7 agents · $8.41 today</span>
+    <div class="tbtn">＋</div>
+  </div>
+  <div class="body">
+    <aside class="side">
+      <div class="search"><span>Filter agents</span><span class="kbd">⌘K</span></div>
+
+      <div class="group need"><span>Needs you</span><span>2</span></div>
+      <div class="row sel"><span class="dot need"></span><span class="t">Fix token refresh race</span><span class="age">now</span>
+        <span class="s">api · meain/token-refresh — wants to run go test</span>
+        <div class="m meter"><b class="hot" style="width:72%"></b></div></div>
+      <div class="row"><span class="dot need"></span><span class="t">ADX SKU downsize plan</span><span class="age">3m</span>
+        <span class="s">data-infra · plan ready for review</span></div>
+
+      <div class="group"><span>Working</span><span>3</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Migrate audit events to v2</span><span class="age">12s</span>
+        <span class="s">pipeline · Edit internal/audit/schema.go</span></div>
+      <div class="row child"><span class="dot work"></span><span class="t">↳ Explore: find v1 consumers</span><span class="age"></span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Flaky e2e: org invite</span><span class="age">40s</span>
+        <span class="s">api · Running npm test</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">dashy: ACP client skeleton</span><span class="age">2s</span>
+        <span class="s">dashy · Thinking…</span></div>
+
+      <div class="group"><span>Idle</span><span>2</span></div>
+      <div class="row"><span class="dot done"></span><span class="t">Bump Go to 1.27</span><span class="age">1h</span>
+        <span class="s">user-management · done · 6 files changed</span></div>
+      <div class="row"><span class="dot idle"></span><span class="t">Emacs: fix eglot hook</span><span class="age">2h</span>
+        <span class="s">.dotfiles · waiting for your next prompt</span></div>
+    </aside>
+
+    <main class="main">
+      <div class="head">
+        <h1>Fix token refresh race</h1>
+        <span class="pill">api-server</span><span class="pill">jj: meain/token-refresh</span>
+        <div class="spacer"></div>
+        <span class="pill">Opus 5.5</span><span class="pill">Accept edits</span>
+      </div>
+      <div class="log">
+        <div class="u">The refresh middleware sometimes issues two refreshes for the same token under load. Find the race and fix it, add a test.</div>
+        <div class="a">Two goroutines can both see the token as expired before either stores the new one. I'll guard the refresh with a per-subject singleflight.</div>
+        <div class="tool"><span class="k">◎</span> Read 4 files <span class="muted mono">middleware/refresh.go, token/store.go …</span><span class="r">0.8s</span></div>
+        <div class="tool open">
+          <div class="line"><span class="k">✎</span> Edit <span class="mono">internal/auth/middleware/refresh.go</span> <span class="plus mono">+14</span> <span class="minus mono">−6</span><span class="r" style="margin-left:auto">auto-approved</span></div>
+          <div class="diff" style="margin-top:8px">
+            <div class="h">@@ -41,9 +41,17 @@ func (m *Refresher) ensureFresh(ctx context.Context, s Subject)</div>
+            <div class="r">-	if tok.Expired() {</div>
+            <div class="r">-		tok, err = m.issuer.Refresh(ctx, tok)</div>
+            <div class="a">+	if tok.Expired() {</div>
+            <div class="a">+		v, err, _ := m.sf.Do(s.ID, func() (any, error) {</div>
+            <div class="a">+			return m.issuer.Refresh(ctx, tok)</div>
+            <div class="a">+		})</div>
+          </div>
+        </div>
+        <div class="tool"><span class="k">✎</span> Write <span class="mono">internal/auth/middleware/refresh_race_test.go</span> <span class="plus mono">+58</span><span class="r">new file</span></div>
+        <div class="ask">
+          <div class="q"><span class="dot need"></span> Allow Claude to run this command?</div>
+          <pre>go test -race ./internal/auth/...</pre>
+          <div class="btns">
+            <span class="btn primary">Allow once <span class="kbd">↩</span></span>
+            <span class="btn">Always allow <span class="mono">go test</span> <span class="kbd">⌥↩</span></span>
+            <span class="btn">Deny… <span class="kbd">⌫</span></span>
+            <div class="spacer" style="flex:1"></div>
+            <span class="muted" style="font-size:12px;align-self:center">Next waiting agent <span class="kbd">⌘J</span></span>
+          </div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="ph">Steer this agent… (queued until the current turn ends, ⌘↩ to interrupt)</div>
+        <div class="bar"><span class="pill">＠ file</span><span class="pill">/ commands</span><div class="spacer"></div><span class="kbd">esc</span><span class="muted" style="font-size:11.5px">cancel turn</span></div>
+      </div>
+    </main>
+
+    <aside class="insp">
+      <div class="plan"><h3>Plan</h3>
+        <div><span class="ok">✓</span> Reproduce the double refresh</div>
+        <div><span class="ok">✓</span> Guard refresh with singleflight</div>
+        <div class="cur"><span>◐</span> Run race test</div>
+        <div class="todo"><span>○</span> Clean up old mutex</div>
+      </div>
+      <div class="files"><h3>Changes · 2 files</h3>
+        <div><span class="mono">middleware/refresh.go</span><span><span class="plus">+14</span> <span class="minus">−6</span></span></div>
+        <div><span class="mono">middleware/refresh_race_test.go</span><span class="plus">+58</span></div>
+        <div style="margin-top:6px"><span class="btn" style="padding:2px 10px">Review diff <span class="kbd">⌘D</span></span></div>
+      </div>
+      <div class="warn"><b>Overlap</b> — “Flaky e2e: org invite” read <span class="mono">token/store.go</span> 4 min ago in the same repo.</div>
+      <div><h3>Session</h3>
+        <div class="stat"><span class="muted">Context</span><span>144k / 200k</span></div>
+        <div class="meter" style="margin-bottom:10px"><b class="hot" style="width:72%"></b></div>
+        <div class="stat"><span class="muted">Cost</span><span>$1.84</span></div>
+        <div class="stat"><span class="muted">Turn time</span><span>3m 12s</span></div>
+        <div class="stat"><span class="muted">Process</span><span class="mono">pid 48211 · 92 MB</span></div>
+      </div>
+    </aside>
+  </div>
+</div></body></html>

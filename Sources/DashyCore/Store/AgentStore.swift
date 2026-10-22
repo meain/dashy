@@ -1,0 +1,472 @@
+import Foundation
+import Observation
+
+public struct Overlap: Sendable, Hashable, Identifiable {
+    public var otherAgent: UUID
+    public var otherTitle: String
+    public var path: String
+    public var date: Date
+    public var id: String { "\(otherAgent)-\(path)" }
+}
+
+public struct NewAgentRequest: Sendable {
+    public var prompt: String
+    public var projectPath: String
+    public var isolation: Isolation
+    public var mode: String?
+    public var model: String?
+    public var effort: String?
+    public var resumeSessionId: String?
+    public var title: String?
+
+    public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
+                model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil)
+    {
+        self.prompt = prompt
+        self.projectPath = projectPath
+        self.isolation = isolation
+        self.mode = mode
+        self.model = model
+        self.effort = effort
+        self.resumeSessionId = resumeSessionId
+        self.title = title
+    }
+}
+
+@MainActor
+@Observable
+public final class AgentStore {
+    public private(set) var agents: [AgentSession] = []
+    public private(set) var archived: [AgentRecord] = []
+    public var selectedId: UUID?
+    public var comments: [ReviewComment] = [] { didSet { scheduleSave() } }
+    public var reviewMarks: [ReviewMark] = [] { didSet { scheduleSave() } }
+    public var projectDefaults: [String: ProjectDefaults] = [:]
+    public var recentProjects: [String] = []
+    public var settings = AppSettings() { didSet { scheduleSave() } }
+    public var lastError: String?
+
+    @ObservationIgnored private let persistence: Persistence?
+    @ObservationIgnored private var restoring = false
+    /// App hooks (notifications, dock badge).
+    @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
+    @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
+
+    public init(persistence: Persistence? = Persistence()) {
+        self.persistence = persistence
+    }
+
+    // MARK: Loading
+
+    /// Restore agents from disk. Sessions start lazily (on selection or send) via `ensureStarted`.
+    public func restore() {
+        guard let p = persistence else { return }
+        restoring = true
+        let s = p.load()
+        settings = s.settings
+        comments = s.comments
+        reviewMarks = s.reviewMarks
+        projectDefaults = s.projectDefaults
+        recentProjects = s.recentProjects
+        archived = s.agents.filter(\.archived)
+        agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
+        restoring = false
+    }
+
+    public func save(immediately: Bool = false) {
+        guard let p = persistence, !restoring else { return }
+        var s = PersistedState()
+        s.agents = agents.map(\.record) + archived
+        s.comments = comments
+        s.reviewMarks = reviewMarks
+        s.projectDefaults = projectDefaults
+        s.recentProjects = recentProjects
+        s.settings = settings
+        p.save(s, immediately: immediately)
+    }
+
+    private func scheduleSave() { save() }
+
+    /// Insert pre-built sessions (fixtures, previews).
+    public func load(fixtures: [AgentSession]) {
+        agents = fixtures
+        for a in fixtures { wire(a) }
+    }
+
+    // MARK: Lookup and ordering
+
+    public func agent(_ id: UUID?) -> AgentSession? {
+        guard let id else { return nil }
+        return agents.first { $0.id == id }
+    }
+
+    public var selected: AgentSession? { agent(selectedId) }
+
+    /// Agents ordered by state (needs you first), then most recent activity.
+    public var ordered: [AgentSession] {
+        agents.sorted {
+            if $0.state != $1.state { return $0.state < $1.state }
+            return $0.record.lastActivityAt > $1.record.lastActivityAt
+        }
+    }
+
+    public enum Group: String, CaseIterable, Identifiable, Sendable {
+        case needsYou = "Needs you", working = "Working", idle = "Idle"
+        public var id: String { rawValue }
+    }
+
+    public static func group(for s: AgentState) -> Group {
+        switch s {
+        case .needsYou, .error: return .needsYou
+        case .working, .connecting: return .working
+        case .unread, .idle: return .idle
+        }
+    }
+
+    public var grouped: [(Group, [AgentSession])] {
+        let o = ordered
+        return Group.allCases.compactMap { g in
+            let items = o.filter { AgentStore.group(for: $0.state) == g }
+            return items.isEmpty ? nil : (g, items)
+        }
+    }
+
+    public var needsYouCount: Int { agents.filter { $0.state == .needsYou }.count }
+
+    /// Pending requests across all agents, oldest first.
+    public var allPending: [(AgentSession, PendingRequest)] {
+        agents.flatMap(\.allPending).sorted { $0.1.createdAt < $1.1.createdAt }
+    }
+
+    /// ⌘J: the next agent waiting on you after the current selection.
+    public func nextNeedingAttention() -> AgentSession? {
+        let waiting = ordered.filter { $0.state == .needsYou }
+        guard !waiting.isEmpty else { return nil }
+        if let cur = selectedId, let i = waiting.firstIndex(where: { $0.id == cur }) {
+            return waiting[(i + 1) % waiting.count]
+        }
+        return waiting.first
+    }
+
+    public var costToday: Double {
+        let start = Calendar.current.startOfDay(for: Date())
+        return agents.filter { $0.record.lastActivityAt >= start }.reduce(0) { $0 + $1.cost }
+    }
+
+    /// Files this agent touched that another agent in the same repo touched within `window`.
+    public func overlaps(for a: AgentSession, window: TimeInterval = 30 * 60) -> [Overlap] {
+        let cutoff = Date().addingTimeInterval(-window)
+        let mine = a.touched.filter { $0.value >= cutoff }
+        guard !mine.isEmpty else { return [] }
+        func rel(_ s: AgentSession, _ p: String) -> String {
+            for base in [s.record.cwd, s.record.projectPath] where p.hasPrefix(base + "/") { return String(p.dropFirst(base.count + 1)) }
+            return p
+        }
+        let myRel = Dictionary(mine.map { (rel(a, $0.key), $0.value) }, uniquingKeysWith: max)
+        var result: [Overlap] = []
+        for other in agents where other.id != a.id && other.record.projectPath == a.record.projectPath {
+            for (p, d) in other.touched where d >= cutoff {
+                let r = rel(other, p)
+                if myRel[r] != nil { result.append(Overlap(otherAgent: other.id, otherTitle: other.title, path: r, date: d)) }
+            }
+        }
+        return result.sorted { $0.date > $1.date }
+    }
+
+    // MARK: Creating
+
+    @discardableResult
+    public func create(_ req: NewAgentRequest) async -> AgentSession? {
+        let project = (req.projectPath as NSString).standardizingPath
+        var cwd = project
+        var workspaceName: String?
+        do {
+            switch req.isolation {
+            case .sameDirectory: break
+            case .jjWorkspace, .gitWorktree:
+                let (path, name) = try await createIsolation(req.isolation, project: project, hint: req.title ?? req.prompt)
+                cwd = path
+                workspaceName = name
+            }
+        } catch {
+            lastError = "Couldn't create \(req.isolation.label.lowercased()): \(error)"
+            return nil
+        }
+        var record = AgentRecord(title: req.title ?? "New agent", cwd: cwd, projectPath: project, isolation: req.isolation,
+                                 workspaceName: workspaceName, model: req.model ?? settings.defaultModel,
+                                 mode: req.mode ?? settings.defaultMode)
+        record.sessionId = req.resumeSessionId
+        let s = makeSession(record)
+        agents.append(s)
+        selectedId = s.id
+        rememberProject(project, defaults: ProjectDefaults(isolation: req.isolation, mode: req.mode, model: req.model, effort: req.effort))
+        save()
+        await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, effort: req.effort)
+        return s
+    }
+
+    /// Send a message, starting the agent first if it isn't running yet.
+    public func send(_ text: String, to s: AgentSession, interrupt: Bool = false) {
+        switch s.status {
+        case .ready:
+            if interrupt && s.isWorking { s.interrupt(with: text) } else { s.send(text) }
+        case .notStarted, .stopped, .failed:
+            Task { await start(s, initialPrompt: text, effort: nil) }
+        case .connecting:
+            // Starting already; send once it's ready.
+            Task {
+                while s.status == .connecting { try? await Task.sleep(for: .milliseconds(100)) }
+                if s.status == .ready { s.send(text) }
+            }
+        }
+    }
+
+    public func ensureStarted(_ s: AgentSession) {
+        guard s.status == .notStarted || s.status == .stopped else { return }
+        Task { await start(s, initialPrompt: nil, effort: nil) }
+    }
+
+    /// Restart a failed or stopped agent.
+    public func restart(_ s: AgentSession) {
+        s.stop()
+        Task { await start(s, initialPrompt: nil, effort: nil) }
+    }
+
+    private func start(_ s: AgentSession, initialPrompt: String?, effort: String?) async {
+        do {
+            let config = try AdapterConfig.discover(cwd: s.record.cwd, logName: s.id.uuidString,
+                                                    adapterOverride: settings.adapterPath,
+                                                    claudeOverride: settings.claudePath)
+            await s.start(config: config, initialPrompt: nil)
+            if let effort, s.status == .ready { await s.setOption(categoryOrId: "effort", value: effort) }
+            if let p = initialPrompt, s.status == .ready { s.send(p) }
+        } catch {
+            lastError = "\(error)"
+            s.record.lastActivityAt = Date()
+        }
+    }
+
+    private func makeSession(_ r: AgentRecord) -> AgentSession {
+        let s = AgentSession(record: r)
+        wire(s)
+        return s
+    }
+
+    private func wire(_ s: AgentSession) {
+        s.onRecordChange = { [weak self] _ in self?.save() }
+        s.onPending = { [weak self] session, p in self?.onPending?(session, p) }
+        s.onTurnEnd = { [weak self] session, stop in
+            self?.save()
+            self?.refreshCommentHints(for: session)
+            self?.onTurnEnd?(session, stop)
+        }
+        s.onTurnStart = { [weak self] session, turn in self?.recordSnapshot(session, turn: turn) }
+    }
+
+    private func rememberProject(_ path: String, defaults: ProjectDefaults) {
+        recentProjects.removeAll { $0 == path }
+        recentProjects.insert(path, at: 0)
+        if recentProjects.count > 12 { recentProjects.removeLast(recentProjects.count - 12) }
+        projectDefaults[path] = defaults
+    }
+
+    public func defaults(for project: String) -> ProjectDefaults {
+        projectDefaults[project] ?? ProjectDefaults(isolation: .sameDirectory, mode: settings.defaultMode, model: settings.defaultModel)
+    }
+
+    // MARK: Isolation
+
+    nonisolated static func slug(_ s: String) -> String {
+        let words = s.lowercased().split { !$0.isLetter && !$0.isNumber }.prefix(4)
+        let base = words.joined(separator: "-")
+        return base.isEmpty ? "agent" : String(base.prefix(32))
+    }
+
+    func workspacePath(project: String, name: String) -> String {
+        let repo = URL(fileURLWithPath: project).lastPathComponent
+        if let root = settings.workspacesRoot, !root.isEmpty {
+            let expanded = (root as NSString).expandingTildeInPath
+            let parentFolder = URL(fileURLWithPath: project).deletingLastPathComponent().lastPathComponent
+            return "\(expanded)/\(parentFolder)/\(repo)-\(name)"
+        }
+        return URL(fileURLWithPath: project).deletingLastPathComponent().appendingPathComponent("\(repo)-\(name)").path
+    }
+
+    private func createIsolation(_ iso: Isolation, project: String, hint: String) async throws -> (String, String) {
+        guard let vcs = VCSDetector.detect(project) else {
+            throw ShellError(command: "detect", status: 1, stderr: "\(project) is not a jj or git repository")
+        }
+        var name = AgentStore.slug(hint)
+        var path = workspacePath(project: vcs.root, name: name)
+        var n = 2
+        while FileManager.default.fileExists(atPath: path) {
+            name = "\(AgentStore.slug(hint))-\(n)"
+            path = workspacePath(project: vcs.root, name: name)
+            n += 1
+        }
+        try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent,
+                                                withIntermediateDirectories: true)
+        switch iso {
+        case .jjWorkspace:
+            guard let jj = vcs as? JJ else {
+                throw ShellError(command: "jj", status: 1, stderr: "\(project) is not a jj repository")
+            }
+            try await jj.addWorkspace(name: name, path: path)
+        case .gitWorktree:
+            let git = Git(root: vcs.root)
+            try await git.addWorktree(path: path, branch: "dashy/\(name)")
+        case .sameDirectory:
+            break
+        }
+        return (path, name)
+    }
+
+    // MARK: Archive
+
+    public func archive(_ s: AgentSession, removeWorkspace: Bool) async {
+        s.stop()
+        var r = s.record
+        r.archived = true
+        if removeWorkspace, r.isolation != .sameDirectory {
+            do {
+                switch r.isolation {
+                case .jjWorkspace:
+                    if let name = r.workspaceName { try await JJ(root: r.projectPath).forgetWorkspace(name: name) }
+                    try? FileManager.default.removeItem(atPath: r.cwd)
+                case .gitWorktree:
+                    try await Git(root: r.projectPath).removeWorktree(path: r.cwd)
+                case .sameDirectory: break
+                }
+            } catch {
+                lastError = "Archived, but couldn't remove the workspace: \(error)"
+            }
+        }
+        agents.removeAll { $0.id == s.id }
+        archived.append(r)
+        if selectedId == s.id { selectedId = ordered.first?.id }
+        save()
+    }
+
+    public func unarchive(_ id: UUID) {
+        guard let i = archived.firstIndex(where: { $0.id == id }) else { return }
+        var r = archived.remove(at: i)
+        r.archived = false
+        agents.append(makeSession(r))
+        save()
+    }
+
+    public func shutdown() {
+        for a in agents { a.stop() }
+        save(immediately: true)
+        persistence?.flush()
+    }
+
+    // MARK: Snapshots
+
+    private func recordSnapshot(_ s: AgentSession, turn: Int) {
+        let cwd = s.record.cwd
+        Task {
+            guard let vcs = VCSDetector.detect(cwd), let snap = try? await vcs.snapshot() else { return }
+            s.record.turnSnapshots[turn] = snap
+            save()
+        }
+    }
+
+    // MARK: Comments
+
+    public func comments(for agent: UUID) -> [ReviewComment] { comments.filter { $0.agentId == agent } }
+
+    public func addComment(_ c: ReviewComment) { comments.append(c) }
+
+    public func updateComment(_ id: UUID, _ f: (inout ReviewComment) -> Void) {
+        guard let i = comments.firstIndex(where: { $0.id == id }) else { return }
+        f(&comments[i])
+    }
+
+    public func deleteComment(_ id: UUID) { comments.removeAll { $0.id == id } }
+
+    /// Send the given comments (drafts) as one prompt.
+    public func sendReview(_ ids: [UUID], to s: AgentSession) {
+        let batch = comments.filter { ids.contains($0.id) }
+        guard !batch.isEmpty else { return }
+        s.send(ReviewPrompt.build(batch))
+        let turn = s.turn
+        for id in ids {
+            updateComment(id) {
+                $0.state = .sent
+                $0.sentAt = Date()
+                $0.sentTurn = turn
+                $0.hint = .none
+            }
+        }
+    }
+
+    public func refreshCommentHints(for s: AgentSession) {
+        let cwd = s.record.cwd
+        for c in comments where c.agentId == s.id && c.state == .sent && c.anchor.change == nil {
+            let path = c.anchor.path.hasPrefix("/") ? c.anchor.path : (cwd as NSString).appendingPathComponent(c.anchor.path)
+            let text = try? String(contentsOfFile: path, encoding: .utf8)
+            let h = ReviewPrompt.hint(for: c, currentFile: text)
+            updateComment(c.id) { $0.hint = h }
+        }
+    }
+
+    // MARK: Review marks
+
+    public func mark(for agent: UUID, change: String) -> ReviewMark? {
+        reviewMarks.last { $0.agentId == agent && $0.change == change }
+    }
+
+    public func setReviewed(_ agent: UUID, change: String, commitId: String, reviewed: Bool) {
+        reviewMarks.removeAll { $0.agentId == agent && $0.change == change }
+        if reviewed { reviewMarks.append(ReviewMark(agentId: agent, change: change, commitId: commitId)) }
+    }
+}
+
+// MARK: - Listing existing Claude Code sessions
+
+public enum SessionLister {
+    /// Spawn a short-lived adapter to call session/list for a project.
+    public static func list(cwd: String, settings: AppSettings) async throws -> [SessionInfo] {
+        let config = try AdapterConfig.discover(cwd: cwd, logName: "session-list", adapterOverride: settings.adapterPath,
+                                                claudeOverride: settings.claudePath)
+        let proc = AdapterProcess(config: config)
+        let client = ACPClient(connection: Connection(input: proc.stdout, output: proc.stdin))
+        let sink = NullDelegate()
+        try proc.start { _ in }
+        defer { proc.terminate() }
+        // Cancellation kills the adapter, which fails any pending request instead of waiting forever.
+        return try await withTaskCancellationHandler {
+            await client.start(delegate: sink)
+            _ = try await client.initialize()
+            var all: [SessionInfo] = []
+            var cursor: String?
+            repeat {
+                try Task.checkCancellation()
+                let r = try await client.listSessions(cwd: cwd, cursor: cursor)
+                all += r.sessions
+                cursor = r.nextCursor
+            } while cursor != nil && all.count < 200
+            await client.close()
+            return all.sorted { ($0.updatedDate ?? .distantPast) > ($1.updatedDate ?? .distantPast) }
+        } onCancel: {
+            proc.terminate()
+            Task { await client.close() }
+        }
+    }
+}
+
+final class NullDelegate: ACPClientDelegate, @unchecked Sendable {
+    func sessionUpdate(_ notification: SessionNotification) async {}
+    func requestPermission(_ request: RequestPermissionRequest) async -> PermissionOutcome { .cancelled }
+    func elicit(_ request: ElicitationRequest) async -> ElicitationResponse { .cancel }
+    func readTextFile(sessionId: String, path: String, line: Int?, limit: Int?) async throws -> String { "" }
+    func writeTextFile(sessionId: String, path: String, content: String) async throws {}
+    func createTerminal(_ request: CreateTerminalRequest) async throws -> String { throw ACPError.connectionClosed() }
+    func terminalOutput(sessionId: String, terminalId: String) async throws -> (output: String, truncated: Bool, exit: TerminalExitStatus?) { ("", false, nil) }
+    func waitForTerminalExit(sessionId: String, terminalId: String) async throws -> TerminalExitStatus { TerminalExitStatus() }
+    func killTerminal(sessionId: String, terminalId: String) async throws {}
+    func releaseTerminal(sessionId: String, terminalId: String) async throws {}
+    func extNotification(method: String, params: JSONValue) async {}
+    func disconnected(error: Error?) async {}
+}

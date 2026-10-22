@@ -1,0 +1,105 @@
+import AppKit
+import DashyCore
+import SwiftUI
+
+/// `dashy --snapshot <scene> <out.png>` renders a scene with fixture data, for visual checks.
+/// Scenes: focus, overview, newagent, review, history, terminal, question, plan, empty, menubar
+@MainActor
+enum SnapshotRunner {
+    static func run(scene: String, output: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let model = Fixtures.model()
+        model.isActive = false
+        model.mode = .focus // the app opens on Overview; most scenes show Focus
+        // Font overrides for checking Appearance settings: DASHY_FONT_SCALE, DASHY_UI_FONT, DASHY_MONO_FONT.
+        let env = ProcessInfo.processInfo.environment
+        if let s = env["DASHY_FONT_SCALE"].flatMap(Double.init) { FontSettings.shared.scale = s }
+        if let f = env["DASHY_UI_FONT"] { FontSettings.shared.uiFamily = f }
+        if let f = env["DASHY_MONO_FONT"] { FontSettings.shared.monoFamily = f }
+        var size = NSSize(width: 1440, height: 900)
+        var content: AnyView = AnyView(RootView().environment(model))
+
+        switch scene {
+        case "overview":
+            model.mode = .overview
+        case "newagent":
+            model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
+            model.mode = .overview
+            content = AnyView(ZStack {
+                RootView().environment(model).blur(radius: 2).opacity(0.6)
+                NewAgentSheet().environment(model).frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
+                    .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
+            })
+        case "review", "history":
+            let repo = DemoRepo.make()
+            let a = model.store.agents[0]
+            a.record.cwd = repo
+            a.record.projectPath = repo
+            model.reviewOpen = true
+            model.reviewTab = scene == "review" ? .changes : .history
+            DemoRepo.seedComments(model.store, agent: a, repo: repo)
+        case "terminal":
+            if let a = model.store.agents.first(where: { $0.title.contains("e2e") }) {
+                a.record.cwd = DemoRepo.make()
+                model.store.selectedId = a.id
+                model.terminalOpen.insert(a.id)
+                // Type a command into the shell once it's up.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    TerminalManager.shared.tabs(for: a).first?.view.send(txt: "jj st\r")
+                }
+                // Dump the buffer so tests can check the shell really runs (capture may not draw it).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+                    guard let v = TerminalManager.shared.tabs(for: a).first?.view else { return }
+                    v.selectAll()
+                    let text = v.getSelection() ?? "<no selection>"
+                    try? text.write(toFile: output + ".txt", atomically: true, encoding: .utf8)
+                }
+            }
+        case "question":
+            let q = Fixtures.telemetryQuestion()
+            model.store.load(fixtures: [q] + model.store.agents)
+            model.store.selectedId = q.id
+        case "plan":
+            model.store.selectedId = model.store.agents.first { $0.title.contains("ADX") }?.id
+        case "empty":
+            model.store.load(fixtures: [])
+            model.store.selectedId = nil
+        case "menubar":
+            size = NSSize(width: 380, height: 420)
+            content = AnyView(MenuBarContent().environment(model).frame(width: 380))
+        default:
+            break
+        }
+
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size),
+                              styleMask: scene == "menubar" ? [.borderless] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        let host = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
+        window.contentView = host
+        window.setFrame(NSRect(origin: NSPoint(x: -4000, y: -4000), size: size), display: true)
+        window.orderFrontRegardless()
+
+        // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
+        let until = Date().addingTimeInterval(["review", "history", "terminal"].contains(scene) ? 4 : 1.5)
+        while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+
+        let view = window.contentView?.superview ?? host
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            FileHandle.standardError.write(Data("snapshot: no bitmap\n".utf8))
+            exit(1)
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { exit(1) }
+        do {
+            try png.write(to: URL(fileURLWithPath: output))
+            print(output)
+        } catch {
+            FileHandle.standardError.write(Data("snapshot: \(error)\n".utf8))
+            exit(1)
+        }
+        exit(0)
+    }
+}

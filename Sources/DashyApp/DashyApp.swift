@@ -1,0 +1,123 @@
+import AppKit
+import DashyCore
+import SwiftUI
+
+@main
+enum Entry {
+    static func main() {
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--snapshot") {
+            let scene = i + 1 < args.count ? args[i + 1] : "focus"
+            let out = i + 2 < args.count ? args[i + 2] : "/tmp/dashy-\(scene).png"
+            MainActor.assumeIsolated { SnapshotRunner.run(scene: scene, output: out) }
+            return
+        }
+        DashyApp.main()
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var shared: AppDelegate!
+    let model: AppModel
+    let notifier: Notifier
+
+    override init() {
+        let store = AgentStore()
+        store.restore()
+        FontSettings.shared.load(store.settings)
+        model = AppModel(store: store)
+        notifier = Notifier(model: model)
+        super.init()
+        AppDelegate.shared = self
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        KeyRouter.shared.install()
+        notifier.start()
+        if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model.isActive = true
+        // A turn that finished while you were away is read once you're looking at it.
+        if model.mode == .focus { model.selected?.markRead() }
+    }
+    func applicationDidResignActive(_ notification: Notification) { model.isActive = false }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for a in model.store.agents { TerminalManager.shared.closeAll(for: a.id) }
+        model.store.shutdown()
+    }
+}
+
+struct DashyApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+
+    var body: some Scene {
+        Window("Dashy", id: "main") {
+            RootView()
+                .environment(delegate.model)
+                .font(Typo.ui(size: 13))
+                .frame(minWidth: 980, minHeight: 620)
+        }
+        .defaultSize(width: 1440, height: 900)
+        .commands { DashyCommands(model: delegate.model) }
+
+        WindowGroup("Terminal", id: "terminal", for: UUID.self) { $agentId in
+            TerminalWindow(agentId: agentId)
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 900, height: 520)
+
+        MenuBarExtra {
+            MenuBarContent().environment(delegate.model)
+        } label: {
+            MenuBarLabel(model: delegate.model)
+        }
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView().environment(delegate.model)
+        }
+    }
+}
+
+struct DashyCommands: Commands {
+    let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
+        }
+        CommandGroup(after: .toolbar) {
+            Button("Bigger Text") { model.bumpFontSize(0.1) }.keyboardShortcut("+")
+            Button("Smaller Text") { model.bumpFontSize(-0.1) }.keyboardShortcut("-")
+            Button("Actual Size") { model.setFonts(scale: 1) }.keyboardShortcut("0")
+            Divider()
+        }
+        CommandMenu("Agents") {
+            Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
+            Button("Filter Agents") { model.mode = .focus; model.filterFocusToken += 1 }.keyboardShortcut("k")
+            Button("Overview") { model.mode = .overview }.keyboardShortcut("1")
+            Button("Focus") { model.mode = .focus }.keyboardShortcut("2")
+            Divider()
+            Button("Review Changes") { model.toggleReview() }.keyboardShortcut("d")
+            Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.keyboardShortcut("`", modifiers: .control)
+            Button("Pop Out Terminal") {
+                if let id = model.selected?.id {
+                    model.terminalOpen.remove(id)
+                    openWindow(id: "terminal", value: id)
+                }
+            }.keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Toggle Inspector") { model.inspectorOpen.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            Divider()
+            Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
+            Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }
+            Button("Open in Terminal App") { if let a = model.selected { model.openInTerminalApp(a) } }
+        }
+    }
+}

@@ -1,0 +1,117 @@
+import Foundation
+
+public struct AdapterConfig: Sendable {
+    public var adapterPath: String
+    public var claudePath: String?
+    public var cwd: String
+    public var extraEnv: [String: String]
+    public var logName: String
+
+    public init(adapterPath: String, claudePath: String?, cwd: String, extraEnv: [String: String] = [:],
+                logName: String)
+    {
+        self.adapterPath = adapterPath
+        self.claudePath = claudePath
+        self.cwd = cwd
+        self.extraEnv = extraEnv
+        self.logName = logName
+    }
+
+    /// Discover the adapter and claude binaries, or explain what's missing.
+    public static func discover(cwd: String, logName: String, adapterOverride: String? = nil,
+                                claudeOverride: String? = nil) throws -> AdapterConfig
+    {
+        guard let adapter = ToolDiscovery.adapter(override: adapterOverride) else {
+            throw ACPError(code: -1, message: "claude-agent-acp not found. Run scripts/install-adapter.sh or set its path in Settings.")
+        }
+        return AdapterConfig(adapterPath: adapter, claudePath: ToolDiscovery.claude(override: claudeOverride),
+                             cwd: cwd, logName: logName)
+    }
+}
+
+/// One `claude-agent-acp` subprocess. stdout carries the protocol; stderr goes to a log
+/// file and a small ring buffer used to explain crashes in the UI.
+public final class AdapterProcess: @unchecked Sendable {
+    public let config: AdapterConfig
+    public let logURL: URL
+    private let process = Process()
+    private let stdinPipe = Pipe()
+    private let stdoutPipe = Pipe()
+    private let stderrPipe = Pipe()
+    private let lock = NSLock()
+    private var stderrTail: [String] = []
+    private var logHandle: FileHandle?
+    private var onExit: (@Sendable (Int32) -> Void)?
+
+    public init(config: AdapterConfig) {
+        self.config = config
+        let safe = config.logName.replacingOccurrences(of: "/", with: "_")
+        logURL = DashyPaths.logs.appendingPathComponent("\(safe).log")
+    }
+
+    public var stdout: FileHandle { stdoutPipe.fileHandleForReading }
+    public var stdin: FileHandle { stdinPipe.fileHandleForWriting }
+    public var pid: Int32 { process.processIdentifier }
+    public var isRunning: Bool { process.isRunning }
+
+    public var recentStderr: String {
+        lock.lock()
+        defer { lock.unlock() }
+        return stderrTail.joined(separator: "\n")
+    }
+
+    public func start(onExit: @escaping @Sendable (Int32) -> Void) throws {
+        self.onExit = onExit
+        var env = ShellEnvironment.shared.base
+        if let claude = config.claudePath { env["CLAUDE_CODE_EXECUTABLE"] = claude }
+        for (k, v) in config.extraEnv { env[k] = v }
+
+        process.executableURL = URL(fileURLWithPath: config.adapterPath)
+        process.arguments = []
+        process.environment = env
+        process.currentDirectoryURL = URL(fileURLWithPath: config.cwd)
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        logHandle = try? FileHandle(forWritingTo: logURL)
+        _ = try? logHandle?.seekToEnd()
+        writeLog("--- start \(Date()) \(config.adapterPath) cwd=\(config.cwd)\n")
+
+        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil; return }
+            self?.captureStderr(data)
+        }
+        process.terminationHandler = { [weak self] p in
+            self?.writeLog("--- exit status=\(p.terminationStatus)\n")
+            self?.onExit?(p.terminationStatus)
+        }
+        try process.run()
+    }
+
+    public func writeLog(_ s: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        try? logHandle?.write(contentsOf: Data(s.utf8))
+    }
+
+    private func captureStderr(_ data: Data) {
+        lock.lock()
+        try? logHandle?.write(contentsOf: data)
+        let text = String(decoding: data, as: UTF8.self)
+        stderrTail.append(contentsOf: text.split(separator: "\n").map(String.init))
+        if stderrTail.count > 40 { stderrTail.removeFirst(stderrTail.count - 40) }
+        lock.unlock()
+    }
+
+    public func terminate() {
+        guard process.isRunning else { return }
+        process.terminate()
+        let pid = process.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [weak self] in
+            if self?.process.isRunning == true { kill(pid, SIGKILL) }
+        }
+    }
+}

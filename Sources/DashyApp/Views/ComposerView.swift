@@ -1,0 +1,217 @@
+import AppKit
+import DashyCore
+import SwiftUI
+
+struct ComposerView: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+    @ViewState private var text = ""
+    @ViewState private var height: CGFloat = 22
+
+    private var commandMatches: [AvailableCommand] {
+        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
+        let q = text.dropFirst().lowercased()
+        return agent.availableCommands.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !commandMatches.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(commandMatches, id: \.name) { c in
+                        Button {
+                            text = "/\(c.name) "
+                        } label: {
+                            HStack {
+                                Text("/\(c.name)").font(Typo.ui(size: 12, design: .monospaced))
+                                Text(c.description).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 4)
+                .card()
+                .padding(.bottom, 6)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ComposerTextView(text: $text, height: $height, placeholder: placeholder,
+                                 focusToken: model.composerFocusToken,
+                                 onSubmit: submit,
+                                 onEscape: {
+                                     guard agent.isWorking else { return false }
+                                     agent.cancel()
+                                     return true
+                                 })
+                    .frame(height: min(160, max(22, height)))
+                HStack(spacing: 8) {
+                    Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    Spacer()
+                    if agent.isWorking {
+                        Button("Cancel turn") { agent.cancel() }.buttonStyle(.borderless).font(Typo.ui(size: 11.5))
+                        Kbd("esc")
+                    }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 14)
+        .padding(.top, 4)
+        .onAppear { text = model.drafts[agent.id] ?? "" }
+        .onChange(of: text) { _, t in model.drafts[agent.id] = t.isEmpty ? nil : t }
+    }
+
+    private var placeholder: String {
+        if agent.pending.contains(where: { if case .question = $0.kind { return true }; return false }) {
+            return "Or just reply in your own words — the questions are skipped and your message goes to Claude…"
+        }
+        return agent.isWorking ? "Steer this agent… (queued until the current turn ends, ⌘↩ to interrupt)" : "Message Claude…"
+    }
+
+    private func submit(_ interrupt: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, agent.status == .ready else { return }
+        if interrupt && agent.isWorking { agent.interrupt(with: t) } else { agent.send(t) }
+        text = ""
+    }
+}
+
+/// NSTextView wrapper: ↩ submits, ⇧↩ inserts a newline, ⌘↩ submits as interrupt, esc cancels.
+struct ComposerTextView: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var height: CGFloat
+    var placeholder: String
+    var focusToken: Int
+    var onSubmit: (Bool) -> Void
+    /// Returns true when it handled the key (a turn was cancelled).
+    var onEscape: () -> Bool
+    var onFocusChange: (Bool) -> Void = { _ in }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        let tv = SubmitTextView()
+        tv.isRichText = false
+        tv.allowsUndo = true
+        tv.font = FontSettings.shared.nsUI(size: 13)
+        tv.drawsBackground = false
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = false
+        tv.textContainer?.widthTracksTextView = true
+        tv.autoresizingMask = [.width]
+        tv.delegate = context.coordinator
+        tv.coordinator = context.coordinator
+        tv.onFocusChange = { f in context.coordinator.parent.onFocusChange(f) }
+        scroll.documentView = tv
+        context.coordinator.textView = tv
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = scroll.documentView as? SubmitTextView else { return }
+        let font = FontSettings.shared.nsUI(size: 13)
+        if tv.font != font { tv.font = font; context.coordinator.recalc() }
+        if tv.string != text { tv.string = text; context.coordinator.recalc() }
+        tv.placeholder = placeholder
+        tv.needsDisplay = true
+        if context.coordinator.lastFocusToken != focusToken {
+            context.coordinator.lastFocusToken = focusToken
+            DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: ComposerTextView
+        weak var textView: SubmitTextView?
+        var lastFocusToken: Int
+
+        init(_ p: ComposerTextView) {
+            parent = p
+            lastFocusToken = p.focusToken
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let tv = textView else { return }
+            parent.text = tv.string
+            recalc()
+        }
+
+        func recalc() {
+            guard let tv = textView, let lm = tv.layoutManager, let tc = tv.textContainer else { return }
+            lm.ensureLayout(for: tc)
+            let h = lm.usedRect(for: tc).height
+            Task { @MainActor in self.parent.height = max(18, h) }
+        }
+    }
+}
+
+final class SubmitTextView: NSTextView {
+    weak var coordinator: ComposerTextView.Coordinator?
+    var placeholder = ""
+
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChange?(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChange?(false) }
+        return ok
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Let an input method finish composing before we interpret return/esc.
+        if hasMarkedText() {
+            super.keyDown(with: event)
+            return
+        }
+        let isReturn = event.keyCode == 36 || event.keyCode == 76
+        if isReturn {
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if mods.contains(.shift) || mods.contains(.option) {
+                insertNewline(nil)
+            } else {
+                coordinator?.parent.onSubmit(mods.contains(.command))
+            }
+            return
+        }
+        if event.keyCode == 53, coordinator?.parent.onEscape() == true { return }
+        super.keyDown(with: event)
+    }
+
+    /// ⌘↩ arrives as a key equivalent, not keyDown.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if window?.firstResponder === self, (event.keyCode == 36 || event.keyCode == 76), mods == .command, !hasMarkedText() {
+            coordinator?.parent.onSubmit(true)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !placeholder.isEmpty else { return }
+        let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.placeholderTextColor, .font: font ?? .systemFont(ofSize: 13)]
+        (placeholder as NSString).draw(at: NSPoint(x: textContainerInset.width, y: textContainerInset.height), withAttributes: attrs)
+    }
+}

@@ -1,0 +1,127 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.body { flex: 1; display: flex; min-height: 0; }
+.side { width: 290px; background: var(--side); border-right: 1px solid var(--line); padding: 10px 8px; }
+.group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 8px 10px 4px; text-transform: uppercase; letter-spacing: .03em; display: flex; justify-content: space-between; }
+.group.need { color: var(--need); }
+.row { padding: 7px 10px; border-radius: 8px; display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 8px; align-items: center; }
+.row.sel { background: var(--side-sel); }
+.row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .age { font-size: 11px; color: var(--faint); }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.head { padding: 12px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.head h1 { font-size: 15px; font-weight: 600; }
+.log { flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.u { align-self: flex-end; max-width: 70%; background: #f0f0f3; padding: 8px 12px; border-radius: 12px; }
+.tool { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; }
+.q { border: 1.5px solid var(--need); border-radius: 12px; overflow: hidden; background: #fff; }
+.q .top { background: var(--need-bg); padding: 10px 14px; display: flex; align-items: center; gap: 10px; }
+.q .top b { font-size: 13px; }
+.steps { margin-left: auto; display: flex; gap: 4px; }
+.steps span { font-size: 11.5px; padding: 2px 9px; border-radius: 999px; background: #fff; color: var(--muted); border: 1px solid #f1d3b3; }
+.steps span.on { background: var(--need); color: #fff; border-color: var(--need); font-weight: 600; }
+.steps span.ok { color: var(--work); border-color: #bfe3cd; }
+.qbody { display: grid; grid-template-columns: 1fr 1fr; }
+.opts { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid var(--line); }
+.qtext { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.opt { border: 1px solid #dcdce1; border-radius: 8px; padding: 8px 10px; display: grid; grid-template-columns: 22px 1fr; gap: 1px 8px; }
+.opt .n { font: 600 11px var(--mono); color: var(--muted); background: #f3f3f5; border-radius: 4px; height: 18px; display: grid; place-items: center; }
+.opt .d { grid-column: 2; font-size: 12px; color: var(--muted); }
+.opt.on { border-color: var(--accent); background: #f2f7ff; box-shadow: 0 0 0 3px rgba(10,102,230,.1); }
+.opt.on .n { background: var(--accent); color: #fff; }
+.rec { font-size: 10.5px; color: var(--work); font-weight: 600; margin-left: 6px; }
+.other { border: 1px dashed #c8c8ce; border-radius: 8px; padding: 8px 10px; color: var(--faint); font-size: 12.5px; }
+.prev { padding: 12px 14px; background: #fafafb; }
+.prev .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.prev pre { font: 11.5px/1.55 var(--mono); background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px; white-space: pre; }
+.qfoot { border-top: 1px solid var(--line); padding: 9px 14px; display: flex; gap: 8px; align-items: center; font-size: 12px; background: #fafafb; }
+.composer { margin: 0 22px 16px; border: 1px solid #d2d2d7; border-radius: 10px; padding: 10px 12px; color: var(--faint); }
+.insp { width: 300px; border-left: 1px solid var(--line); padding: 16px; background: #fcfcfd; display: flex; flex-direction: column; gap: 16px; }
+.insp h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 8px; }
+.mini { border: 1.5px solid var(--need); border-radius: 12px; padding: 10px 12px; background: #fff; font-size: 12px; }
+.mini .t { font-weight: 600; display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.mini .o { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mini .o span { border: 1px solid #d8d8dd; border-radius: 6px; padding: 2px 8px; }
+.mini .o span b { font: 600 10.5px var(--mono); color: var(--muted); margin-right: 4px; }
+.toast { border-radius: 14px; background: #f4f4f6; box-shadow: 0 0 0 .5px rgba(0,0,0,.12); padding: 10px 12px; font-size: 12px; }
+.toast .t { font-weight: 600; }
+.toast .a { display: flex; gap: 5px; margin-top: 8px; }
+.toast .a span { flex: 1; text-align: center; background: rgba(0,0,0,.06); border-radius: 6px; padding: 3px 0; }
+.toast .reply { margin-top: 6px; background: #fff; border-radius: 6px; padding: 4px 8px; color: var(--faint); border: 1px solid var(--line); }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span class="on">Focus</span><span>Overview</span></div>
+    <div class="spacer"></div>
+    <span class="pill need">● 2 need you <span class="kbd">⌘J</span></span>
+    <span class="pill">7 agents · $8.41 today</span>
+    <div class="tbtn">＋</div>
+  </div>
+  <div class="body">
+    <aside class="side">
+      <div class="group need"><span>Needs you</span><span>2</span></div>
+      <div class="row sel"><span class="dot need"></span><span class="t">Tenant cache telemetry</span><span class="age">now</span>
+        <span class="s">api · asks: where should hit rate be exported? (1/2)</span></div>
+      <div class="row"><span class="dot need"></span><span class="t">Fix token refresh race</span><span class="age">1m</span>
+        <span class="s">api · wants to run go test</span></div>
+      <div class="group"><span>Working</span><span>3</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Migrate audit events to v2</span><span class="age">12s</span>
+        <span class="s">pipeline · Edit internal/audit/schema.go</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Flaky e2e: org invite</span><span class="age">40s</span>
+        <span class="s">api · Running npm test</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">dashy: ACP client skeleton</span><span class="age">2s</span>
+        <span class="s">dashy · Thinking…</span></div>
+    </aside>
+    <main class="main">
+      <div class="head"><h1>Tenant cache telemetry</h1><span class="pill">jj ws: tenant-otel</span><div class="spacer"></div><span class="pill">Plan</span></div>
+      <div class="log">
+        <div class="u">Add OpenTelemetry spans around the tenant cache lookups and expose hit rate as a metric</div>
+        <div class="tool">◎ Read 6 files · grep "otel" → 41 hits</div>
+        <div class="q">
+          <div class="top"><span class="dot need"></span><b>Claude has 2 questions</b>
+            <div class="steps"><span class="on">Export</span><span>Span names</span></div></div>
+          <div class="qbody">
+            <div class="opts">
+              <div class="qtext">Where should the cache hit rate be exported?</div>
+              <div class="opt on"><span class="n">1</span><span>Existing OTel meter <span class="rec">Recommended</span></span><span class="d">Reuse the meter from pkg/telemetry; shows up in the current Grafana board.</span></div>
+              <div class="opt"><span class="n">2</span><span>Prometheus /metrics</span><span class="d">Add a promhttp handler; separate from OTel pipeline.</span></div>
+              <div class="opt"><span class="n">3</span><span>Both</span><span class="d">Bridge OTel → Prometheus exporter.</span></div>
+              <div class="other">Other — type your own answer or add a note… <span class="kbd">4</span></div>
+            </div>
+            <div class="prev">
+              <div class="lbl">Preview · option 1</div>
+<pre>meter := telemetry.Meter("tenantcache")
+hits, _ := meter.Int64Counter(
+    "tenant_cache.lookups",
+    metric.WithDescription("lookups by result"),
+)
+hits.Add(ctx, 1, metric.WithAttributes(
+    attribute.Bool("hit", ok),
+))</pre>
+            </div>
+          </div>
+          <div class="qfoot"><span class="muted"><span class="kbd">1–4</span> pick · <span class="kbd">⇥</span> next question · <span class="kbd">↩</span> submit all</span>
+            <div class="spacer" style="flex:1"></div>
+            <span class="btn">Skip <span class="kbd">⌘⌫</span></span><span class="btn">Cancel turn <span class="kbd">esc</span></span><span class="btn primary">Next <span class="kbd">⇥</span></span></div>
+        </div>
+      </div>
+      <div class="composer">Or just reply in your own words — the questions are declined and your message goes to Claude…</div>
+    </main>
+    <aside class="insp">
+      <div><h3>Same question, elsewhere</h3>
+        <div class="mini"><div class="t"><span class="dot need"></span>Tenant cache telemetry</div>
+          <div class="muted">Where should the cache hit rate be exported? <span class="faint">(1 of 2)</span></div>
+          <div class="o"><span><b>1</b>Existing OTel meter</span><span><b>2</b>Prometheus</span><span><b>3</b>Both</span><span class="faint">Open…</span></div></div>
+        <div class="faint" style="font-size:11.5px;margin-top:6px">Overview card · answer with 1–3, space to open</div>
+      </div>
+      <div class="toast"><div class="t">Tenant cache telemetry asks</div>
+        <div>Where should the cache hit rate be exported?</div>
+        <div class="a"><span>OTel meter</span><span>Prometheus</span><span>Both</span></div>
+        <div class="reply">Reply…</div></div>
+      <div class="faint" style="font-size:11.5px;margin-top:-8px">Notification · only for single-select questions with ≤3 options; others say "Open to answer"</div>
+    </aside>
+  </div>
+</div></body></html>

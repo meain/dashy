@@ -1,0 +1,142 @@
+import DashyCore
+import SwiftUI
+
+struct FocusView: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            AgentHeader(agent: agent)
+            Divider()
+            StatusBanner(agent: agent)
+            TranscriptView(agent: agent)
+            PendingStack(agent: agent)
+            ComposerView(agent: agent)
+            if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
+                TerminalDrawer(agent: agent)
+                    .frame(height: 320)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .inspector(isPresented: $model.inspectorOpen) {
+            InspectorView(agent: agent)
+                .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
+        }
+        .onAppear { model.store.ensureStarted(agent); agent.markRead() }
+    }
+}
+
+struct AgentHeader: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(agent.title).font(Typo.ui(size: 15, weight: .semibold)).lineLimit(1)
+            Pill(text: agent.record.projectName)
+            if agent.record.isolation != .sameDirectory {
+                Pill(text: "\(agent.record.isolation == .jjWorkspace ? "jj ws" : "worktree"): \(agent.record.workspaceName ?? agent.record.directoryName)")
+            }
+            Spacer()
+            if let model = agent.modelOption { OptionMenu(agent: agent, option: model) }
+            if let effort = agent.effortOption { OptionMenu(agent: agent, option: effort, prefix: "effort: ") }
+            if let mode = agent.modeOption { OptionMenu(agent: agent, option: mode) }
+            Divider().frame(height: 16)
+            Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
+                .buttonStyle(.borderless).help("Review changes (⌘D)")
+            Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
+                .buttonStyle(.borderless).help("Terminal (⌃`)")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+}
+
+/// A pill that opens a menu of a config option's values (model, mode, effort).
+struct OptionMenu: View {
+    let agent: AgentSession
+    let option: SessionConfigOption
+    var prefix = ""
+
+    var body: some View {
+        Menu {
+            ForEach(option.options) { o in
+                Button {
+                    Task { await agent.setOption(option, value: o.value) }
+                } label: {
+                    if o.value == option.currentString { Label(o.name, systemImage: "checkmark") } else { Text(o.name) }
+                }
+            }
+        } label: {
+            Pill(text: prefix + (option.currentOptionName ?? option.name), style: option.category == "mode" && option.currentString == "plan" ? .accent : .plain)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(agent.status != .ready)
+    }
+}
+
+struct StatusBanner: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch agent.status {
+        case .failed(let msg):
+            banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: msg) {
+                Button("Restart") { model.store.restart(agent) }
+                Button("Open Log") { model.openLog(agent) }
+            }
+        case .connecting, .notStarted:
+            banner(icon: "hourglass", color: .secondary, text: agent.record.sessionId == nil ? "Starting agent…" : "Loading session…") {
+                ProgressView().controlSize(.small)
+            }
+        case .stopped:
+            banner(icon: "pause.circle", color: .secondary, text: "Agent stopped") {
+                Button("Start") { model.store.restart(agent) }
+            }
+        case .ready:
+            if let e = agent.lastError {
+                banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: e) { EmptyView() }
+            }
+        }
+    }
+
+    private func banner<A: View>(icon: String, color: Color, text: String, @ViewBuilder actions: () -> A) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text(text).font(Typo.ui(size: 12.5)).lineLimit(2)
+            Spacer()
+            actions()
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(color.opacity(0.08))
+    }
+}
+
+/// Requests the agent is blocked on, pinned above the composer.
+struct PendingStack: View {
+    let agent: AgentSession
+
+    var body: some View {
+        let items = agent.allPending
+        if !items.isEmpty {
+            // The oldest request is shown in full and owns the keyboard shortcuts; the rest stay compact.
+            VStack(spacing: 10) {
+                ForEach(Array(items.enumerated()), id: \.element.1.id) { i, item in
+                    RequestCard(agent: item.0, request: item.1, compact: i > 0, primary: i == 0)
+                }
+                if items.count > 1 {
+                    Text("\(items.count - 1) more waiting — answer the first to bring the next one up")
+                        .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 10)
+        }
+    }
+}

@@ -1,0 +1,83 @@
+import Foundation
+
+public struct ProjectDefaults: Codable, Sendable, Hashable {
+    public var isolation: Isolation
+    public var mode: String?
+    public var model: String?
+    public var effort: String?
+    public init(isolation: Isolation = .sameDirectory, mode: String? = nil, model: String? = nil, effort: String? = nil) {
+        self.isolation = isolation
+        self.mode = mode
+        self.model = model
+        self.effort = effort
+    }
+}
+
+public struct AppSettings: Codable, Sendable, Hashable {
+    public var adapterPath: String?
+    public var claudePath: String?
+    /// Where new jj workspaces / git worktrees go. Empty → next to the repo.
+    public var workspacesRoot: String?
+    public var defaultModel: String?
+    public var defaultMode: String?
+    public var notifications: Bool
+    /// UI font family (nil = system font).
+    public var uiFontFamily: String?
+    /// Monospace font family for code, diffs and terminals (nil = SF Mono).
+    public var monoFontFamily: String?
+    /// Multiplier applied to every text size (1 = default).
+    public var fontScale: Double?
+    public init() { notifications = true }
+}
+
+/// Everything dashy persists, as one JSON document.
+public struct PersistedState: Codable, Sendable {
+    public var version = 1
+    public var agents: [AgentRecord] = []
+    public var comments: [ReviewComment] = []
+    public var reviewMarks: [ReviewMark] = []
+    public var projectDefaults: [String: ProjectDefaults] = [:]
+    public var recentProjects: [String] = []
+    public var settings = AppSettings()
+    public init() {}
+}
+
+public final class Persistence: @unchecked Sendable {
+    public let url: URL
+    private let queue = DispatchQueue(label: "dashy.persistence")
+    private var pendingWrite: DispatchWorkItem?
+
+    public init(url: URL = DashyPaths.appSupport.appendingPathComponent("state.json")) {
+        self.url = url
+    }
+
+    public func load() -> PersistedState {
+        guard let data = try? Data(contentsOf: url) else { return PersistedState() }
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        do { return try d.decode(PersistedState.self, from: data) } catch {
+            // Keep the unreadable file around instead of overwriting it.
+            try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970))"))
+            return PersistedState()
+        }
+    }
+
+    /// Debounced atomic write.
+    public func save(_ state: PersistedState, immediately: Bool = false) {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? e.encode(state) else { return }
+        let url = self.url
+        let work = DispatchWorkItem { try? data.write(to: url, options: .atomic) }
+        queue.sync {
+            pendingWrite?.cancel()
+            pendingWrite = work
+        }
+        if immediately { queue.sync { work.perform() } } else { queue.asyncAfter(deadline: .now() + 0.5, execute: work) }
+    }
+
+    public func flush() {
+        queue.sync { if let w = pendingWrite, !w.isCancelled { w.perform(); w.cancel() } }
+    }
+}

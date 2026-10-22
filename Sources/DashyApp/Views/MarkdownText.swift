@@ -1,0 +1,89 @@
+import SwiftUI
+
+/// Lightweight markdown: fenced code blocks, headings, bullets and inline styling.
+struct MarkdownText: View {
+    let text: String
+
+    enum Block: Hashable {
+        case paragraph(String)
+        case heading(Int, String)
+        case code(lang: String, body: String)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { _, b in
+                switch b {
+                case .paragraph(let p):
+                    Text(MarkdownText.inline(p))
+                        .font(Typo.ui(size: 13))
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                case .heading(let level, let h):
+                    Text(MarkdownText.inline(h))
+                        .font(Typo.ui(size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold))
+                        .textSelection(.enabled)
+                case .code(_, let body):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(body)
+                            .font(Typo.ui(size: 12, design: .monospaced))
+                            .textSelection(.enabled)
+                            .padding(10)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Palette.subtle.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+        }
+    }
+
+    static func inline(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(s)
+    }
+
+    static func blocks(_ text: String) -> [Block] {
+        var out: [Block] = []
+        var para: [String] = []
+        var code: [String]?
+        var lang = ""
+        func flush() {
+            let p = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !p.isEmpty { out.append(.paragraph(p)) }
+            para = []
+        }
+        for line in text.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                if let c = code {
+                    out.append(.code(lang: lang, body: c.joined(separator: "\n")))
+                    code = nil
+                } else {
+                    flush()
+                    lang = String(line.trimmingCharacters(in: .whitespaces).dropFirst(3))
+                    code = []
+                }
+                continue
+            }
+            if code != nil { code!.append(line); continue }
+            if line.hasPrefix("#") {
+                let level = line.prefix { $0 == "#" }.count
+                if level <= 4, line.dropFirst(level).hasPrefix(" ") {
+                    flush()
+                    out.append(.heading(level, String(line.dropFirst(level + 1))))
+                    continue
+                }
+            }
+            if line.trimmingCharacters(in: .whitespaces).isEmpty { flush(); continue }
+            // Bullets render as "•" so they read well without full list layout.
+            var l = line
+            if let r = l.range(of: #"^(\s*)[-*] "#, options: .regularExpression) {
+                let indent = l[r].prefix { $0 == " " }
+                l = indent + "• " + l[r.upperBound...]
+            }
+            para.append(l)
+        }
+        if let c = code { out.append(.code(lang: lang, body: c.joined(separator: "\n"))) }
+        flush()
+        return out
+    }
+}

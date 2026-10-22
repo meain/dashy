@@ -1,0 +1,215 @@
+import DashyCore
+import Foundation
+
+/// Canned agents that look like the design mockups. Used by `--snapshot` and for previews.
+@MainActor
+enum Fixtures {
+    static let home = NSHomeDirectory()
+
+    static func record(_ title: String, project: String, ws: String? = nil, iso: Isolation = .sameDirectory,
+                       ago: TimeInterval, cost: Double) -> AgentRecord
+    {
+        let projectPath = "\(home)/dev/work/\(project)"
+        let cwd = ws.map { "\(home)/worksapces/work/\(project)-\($0)" } ?? projectPath
+        var r = AgentRecord(title: title, cwd: cwd, projectPath: projectPath, isolation: iso, workspaceName: ws)
+        r.lastActivityAt = Date().addingTimeInterval(-ago)
+        r.cost = cost
+        return r
+    }
+
+    static func text(_ kind: String, _ t: String, _ mid: String = UUID().uuidString) -> SessionUpdate {
+        SessionUpdate(json: ["sessionUpdate": .string(kind), "messageId": .string(mid), "content": ["type": "text", "text": .string(t)]])
+    }
+
+    static func config(model: String = "opus", mode: String = "acceptEdits") -> SessionUpdate {
+        SessionUpdate(json: ["sessionUpdate": "config_option_update", "configOptions": [
+            ["id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": .string(mode), "options": [
+                ["value": "default", "name": "Manual"], ["value": "acceptEdits", "name": "Accept edits"],
+                ["value": "plan", "name": "Plan"], ["value": "auto", "name": "Auto"],
+            ]],
+            ["id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": .string(model), "options": [
+                ["value": "opus", "name": "Opus 5.5"], ["value": "sonnet", "name": "Sonnet 5.5"], ["value": "haiku", "name": "Haiku 5.5"],
+            ]],
+        ]])
+    }
+
+    static func usage(_ used: Int, _ cost: Double) -> SessionUpdate {
+        SessionUpdate(json: ["sessionUpdate": "usage_update", "used": .int(used), "size": 200_000,
+                             "cost": ["amount": .double(cost), "currency": "USD"]])
+    }
+
+    static func plan(_ items: [(String, String)]) -> SessionUpdate {
+        SessionUpdate(json: ["sessionUpdate": "plan", "entries": .array(items.map {
+            ["content": .string($0.0), "priority": "medium", "status": .string($0.1)]
+        })])
+    }
+
+    static func tool(_ id: String, _ title: String, kind: ToolKind, status: ToolCallStatus = .completed,
+                     content: [ToolCallContent]? = nil, locations: [String] = [], command: String? = nil,
+                     toolName: String? = nil, output: String? = nil, exit: Int? = nil) -> SessionUpdate
+    {
+        var f = ToolCallFields(toolCallId: id, title: title, kind: kind, status: status, content: content,
+                               locations: locations.map { ToolCallLocation(path: $0) },
+                               rawInput: command.map { ["command": .string($0)] })
+        var meta: [String: JSONValue] = [:]
+        if let toolName { meta["claudeCode"] = ["toolName": .string(toolName)] }
+        if let output { meta["terminal_output"] = ["terminal_id": .string(id), "data": .string(output)] }
+        if let exit { meta["terminal_exit"] = ["terminal_id": .string(id), "exit_code": .int(exit)] }
+        if !meta.isEmpty { f._meta = .object(meta) }
+        return .toolCall(f)
+    }
+
+    static let refreshOld = """
+    func (m *Refresher) ensureFresh(ctx context.Context, s Subject) (*Token, error) {
+    \ttok, err := m.store.Get(ctx, s.ID)
+    \tif err != nil {
+    \t\treturn nil, err
+    \t}
+    \tif tok.Expired() {
+    \t\ttok, err = m.issuer.Refresh(ctx, tok)
+    \t}
+    \treturn tok, err
+    }
+    """
+
+    static let refreshNew = """
+    func (m *Refresher) ensureFresh(ctx context.Context, s Subject) (*Token, error) {
+    \ttok, err := m.store.Get(ctx, s.ID)
+    \tif err != nil {
+    \t\treturn nil, err
+    \t}
+    \tif tok.ExpiresWithin(m.skew) {
+    \t\tv, err, _ := m.sf.Do(s.ID, func() (any, error) {
+    \t\t\treturn m.issuer.Refresh(context.Background(), tok)
+    \t\t})
+    \t\tif err != nil {
+    \t\t\treturn nil, err
+    \t\t}
+    \t\ttok = v.(*Token)
+    \t}
+    \treturn tok, nil
+    }
+    """
+
+    static func tokenRefresh() -> AgentSession {
+        let r = record("Fix token refresh race", project: "api-server", ws: "token-refresh", iso: .jjWorkspace, ago: 2, cost: 1.84)
+        let base = r.cwd + "/internal/auth"
+        let s = AgentSession.fixture(record: r, updates: [
+            config(model: "opus", mode: "acceptEdits"),
+            text("agent_message_chunk", "Two goroutines can both see the token as expired before either stores the new one. I'll guard the refresh with a per-subject **singleflight** so only one refresh runs per subject."),
+            tool("t1", "Read 4 files", kind: .read, locations: ["\(base)/middleware/refresh.go", "\(base)/token/store.go"], toolName: "Read"),
+            tool("t2", "Edit refresh.go", kind: .edit, content: [.diff(path: "\(base)/middleware/refresh.go", oldText: refreshOld, newText: refreshNew)], toolName: "Edit"),
+            tool("t3", "Write refresh_race_test.go", kind: .edit, content: [.diff(path: "\(base)/middleware/refresh_race_test.go", oldText: nil, newText: (1...58).map { "// line \($0)" }.joined(separator: "\n"))], toolName: "Write"),
+            plan([("Reproduce the double refresh", "completed"), ("Guard refresh with singleflight", "completed"), ("Run race test", "in_progress"), ("Clean up old mutex", "pending")]),
+            usage(144_000, 1.84),
+        ], prompts: ["The refresh middleware sometimes issues two refreshes for the same token under load. Find the race and fix it, add a test."], working: true)
+        s.addFixturePending(.permission(RequestPermissionRequest(
+            sessionId: "s", toolCall: ToolCallFields(toolCallId: "t4", title: "go test -race ./internal/auth/...", kind: .execute,
+                                                     rawInput: ["command": "go test -race ./internal/auth/..."]),
+            options: [PermissionOption(optionId: "allow", name: "Allow once", kind: .allowOnce),
+                      PermissionOption(optionId: "always", name: "Always allow go test", kind: .allowAlways),
+                      PermissionOption(optionId: "reject", name: "Deny", kind: .rejectOnce)])), toolCallId: "t4")
+        return s
+    }
+
+    static func adxPlan() -> AgentSession {
+        let r = record("ADX SKU downsize plan", project: "data-infra", ago: 180, cost: 0.62)
+        let s = AgentSession.fixture(record: r, updates: [config(mode: "plan"), usage(62_000, 0.62),
+                                                          text("agent_message_chunk", "I've looked at the cluster metrics for the last 30 days.")],
+                                     prompts: ["Plan how we can downsize the prod ADX cluster SKU safely."], working: true)
+        var f = ToolCallFields(toolCallId: "p1", title: "Ready to code?", kind: .switchMode,
+                               rawInput: ["plan": "## Plan\n- Downsize prod ADX from **E16** to **E8**\n- Move 3 tables to cold cache\n- Add a rollback gate on ingestion latency"])
+        f._meta = ["claudeCode": ["toolName": "ExitPlanMode"]]
+        s.addFixturePending(.permission(RequestPermissionRequest(sessionId: "s", toolCall: f, options: [
+            PermissionOption(optionId: "a", name: "Yes, and auto-accept edits", kind: .allowAlways),
+            PermissionOption(optionId: "b", name: "Yes, and manually approve edits", kind: .allowOnce),
+            PermissionOption(optionId: "c", name: "No, keep planning", kind: .rejectOnce),
+        ])), toolCallId: "p1")
+        return s
+    }
+
+    static func auditV2() -> AgentSession {
+        let r = record("Migrate audit events to v2", project: "pipeline", ws: "audit-v2", iso: .jjWorkspace, ago: 12, cost: 2.10)
+        let s = AgentSession.fixture(record: r, updates: [
+            config(), usage(96_000, 2.10),
+            plan([("Find v1 consumers", "completed"), ("Define schema", "completed"), ("Update schema", "in_progress"), ("Translate shim", "pending"), ("Switch consumers", "pending"), ("Tests", "pending")]),
+            tool("g1", "grep AuditV1", kind: .search, toolName: "Grep"),
+            tool("e1", "Edit schema.go", kind: .edit, status: .inProgress, locations: ["\(r.cwd)/internal/audit/schema.go"], toolName: "Edit"),
+            SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "c1", "title": "Explore", "description": "find v1 consumers", "state": ["state": "running"]]),
+        ], prompts: ["Migrate the audit events pipeline to the v2 schema."], working: true)
+        return s
+    }
+
+    static func flakyE2E() -> AgentSession {
+        let r = record("Flaky e2e: org invite", project: "api-server", ws: "e2e-invite", iso: .jjWorkspace, ago: 40, cost: 0.95)
+        return AgentSession.fixture(record: r, updates: [
+            config(model: "sonnet"), usage(44_000, 0.95),
+            tool("b1", "npm test -- invite.spec.ts", kind: .execute, status: .inProgress, locations: ["\(r.cwd)/internal/auth/token/store.go"],
+                 command: "npm test -- invite.spec.ts", toolName: "Bash",
+                 output: "  ✓ creates invite (812ms)\n  ✓ accepts invite (1.2s)\n  … retrying expired invite (run 7/20)"),
+        ], prompts: ["The org invite e2e test is flaky. Find out why."], working: true)
+    }
+
+    static func dashySkeleton() -> AgentSession {
+        let r = record("dashy: ACP client skeleton", project: "dashy", ago: 2, cost: 1.32)
+        return AgentSession.fixture(record: r, updates: [
+            config(), usage(78_000, 1.32),
+            tool("w1", "Write Transport.swift", kind: .edit, content: [.diff(path: "\(r.cwd)/Sources/ACP/Transport.swift", oldText: nil, newText: (1...88).map { "// \($0)" }.joined(separator: "\n"))], toolName: "Write"),
+            text("agent_thought_chunk", "thinking about request id correlation…"),
+        ], prompts: ["Sketch the ACP client transport."], working: true)
+    }
+
+    static func goBump() -> AgentSession {
+        let r = record("Bump Go to 1.27", project: "user-management", ws: "go127", iso: .jjWorkspace, ago: 3600, cost: 0.58)
+        return AgentSession.fixture(record: r, updates: [
+            config(model: "sonnet"), usage(36_000, 0.58),
+            tool("e", "Edit go.mod", kind: .edit, content: [.diff(path: "\(r.cwd)/go.mod", oldText: "go 1.26\n", newText: "go 1.27\n")], toolName: "Edit"),
+            text("agent_message_chunk", "Finished. Bumped go.mod and toolchain, fixed 2 vet warnings, all tests pass. 6 files changed."),
+            .unknown(kind: "x", .null),
+        ], prompts: ["Bump Go to 1.27 and fix anything that breaks."], unread: true)
+    }
+
+    static func eglot() -> AgentSession {
+        var r = AgentRecord(title: "Emacs: fix eglot hook", cwd: "\(home)/.dotfiles", projectPath: "\(home)/.dotfiles")
+        r.lastActivityAt = Date().addingTimeInterval(-7200)
+        r.cost = 0.31
+        return AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
+                                                         text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server.")],
+                                    prompts: ["Fix the eglot hook so it doesn't run in non-LSP buffers."])
+    }
+
+    static func telemetryQuestion() -> AgentSession {
+        let r = record("Tenant cache telemetry", project: "api-server", ws: "tenant-otel", iso: .jjWorkspace, ago: 1, cost: 0.44)
+        let s = AgentSession.fixture(record: r, updates: [config(mode: "plan"), usage(30_000, 0.44),
+                                                          tool("r", "Read 6 files", kind: .read, toolName: "Read")],
+                                     prompts: ["Add OpenTelemetry spans around the tenant cache lookups and expose hit rate as a metric"], working: true)
+        let req = ElicitationRequest(json: ["mode": "form", "sessionId": "s", "message": "Please answer the following questions.",
+                                            "requestedSchema": ["type": "object", "properties": [
+            "question_0": ["type": "string", "title": "Export", "description": "Where should the cache hit rate be exported?", "oneOf": [
+                ["const": "Existing OTel meter", "title": "Existing OTel meter", "description": "Reuse the meter from pkg/telemetry; shows up in the current Grafana board.",
+                 "_meta": ["_claude/askUserQuestionOption": ["preview": "meter := telemetry.Meter(\"tenantcache\")\nhits, _ := meter.Int64Counter(\n    \"tenant_cache.lookups\",\n    metric.WithDescription(\"lookups by result\"),\n)\nhits.Add(ctx, 1, metric.WithAttributes(\n    attribute.Bool(\"hit\", ok),\n))"]]],
+                ["const": "Prometheus /metrics", "title": "Prometheus /metrics", "description": "Add a promhttp handler; separate from the OTel pipeline."],
+                ["const": "Both", "title": "Both", "description": "Bridge OTel → Prometheus exporter."],
+            ]],
+            "question_0_custom": ["type": "string", "title": "Other"],
+            "question_1": ["type": "string", "title": "Span names", "description": "How should spans be named?", "oneOf": [
+                ["const": "tenantcache.get", "title": "tenantcache.get"], ["const": "cache.lookup", "title": "cache.lookup"],
+            ]],
+            "question_1_custom": ["type": "string", "title": "Other"],
+        ]]])
+        if let form = QuestionForm(request: req) { s.addFixturePending(.question(form)) }
+        return s
+    }
+
+    static func all() -> [AgentSession] {
+        [tokenRefresh(), adxPlan(), auditV2(), flakyE2E(), dashySkeleton(), goBump(), eglot()]
+    }
+
+    static func model() -> AppModel {
+        let store = AgentStore(persistence: nil)
+        store.load(fixtures: all())
+        let m = AppModel(store: store)
+        store.selectedId = store.agents.first?.id
+        return m
+    }
+}

@@ -1,0 +1,106 @@
+import Foundation
+
+/// The process environment for everything dashy spawns. GUI apps launched from Finder
+/// don't inherit the login shell's PATH (nix, homebrew, ~/.local/bin), so resolve it once.
+public final class ShellEnvironment: @unchecked Sendable {
+    public static let shared = ShellEnvironment()
+
+    private let lock = NSLock()
+    private var cachedPath: String?
+
+    public var path: String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cachedPath { return cachedPath }
+        let p = ShellEnvironment.resolveLoginPath() ?? ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        cachedPath = p
+        return p
+    }
+
+    /// Base environment for child processes: our own environment with the login PATH.
+    public var base: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = path
+        // Don't leak an API key that would silently switch billing away from the user's login.
+        env.removeValue(forKey: "ANTHROPIC_API_KEY")
+        // Nested Claude Code sessions refuse to start if they think they're inside another one.
+        env.removeValue(forKey: "CLAUDECODE")
+        env.removeValue(forKey: "CLAUDE_CODE_ENTRYPOINT")
+        return env
+    }
+
+    public func which(_ name: String) -> String? {
+        if name.contains("/") { return ShellEnvironment.isExecutable(name) ? name : nil }
+        for dir in path.split(separator: ":") {
+            let candidate = "\(dir)/\(name)"
+            if ShellEnvironment.isExecutable(candidate) { return candidate }
+        }
+        return nil
+    }
+
+    /// Executable regular file (directories have the x bit too, e.g. ~/.local/bin/git/ script folders).
+    public static func isExecutable(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+            && FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    static func resolveLoginPath() -> String? {
+        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-l", "-c", "printf '%s' \"$PATH\""]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let deadline = Date().addingTimeInterval(5)
+        while p.isRunning && Date() < deadline { usleep(20_000) }
+        if p.isRunning { p.terminate(); return nil }
+        let s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+}
+
+public enum DashyPaths {
+    public static var appSupport: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("dashy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public static var logs: URL {
+        let base = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Logs/dashy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public static var bundledAdapter: String {
+        appSupport.appendingPathComponent("adapter/node_modules/.bin/claude-agent-acp").path
+    }
+}
+
+public enum ToolDiscovery {
+    /// Adapter lookup order: explicit override → DASHY_ADAPTER → installed by scripts/install-adapter.sh → PATH.
+    public static func adapter(override: String? = nil) -> String? {
+        let env = ProcessInfo.processInfo.environment
+        for candidate in [override, env["DASHY_ADAPTER"], DashyPaths.bundledAdapter].compactMap({ $0 })
+        where !candidate.isEmpty {
+            let expanded = (candidate as NSString).expandingTildeInPath
+            if ShellEnvironment.isExecutable(expanded) { return expanded }
+        }
+        return ShellEnvironment.shared.which("claude-agent-acp")
+    }
+
+    public static func claude(override: String? = nil) -> String? {
+        if let o = override, !o.isEmpty {
+            let expanded = (o as NSString).expandingTildeInPath
+            if ShellEnvironment.isExecutable(expanded) { return expanded }
+        }
+        return ShellEnvironment.shared.which("claude")
+    }
+}

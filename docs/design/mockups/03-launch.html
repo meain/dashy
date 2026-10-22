@@ -1,0 +1,59 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.dim { flex: 1; position: relative; background: #f6f6f8; }
+.dim::before { content: ""; position: absolute; inset: 0; background: rgba(250,250,252,.7); backdrop-filter: blur(3px); }
+.ghost { padding: 18px 22px; display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; }
+.ghost div { height: 238px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.sheet { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); width: 720px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 30px 80px rgba(0,0,0,.22); overflow: hidden; }
+.prompt { padding: 18px 20px 12px; font-size: 15px; min-height: 92px; border-bottom: 1px solid var(--line); }
+.prompt .cursor { display: inline-block; width: 1.5px; height: 17px; background: var(--accent); vertical-align: -3px; }
+.opts { padding: 12px 20px; display: grid; grid-template-columns: 110px 1fr; gap: 10px 12px; align-items: center; border-bottom: 1px solid var(--line); }
+.opts label { color: var(--muted); font-size: 12px; }
+.choice { display: flex; gap: 6px; flex-wrap: wrap; }
+.choice span { padding: 3px 10px; border: 1px solid #d8d8dd; border-radius: 6px; font-size: 12px; }
+.choice span.on { border-color: var(--accent); background: #eaf2ff; color: var(--accent); font-weight: 500; }
+.sec { padding: 10px 20px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; justify-content: space-between; }
+.hist div { padding: 7px 20px; display: flex; gap: 10px; align-items: center; font-size: 12.5px; }
+.hist div.sel { background: #f2f2f5; }
+.hist .w { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+.footer { padding: 10px 20px; display: flex; gap: 8px; align-items: center; background: #fafafb; border-top: 1px solid var(--line); }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span>Focus</span><span class="on">Overview</span></div>
+    <div class="spacer"></div>
+    <span class="pill need">● 2 need you <span class="kbd">⌘J</span></span>
+    <span class="pill">7 agents · $8.41 today</span>
+    <div class="tbtn">＋</div>
+  </div>
+  <div class="dim">
+    <div class="ghost"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    <div class="sheet">
+      <div class="prompt">Add OpenTelemetry spans around the tenant cache lookups and expose hit rate as a metric<span class="cursor"></span></div>
+      <div class="opts">
+        <label>Project</label>
+        <div class="choice"><span class="on">~/dev/work/api-server</span><span>pipeline</span><span>dashy</span><span>Choose…</span></div>
+        <label>Isolation</label>
+        <div class="choice"><span class="on">Same directory</span><span>New jj workspace</span><span>New git worktree</span></div>
+        <label>Mode</label>
+        <div class="choice"><span>Manual</span><span class="on">Accept edits</span><span>Plan first</span><span>Auto</span></div>
+        <label>Model</label>
+        <div class="choice"><span class="on">Opus 5.5</span><span>Sonnet 5.5</span><span>Haiku 5.5</span><span class="faint" style="border:none">effort: high ▾</span></div>
+      </div>
+      <div class="sec"><span>Or resume a Claude Code session in this project</span><span>from ~/.claude</span></div>
+      <div class="hist">
+        <div class="sel"><span class="dot idle"></span>Tenant cache eviction investigation<span class="w">terminal · yesterday</span></div>
+        <div><span class="dot idle"></span>Refactor org repository interfaces<span class="w">dashy · 3 days ago</span></div>
+        <div><span class="dot idle"></span>Review PR #1842 comments<span class="w">terminal · last week</span></div>
+      </div>
+      <div class="footer">
+        <span class="muted" style="font-size:12px"><span class="kbd">⇥</span> next field · <span class="kbd">⌘1–4</span> mode · <span class="kbd">↓</span> history</span>
+        <div class="spacer"></div>
+        <span class="btn">Cancel <span class="kbd">esc</span></span>
+        <span class="btn primary">Start agent <span class="kbd">⌘↩</span></span>
+      </div>
+    </div>
+  </div>
+</div></body></html>

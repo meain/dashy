@@ -1,0 +1,6 @@
+.build/
+.martifacts/
+build/
+*.app
+.DS_Store
+/vendor/

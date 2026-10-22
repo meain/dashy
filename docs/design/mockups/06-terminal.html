@@ -1,0 +1,95 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.body { flex: 1; display: flex; min-height: 0; }
+.side { width: 290px; background: var(--side); border-right: 1px solid var(--line); padding: 10px 8px; }
+.group { font-size: 11px; font-weight: 600; color: var(--muted); padding: 8px 10px 4px; text-transform: uppercase; letter-spacing: .03em; display: flex; justify-content: space-between; }
+.group.need { color: var(--need); }
+.row { padding: 7px 10px; border-radius: 8px; display: grid; grid-template-columns: 14px 1fr auto; gap: 2px 8px; align-items: center; }
+.row.sel { background: var(--side-sel); }
+.row .t { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { grid-column: 2 / 4; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .term { font-size: 11px; color: var(--muted); }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+.head { padding: 12px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+.head h1 { font-size: 15px; font-weight: 600; }
+.log { flex: 1; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; opacity: .45; }
+.u { align-self: flex-end; max-width: 70%; background: #f0f0f3; padding: 8px 12px; border-radius: 12px; }
+.tool { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; }
+.drawer { position: absolute; left: 0; right: 0; bottom: 0; height: 430px; background: #fbfbfc; border-top: 1px solid #d2d2d7; box-shadow: 0 -10px 30px rgba(0,0,0,.08); display: flex; flex-direction: column; }
+.grab { height: 5px; width: 40px; border-radius: 3px; background: #d2d2d7; margin: 6px auto 0; }
+.tabs { display: flex; align-items: center; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid var(--line); }
+.tab { padding: 6px 12px; font-size: 12px; border-radius: 7px 7px 0 0; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.tab.on { background: #fff; color: var(--text); border: 1px solid var(--line); border-bottom-color: #fff; margin-bottom: -1px; font-weight: 500; }
+.tab .ro { font-size: 10.5px; background: #efe9fb; color: var(--done); padding: 0 5px; border-radius: 4px; }
+.cwd { margin-left: auto; font: 11.5px var(--mono); color: var(--muted); display: flex; gap: 10px; align-items: center; }
+.tty { flex: 1; background: #fff; padding: 10px 16px; font: 12.5px/1.6 var(--mono); color: #1d1d1f; white-space: pre; overflow: hidden; }
+.tty .p { color: #0a66e6; } .tty .g { color: var(--work); } .tty .m { color: var(--muted); } .tty .y { color: #b7791f; }
+.tty .cur { display: inline-block; width: 7px; height: 15px; background: #1d1d1f; vertical-align: -3px; }
+.tbar { border-top: 1px solid var(--line); padding: 7px 14px; display: flex; gap: 8px; align-items: center; font-size: 12px; background: #fafafb; }
+.tbar .btn { padding: 2px 10px; font-size: 12px; }
+</style></head>
+<body><div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="seg"><span class="on">Focus</span><span>Overview</span></div>
+    <div class="spacer"></div>
+    <span class="pill need">● 1 needs you <span class="kbd">⌘J</span></span>
+    <span class="pill">7 agents · $8.41 today</span>
+    <div class="tbtn">＋</div>
+  </div>
+  <div class="body">
+    <aside class="side">
+      <div class="group need"><span>Needs you</span><span>1</span></div>
+      <div class="row"><span class="dot need"></span><span class="t">ADX SKU downsize plan</span><span class="term"></span>
+        <span class="s">data-infra · plan ready for review</span></div>
+      <div class="group"><span>Working</span><span>3</span></div>
+      <div class="row sel"><span class="dot work"></span><span class="t">Fix token refresh race</span><span class="term">▣ 2</span>
+        <span class="s">api-token-refresh · Running go test</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Migrate audit events to v2</span><span class="term">▣ 1</span>
+        <span class="s">data-audit-v2 · Edit schema.go</span></div>
+      <div class="row"><span class="dot work"></span><span class="t">Flaky e2e: org invite</span><span class="term"></span>
+        <span class="s">api-e2e-invite · Running npm test</span></div>
+      <div class="group"><span>Idle</span><span>2</span></div>
+      <div class="row"><span class="dot done"></span><span class="t">Bump Go to 1.27</span><span class="term"></span>
+        <span class="s">um-go127 · done · 6 files changed</span></div>
+      <div class="row"><span class="dot idle"></span><span class="t">Emacs: fix eglot hook</span><span class="term"></span>
+        <span class="s">.dotfiles · waiting for your next prompt</span></div>
+    </aside>
+    <main class="main">
+      <div class="head"><h1>Fix token refresh race</h1><span class="pill">jj ws: token-refresh</span></div>
+      <div class="log">
+        <div class="u">The refresh middleware sometimes issues two refreshes…</div>
+        <div class="tool">✎ Edit internal/auth/middleware/refresh.go +14 −6</div>
+        <div class="tool">✎ Write internal/auth/middleware/refresh_race_test.go +58</div>
+        <div class="tool">▸ go test -race ./internal/auth/...</div>
+      </div>
+      <div class="drawer">
+        <div class="grab"></div>
+        <div class="tabs">
+          <span class="tab on">zsh</span>
+          <span class="tab">zsh 2</span>
+          <span class="tab">go test -race <span class="ro">agent</span></span>
+          <span class="tab faint">＋</span>
+          <div class="cwd"><span>~/worksapces/work/api-server-token-refresh</span><span class="pill">jj @ meain/token-refresh</span></div>
+        </div>
+<div class="tty"><span class="p">token-refresh</span> <span class="m">❯</span> jj st
+Working copy changes:
+<span class="y">M</span> internal/auth/middleware/refresh.go
+<span class="g">A</span> internal/auth/middleware/refresh_race_test.go
+<span class="y">M</span> internal/auth/token/store.go
+
+<span class="p">token-refresh</span> <span class="m">❯</span> go test -run TestRefreshRace -count=50 ./internal/auth/middleware/
+<span class="g">ok</span>  	acme/api-server/internal/auth/middleware	4.812s
+
+<span class="p">token-refresh</span> <span class="m">❯</span> <span class="cur"></span></div>
+        <div class="tbar">
+          <span class="muted"><span class="kbd">⌃`</span> toggle · <span class="kbd">⌘T</span> new tab · <span class="kbd">⇧⌘T</span> pop out</span>
+          <div class="spacer"></div>
+          <span class="btn">Send selection to agent <span class="kbd">⌘⇧↩</span></span>
+          <span class="btn">Open in Ghostty</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div></body></html>

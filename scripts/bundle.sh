@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Build dashy and wrap it in an .app bundle (needed for notifications, Dock badge, menu bar).
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+config="${1:-debug}"
+
+# The default swiftbuild backend fails with only CommandLineTools installed; use native.
+build=(swift build --build-system native -c "$config")
+"${build[@]}" --product dashy
+bin="$("${build[@]}" --show-bin-path)/dashy"
+
+app="build/Dashy.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$bin" "$app/Contents/MacOS/dashy"
+
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.meain.dashy</string>
+  <key>CFBundleName</key><string>Dashy</string>
+  <key>CFBundleDisplayName</key><string>Dashy</string>
+  <key>CFBundleExecutable</key><string>dashy</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+</dict>
+</plist>
+PLIST
+
+codesign --force --sign - "$app" >/dev/null
+echo "$app"
