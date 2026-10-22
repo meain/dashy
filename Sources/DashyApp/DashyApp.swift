@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static var shared: AppDelegate!
     let model: AppModel
     let notifier: Notifier
+    private(set) var menuBar: MenuBarController!
 
     override init() {
         let store = AgentStore()
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         KeyRouter.shared.install()
         notifier.start()
+        menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
     }
 
@@ -62,6 +64,7 @@ struct DashyApp: App {
                 .environment(delegate.model)
                 .font(Typo.ui(size: 13))
                 .frame(minWidth: 980, minHeight: 620)
+                .background(OpenWindowBridge(model: delegate.model))
         }
         .defaultSize(width: 1440, height: 900)
         .commands { DashyCommands(model: delegate.model) }
@@ -71,13 +74,6 @@ struct DashyApp: App {
                 .environment(delegate.model)
         }
         .defaultSize(width: 900, height: 520)
-
-        MenuBarExtra {
-            MenuBarContent().environment(delegate.model)
-        } label: {
-            MenuBarLabel(model: delegate.model)
-        }
-        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView().environment(delegate.model).dashyControls()

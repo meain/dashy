@@ -27,7 +27,10 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/RequestCards.swift  permission / question / form / url cards
   Views/ReviewView.swift, ReviewModel.swift   Changes/History review with comments
   Views/TerminalDrawer.swift SwiftTerm shells; TerminalManager keeps the NSViews alive per agent
-  Ambient.swift             notifications (actions), menu bar, Dock badge, Settings (Appearance)
+  Ambient.swift             notifications (actions), Dock badge, Settings (Appearance, menu bar hotkey)
+  MenuBarController.swift   NSStatusItem + NSPopover (not MenuBarExtra, so the hotkey can open it), label with pending count
+  MenuBarView.swift         popover: search, agent list, ⌘↩ message field; OpenWindowBridge
+  HotKey.swift              Carbon global hotkey (default ⌃⌥D, stored in AppSettings), formatter, recorder
   Fixtures.swift, DemoRepo.swift, Snapshot.swift   fixtures + offscreen renderer
 Sources/dashy-cli/main.swift headless harness
 ```
@@ -41,6 +44,7 @@ Sources/dashy-cli/main.swift headless harness
   - `focus(a)` highlights the agent and focuses the pane's composer. The menu bar and notifications use it.
   - `expand(a)` opens it full-window (double-click or space).
   - `toggleReview()` opens Review full-window.
+- **Menu bar popover:** the icon or the global hotkey opens it. `AppModel.menuQuery/menuCursor/menuComposeTarget` are separate from the window's selection. Up/Down move the cursor, ↩ opens the agent in Dashy, ⌘↩ swaps the search field for a message field, ↩ there sends (⌘↩ interrupts) and closes the popover, Esc goes back. Shows at most `menuLimit` non-archived, non-subagent agents; the message goes through `AgentStore.send` and the shared draft.
 - **Drafts:** each agent has its draft in `AppModel.drafts`, shared by the card's QuickReply and both composers. If the agent couldn't start, the text comes back via `AgentStore.onSendFailed`.
 - **Being watched:** `AppModel.isShowing(s)` decides whether you're looking at an agent. It drives unread marking and suppresses notifications.
 - **States:** needsYou, error, working, connecting, unread (finished, unseen) and idle, in that sort order.

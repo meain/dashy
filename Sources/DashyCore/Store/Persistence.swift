@@ -27,6 +27,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var monoFontFamily: String?
     /// Multiplier applied to every text size (1 = default).
     public var fontScale: Double?
+    /// Global hotkey that opens the menu bar message popover (Carbon key code and modifier mask; nil = default).
+    public var hotKeyCode: UInt32?
+    public var hotKeyModifiers: UInt32?
     public init() { notifications = true }
 }
 

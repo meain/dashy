@@ -127,10 +127,53 @@ final class AppModel {
     }
 
     func matchesFilter(_ a: AgentSession) -> Bool {
-        let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return true }
-        return a.title.lowercased().contains(q) || a.record.projectName.lowercased().contains(q)
-            || a.record.cwd.lowercased().contains(q)
+        a.matches(query: filter)
+    }
+
+    // MARK: Menu bar popover
+
+    /// Search text, keyboard cursor and compose target of the menu bar popover. Separate from the
+    /// main window's selection so browsing the popover doesn't move it.
+    var menuQuery = ""
+    var menuCursor: UUID?
+    var menuComposeTarget: UUID?
+    /// Bump to put the cursor in the popover's text field (each time it opens).
+    var menuFocusToken = 0
+    /// Set by the menu bar controller; closes the popover.
+    @ObservationIgnored var closeMenu: ((_ restorePreviousApp: Bool) -> Void)?
+
+    /// Set from the main window; reopens it after it was closed.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+
+    /// Agents the popover offers, in display order, at most `menuLimit`: type to narrow down.
+    /// Subagents and archived agents are left out.
+    var menuAgents: [AgentSession] {
+        let all = store.ordered.filter { !$0.isSubagent && $0.matches(query: menuQuery) }
+        let order: [AgentStore.Group] = [.needsYou, .working, .idle]
+        return Array(order.flatMap { g in all.filter { AgentStore.group(for: $0.state) == g } }.prefix(Self.menuLimit))
+    }
+    static let menuLimit = 10
+
+    func resetMenu() {
+        menuQuery = ""
+        menuCursor = nil
+        menuComposeTarget = nil
+    }
+
+    func moveMenuCursor(_ delta: Int) {
+        let list = menuAgents
+        guard !list.isEmpty else { return }
+        let i = list.firstIndex { $0.id == menuCursor } ?? (delta > 0 ? -1 : list.count)
+        menuCursor = list[min(list.count - 1, max(0, i + delta))].id
+    }
+
+    /// Send the popover's draft for `a` and close it.
+    func sendFromMenu(_ a: AgentSession, interrupt: Bool) {
+        let t = (drafts[a.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        store.send(t, to: a, interrupt: interrupt)
+        drafts[a.id] = nil
+        closeMenu?(true)
     }
 
     // MARK: Fonts

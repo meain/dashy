@@ -334,10 +334,6 @@ struct QuickReply: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
 
-    private var hasQuestion: Bool {
-        agent.allPending.contains { if case .question = $0.1.kind { return true }; return false }
-    }
-
     var body: some View {
         let text = Binding(get: { model.drafts[agent.id] ?? "" },
                            set: { model.drafts[agent.id] = $0.isEmpty ? nil : $0 })
@@ -375,13 +371,7 @@ struct QuickReply: View {
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focused ? Color.accentColor.opacity(0.5) : .clear))
     }
 
-    private var placeholder: String {
-        if hasQuestion { return "Reply in your own words (skips the question)…" }
-        if agent.isWorking { return "Message — queued until this turn ends…" }
-        if agent.status == .connecting { return "Message — sent once the agent is up…" }
-        if agent.status != .ready { return agent.isPreview ? "Message — resumes this session…" : "Message — starts the agent…" }
-        return "Message \(agent.isSubagent ? "subagent" : "this agent")…"
-    }
+    private var placeholder: String { agent.messagePlaceholder }
 
     private func send(interrupt: Bool) {
         let t = (model.drafts[agent.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

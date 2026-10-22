@@ -140,6 +140,25 @@ public final class AgentSession: Identifiable {
 
     public var runningTool: ToolCallState? { orderedTools.last { $0.isRunning } }
 
+    /// True if the title, project name or directory contains `query` (case-insensitive). Empty matches everything.
+    public func matches(query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return true }
+        return title.lowercased().contains(q) || record.projectName.lowercased().contains(q)
+            || record.cwd.lowercased().contains(q)
+    }
+
+    /// Hint for a message field aimed at this agent, based on what sending would do.
+    public var messagePlaceholder: String {
+        if allPending.contains(where: { if case .question = $0.1.kind { return true }; return false }) {
+            return "Reply in your own words (skips the question)…"
+        }
+        if isWorking { return "Message — queued until this turn ends…" }
+        if status == .connecting { return "Message — sent once the agent is up…" }
+        if status != .ready { return isPreview ? "Message — resumes this session…" : "Message — starts the agent…" }
+        return "Message \(isSubagent ? "subagent" : "this agent")…"
+    }
+
     /// One-line description of what the agent is doing or waiting for.
     public var activityLine: String {
         if let p = allPending.first { return p.1.summary }

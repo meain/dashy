@@ -209,119 +209,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 }
 
-// MARK: - Menu bar
-
-struct MenuBarLabel: View {
-    let model: AppModel
-    var body: some View {
-        // Same number as the Dock badge: requests waiting on you.
-        let n = model.store.allPending.count
-        HStack(spacing: 3) {
-            Image(systemName: n > 0 ? "circle.hexagongrid.fill" : "circle.hexagongrid")
-            if n > 0 { Text("\(n)") }
-        }
-    }
-}
-
-struct MenuBarContent: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let needs = model.store.ordered.filter { $0.state == .needsYou || $0.state == .error }
-        let working = model.store.ordered.filter { $0.state == .working || $0.state == .connecting }
-        let done = model.store.ordered.filter { $0.state == .unread }
-        VStack(alignment: .leading, spacing: 2) {
-            if !needs.isEmpty {
-                header("Needs you")
-                ForEach(Array(needs.prefix(9).enumerated()), id: \.element.id) { i, a in
-                    row(a, trailing: "⌘\(i + 1)", subtitle: a.activityLine).keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
-                }
-                Divider().padding(.vertical, 4)
-            }
-            if !working.isEmpty {
-                header("Working · \(working.count)")
-                ForEach(working.prefix(8)) { a in
-                    row(a, trailing: a.usage.map { "\(Int($0.fraction * 100))%" } ?? "", subtitle: nil)
-                }
-                Divider().padding(.vertical, 4)
-            }
-            if !done.isEmpty {
-                header("Done · \(done.count)")
-                ForEach(done.prefix(5)) { a in row(a, trailing: "", subtitle: nil) }
-                Divider().padding(.vertical, 4)
-            }
-            if model.store.agents.isEmpty {
-                Text("No agents").foregroundStyle(.secondary).padding(8)
-            }
-            menuButton("New agent…", shortcut: "⌘N") { activate(); model.showNewAgent = true }
-            menuButton("Open Dashy", shortcut: "") { activate() }
-            Divider().padding(.vertical, 4)
-            menuButton("Quit Dashy", shortcut: "⌘Q") { NSApp.terminate(nil) }
-        }
-        .padding(6)
-        .frame(width: 360)
-    }
-
-    private func activate() {
-        NSApp.activate()
-        // The main window is the one titled "Dashy"; a pop-out terminal doesn't count.
-        if let main = NSApp.windows.first(where: { $0.title == "Dashy" && $0.canBecomeMain }) {
-            main.makeKeyAndOrderFront(nil)
-        } else {
-            openWindow(id: "main")
-        }
-    }
-
-    private func header(_ s: String) -> some View {
-        Text(s.uppercased()).font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
-    }
-
-    private func row(_ a: AgentSession, trailing: String, subtitle: String?) -> some View {
-        Button {
-            activate()
-            model.focus(a)
-        } label: {
-            HStack(alignment: .top, spacing: 8) {
-                StateDot(state: a.state).padding(.top, 4)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(a.title).font(Typo.ui(size: 13)).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                Spacer()
-                Text(trailing).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MenuRowStyle())
-    }
-
-    private func menuButton(_ title: String, shortcut: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(title).font(Typo.ui(size: 13))
-                Spacer()
-                Text(shortcut).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(MenuRowStyle())
-    }
-}
-
-struct MenuRowStyle: ButtonStyle {
-    @ViewState private var hover = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(hover ? Color.white : .primary)
-            .background(hover ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .onHover { hover = $0 }
-    }
-}
-
 // MARK: - Settings
 
 struct AppearanceSection: View {
@@ -394,6 +281,16 @@ struct SettingsView: View {
                                         set: { store.settings.workspacesRoot = $0.isEmpty ? nil : $0 }),
                           prompt: Text("next to the repository"))
                 Text("A workspace for repo `~/dev/acme/api` named `fix` goes to `<folder>/acme/api-fix`, or `~/dev/acme/api-fix` when empty.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Menu bar") {
+                let bar = AppDelegate.shared.menuBar!
+                HotKeyRecorder(keyCode: bar.hotKeyCode, modifiers: bar.hotKeyModifiers) { bar.setHotKey(code: $0, modifiers: $1) }
+                if bar.hotKeyFailed {
+                    Text("\(HotKeyFormatter.string(keyCode: bar.hotKeyCode, modifiers: bar.hotKeyModifiers)) didn't register: another app probably owns it.")
+                        .font(.caption).foregroundStyle(Palette.error)
+                }
+                Text("Global shortcut that opens the menu bar popover to find an agent and message it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Notifications") {

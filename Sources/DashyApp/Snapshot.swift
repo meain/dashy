@@ -67,8 +67,13 @@ enum SnapshotRunner {
         case "empty":
             model.store.load(fixtures: [])
             model.store.selectedId = nil
-        case "menubar":
-            size = NSSize(width: 380, height: 420)
+        case "menubar", "menubar-compose", "menubar-search":
+            size = NSSize(width: 380, height: 560)
+            if scene == "menubar-compose", let a = model.menuAgents.first {
+                model.menuComposeTarget = a.id
+                model.drafts[a.id] = "Also bump the retry limit to 5"
+            }
+            if scene == "menubar-search" { model.menuQuery = "a" }
             content = AnyView(MenuBarContent().environment(model).frame(width: 380))
         default:
             break
