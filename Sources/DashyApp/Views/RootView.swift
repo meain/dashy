@@ -23,7 +23,7 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dashyControls()
         .mainToolbars()
-        .toolbar(removing: .title)
+        .background(HiddenWindowTitle())
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
@@ -140,5 +140,19 @@ private struct MainToolbars: ViewModifier {
         } else {
             content.toolbar { NavToolbarLegacy() }.toolbar { MainToolbar() }
         }
+    }
+}
+
+/// Hides the system window title (the toolbar shows our own label) without
+/// `.toolbar(removing: .title)`, which also pulls the right-hand toolbar group to the left.
+struct HiddenWindowTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { v.window?.titleVisibility = .hidden }
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async { v.window?.titleVisibility = .hidden }
     }
 }
