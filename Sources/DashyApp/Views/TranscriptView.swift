@@ -7,21 +7,31 @@ struct TranscriptView: View {
     var compact = false
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(agent.entries) { e in
-                    EntryView(agent: agent, entry: e)
-                }
-                if agent.isWorking && agent.pending.isEmpty {
-                    WorkingIndicator(agent: agent)
-                }
+        // A resumed session replays its whole history. Showing it as it streams in leaves you scrolling
+        // through a moving target, so wait and show the finished transcript, already at the bottom.
+        if agent.isReplaying {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading history…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, compact ? 14 : 20)
-            .padding(.vertical, compact ? 10 : 16)
-            .frame(maxWidth: 980, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    ForEach(agent.entries) { e in
+                        EntryView(agent: agent, entry: e)
+                    }
+                    if agent.isWorking && agent.pending.isEmpty {
+                        WorkingIndicator(agent: agent)
+                    }
+                }
+                .padding(.horizontal, compact ? 14 : 20)
+                .padding(.vertical, compact ? 10 : 16)
+                .frame(maxWidth: 980, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+            .defaultScrollAnchor(.bottom)
         }
-        .defaultScrollAnchor(.bottom)
     }
 }
 
