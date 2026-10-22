@@ -134,6 +134,43 @@ public final class AgentStore {
         save()
     }
 
+    /// How Overview lays out the active agents. `manual` is the drag-arranged order.
+    public enum Sort: String, CaseIterable, Identifiable, Sendable {
+        case manual = "Manual", status = "Status", updated = "Last updated", newest = "Newest"
+        case project = "Project", name = "Name"
+        public var id: String { rawValue }
+    }
+
+    /// `agents` in the given order. Every sort is stable, so ties keep the manual order.
+    public func sorted(_ list: [AgentSession], by sort: Sort) -> [AgentSession] {
+        func text(_ a: String, _ b: String, tie: Bool) -> Bool {
+            let c = a.localizedCaseInsensitiveCompare(b)
+            return c == .orderedSame ? tie : c == .orderedAscending
+        }
+        let indexed = Array(list.enumerated())
+        let ordered: [(offset: Int, element: AgentSession)]
+        switch sort {
+        case .manual: return list
+        case .status:
+            ordered = indexed.sorted { $0.element.state == $1.element.state ? $0.offset < $1.offset : $0.element.state < $1.element.state }
+        case .updated:
+            ordered = indexed.sorted {
+                let (a, b) = ($0.element.record.lastActivityAt, $1.element.record.lastActivityAt)
+                return a == b ? $0.offset < $1.offset : a > b
+            }
+        case .newest:
+            ordered = indexed.sorted {
+                let (a, b) = ($0.element.record.createdAt, $1.element.record.createdAt)
+                return a == b ? $0.offset < $1.offset : a > b
+            }
+        case .project:
+            ordered = indexed.sorted { text($0.element.record.projectName, $1.element.record.projectName, tie: $0.offset < $1.offset) }
+        case .name:
+            ordered = indexed.sorted { text($0.element.record.title, $1.element.record.title, tie: $0.offset < $1.offset) }
+        }
+        return ordered.map(\.element)
+    }
+
     public enum Group: String, CaseIterable, Identifiable, Sendable {
         case needsYou = "Needs you", working = "Working", idle = "Idle"
         public var id: String { rawValue }

@@ -27,11 +27,16 @@ struct OverviewView: View {
     private var columns: Int { max(1, Int((gridWidth + 14) / (340 + 14))) }
 
     private var agents: [AgentSession] {
-        model.store.ordered.filter { a in
+        model.store.sorted(model.store.ordered, by: sort).filter { a in
             (stateFilter == nil || AgentStore.group(for: a.state) == stateFilter)
                 && (project == nil || a.record.projectPath == project)
                 && model.matchesFilter(a)
         }
+    }
+
+    private var sort: AgentStore.Sort {
+        get { model.store.settings.overviewSort.flatMap(AgentStore.Sort.init(rawValue:)) ?? .manual }
+        nonmutating set { model.store.settings.overviewSort = newValue == .manual ? nil : newValue.rawValue }
     }
 
     var body: some View {
@@ -47,14 +52,16 @@ struct OverviewView: View {
                                 .onTapGesture(count: 2) { model.expand(a) }
                                 .onTapGesture { cursor = a.id; focused = true }
                                 .contextMenu {
-                                    Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
-                                    Button("Move to end") { model.store.moveAgent(a.id, before: nil) }
-                                    Divider()
+                                    if sort == .manual {
+                                        Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
+                                        Button("Move to end") { model.store.moveAgent(a.id, before: nil) }
+                                        Divider()
+                                    }
                                     AgentContextMenu(agent: a)
                                 }
                                 .draggable(a.id.uuidString)
                                 .dropDestination(for: String.self) { items, _ in
-                                    guard let id = items.first.flatMap(UUID.init(uuidString:)) else { return false }
+                                    guard sort == .manual, let id = items.first.flatMap(UUID.init(uuidString:)) else { return false }
                                     model.store.moveAgent(id, before: a.id)
                                     return true
                                 }
@@ -165,6 +172,14 @@ struct OverviewView: View {
                 ForEach(projects, id: \.self) { p in Button(URL(fileURLWithPath: p).lastPathComponent) { project = p } }
             } label: {
                 Pill(text: "Project: \(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "any") ▾")
+            }
+            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            Menu {
+                ForEach(AgentStore.Sort.allCases) { s in
+                    Button(s == sort ? "✓ \(s.rawValue)" : s.rawValue) { sort = s }
+                }
+            } label: {
+                Pill(text: "Sort: \(sort.rawValue.lowercased()) ▾")
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
             Spacer()

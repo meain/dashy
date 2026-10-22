@@ -30,6 +30,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Global hotkey that opens the menu bar message popover (Carbon key code and modifier mask; nil = default).
     public var hotKeyCode: UInt32?
     public var hotKeyModifiers: UInt32?
+    /// Overview sort (`AgentStore.Sort` raw value; nil = manual).
+    public var overviewSort: String?
     public init() { notifications = true }
 }
 
