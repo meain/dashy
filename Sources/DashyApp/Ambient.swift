@@ -293,6 +293,7 @@ struct SettingsView: View {
                 Text("Global shortcut that opens the menu bar popover to find an agent and message it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            SchedulesSection()
             Section("Notifications") {
                 Toggle("Notify when an agent needs me or finishes", isOn: $store.settings.notifications)
             }
@@ -307,5 +308,48 @@ struct SettingsView: View {
             Text(detected.map { "Using \(Format.tildify($0))" } ?? "Not found — run scripts/install-adapter.sh or set a path")
                 .font(.caption).foregroundStyle(detected == nil ? Palette.error : .secondary)
         }
+    }
+}
+
+struct SchedulesSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let store = model.store
+        Section("Schedules") {
+            if store.schedules.isEmpty {
+                Text("None yet. Add one with `dashy-cli schedule add NAME --when \"weekdays 09:00\" --project DIR \"prompt\"`.")
+                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            }
+            ForEach(store.schedules) { s in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(s.name).font(Typo.ui(size: 13, weight: .semibold))
+                        Text(s.spec).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
+                        Button(s.enabled ? "Pause" : "Resume") { toggle(s) }.buttonStyle(.dashy).controlSize(.small)
+                        Button("Remove") { store.schedules.removeAll { $0.id == s.id } }.buttonStyle(.dashy).controlSize(.small)
+                    }
+                    Text(s.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(detail(s)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+
+    private func toggle(_ s: Schedule) {
+        guard let i = model.store.schedules.firstIndex(where: { $0.id == s.id }) else { return }
+        model.store.schedules[i].enabled.toggle()
+        // Resuming doesn't replay what was due while it was paused.
+        if model.store.schedules[i].enabled { model.store.schedules[i].cursor = Date() }
+    }
+
+    private func detail(_ s: Schedule) -> String {
+        var parts = [Format.tildify(s.projectPath)]
+        if let n = s.nextRun() { parts.append("next \(n.formatted(date: .abbreviated, time: .shortened))") } else if !s.enabled { parts.append("paused") }
+        if let r = s.lastResult { parts.append("last: \(r)" + (s.lastRunAt.map { " \(Format.ago($0))" } ?? "")) }
+        return parts.joined(separator: " · ")
     }
 }
