@@ -41,6 +41,8 @@ final class AppModel {
     var isActive = true
     /// Unsent composer text per agent, kept across agent switches.
     var drafts: [UUID: String] = [:]
+    /// Unsent attachments per agent, kept alongside the draft.
+    var attachments: [UUID: [Attachment]] = [:]
 
     init(store: AgentStore) {
         self.store = store
@@ -152,6 +154,7 @@ final class AppModel {
         TerminalManager.shared.closeAll(for: a.id)
         terminalOpen.remove(a.id)
         drafts[a.id] = nil
+        attachments[a.id] = nil
         if expandedId == a.id { collapse() }
         Task { await store.archive(a, removeWorkspace: removeWorkspace) }
     }

@@ -320,8 +320,12 @@ public final class AgentSession: Identifiable {
 
     /// Cancel the current turn, then send a new prompt (the prompt goes out after the cancel).
     public func interrupt(with text: String) {
+        interrupt(blocks: [.text(text)], display: text)
+    }
+
+    public func interrupt(blocks: [ContentBlock], display: String) {
         let c = cancel()
-        send(blocks: [.text(text)], display: text, after: c)
+        send(blocks: blocks, display: display, after: c)
     }
 
     public func markRead() { unread = false }

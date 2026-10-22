@@ -38,8 +38,19 @@ struct ComposerView: View {
                 .padding(.bottom, 6)
             }
             VStack(alignment: .leading, spacing: 8) {
+                if !attached.isEmpty {
+                    AttachmentStrip(attachments: attached) { a in
+                        model.attachments[agent.id]?.removeAll { $0.id == a.id }
+                    }
+                }
                 ComposerTextView(text: $text, height: $height, placeholder: placeholder,
                                  focusToken: model.composerFocusToken,
+                                 onPaste: { pb in
+                                     let found = pb.attachments()
+                                     guard !found.isEmpty else { return false }
+                                     model.attachments[agent.id, default: []] += found
+                                     return true
+                                 },
                                  onSubmit: submit,
                                  onEscape: {
                                      guard agent.isWorking else { return false }
@@ -48,6 +59,9 @@ struct ComposerView: View {
                                  })
                     .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
+                    Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
+                        .buttonStyle(.dashyBorderless)
+                        .help("Attach images or files (or paste / drop them)")
                     Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     Spacer()
                     if agent.isWorking {
@@ -58,6 +72,10 @@ struct ComposerView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+            .dropDestination(for: URL.self) { urls, _ in
+                add(urls.compactMap(Attachment.from(url:)))
+                return !urls.isEmpty
+            }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
@@ -74,12 +92,30 @@ struct ComposerView: View {
         return agent.isWorking ? "Steer this agent… (queued until the current turn ends, ⌘↩ to interrupt)" : "Message Claude…"
     }
 
+    private var attached: [Attachment] { model.attachments[agent.id] ?? [] }
+
+    private func add(_ new: [Attachment]) {
+        guard !new.isEmpty else { return }
+        model.attachments[agent.id, default: []] += new
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Attach images or files"
+        guard panel.runModal() == .OK else { return }
+        add(panel.urls.compactMap(Attachment.from(url:)))
+    }
+
     private func submit(_ interrupt: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty || !attached.isEmpty else { return }
+        let msg = Attachment.compose(t, attached)
         // Starts (resumes) the agent first when it isn't running.
-        model.store.send(t, to: agent, interrupt: interrupt)
+        model.store.send(blocks: msg.blocks, display: msg.display, to: agent, interrupt: interrupt)
         text = ""
+        model.attachments[agent.id] = nil
     }
 }
 
@@ -89,6 +125,8 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     var placeholder: String
     var focusToken: Int
+    /// Called on ⌘V; return true when the pasteboard held attachments and was consumed.
+    var onPaste: (NSPasteboard) -> Bool = { _ in false }
     var onSubmit: (Bool) -> Void
     /// Returns true when it handled the key (a turn was cancelled).
     var onEscape: () -> Bool
@@ -167,6 +205,11 @@ final class SubmitTextView: NSTextView {
     var placeholder = ""
 
     var onFocusChange: ((Bool) -> Void)?
+
+    override func paste(_ sender: Any?) {
+        if coordinator?.parent.onPaste(.general) == true { return }
+        super.paste(sender)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()

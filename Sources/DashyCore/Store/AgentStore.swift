@@ -222,21 +222,26 @@ public final class AgentStore {
 
     /// Send a message, starting (resuming) the agent first if it isn't running yet.
     public func send(_ text: String, to s: AgentSession, interrupt: Bool = false) {
+        send(blocks: [.text(text)], display: text, to: s, interrupt: interrupt)
+    }
+
+    /// `display` is what the transcript and a restored draft show; `blocks` is what goes to the agent.
+    public func send(blocks: [ContentBlock], display: String, to s: AgentSession, interrupt: Bool = false) {
         if s.status == .ready {
-            if interrupt && s.isWorking { s.interrupt(with: text) } else { s.send(text) }
+            if interrupt && s.isWorking { s.interrupt(blocks: blocks, display: display) } else { s.send(blocks: blocks, display: display) }
             return
         }
         Task {
             if s.status == .connecting || starting.contains(s.id) {
                 // Already starting: wait for it, then send.
                 while s.status == .connecting || starting.contains(s.id) { try? await Task.sleep(for: .milliseconds(100)) }
-                if s.status == .ready { s.send(text) } else { onSendFailed?(s, text) }
+                if s.status == .ready { s.send(blocks: blocks, display: display) } else { onSendFailed?(s, display) }
                 return
             }
             starting.insert(s.id)
             await start(s, initialPrompt: nil, effort: nil)
             starting.remove(s.id)
-            if s.status == .ready { s.send(text) } else { onSendFailed?(s, text) }
+            if s.status == .ready { s.send(blocks: blocks, display: display) } else { onSendFailed?(s, display) }
         }
     }
 
