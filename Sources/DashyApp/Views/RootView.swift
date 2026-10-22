@@ -40,7 +40,17 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let u = model.undoArchive {
+            if let n = model.notice {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock").foregroundStyle(.secondary)
+                    Text(n.text).font(Typo.ui(size: 12.5)).lineLimit(2)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let u = model.undoArchive {
                 HStack(spacing: 10) {
                     Image(systemName: "archivebox").foregroundStyle(.secondary)
                     Text("Archived \(u.title)").font(Typo.ui(size: 12.5)).lineLimit(1)
@@ -54,6 +64,7 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.undoArchive?.id)
+        .animation(.easeOut(duration: 0.2), value: model.notice?.id)
         .alert("Something went wrong", isPresented: Binding(
             get: { model.store.lastError != nil },
             set: { if !$0 { model.store.lastError = nil } })

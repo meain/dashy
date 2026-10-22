@@ -28,6 +28,7 @@ struct AgentPane: View {
         HStack(spacing: 8) {
             StateDot(state: agent.state)
             Text(agent.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
+            if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
             Spacer(minLength: 4)
             if let m = agent.modelOption { OptionMenu(agent: agent, option: m) }
             if let m = agent.modeOption { OptionMenu(agent: agent, option: m) }

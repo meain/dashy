@@ -313,6 +313,7 @@ struct SettingsView: View {
 
 struct SchedulesSection: View {
     @Environment(AppModel.self) private var model
+    @ViewState private var expanded: Set<UUID> = []
 
     var body: some View {
         let store = model.store
@@ -327,16 +328,45 @@ struct SchedulesSection: View {
                         Text(s.name).font(Typo.ui(size: 13, weight: .semibold))
                         Text(s.spec).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary)
                         Spacer()
+                        Button("Runs (\(store.runs(of: s.id).count))") {
+                            if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
+                        }.buttonStyle(.dashy).controlSize(.small)
                         Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
                         Button(s.enabled ? "Pause" : "Resume") { toggle(s) }.buttonStyle(.dashy).controlSize(.small)
                         Button("Remove") { store.schedules.removeAll { $0.id == s.id } }.buttonStyle(.dashy).controlSize(.small)
                     }
                     Text(s.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                     Text(detail(s)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                    if expanded.contains(s.id) { runList(s) }
                 }
                 .padding(.vertical, 2)
             }
         }
+    }
+
+    @ViewBuilder private func runList(_ s: Schedule) -> some View {
+        let runs = model.store.runs(of: s.id)
+        VStack(alignment: .leading, spacing: 3) {
+            if runs.isEmpty { Text("No runs yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary) }
+            ForEach(runs.prefix(20)) { r in
+                HStack(spacing: 8) {
+                    Text(r.state).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+                    Text(r.title).font(Typo.ui(size: 12)).lineLimit(1)
+                    Spacer()
+                    Text(Format.ago(r.startedAt) + " ago").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    Text(Format.cost(r.cost)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    if !r.archived {
+                        Button("Open") {
+                            model.select(r.id)
+                            NSApp.activate(ignoringOtherApps: true)
+                            NSApp.windows.first { $0.title == "Dashy" }?.makeKeyAndOrderFront(nil)
+                        }.buttonStyle(.dashy).controlSize(.small)
+                    }
+                }
+            }
+            if runs.count > 20 { Text("\(runs.count - 20) older runs").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
+        }
+        .padding(.leading, 8).padding(.top, 2)
     }
 
     private func toggle(_ s: Schedule) {

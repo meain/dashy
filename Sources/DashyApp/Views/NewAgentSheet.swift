@@ -46,6 +46,10 @@ struct NewAgentSheet: View {
     @ViewState private var listTask: Task<Void, Never>?
     @ViewState private var sessionsError: String?
     @ViewState private var resumePreview: [(role: String, text: String)]?
+    @ViewState private var scheduling = false
+    @ViewState private var scheduleName = ""
+    @ViewState private var scheduleSpec = "weekdays 09:00"
+    @ViewState private var catchUp = false
     @FocusState private var promptFocused: Bool
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan first"), ("auto", "Auto")]
@@ -108,6 +112,40 @@ struct NewAgentSheet: View {
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
                     }
                 }
+                if scheduling {
+                    GridRow {
+                        label("Name")
+                        TextField("", text: $scheduleName, prompt: Text(defaultScheduleName))
+                            .textFieldStyle(.plain).font(Typo.ui(size: 12.5))
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                    }
+                    GridRow {
+                        label("When")
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                ForEach(Self.schedulePresets, id: \.1) { p in chip(p.0, on: scheduleSpec == p.1) { scheduleSpec = p.1 } }
+                            }
+                            TextField("", text: $scheduleSpec, prompt: Text("every 30m, daily 09:00 or a cron expression"))
+                                .textFieldStyle(.plain).font(Typo.mono(size: 12))
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                            Text(schedulePreview.text).font(Typo.ui(size: 11.5))
+                                .foregroundStyle(schedulePreview.ok ? Color.secondary : Palette.error)
+                        }
+                    }
+                    GridRow {
+                        label("If missed")
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                chip("Run when Dashy opens", on: catchUp) { catchUp = true }
+                                chip("Skip it", on: !catchUp) { catchUp = false }
+                            }
+                            Text("When Dashy is closed or the Mac is asleep at the scheduled time.")
+                                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 18).padding(.vertical, 12)
 
@@ -156,14 +194,24 @@ struct NewAgentSheet: View {
                 Text("⌘1–4 mode").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(scheduling ? "Not on a schedule" : "Schedule…") { scheduling.toggle() }
+                    .buttonStyle(.dashy)
+                    .disabled(resume != nil)
                 Button("Plan for later") { start(planOnly: true) }
                     .buttonStyle(.dashy)
                     .keyboardShortcut(.return, modifiers: [.command, .shift])
                     .disabled(!canPlan)
-                Button(resume == nil ? "Start agent" : "Resume agent") { start() }
-                    .buttonStyle(.dashyProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canStart)
+                if scheduling {
+                    Button("Create schedule") { createSchedule() }
+                        .buttonStyle(.dashyProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(!canSchedule)
+                } else {
+                    Button(resume == nil ? "Start agent" : "Resume agent") { start() }
+                        .buttonStyle(.dashyProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(!canStart)
+                }
             }
             .padding(.horizontal, 18).padding(.vertical, 10)
         }
@@ -190,6 +238,45 @@ struct NewAgentSheet: View {
     /// Planning needs a prompt to store and a fresh session (not a resume).
     private var canPlan: Bool {
         canStart && resume == nil
+    }
+
+    static let schedulePresets: [(String, String)] = [("Hourly", "hourly"), ("Daily 09:00", "daily 09:00"), ("Weekdays 09:00", "weekdays 09:00")]
+
+    private var defaultScheduleName: String {
+        let w = prompt.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(4).joined(separator: "-").lowercased()
+        return w.isEmpty ? "scheduled" : String(w.prefix(32))
+    }
+
+    /// What the typed schedule means, or why it doesn't parse.
+    private var schedulePreview: (text: String, ok: Bool) {
+        do {
+            let spec = try ScheduleSpec.parse(scheduleSpec)
+            guard let next = spec.next(after: Date()) else { return ("Never runs", false) }
+            return ("Next run \(next.formatted(date: .abbreviated, time: .shortened))", true)
+        } catch {
+            return ("\(error)", false)
+        }
+    }
+
+    private var canSchedule: Bool {
+        project != nil && resume == nil && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && schedulePreview.ok
+    }
+
+    private func createSchedule() {
+        guard let project, canSchedule else { return }
+        let typed = scheduleName.trimmingCharacters(in: .whitespaces)
+        var name = typed.isEmpty ? defaultScheduleName : typed
+        let taken = Set(model.store.schedules.map { $0.name.lowercased() })
+        var n = 2
+        let base = name
+        while taken.contains(name.lowercased()) { name = "\(base)-\(n)"; n += 1 }
+        let s = Schedule(name: name, prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), projectPath: project,
+                         spec: scheduleSpec.trimmingCharacters(in: .whitespaces), isolation: isolation,
+                         model: modelId == "default" ? nil : modelId, mode: mode, effort: effort == "default" ? nil : effort, catchUp: catchUp)
+        model.store.schedules.append(s)
+        dismiss()
+        let when = s.nextRun().map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "never"
+        model.showNotice("Scheduled \(name) · next run \(when). Manage it in Settings → Schedules.")
     }
 
     private func available(_ iso: Isolation) -> Bool {

@@ -268,6 +268,20 @@ final class AppModel {
         }
     }
 
+    /// A short confirmation shown at the bottom of the window for a few seconds.
+    var notice: (id: UUID, text: String)?
+    private var noticeTask: Task<Void, Never>?
+
+    func showNotice(_ text: String) {
+        let id = UUID()
+        notice = (id, text)
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, self?.notice?.id == id { self?.notice = nil }
+        }
+    }
+
     /// The agent just archived, offered back as an Undo toast for a few seconds.
     var undoArchive: (id: UUID, title: String)?
     private var undoArchiveTask: Task<Void, Never>?

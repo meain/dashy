@@ -122,6 +122,7 @@ public final class ControlHandler {
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let t = s.lastAgentSnippet { o["lastMessage"] = .string(t) }
         if let e = s.lastError { o["error"] = .string(e) }
+        if let sid = s.record.scheduleId, let name = store.schedules.first(where: { $0.id == sid })?.name { o["schedule"] = .string(name) }
         if let p = s.record.plannedPrompt { o["plannedPrompt"] = .string(p) }
         return .object(o)
     }
@@ -340,6 +341,12 @@ public final class ControlHandler {
                                effort: args["effort"]?.stringValue, catchUp: args["catchUp"]?.boolValue ?? false)
             store.schedules.append(sch)
             return scheduleJSON(sch)
+        case "schedule.runs":
+            let sch = try resolveSchedule(args)
+            return .array(store.runs(of: sch.id).map {
+                ["id": .string($0.id.uuidString), "title": .string($0.title), "state": .string($0.state),
+                 "started": .string(Self.iso.string(from: $0.startedAt)), "cost": .double($0.cost), "archived": .bool($0.archived)]
+            })
         case "schedule.rm":
             let sch = try resolveSchedule(args)
             store.schedules.removeAll { $0.id == sch.id }

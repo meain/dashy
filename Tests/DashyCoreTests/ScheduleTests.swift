@@ -108,3 +108,29 @@ private func date(_ s: String) -> Date {
         #expect(again.schedules.map(\.name) == ["keep"])
     }
 }
+
+@Suite(.serialized) @MainActor struct ScheduleRunTests {
+    @Test func tracksRunsAcrossActiveAndArchivedAgents() async throws {
+        let store = AgentStore(persistence: nil)
+        let sch = Schedule(name: "triage", prompt: "p", projectPath: "/tmp", spec: "hourly")
+        store.schedules = [sch]
+        var recs: [AgentRecord] = []
+        for i in 0..<3 {
+            var r = AgentRecord(title: "triage run \(i)", cwd: "/tmp", projectPath: "/tmp", createdAt: Date().addingTimeInterval(Double(i) * 60))
+            r.scheduleId = i == 2 ? nil : sch.id
+            recs.append(r)
+        }
+        let sessions = recs.map { AgentSession(record: $0) }
+        store.load(fixtures: sessions)
+        await store.archive(sessions[0], removeWorkspace: false)
+        let runs = store.runs(of: sch.id)
+        #expect(runs.map(\.title) == ["triage run 1", "triage run 0"])
+        #expect(runs.map(\.archived) == [false, true])
+        #expect(store.scheduleName(sch.id) == "triage")
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("schedule.runs", ["name": "triage"])
+        #expect(r.arrayValue?.count == 2)
+        let shown = try await h.handle("show", ["agent": "run 1"])
+        #expect(shown["schedule"]?.stringValue == "triage")
+    }
+}

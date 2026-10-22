@@ -303,6 +303,7 @@ struct ArchivedCard: View {
             HStack(spacing: 8) {
                 Image(systemName: "archivebox").foregroundStyle(.secondary)
                 Text(record.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                if record.scheduleId != nil { ScheduleBadge(scheduleId: record.scheduleId) }
                 Spacer()
                 Text(Format.ago(record.lastActivityAt)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             }
@@ -424,6 +425,7 @@ struct OverviewCard: View {
                 HStack(spacing: 8) {
                     StateDot(state: agent.state)
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                    if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
                     Spacer()
                     Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -459,6 +461,7 @@ struct OverviewCard: View {
 
     private var whereLine: String {
         var parts = [agent.record.projectName]
+        if let s = model.store.scheduleName(agent.record.scheduleId) { parts.append("schedule: \(s)") }
         if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
         if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
         if !agent.children.isEmpty { parts.append("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")") }
@@ -571,5 +574,18 @@ struct OverviewCard: View {
         }
         if let path { return "\(t.title.split(separator: " ").first ?? "") \(path)" }
         return t.title
+    }
+}
+
+/// A clock on agents that a schedule started; hover names the schedule.
+struct ScheduleBadge: View {
+    let scheduleId: UUID?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Image(systemName: "clock")
+            .font(Typo.ui(size: 11, weight: .medium))
+            .foregroundStyle(Color.accentColor)
+            .help(model.store.scheduleName(scheduleId).map { "Started by the schedule “\($0)”" } ?? "Started by a schedule that has since been removed")
     }
 }

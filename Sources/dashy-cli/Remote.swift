@@ -22,7 +22,7 @@ dashy-cli — control the running Dashy app
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
-  schedule ls | rm NAME | run NAME | pause NAME | resume NAME
+  schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME
   ping                                    is Dashy up?
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
@@ -72,14 +72,14 @@ func printJSON(_ v: JSONValue) {
     if let d = try? e.encode(v) { out(String(decoding: d, as: UTF8.self)) }
 }
 
-private func short(_ id: String?) -> String { String((id ?? "").prefix(8)) }
+func short(_ id: String?) -> String { String((id ?? "").prefix(8)) }
 
-private func oneLine(_ s: String?, _ n: Int) -> String {
+func oneLine(_ s: String?, _ n: Int) -> String {
     let t = (s ?? "").replacingOccurrences(of: "\n", with: " ")
     return t.count > n ? String(t.prefix(n - 1)) + "…" : t
 }
 
-private func money(_ v: JSONValue?) -> String { String(format: "$%.2f", v?.doubleValue ?? 0) }
+func money(_ v: JSONValue?) -> String { String(format: "$%.2f", v?.doubleValue ?? 0) }
 
 private func printAgents(_ list: [JSONValue]) {
     if list.isEmpty { out("no agents"); return }
@@ -223,7 +223,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule ls | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -249,6 +249,15 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             let r = try await ControlClient.call("schedule.add", args)
             if json { printJSON(r) } else { out("scheduled \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
+        case "runs":
+            guard a.positional.count == 2 else { return usage() }
+            let r = try await ControlClient.call("schedule.runs", ["name": .string(a.positional[1])])
+            if json { printJSON(r); return 0 }
+            let list = r.arrayValue ?? []
+            if list.isEmpty { out("no runs yet"); return 0 }
+            for run in list {
+                out("\(short(run["id"]?.stringValue))  \((run["state"]?.stringValue ?? "").padding(toLength: 9, withPad: " ", startingAt: 0)) \((run["started"]?.stringValue ?? "").padding(toLength: 21, withPad: " ", startingAt: 0)) \(money(run["cost"]).padding(toLength: 6, withPad: " ", startingAt: 0)) \(oneLine(run["title"]?.stringValue, 50))")
+            }
         case "rm", "run", "pause", "resume":
             guard a.positional.count == 2 else { return usage() }
             let r = try await ControlClient.call("schedule.\(sub)", ["name": .string(a.positional[1])])

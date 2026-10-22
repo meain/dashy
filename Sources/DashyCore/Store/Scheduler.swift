@@ -70,3 +70,37 @@ extension AgentStore {
         return s
     }
 }
+
+/// One run of a schedule: the agent it started, whether still active or archived.
+public struct ScheduleRun: Identifiable, Sendable {
+    public var id: UUID
+    public var title: String
+    /// `AgentState` label for active agents, "Archived" otherwise.
+    public var state: String
+    public var startedAt: Date
+    public var cost: Double
+    public var archived: Bool
+}
+
+extension AgentStore {
+    /// Every agent a schedule has started that Dashy still has (active or archived), newest first.
+    /// Deleting an archived agent removes it from this history.
+    public func runs(of scheduleId: UUID) -> [ScheduleRun] {
+        let live = agents.filter { $0.record.scheduleId == scheduleId }.map {
+            ScheduleRun(id: $0.id, title: $0.title, state: ControlHandler.stateName($0), startedAt: $0.record.createdAt,
+                        cost: $0.cost, archived: false)
+        }
+        let old = archived.filter { $0.scheduleId == scheduleId }.map {
+            ScheduleRun(id: $0.id, title: $0.title, state: "archived", startedAt: $0.createdAt, cost: $0.cost ?? 0, archived: true)
+        }
+        return (live + old).sorted { $0.startedAt > $1.startedAt }
+    }
+}
+
+extension AgentStore {
+    /// The name of the schedule an agent was started by, if it still exists.
+    public func scheduleName(_ id: UUID?) -> String? {
+        guard let id else { return nil }
+        return schedules.first { $0.id == id }?.name
+    }
+}
