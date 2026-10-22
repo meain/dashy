@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Dashy is a native macOS (SwiftUI) app for running many Claude Code agents at once. It talks to Claude Code over ACP through `@agentclientprotocol/claude-agent-acp`, with one adapter process per agent.
+
+## Commands
+
+```sh
+make adapter    # once: install the pinned adapter
+make build      # debug build (app, dashy-cli, DashyCore)
+make test       # unit tests
+make restart    # release bundle → quit running Dashy → open the new one
+make snapshots  # render UI scenes to build/shots/*.png (inspect with Read)
+make e2e        # real-agent end-to-end check (haiku, cents)
+```
+
+From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisableSandbox: true`.
+
+## Rules
+
+- **Commit as you go with jj.** After each verified change, run `jj describe --stdin < /tmp/msg.txt && jj new`. Keep it to one logical change, with a short subject. No Co-Authored-By, and never push.
+- **After app changes:** build, run `make test`, then commit. **Never run `make restart` (or quit/relaunch Dashy) without asking first**: the user may be working inside Dashy, and quitting it kills their running agents. Ask, or tell them to run it.
+- **Opening a new instance:** the user often works on Dashy from inside another Dashy, so anything you launch as a child of your own process dies when the old instance is quit. Run `make app`, then start the new build detached from you (`nohup build/Dashy.app/Contents/MacOS/dashy >/dev/null 2>&1 &` inside a subshell, so it isn't in your process group), and confirm it's up with `pgrep -fl 'Dashy.app/Contents/MacOS/dashy'`. Don't use `make restart` or a plain `open` for this, since both tie the new app's life to yours.
+- **Restart means replace everything:** when the user asks you to restart, open the new instance first, as above, and note its pid. Then quit every other Dashy process, including the one you're running inside, which ends your own session, so do it last. Send the kill from a detached shell so it still runs after you die: `nohup sh -c 'sleep 2; kill <old pids>' >/dev/null 2>&1 &` in a subshell, with the pids from `pgrep -f 'Dashy.app/Contents/MacOS/dashy'` minus the new one. Tell the user what you're about to do in the same message. Without an explicit restart request, still ask before quitting anything.
+- **Never use `@State`; use `@ViewState`.** The SDK's `@State` macro needs Xcode, and only CommandLineTools is installed. Always build with `--build-system native`.
+- **Never use `.font(.system…)` or native button, segmented or checkbox styles.** Use `Typo.ui/mono` and the Dashy styles in `Theme.swift`, so the user's font settings apply.
+- **Never put `.fixedSize(horizontal:false, vertical:true)` on wrapping text, or a vertical `Divider` in a card.** Both cause an AppKit constraint-loop crash or a stretched layout.
+- **Bare-key shortcuts go through `KeyRouter`**, never a modifier-less `.keyboardShortcut`.
+- **Naming:** the product is "Dashy" (capital D). Paths and identifiers stay lowercase.
+- **Layout:** Overview is the only screen. The right pane is a compact Focus, double-click opens full-window, and starting an agent must not leave Overview.
+- **Only show true numbers.** The adapter's cost is cumulative per session, so there's no daily total.
+
+## Details (read the one you need)
+
+- [docs/agents/toolchain.md](docs/agents/toolchain.md): the CommandLineTools-only build, SwiftUI/AppKit traps, fonts and controls, keyboard handling, and quirks of the user's machine (gitconfig, PATH).
+- [docs/agents/acp.md](docs/agents/acp.md): adapter install and env, the capabilities we send, sessions and config options, the update and request shapes (permissions, AskUserQuestion, subagents, Bash output).
+- [docs/agents/sessions-and-vcs.md](docs/agents/sessions-and-vcs.md): Claude Code session-log previews, `state.json`, jj/git behaviour, workspaces and the async `Shell`.
+- [docs/agents/testing-and-debugging.md](docs/agents/testing-and-debugging.md): unit tests, snapshot scenes, `dashy-cli` commands, debugging the live app, and sub-agent test passes.
+- [docs/agents/architecture.md](docs/agents/architecture.md): the code map and the UI state model (selection, expanded view, drafts).
+- [docs/design/design.md](docs/design/design.md): product design and decisions. [docs/plan.md](docs/plan.md): the original milestones and what each test pass fixed.
+
+## Known gaps
+
+- Turns in progress stop when the app quits (no helper process). Sessions resume when you send a message.
+- Turn-to-commit linking is a timestamp heuristic. git's "changed since review" has no range-diff matching.
+- Menus and the window title use the system font.
+- The latest UI changes (no Focus tab, the agent pane, the archived section, fonts on controls) were checked with snapshots and tests, but not by a separate test pass.
