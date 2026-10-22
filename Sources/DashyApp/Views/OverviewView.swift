@@ -303,7 +303,7 @@ struct ArchivedCard: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
             Spacer(minLength: 0)
             HStack(spacing: 8) {
-                Button("Restore") { model.store.unarchive(record.id) }.controlSize(.small)
+                Button("Restore") { model.store.unarchive(record.id) }.buttonStyle(.dashy).controlSize(.small)
                 if record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd) {
                     Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -471,6 +471,7 @@ struct OverviewCard: View {
                     Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }
                 }
+                .buttonStyle(.dashy)
                 .controlSize(.small)
             } else {
                 exchange(userLines: 1, agentLines: 2)

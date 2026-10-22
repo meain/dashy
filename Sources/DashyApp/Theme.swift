@@ -207,6 +207,7 @@ struct DashyButtonStyle: ButtonStyle {
         let kind: Kind
         @Environment(\.isEnabled) private var enabled
         @Environment(\.controlSize) private var size
+        @ViewState private var hovering = false
 
         private var fontSize: CGFloat {
             switch size {
@@ -235,6 +236,12 @@ struct DashyButtonStyle: ButtonStyle {
                 .padding(.vertical, kind == .borderless ? 1 : padding.v)
                 .foregroundStyle(foreground)
                 .background(background(pressed), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    if hovering && enabled && !pressed {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08))
+                    }
+                }
+                .onHover { hovering = $0 }
                 .overlay {
                     if kind == .standard {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
