@@ -63,7 +63,7 @@ struct OverviewView: View {
     var body: some View {
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
-        OverviewHeader().padding(.horizontal, 22)
+        OverviewHeader().padding(.trailing, 22)
         VStack(alignment: .leading, spacing: 12) {
             filters
             ScrollViewReader { proxy in
@@ -523,7 +523,21 @@ struct OverviewCard: View {
         return parts.joined(separator: " · ")
     }
 
+    /// A resumed session replays its history through the same updates a live turn uses. Showing the card
+    /// change message by message flickers, so it just says it's loading and shows the finished state.
     @ViewBuilder private var middle: some View {
+        if agent.isReplaying {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Loading session…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            loadedMiddle
+        }
+    }
+
+    @ViewBuilder private var loadedMiddle: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !agent.plan.isEmpty, agent.allPending.isEmpty {
                 let done = agent.plan.filter { $0.status == .completed }.count
@@ -672,7 +686,7 @@ struct OverviewHeader: View {
             HeaderCapsule()
         }
         // Room for the traffic lights, and a height that lines up with the chat pane's header.
-        .padding(.leading, 74)
+        .padding(.leading, 78)
         .frame(height: 40 * max(1, FontSettings.shared.scale))
         .background(WindowDragRegion())
     }

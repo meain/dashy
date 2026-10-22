@@ -165,8 +165,9 @@ struct MenuBarContent: View {
         let hl = cursorId == a.id
         let needs = AgentStore.group(for: a.state) == .needsYou
         let tint = Palette.need
-        let status: String? = needs || a.isWorking ? a.activityLine : nil
-        let agentLine = a.lastAgentSnippet
+        let loading = a.isReplaying
+        let status: String? = loading ? "Loading session…" : (needs || a.isWorking ? a.activityLine : nil)
+        let agentLine = loading ? nil : a.lastAgentSnippet
         let lines = hl ? 2 : 1
         return Button { open(a) } label: {
             VStack(alignment: .leading, spacing: 2) {
@@ -187,7 +188,7 @@ struct MenuBarContent: View {
                     Text(agentLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                         .lineLimit(lines).padding(.leading, 15)
                 }
-                if let u = a.lastUserSnippet {
+                if !loading, let u = a.lastUserSnippet {
                     Text("You: \(u)").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                         .lineLimit(lines).padding(.leading, 15)
                 }

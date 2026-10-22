@@ -47,11 +47,14 @@ struct AgentPane: View {
         HStack(spacing: 8) {
             Text(agent.record.isolation == .sameDirectory ? agent.record.projectName : agent.record.directoryName)
                 .lineLimit(1).truncationMode(.middle)
-            if !agent.plan.isEmpty {
+            if agent.isReplaying {
+                Text("· loading session…")
+            }
+            if !agent.isReplaying, !agent.plan.isEmpty {
                 let done = agent.plan.filter { $0.status == .completed }.count
                 Text("· plan \(done)/\(agent.plan.count)")
             }
-            let files = agent.changedFiles.count
+            let files = agent.isReplaying ? 0 : agent.changedFiles.count
             if files > 0 { Text("· \(files) file\(files == 1 ? "" : "s") changed") }
             if let u = agent.usage {
                 Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)

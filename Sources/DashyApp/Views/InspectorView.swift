@@ -8,7 +8,7 @@ struct InspectorView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if !agent.plan.isEmpty { plan }
+                if !agent.isReplaying, !agent.plan.isEmpty { plan }
                 changes
                 let overlaps = model.store.overlaps(for: agent)
                 if !overlaps.isEmpty { overlapBox(overlaps) }
@@ -43,11 +43,11 @@ struct InspectorView: View {
     }
 
     private var changes: some View {
-        let files = agent.changedFiles
+        let files = agent.isReplaying ? [] : agent.changedFiles
         return VStack(alignment: .leading, spacing: 6) {
             SectionHeader("Changes", trailing: files.isEmpty ? nil : "\(files.count) file\(files.count == 1 ? "" : "s")")
             if files.isEmpty {
-                Text("No edits yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
+                Text(agent.isReplaying ? "Loading session…" : "No edits yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
             }
             ForEach(files) { f in
                 HStack {
