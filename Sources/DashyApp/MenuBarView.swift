@@ -138,7 +138,7 @@ struct MenuBarContent: View {
                 Text(a.title).font(Typo.ui(size: 12.5)).lineLimit(1)
                 Spacer(minLength: 6)
                 if hl {
-                    pill("Message ⌘↩", filled: false) { compose(a) }
+                    pill(messageLabel(a), filled: false) { compose(a) }
                 } else {
                     Text(Format.ago(a.record.lastActivityAt)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -146,6 +146,11 @@ struct MenuBarContent: View {
             .foregroundStyle(hl ? Color.white : Color.secondary)
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(hl ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                if isUnstarted(a) && !hl {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -194,8 +199,8 @@ struct MenuBarContent: View {
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(needs ? tint.opacity(0.1) : Palette.card, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(0.5)),
-                              lineWidth: hl ? 1.5 : 1))
+                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(isUnstarted(a) ? 1 : 0.5)),
+                              style: StrokeStyle(lineWidth: hl ? 1.5 : 1, dash: isUnstarted(a) ? [3, 3] : [])))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -203,7 +208,7 @@ struct MenuBarContent: View {
         .overlay(alignment: .topTrailing) {
             if hl {
                 HStack(spacing: 6) {
-                    pill("Message ⌘↩", filled: false) { compose(a) }
+                    pill(messageLabel(a), filled: false) { compose(a) }
                     pill("Open ↩", filled: true) { open(a) }
                 }
                 .padding(.top, 5).padding(.trailing, 8)
@@ -240,8 +245,13 @@ struct MenuBarContent: View {
 
     // MARK: Actions
 
+    /// Agents that aren't running get a Start action in place of Message.
+    private func isUnstarted(_ a: AgentSession) -> Bool { a.status == .notStarted || a.status == .stopped }
+
+    private func messageLabel(_ a: AgentSession) -> String { isUnstarted(a) ? "Start ⌘↩" : "Message ⌘↩" }
+
     private func compose(_ a: AgentSession) {
-        model.menuComposeTarget = a.id
+        if isUnstarted(a) { model.store.ensureStarted(a) } else { model.menuComposeTarget = a.id }
     }
 
     private func open(_ a: AgentSession) {

@@ -173,9 +173,11 @@ enum Fixtures {
         var r = AgentRecord(title: "Emacs: fix eglot hook", cwd: "\(home)/.dotfiles", projectPath: "\(home)/.dotfiles")
         r.lastActivityAt = Date().addingTimeInterval(-7200)
         r.cost = 0.31
-        return AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
-                                                         text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server.")],
-                                    prompts: ["Fix the eglot hook so it doesn't run in non-LSP buffers."])
+        let s = AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
+                                                           text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server.")],
+                                     prompts: ["Fix the eglot hook so it doesn't run in non-LSP buffers."])
+        s.setFixtureStatus(.notStarted)
+        return s
     }
 
     static func telemetryQuestion() -> AgentSession {
