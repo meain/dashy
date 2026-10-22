@@ -551,6 +551,7 @@ public final class AgentStore {
     /// when `removeWorkspace` is set (archiving may already have removed it).
     public func deleteArchived(_ id: UUID, removeWorkspace: Bool = false) async {
         guard let i = archived.firstIndex(where: { $0.id == id }) else { return }
+        guard !archived[i].isBookmarked else { lastError = "Remove the bookmark before deleting \"\(archived[i].title)\""; return }
         let r = archived.remove(at: i)
         comments.removeAll { $0.agentId == id }
         reviewMarks.removeAll { $0.agentId == id }
@@ -655,4 +656,25 @@ public final class AgentStore {
         reviewMarks.removeAll { $0.agentId == agent && $0.change == change }
         if reviewed { reviewMarks.append(ReviewMark(agentId: agent, change: change, commitId: commitId)) }
     }
+}
+
+// MARK: Bookmarks
+
+extension AgentStore {
+    /// Bookmark or un-bookmark an agent, active or archived.
+    public func setBookmarked(_ id: UUID, _ on: Bool) {
+        if let s = agents.first(where: { $0.id == id }) {
+            s.record.bookmarked = on ? true : nil
+        } else if let i = archived.firstIndex(where: { $0.id == id }) {
+            archived[i].bookmarked = on ? true : nil
+        } else {
+            return
+        }
+        save()
+    }
+
+    /// Bookmarked agents that are still open, and bookmarked ones that were archived.
+    public var bookmarkedActive: [AgentSession] { agents.filter { $0.record.isBookmarked && !$0.isSubagent } }
+    public var bookmarkedArchived: [AgentRecord] { archived.filter(\.isBookmarked) }
+    public var bookmarkCount: Int { bookmarkedActive.count + bookmarkedArchived.count }
 }

@@ -6,7 +6,7 @@ import Foundation
 let remoteHelp = """
 dashy-cli — control the running Dashy app
 
-  agents [--all] [--state STATE] [--schedule NAME]   list agents (--all adds archived)
+  agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
       [--effort E] [--title T] [--plan] [--wait]
@@ -17,6 +17,7 @@ dashy-cli — control the running Dashy app
   deny AGENT [--request ID]               reject a pending permission
   stop AGENT                              cancel the running turn
   begin AGENT                             start a planned agent
+  bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
@@ -35,7 +36,7 @@ struct RemoteArgs {
     var flags: [String: String] = [:]
     var switches: Set<String> = []
 
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up"]
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "off", "bookmarked"]
 
     init(_ args: [String]) {
         var i = 0
@@ -103,6 +104,7 @@ private func printPending(_ r: JSONValue?) {
 
 private func printAgent(_ a: JSONValue) {
     out("\(short(a["id"]?.stringValue))  \(a["state"]?.stringValue ?? "")  \(a["title"]?.stringValue ?? "")")
+    if a["bookmarked"]?.boolValue == true { out("bookmarked") }
     out("project: \(a["project"]?.stringValue ?? "")  cwd: \(a["cwd"]?.stringValue ?? "")")
     out("model: \(a["model"]?.stringValue ?? "-")  mode: \(a["mode"]?.stringValue ?? "-")  turn: \(a["turn"]?.intValue ?? 0)  cost: \(money(a["cost"]))")
     if let e = a["error"]?.stringValue { out("error: \(e)") }
@@ -131,7 +133,7 @@ private func printWait(_ r: JSONValue) -> Int32 {
 
 func runRemote(_ argv: [String]) async -> Int32? {
     guard let cmd = argv.first else { return nil }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "schedule", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "schedule", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -150,6 +152,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             var args: JSONValue = ["all": .bool(a.has("all"))]
             if let s = a.flag("state") { args = args.setting("state", .string(s)) }
             if let s = a.flag("schedule") { args = args.setting("schedule", .string(s)) }
+            if a.has("bookmarked") { args = args.setting("bookmarked", .bool(true)) }
             let r = try await ControlClient.call("agents", args)
             if json { printJSON(r) } else { printAgents(r.arrayValue ?? []) }
         case "show":
@@ -203,6 +206,10 @@ func runRemote(_ argv: [String]) async -> Int32? {
                 if json { printJSON(w); return 0 }
                 return printWait(w)
             }
+        case "bookmark":
+            guard let ref = agentRef() else { return usage("bookmark AGENT [--off]") }
+            let r = try await ControlClient.call("bookmark", ["agent": .string(ref), "on": .bool(!a.has("off"))])
+            if json { printJSON(r) } else { out("\(a.has("off") ? "removed bookmark from" : "bookmarked") \(r["title"]?.stringValue ?? "")") }
         case "approve", "deny", "stop", "begin", "archive", "delete":
             guard let ref = agentRef() else { return usage("\(cmd) AGENT") }
             var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]

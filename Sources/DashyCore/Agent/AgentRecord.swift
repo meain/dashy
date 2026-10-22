@@ -40,6 +40,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var plannedEffort: String?
     /// The schedule that started this agent.
     public var scheduleId: UUID?
+    /// Kept for coming back to. A bookmark survives archiving, so a chat can be closed and still found.
+    public var bookmarked: Bool?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),
@@ -60,6 +62,7 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
         turnSnapshots = [:]
     }
 
+    public var isBookmarked: Bool { bookmarked == true }
     public var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
     public var directoryName: String { URL(fileURLWithPath: cwd).lastPathComponent }
 }

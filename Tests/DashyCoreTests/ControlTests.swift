@@ -111,3 +111,43 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
         #expect(store.schedules[0].lastAgentId == nil)
     }
 }
+
+@Suite(.serialized) @MainActor struct BookmarkTests {
+    @Test func aBookmarkSurvivesArchivingAndBlocksDeleting() async throws {
+        let (store, sessions) = makeStore(["Keep this chat", "Other"])
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("bookmark", ["agent": "keep"])
+        #expect(r["bookmarked"]?.boolValue == true)
+        #expect(store.bookmarkCount == 1 && store.bookmarkedActive.first?.id == sessions[0].id)
+        let only = try await h.handle("agents", ["bookmarked": true])
+        #expect(only.arrayValue?.count == 1)
+
+        _ = try await h.handle("archive", ["agent": "keep"])
+        #expect(store.agents.count == 1 && store.bookmarkedActive.isEmpty && store.bookmarkedArchived.count == 1)
+        #expect(store.bookmarkCount == 1)
+        let all = try await h.handle("agents", ["all": true, "bookmarked": true])
+        #expect(all[0]?["title"]?.stringValue == "Keep this chat")
+
+        await #expect(throws: ControlError.self) { _ = try await h.handle("delete", ["agent": "keep"]) }
+        await store.deleteArchived(sessions[0].id)
+        #expect(store.archived.count == 1, "the store refuses too")
+
+        _ = try await h.handle("bookmark", ["agent": "keep", "on": false])
+        #expect(store.bookmarkCount == 0)
+        _ = try await h.handle("delete", ["agent": "keep"])
+        #expect(store.archived.isEmpty)
+    }
+
+    @Test func bookmarksPersist() throws {
+        let url = URL(fileURLWithPath: "/tmp/dashy-bm-\(UUID().uuidString.prefix(6)).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AgentStore(persistence: Persistence(url: url))
+        let s = AgentSession(record: AgentRecord(title: "Marked", cwd: "/tmp/x", projectPath: "/tmp/x"))
+        store.load(fixtures: [s])
+        store.setBookmarked(s.id, true)
+        store.save(immediately: true)
+        let again = AgentStore(persistence: Persistence(url: url))
+        again.restore()
+        #expect(again.bookmarkedActive.map(\.title) == ["Marked"])
+    }
+}

@@ -36,8 +36,18 @@ public final class ControlHandler {
             if before != nil, store.agent(before) != nil { store.selectedId = before }
             if args["prompt"]?.stringValue?.isEmpty == false { try await waitForTurn(f, after: 0) }
             return summary(f)
+        case "bookmark":
+            let on = args["on"]?.boolValue ?? true
+            if let s = try? resolve(args) {
+                store.setBookmarked(s.id, on)
+                return summary(s)
+            }
+            let r = try resolveArchived(args)
+            store.setBookmarked(r.id, on)
+            return ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived", "bookmarked": .bool(on)]
         case "delete":
             let r = try resolveArchived(args)
+            if r.isBookmarked { throw ControlError("\"\(r.title)\" is bookmarked. Remove the bookmark first: bookmark --off") }
             await store.deleteArchived(r.id, removeWorkspace: args["removeWorkspace"]?.boolValue ?? false)
             return ["deleted": .string(r.title), "id": .string(r.id.uuidString)]
         case "archive":
@@ -116,6 +126,7 @@ public final class ControlHandler {
             "turn": .int(s.turn),
             "cost": .double(s.cost),
             "pending": .int(s.allPending.count),
+            "bookmarked": .bool(s.record.isBookmarked),
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let m = s.record.model { o["model"] = .string(m) }
@@ -151,12 +162,14 @@ public final class ControlHandler {
         let wanted = args["state"]?.stringValue
         var list = store.agents.filter { !$0.isSubagent }.map(summary)
         if let wanted { list = list.filter { $0["state"]?.stringValue == wanted } }
+        if args["bookmarked"]?.boolValue == true { list = list.filter { $0["bookmarked"]?.boolValue == true } }
         if let sched = args["schedule"]?.stringValue?.lowercased() {
             list = list.filter { $0["schedule"]?.stringValue?.lowercased() == sched }
         }
         if args["all"]?.boolValue == true {
             list += store.archived.map { r in
                 ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived",
+                 "bookmarked": .bool(r.isBookmarked),
                  "project": .string(r.projectPath), "cwd": .string(r.cwd), "cost": .double(r.cost ?? 0),
                  "updated": .string(Self.iso.string(from: r.lastActivityAt))]
             }
