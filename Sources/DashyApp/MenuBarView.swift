@@ -13,6 +13,13 @@ struct MenuBarContent: View {
         return list.first?.id
     }
 
+    /// The global shortcut, shown next to Settings where it can be changed.
+    private var hotKeyLabel: String {
+        let s = model.store.settings
+        return HotKeyFormatter.string(keyCode: s.hotKeyCode ?? HotKeyManager.defaultKeyCode,
+                                      modifiers: s.hotKeyModifiers ?? HotKeyManager.defaultModifiers)
+    }
+
     var body: some View {
         let agents = model.menuAgents
         VStack(alignment: .leading, spacing: 2) {
@@ -29,8 +36,13 @@ struct MenuBarContent: View {
             section("Needs you", agents.filter { AgentStore.group(for: $0.state) == .needsYou }, shortcuts: true)
             section("Working", agents.filter { AgentStore.group(for: $0.state) == .working })
             section("Idle", agents.filter { AgentStore.group(for: $0.state) == .idle })
-            menuButton("New agent…", shortcut: "⌘N") { activate(); model.showNewAgent = true }
-            menuButton("Open Dashy", shortcut: "") { activate() }
+            menuButton("New agent…", shortcut: "⌘N") { model.closeMenu?(false); activate(); model.showNewAgent = true }
+            menuButton("Open Dashy", shortcut: "") { model.closeMenu?(false); activate() }
+            menuButton("Settings…", shortcut: hotKeyLabel) {
+                model.closeMenu?(false)
+                NSApp.activate()
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            }
             Divider().padding(.vertical, 4)
             menuButton("Quit Dashy", shortcut: "⌘Q") { NSApp.terminate(nil) }
         }

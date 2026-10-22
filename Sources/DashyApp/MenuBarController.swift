@@ -2,33 +2,59 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// The menu bar icon and its popover. An `NSStatusItem` + `NSPopover` rather than `MenuBarExtra`,
-/// because the global hotkey has to open the popover from code.
+/// A borderless panel that takes keyboard focus without activating Dashy, so the hotkey doesn't raise the main window.
+private final class PickerPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// The menu bar icon and its picker. An `NSStatusItem` + non-activating panel rather than `MenuBarExtra`
+/// or `NSPopover`: the global hotkey has to open it from code, and neither lets you type without activating the app.
 @MainActor
 @Observable
 final class MenuBarController {
     private let model: AppModel
     @ObservationIgnored private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    @ObservationIgnored private let popover = NSPopover()
     @ObservationIgnored private let hotKey = HotKeyManager()
-    /// The app that was frontmost when the popover opened, so Esc and Send hand focus back to it.
-    @ObservationIgnored private var previousApp: NSRunningApplication?
+    @ObservationIgnored private let panel: PickerPanel
+    @ObservationIgnored private let host: NSHostingView<AnyView>
+    @ObservationIgnored private var resignObserver: Any?
 
     /// The chosen chord is taken by another app.
     private(set) var hotKeyFailed = false
 
     init(model: AppModel) {
         self.model = model
-        popover.behavior = .transient
-        let host = NSHostingController(rootView: MenuBarContent().environment(model))
-        // Let the popover follow the content's height as agents come and go.
-        host.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = host
-        model.closeMenu = { [weak self] restore in self?.close(restorePreviousApp: restore) }
+        host = NSHostingView(rootView: AnyView(MenuBarContent().environment(model)))
+        panel = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 372, height: 300),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.level = .popUpMenu
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.hidesOnDeactivate = false
 
+        let blur = NSVisualEffectView()
+        blur.material = .popover
+        blur.state = .active
+        blur.wantsLayer = true
+        blur.layer?.cornerRadius = 10
+        blur.layer?.masksToBounds = true
+        host.translatesAutoresizingMaskIntoConstraints = false
+        blur.addSubview(host)
+        NSLayoutConstraint.activate([
+            host.leadingAnchor.constraint(equalTo: blur.leadingAnchor), host.trailingAnchor.constraint(equalTo: blur.trailingAnchor),
+            host.topAnchor.constraint(equalTo: blur.topAnchor), host.bottomAnchor.constraint(equalTo: blur.bottomAnchor),
+        ])
+        panel.contentView = blur
+
+        model.closeMenu = { [weak self] _ in self?.close() }
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(toggle)
+        }
+        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
         }
         updateLabel()
         registerHotKey()
@@ -50,26 +76,51 @@ final class MenuBarController {
     }
 
     @objc func toggle() {
-        popover.isShown ? close(restorePreviousApp: true) : open()
+        panel.isVisible ? close() : open()
     }
 
     func open() {
-        guard let button = statusItem.button, !popover.isShown else { return }
-        previousApp = NSWorkspace.shared.frontmostApplication
+        guard !panel.isVisible else { return }
         model.resetMenu()
-        NSApp.activate()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        popover.contentViewController?.view.window?.makeKey()
-        // The text field can't take focus until the window is key.
-        DispatchQueue.main.async { [weak self] in
-            self?.popover.contentViewController?.view.window?.makeKey()
-            self?.model.menuFocusToken += 1
-        }
+        resize()
+        panel.makeKeyAndOrderFront(nil)
+        trackSize()
+        // The text field can't take focus until the panel is key.
+        DispatchQueue.main.async { [weak self] in self?.model.menuFocusToken += 1 }
     }
 
-    func close(restorePreviousApp: Bool) {
-        popover.performClose(nil)
-        if restorePreviousApp, previousApp != NSRunningApplication.current { previousApp?.activate() }
+    func close() {
+        guard panel.isVisible else { return }
+        panel.orderOut(nil)
+    }
+
+    /// Fit the panel to its content, hanging from the menu bar under the icon (or the mouse if the icon is hidden).
+    private func resize() {
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        let anchor: NSRect
+        if let b = statusItem.button, let w = b.window { anchor = w.convertToScreen(b.convert(b.bounds, to: nil)) }
+        else { anchor = NSRect(origin: NSEvent.mouseLocation, size: .zero) }
+        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let x = min(max(anchor.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
+        let top = min(anchor.minY - 4, visible.maxY)
+        panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
+    }
+
+    /// Keep the panel's height following the list while it's open. Re-armed on every change.
+    private func trackSize() {
+        guard panel.isVisible else { return }
+        withObservationTracking {
+            _ = model.menuAgents.map(\.state)
+            _ = model.menuComposeTarget
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible else { return }
+                self.resize()
+                self.trackSize()
+            } }
+        }
     }
 
     /// Icon plus the number of requests waiting on you, same as the Dock badge. Re-armed on every change.
