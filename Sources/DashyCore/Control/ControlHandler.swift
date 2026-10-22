@@ -26,6 +26,20 @@ public final class ControlHandler {
             guard s.record.plannedPrompt != nil else { throw ControlError("\(s.title) isn't a planned agent") }
             store.startPlanned(s)
             return summary(s)
+        case "fork":
+            let s = try resolve(args)
+            let before = store.selectedId
+            let f: AgentSession
+            do { f = try await store.fork(s, title: args["title"]?.stringValue, prompt: args["prompt"]?.stringValue) } catch {
+                throw ControlError((error as? ControlError)?.message ?? "Couldn't fork: \(error)")
+            }
+            if before != nil, store.agent(before) != nil { store.selectedId = before }
+            if args["prompt"]?.stringValue?.isEmpty == false { try await waitForTurn(f, after: 0) }
+            return summary(f)
+        case "delete":
+            let r = try resolveArchived(args)
+            await store.deleteArchived(r.id, removeWorkspace: args["removeWorkspace"]?.boolValue ?? false)
+            return ["deleted": .string(r.title), "id": .string(r.id.uuidString)]
         case "archive":
             let s = try resolve(args)
             await store.archive(s, removeWorkspace: args["removeWorkspace"]?.boolValue ?? false)
@@ -53,6 +67,25 @@ public final class ControlHandler {
         default:
             let names = hits.map { "\($0.id.uuidString.prefix(8)) \($0.title)" }.joined(separator: ", ")
             throw ControlError("\"\(ref)\" matches \(hits.count) agents: \(names)")
+        }
+    }
+
+    /// An archived agent, by the same kinds of reference. Delete only applies to these.
+    func resolveArchived(_ args: JSONValue) throws -> AgentRecord {
+        guard let ref = args["agent"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing agent") }
+        if store.agents.contains(where: { $0.id.uuidString.caseInsensitiveCompare(ref) == .orderedSame }) {
+            throw ControlError("Archive it first: only archived agents can be deleted")
+        }
+        let lower = ref.lowercased()
+        var hits = lower.count >= 4 ? store.archived.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : []
+        if hits.isEmpty { hits = store.archived.filter { $0.title.lowercased() == lower } }
+        if hits.isEmpty { hits = store.archived.filter { $0.title.lowercased().contains(lower) } }
+        switch hits.count {
+        case 0:
+            if (try? resolve(args)) != nil { throw ControlError("Archive it first: only archived agents can be deleted") }
+            throw ControlError("No archived agent matches \"\(ref)\"")
+        case 1: return hits[0]
+        default: throw ControlError("\"\(ref)\" matches \(hits.count) archived agents: \(hits.map { "\($0.id.uuidString.prefix(8)) \($0.title)" }.joined(separator: ", "))")
         }
     }
 

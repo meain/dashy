@@ -508,24 +508,29 @@ public final class AgentStore {
 
     // MARK: Archive
 
+    /// Forget the agent's jj workspace or git worktree and delete its folder. Returns an error message on failure.
+    private func removeIsolation(_ r: AgentRecord) async -> String? {
+        guard r.isolation != .sameDirectory else { return nil }
+        do {
+            switch r.isolation {
+            case .jjWorkspace:
+                if let name = r.workspaceName { try await JJ(root: r.projectPath).forgetWorkspace(name: name) }
+                try? FileManager.default.removeItem(atPath: r.cwd)
+            case .gitWorktree:
+                try await Git(root: r.projectPath).removeWorktree(path: r.cwd)
+            case .sameDirectory: break
+            }
+            return nil
+        } catch {
+            return "\(error)"
+        }
+    }
+
     public func archive(_ s: AgentSession, removeWorkspace: Bool) async {
         s.stop()
         var r = s.record
         r.archived = true
-        if removeWorkspace, r.isolation != .sameDirectory {
-            do {
-                switch r.isolation {
-                case .jjWorkspace:
-                    if let name = r.workspaceName { try await JJ(root: r.projectPath).forgetWorkspace(name: name) }
-                    try? FileManager.default.removeItem(atPath: r.cwd)
-                case .gitWorktree:
-                    try await Git(root: r.projectPath).removeWorktree(path: r.cwd)
-                case .sameDirectory: break
-                }
-            } catch {
-                lastError = "Archived, but couldn't remove the workspace: \(error)"
-            }
-        }
+        if removeWorkspace, let e = await removeIsolation(r) { lastError = "Archived, but couldn't remove the workspace: \(e)" }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
         if selectedId == s.id { selectedId = ordered.first?.id }
@@ -539,6 +544,46 @@ public final class AgentStore {
         agents.append(makeSession(r))
         save()
         loadPreviews()
+    }
+
+    /// Forget an archived agent for good, with its review comments and marks. Claude Code's own session log
+    /// in `~/.claude` stays, so `claude --resume` still finds it. A workspace that is still on disk goes too
+    /// when `removeWorkspace` is set (archiving may already have removed it).
+    public func deleteArchived(_ id: UUID, removeWorkspace: Bool = false) async {
+        guard let i = archived.firstIndex(where: { $0.id == id }) else { return }
+        let r = archived.remove(at: i)
+        comments.removeAll { $0.agentId == id }
+        reviewMarks.removeAll { $0.agentId == id }
+        for j in schedules.indices where schedules[j].lastAgentId == id { schedules[j].lastAgentId = nil }
+        save()
+        if removeWorkspace, FileManager.default.fileExists(atPath: r.cwd), let e = await removeIsolation(r) {
+            lastError = "Deleted, but couldn't remove the workspace: \(e)"
+        }
+    }
+
+    /// Continue from a copy of this agent's conversation as a new agent next to it. The fork shares the
+    /// original's folder, so archiving it never removes the workspace. `prompt` is sent once it is running.
+    @discardableResult
+    public func fork(_ s: AgentSession, title: String? = nil, prompt: String? = nil) async throws -> AgentSession {
+        guard !s.isSubagent else { throw ControlError("Can't fork a subagent") }
+        if s.status != .ready { await start(s, initialPrompt: nil, effort: nil) }
+        guard s.status == .ready, let sid = s.record.sessionId else {
+            throw ControlError("Couldn't start \(s.title) to fork it")
+        }
+        let rt = try await ensureHost()
+        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil)
+        // The adapter opens the copy; close it so the normal resume path can load it.
+        rt.closeSession(r.sessionId, subagents: [])
+        var record = AgentRecord(title: title ?? "Fork of \(s.title)", cwd: s.record.cwd, projectPath: s.record.projectPath,
+                                 isolation: .sameDirectory, workspaceName: nil, model: s.record.model, mode: s.record.mode)
+        record.sessionId = r.sessionId
+        let f = makeSession(record)
+        let at = agents.firstIndex { $0.id == s.id }.map { $0 + 1 } ?? agents.count
+        agents.insert(f, at: at)
+        save()
+        await start(f, initialPrompt: nil, effort: nil)
+        if let prompt, !prompt.isEmpty, f.status == .ready { f.send(prompt) }
+        return f
     }
 
     public func shutdown() {

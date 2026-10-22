@@ -18,6 +18,8 @@ dashy-cli — control the running Dashy app
   stop AGENT                              cancel the running turn
   begin AGENT                             start a planned agent
   archive AGENT [--remove-workspace]
+  delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
+  fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
   schedule ls | rm NAME | run NAME | pause NAME | resume NAME
@@ -129,7 +131,7 @@ private func printWait(_ r: JSONValue) -> Int32 {
 
 func runRemote(_ argv: [String]) async -> Int32? {
     guard let cmd = argv.first else { return nil }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "schedule", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "schedule", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -187,13 +189,26 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let w = try await ControlClient.call("wait", args)
             if json { printJSON(w); return 0 }
             return printWait(w)
-        case "approve", "deny", "stop", "begin", "archive":
+        case "fork":
+            guard (1...2).contains(a.positional.count) else { return usage("fork AGENT [\"prompt\"] [--title T] [--wait]") }
+            var args: JSONValue = ["agent": .string(a.positional[0])]
+            if a.positional.count == 2 { args = args.setting("prompt", .string(readText(a.positional[1]))) }
+            if let t = a.flag("title") { args = args.setting("title", .string(t)) }
+            let r = try await ControlClient.call("fork", args)
+            if json && !a.has("wait") { printJSON(r); return 0 }
+            if !json { out("forked to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+            if a.has("wait"), let id = r["id"]?.stringValue {
+                let w = try await ControlClient.call("wait", ["agent": .string(id)])
+                if json { printJSON(w); return 0 }
+                return printWait(w)
+            }
+        case "approve", "deny", "stop", "begin", "archive", "delete":
             guard let ref = agentRef() else { return usage("\(cmd) AGENT") }
             var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]
             if let v = a.flag("request") { args = args.setting("request", .string(v)) }
             if let v = a.flag("option") { args = args.setting("option", .string(v)) }
             let r = try await ControlClient.call(cmd, args)
-            if json { printJSON(r) } else { out("\(cmd): \(r["title"]?.stringValue ?? r["archived"]?.stringValue ?? "ok") (\(r["state"]?.stringValue ?? "archived"))") }
+            if json { printJSON(r) } else { out("\(cmd): \(r["title"]?.stringValue ?? r["deleted"]?.stringValue ?? r["archived"]?.stringValue ?? "ok")") }
         case "schedule":
             return await runScheduleRemote(a)
         default:
@@ -299,9 +314,29 @@ func runControlE2E(_ o: Options) async -> Int32 {
         failed = !check(sl[0]?["lastResult"]?.stringValue == "started" && sl[0]?["next"] != nil, "schedule records its last run and next run") || failed
         _ = try await ControlClient.call("schedule.rm", ["name": "nightly"], socket: socket)
 
+        let fork = try await ControlClient.call("fork", ["agent": .string(id), "title": "forked", "prompt": "Which word did you reply with first in this conversation? Answer with just that word."], socket: socket)
+        failed = !check(fork["id"]?.stringValue != id && fork["title"]?.stringValue == "forked", "fork creates a separate agent") || failed
+        let fw = try await ControlClient.call("wait", ["agent": .string(fork["id"]?.stringValue ?? ""), "timeout": 120], socket: socket)
+        failed = !check(fw["lastMessage"]?.stringValue?.uppercased().contains("PELICAN") == true, "the fork remembers the conversation: \(fw["lastMessage"]?.stringValue ?? "-")") || failed
+        let orig = try await ControlClient.call("show", ["agent": .string(id)], socket: socket)
+        failed = !check(orig["turn"]?.intValue == 2, "the original is untouched by the fork") || failed
+
+        do {
+            _ = try await ControlClient.call("delete", ["agent": .string(id)], socket: socket)
+            failed = !check(false, "delete refuses an active agent")  || failed
+        } catch let e as ControlError {
+            failed = !check(e.message.contains("Archive it first"), "delete refuses an active agent") || failed
+        }
         _ = try await ControlClient.call("archive", ["agent": .string(id)], socket: socket)
         let after = try await ControlClient.call("agents", [:], socket: socket)
-        failed = !check(after.arrayValue?.count == 2, "archive removes it from the active list") || failed
+        failed = !check(after.arrayValue?.count == 3, "archive removes it from the active list") || failed
+        let del = try await ControlClient.call("delete", ["agent": .string(String(id.prefix(8)))], socket: socket)
+        failed = !check(del["deleted"] != nil, "delete removes an archived agent") || failed
+        let planId = planned["id"]?.stringValue ?? ""
+        _ = try await ControlClient.call("archive", ["agent": .string(planId)], socket: socket)
+        _ = try await ControlClient.call("delete", ["agent": .string(planId)], socket: socket)
+        let left = try await ControlClient.call("agents", ["all": true], socket: socket)
+        failed = !check(left.arrayValue?.count == 2, "a planned agent can be archived and deleted too (\(left.arrayValue?.count ?? -1) left)") || failed
     } catch {
         out("FAIL error: \(error)")
         failed = true

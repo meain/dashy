@@ -246,6 +246,15 @@ final class AppModel {
         store.settings.fontScale = FontSettings.shared.scale
     }
 
+    /// Continue from a copy of this agent's conversation in a new agent, and highlight it.
+    func fork(_ a: AgentSession) {
+        Task {
+            do { select(try await store.fork(a).id) } catch {
+                store.lastError = "Couldn't fork: \((error as? ControlError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
         TerminalManager.shared.closeAll(for: a.id)
         terminalOpen.remove(a.id)

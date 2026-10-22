@@ -295,6 +295,7 @@ struct ArchivedCard: View {
     let record: AgentRecord
     @Environment(AppModel.self) private var model
     @ViewState private var lastMessage: String?
+    @ViewState private var confirmDelete = false
     @ViewState private var loaded = false
 
     var body: some View {
@@ -319,6 +320,22 @@ struct ArchivedCard: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button("Restore") { model.store.unarchive(record.id) }.buttonStyle(.dashy).controlSize(.small)
+                // Two clicks: deleting drops the agent's review comments and can't be undone.
+                Button(confirmDelete ? "Delete for good?" : "Delete") {
+                    if confirmDelete {
+                        let id = record.id
+                        Task { await model.store.deleteArchived(id) }
+                    } else {
+                        confirmDelete = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(3))
+                            confirmDelete = false
+                        }
+                    }
+                }
+                .buttonStyle(.dashy).controlSize(.small)
+                .foregroundStyle(confirmDelete ? Palette.error : Color.secondary)
+                .help("Remove this agent and its review comments. Claude Code's own session log stays in ~/.claude.")
                 if record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd) {
                     Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }

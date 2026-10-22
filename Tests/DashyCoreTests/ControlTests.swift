@@ -80,3 +80,34 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
         await #expect(throws: ControlError.self) { _ = try await ControlClient.call("ping", socket: path) }
     }
 }
+
+@Suite(.serialized) @MainActor struct DeleteTests {
+    @Test func deletesOnlyArchivedAgents() async throws {
+        let (store, sessions) = makeStore(["Keep me", "Planned one"])
+        sessions[1].record.plannedPrompt = "do it later"
+        let h = ControlHandler(store: store)
+        // An active agent can't be deleted.
+        await #expect(throws: ControlError.self) { _ = try await h.handle("delete", ["agent": "keep"]) }
+        // Archive a normal and a planned agent, then delete both.
+        _ = try await h.handle("archive", ["agent": "keep"])
+        _ = try await h.handle("archive", ["agent": "planned"])
+        #expect(store.agents.isEmpty && store.archived.count == 2)
+        let listed = try await h.handle("agents", ["all": true])
+        #expect(listed.arrayValue?.count == 2)
+        let r = try await h.handle("delete", ["agent": "keep"])
+        #expect(r["deleted"]?.stringValue == "Keep me")
+        _ = try await h.handle("delete", ["agent": .string(String(sessions[1].id.uuidString.prefix(8)))])
+        #expect(store.archived.isEmpty)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("delete", ["agent": "keep"]) }
+    }
+
+    @Test func deletingClearsScheduleLink() async throws {
+        let (store, sessions) = makeStore(["Scheduled run"])
+        var sch = Schedule(name: "s", prompt: "p", projectPath: "/tmp", spec: "hourly")
+        sch.lastAgentId = sessions[0].id
+        store.schedules = [sch]
+        await store.archive(sessions[0], removeWorkspace: false)
+        await store.deleteArchived(sessions[0].id)
+        #expect(store.schedules[0].lastAgentId == nil)
+    }
+}
