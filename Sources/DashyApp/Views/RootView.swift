@@ -57,7 +57,8 @@ struct RootView: View {
             } else if let u = model.undoArchive {
                 HStack(spacing: 10) {
                     Image(systemName: "archivebox").foregroundStyle(.secondary)
-                    Text("Archived \(u.title)").font(Typo.ui(size: 12.5)).lineLimit(1)
+                    Text("Archived \(u.title)" + (model.store.archived.first { $0.id == u.id }?.isBookmarked == true ? " · it stays under Bookmarks" : ""))
+                        .font(Typo.ui(size: 12.5)).lineLimit(1)
                     Button("Undo") { model.undoLastArchive() }.buttonStyle(.dashy).controlSize(.small)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 9)

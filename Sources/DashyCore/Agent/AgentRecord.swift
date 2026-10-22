@@ -29,6 +29,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var createdAt: Date
     public var lastActivityAt: Date
     public var archived: Bool
+    /// When it was archived, for ordering the archive. Older archives don't have it.
+    public var archivedAt: Date?
     public var model: String?
     public var mode: String?
     /// VCS state at each turn start, indexed by turn number.

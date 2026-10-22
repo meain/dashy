@@ -124,6 +124,9 @@ struct DashyCommands: Commands {
                 if model.expandedId == nil { model.overviewPaneOpen.toggle() } else { model.inspectorOpen.toggle() }
             }.keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
+            Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {
+                if let a = model.selected { model.store.setBookmarked(a.id, !a.record.isBookmarked) }
+            }.keyboardShortcut("b", modifiers: [.command, .shift])
             Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
             Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }
             Button("Open in Terminal App") { if let a = model.selected { model.openInTerminalApp(a) } }

@@ -54,6 +54,6 @@ Sources/dashy-cli/main.swift headless harness
 - **Drafts:** each agent has its draft in `AppModel.drafts`, shared by the card's QuickReply and both composers. If the agent couldn't start, the text comes back via `AgentStore.onSendFailed`.
 - **Being watched:** `AppModel.isShowing(s)` decides whether you're looking at an agent. It drives unread marking and suppresses notifications.
 - **States:** needsYou, error, working, connecting, unread (finished, unseen) and idle, in that sort order.
-- **Overview modes:** `AppModel.overviewMode` is agents, schedules or archived (the pills). Agents started by a schedule (`record.scheduleId`) are ordinary agents in the agents mode; the schedules mode lists the schedules and the runs of the selected one. `selectedScheduleId` drives the right pane in that mode.
+- **Overview modes:** `AppModel.overviewMode` is agents, schedules, archived or bookmarks (the pills). Agents started by a schedule (`record.scheduleId`) are ordinary agents in the agents mode; the schedules mode lists the schedules and the runs of the selected one. `selectedScheduleId` drives the right pane in that mode.
 - **Archived agents** are `AgentRecord`s in `store.archived`. Overview shows them behind the "Archived" pill, and they count towards the toolbar total.
 - **Subagents** are child `AgentSession`s (`isSubagent`). Their requests bubble up to the parent's `allPending`.

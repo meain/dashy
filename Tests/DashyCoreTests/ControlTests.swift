@@ -151,3 +151,19 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
         #expect(again.bookmarkedActive.map(\.title) == ["Marked"])
     }
 }
+
+@Suite(.serialized) @MainActor struct ArchiveOrderTests {
+    @Test func archivingStampsTheTimeAndRestoringClearsIt() async {
+        let (store, sessions) = makeStore(["First", "Second"])
+        await store.archive(sessions[1], removeWorkspace: false)
+        try? await Task.sleep(for: .milliseconds(20))
+        await store.archive(sessions[0], removeWorkspace: false)
+        let stamps = store.archived.compactMap(\.archivedAt)
+        #expect(stamps.count == 2)
+        // Newest archive first, whatever order the chats were started in.
+        let byArchive = store.archived.sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
+        #expect(byArchive.map(\.title) == ["First", "Second"])
+        store.unarchive(sessions[0].id)
+        #expect(store.agents.first?.record.archivedAt == nil)
+    }
+}

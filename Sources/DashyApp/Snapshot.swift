@@ -67,6 +67,9 @@ enum SnapshotRunner {
                         .shadow(radius: 30).padding(.top, 80).frame(maxHeight: .infinity, alignment: .top)
                 })
             }
+        case "bookmarks":
+            for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
+            model.overviewMode = .bookmarks
         case "review", "history":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]

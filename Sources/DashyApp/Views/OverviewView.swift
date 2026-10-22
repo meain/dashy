@@ -18,8 +18,9 @@ struct OverviewView: View {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
         return model.store.archived
             .filter { project == nil || $0.projectPath == project }
+            .filter { model.overviewMode != .bookmarks || $0.isBookmarked }
             .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.projectName.lowercased().contains(q) }
-            .sorted { $0.lastActivityAt > $1.lastActivityAt }
+            .sorted { ($0.archivedAt ?? $0.lastActivityAt) > ($1.archivedAt ?? $1.lastActivityAt) }
     }
     @FocusState private var focused: Bool
 
@@ -31,6 +32,8 @@ struct OverviewView: View {
     private var agents: [AgentSession] {
         switch model.overviewMode {
         case .archived: return []
+        case .bookmarks:
+            return model.store.bookmarkedActive.filter { (project == nil || $0.record.projectPath == project) && model.matchesFilter($0) }
         case .schedules:
             guard let sid = model.selectedScheduleId else { return [] }
             return model.store.agents.filter { $0.record.scheduleId == sid && model.matchesFilter($0) }
@@ -97,9 +100,9 @@ struct OverviewView: View {
                         Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
                     })
                     }
-                    if model.overviewMode == .archived && !archivedRecords.isEmpty {
+                    if (model.overviewMode == .archived || model.overviewMode == .bookmarks) && !archivedRecords.isEmpty {
                         HStack {
-                            SectionHeader("Archived", trailing: "\(archivedRecords.count)")
+                            SectionHeader(model.overviewMode == .bookmarks ? "Archived bookmarks" : "Archived", trailing: "\(archivedRecords.count)")
                         }
                         .padding(.top, 4).padding(.bottom, 8)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
@@ -124,6 +127,9 @@ struct OverviewView: View {
                 if model.overviewMode == .agents, agents.isEmpty {
                     Text(model.store.agents.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
                         .foregroundStyle(.secondary)
+                }
+                if model.overviewMode == .bookmarks, agents.isEmpty, archivedRecords.isEmpty {
+                    Text("No bookmarks yet. Star a chat to keep it findable, even after archiving.").foregroundStyle(.secondary)
                 }
             }
         }
@@ -213,6 +219,9 @@ struct OverviewView: View {
                 filterPill("\(g.rawValue) \(n)", on: inAgents && stateFilter == g) { setMode(.agents, g) }
             }
             filterPill("⏱ Schedules \(model.store.schedules.count)", on: model.overviewMode == .schedules) { setMode(.schedules) }
+            if model.store.bookmarkCount > 0 {
+                filterPill("★ Bookmarks \(model.store.bookmarkCount)", on: model.overviewMode == .bookmarks) { setMode(.bookmarks) }
+            }
             if !model.store.archived.isEmpty {
                 filterPill("Archived \(model.store.archived.count)", on: model.overviewMode == .archived) { setMode(.archived) }
             }
@@ -356,6 +365,7 @@ struct ArchivedCard: View {
                 Image(systemName: "archivebox").foregroundStyle(.secondary)
                 Text(record.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                 if record.scheduleId != nil { ScheduleBadge(scheduleId: record.scheduleId) }
+                BookmarkStar(id: record.id, on: record.isBookmarked, always: true)
                 Spacer()
                 Text(Format.ago(record.lastActivityAt)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             }
@@ -375,6 +385,7 @@ struct ArchivedCard: View {
                 Button("Restore") { model.store.unarchive(record.id) }.buttonStyle(.dashy).controlSize(.small)
                 // Two clicks: deleting drops the agent's review comments and can't be undone.
                 Button(confirmDelete ? "Delete for good?" : "Delete") {
+                    guard !record.isBookmarked else { return }
                     if confirmDelete {
                         let id = record.id
                         Task { await model.store.deleteArchived(id) }
@@ -388,7 +399,8 @@ struct ArchivedCard: View {
                 }
                 .buttonStyle(.dashy).controlSize(.small)
                 .foregroundStyle(confirmDelete ? Palette.error : Color.secondary)
-                .help("Remove this agent and its review comments. Claude Code's own session log stays in ~/.claude.")
+                .opacity(record.isBookmarked ? 0.4 : 1)
+                .help(record.isBookmarked ? "Bookmarked: remove the bookmark first." : "Remove this agent and its review comments. Claude Code's own session log stays in ~/.claude.")
                 if record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd) {
                     Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -478,6 +490,7 @@ struct OverviewCard: View {
                     StateDot(state: agent.state)
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
+                    if agent.record.isBookmarked { BookmarkStar(id: agent.id, on: true) }
                     Spacer()
                     Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -739,6 +752,27 @@ struct AwakePill: View {
             }
             .buttonStyle(.plain)
             .help("Dashy is keeping the Mac awake while agents work. Click to turn this off.")
+        }
+    }
+}
+
+/// A star that bookmarks a chat. A bookmark survives archiving, so a chat can be closed and still found.
+struct BookmarkStar: View {
+    let id: UUID
+    var on: Bool
+    /// Show the outline when not bookmarked (the archived card), instead of nothing.
+    var always = false
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if on || always {
+            Button { model.store.setBookmarked(id, !on) } label: {
+                Image(systemName: on ? "star.fill" : "star")
+                    .font(Typo.ui(size: 11, weight: .medium))
+                    .foregroundStyle(on ? Palette.need : Color.secondary.opacity(0.6))
+            }
+            .buttonStyle(.plain)
+            .help(on ? "Bookmarked. Click to remove." : "Bookmark this chat")
         }
     }
 }

@@ -530,6 +530,7 @@ public final class AgentStore {
         s.stop()
         var r = s.record
         r.archived = true
+        r.archivedAt = Date()
         if removeWorkspace, let e = await removeIsolation(r) { lastError = "Archived, but couldn't remove the workspace: \(e)" }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
@@ -541,6 +542,7 @@ public final class AgentStore {
         guard let i = archived.firstIndex(where: { $0.id == id }) else { return }
         var r = archived.remove(at: i)
         r.archived = false
+        r.archivedAt = nil
         agents.append(makeSession(r))
         save()
         loadPreviews()

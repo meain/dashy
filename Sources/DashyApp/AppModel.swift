@@ -16,8 +16,8 @@ final class AppModel {
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
     var expandedId: UUID?
     var showNewAgent = false
-    /// What Overview lists: active agents, the schedules (and the selected one's runs), or archived agents.
-    enum OverviewMode { case agents, schedules, archived }
+    /// What Overview lists: active agents, the schedules (and the selected one's runs), archived agents, or bookmarked ones (open and archived).
+    enum OverviewMode { case agents, schedules, archived, bookmarks }
     var overviewMode: OverviewMode = .agents
     /// The schedule highlighted in the Schedules view; the right pane shows it.
     var selectedScheduleId: UUID?

@@ -16,6 +16,9 @@ struct AgentContextMenu: View {
         if agent.isWorking { Button("Cancel Turn") { agent.cancel() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
         if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork") { model.fork(agent) } }
+        if !agent.isSubagent {
+            Button(agent.record.isBookmarked ? "Remove Bookmark" : "Bookmark") { model.store.setBookmarked(agent.id, !agent.record.isBookmarked) }
+        }
         Divider()
         Button("Archive") { model.archive(agent, removeWorkspace: false) }
         if agent.record.isolation != .sameDirectory {

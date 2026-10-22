@@ -42,3 +42,9 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 ## Keeping the Mac awake
 
 `AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake · N" pill in the list header shows while it holds; clicking it turns the setting off. This stops idle sleep only: closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
+
+## Bookmarks and archive order
+
+- **Bookmark:** `AgentRecord.bookmarked` marks a chat to come back to. It survives archiving, so you can bookmark, archive, and still find it. The star is on the card, the pane header, the context menu and Agents → Bookmark Agent (⇧⌘B). The "★ Bookmarks" pill (a mode, like Archived) lists open bookmarks and, below them, archived ones. An archived bookmark can't be deleted until the bookmark is removed.
+- **CLI:** `dashy-cli bookmark AGENT [--off]` (works on archived agents too), `agents --bookmarked`. `show` and the JSON list include `bookmarked`.
+- **Archive order:** archiving stamps `archivedAt`, and the Archived and Bookmarks lists sort newest-archived first. Older archives without a stamp fall back to their last activity.
