@@ -513,10 +513,7 @@ struct OverviewCard: View {
     @ViewBuilder private func exchange(userLines: Int, agentLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if userLines > 0, let sent = lastSent {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("You").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                    Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
-                }
+                Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
             }
             if agentLines > 0, let msg = lastMessage {
                 Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
