@@ -157,7 +157,7 @@ struct NewAgentSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(resume == nil ? "Start agent" : "Resume agent") { start() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.dashyProminent)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canStart)
             }

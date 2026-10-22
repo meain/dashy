@@ -45,9 +45,9 @@ struct AgentHeader: View {
             if let mode = agent.modeOption { OptionMenu(agent: agent, option: mode) }
             Divider().frame(height: 16)
             Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
-                .buttonStyle(.borderless).help("Review changes (⌘D)")
+                .buttonStyle(.dashyBorderless).help("Review changes (⌘D)")
             Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
-                .buttonStyle(.borderless).help("Terminal (⌃`)")
+                .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -140,6 +140,8 @@ struct PendingStack: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 10)
+            // Requests get their full height first; the transcript above shrinks and scrolls instead.
+            .layoutPriority(1)
         }
     }
 }

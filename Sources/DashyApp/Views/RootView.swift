@@ -29,10 +29,10 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(Typo.ui(size: 13)) // default for text without an explicit font
+        .dashyControls()
         .toolbar { MainToolbar() }
         .sheet(isPresented: $model.showNewAgent) {
-            NewAgentSheet().environment(model)
+            NewAgentSheet().environment(model).dashyControls()
         }
         .onChange(of: model.mode) { _, m in columns = m == .overview ? .detailOnly : .all }
         .onAppear { columns = model.mode == .overview ? .detailOnly : .all }
@@ -53,11 +53,7 @@ struct MainToolbar: ToolbarContent {
     var body: some ToolbarContent {
         @Bindable var model = model
         ToolbarItem(placement: .navigation) {
-            Picker("View", selection: $model.mode) {
-                ForEach(MainMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 170)
+            SegmentedPicker(selection: $model.mode, options: MainMode.allCases.map { ($0, $0.rawValue) })
         }
         ToolbarItemGroup(placement: .primaryAction) {
             let needs = model.store.needsYouCount
@@ -71,13 +67,16 @@ struct MainToolbar: ToolbarContent {
                     .font(Typo.ui(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.need)
                 }
+                .buttonStyle(.dashyBorderless)
                 .help("Jump to the next agent waiting on you")
             }
-            Text("\(model.store.agents.count) agents · \(Format.cost(model.store.costToday)) today")
+            Text("\(model.store.totalAgentCount) agents · \(Format.cost(model.store.costToday)) today")
+                .help(model.store.archived.isEmpty ? "" : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
                 .font(Typo.ui(size: 12))
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
-            Button { model.showNewAgent = true } label: { Image(systemName: "plus") }
+            Button { model.showNewAgent = true } label: { Image(systemName: "plus").font(Typo.ui(size: 14)) }
+                .buttonStyle(.dashyBorderless)
                 .help("New agent (⌘N)")
         }
     }

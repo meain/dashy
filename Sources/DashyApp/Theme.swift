@@ -186,6 +186,162 @@ enum Format {
     }
 }
 
+// MARK: - Controls that use the app font
+//
+// macOS's built-in bordered/prominent button styles and segmented pickers draw their labels
+// with the system control font and ignore `.font`, so they'd skip the user's font settings.
+
+struct DashyButtonStyle: ButtonStyle {
+    enum Kind { case standard, prominent, borderless }
+    var kind: Kind = .standard
+
+    init(_ kind: Kind = .standard) { self.kind = kind }
+
+    func makeBody(configuration: Configuration) -> some View {
+        StyledLabel(configuration: configuration, kind: kind)
+    }
+
+    // Not named `Body`: that's ButtonStyle's associated type.
+    struct StyledLabel: View {
+        let configuration: Configuration
+        let kind: Kind
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.controlSize) private var size
+
+        private var fontSize: CGFloat {
+            switch size {
+            case .mini: return 10.5
+            case .small: return 11.5
+            case .large, .extraLarge: return 14
+            default: return 13
+            }
+        }
+
+        private var padding: (h: CGFloat, v: CGFloat) {
+            switch size {
+            case .mini: return (6, 1)
+            case .small: return (8, 2.5)
+            case .large, .extraLarge: return (14, 6)
+            default: return (10, 4)
+            }
+        }
+
+        var body: some View {
+            let pressed = configuration.isPressed
+            configuration.label
+                .font(Typo.ui(size: fontSize, weight: kind == .prominent ? .medium : nil))
+                .lineLimit(1)
+                .padding(.horizontal, kind == .borderless ? 2 : padding.h)
+                .padding(.vertical, kind == .borderless ? 1 : padding.v)
+                .foregroundStyle(foreground)
+                .background(background(pressed), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    if kind == .standard {
+                        RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
+                    }
+                }
+                .opacity(enabled ? (pressed && kind == .borderless ? 0.6 : 1) : 0.45)
+                .contentShape(Rectangle())
+        }
+
+        private var foreground: Color {
+            switch kind {
+            case .prominent: return .white
+            case .standard, .borderless: return .primary
+            }
+        }
+
+        private func background(_ pressed: Bool) -> Color {
+            switch kind {
+            case .prominent: return Color.accentColor.opacity(pressed ? 0.8 : 1)
+            case .standard: return Color(nsColor: pressed ? .selectedControlColor : .controlColor)
+            case .borderless: return .clear
+            }
+        }
+    }
+}
+
+extension ButtonStyle where Self == DashyButtonStyle {
+    static var dashy: DashyButtonStyle { DashyButtonStyle(.standard) }
+    static var dashyProminent: DashyButtonStyle { DashyButtonStyle(.prominent) }
+    static var dashyBorderless: DashyButtonStyle { DashyButtonStyle(.borderless) }
+}
+
+/// Checkbox whose label uses the app font (the native one uses the system control font).
+struct DashyCheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(configuration.isOn ? Color.accentColor : .secondary)
+                configuration.label
+            }
+            .font(Typo.ui(size: 12.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Radio list drawn in SwiftUI so its labels use the app font.
+struct RadioList<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [(T, String)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                Button { selection = o.0 } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: o.0 == selection ? "largecircle.fill.circle" : "circle")
+                            .foregroundStyle(o.0 == selection ? Color.accentColor : .secondary)
+                        Text(o.1)
+                    }
+                    .font(Typo.ui(size: 12.5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// Segmented control drawn in SwiftUI so its labels use the app font.
+struct SegmentedPicker<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [(T, String)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                let on = o.0 == selection
+                Button { selection = o.0 } label: {
+                    Text(o.1)
+                        .font(Typo.ui(size: 12, weight: on ? .medium : nil))
+                        .padding(.horizontal, 12).padding(.vertical, 3)
+                        .foregroundStyle(on ? .primary : .secondary)
+                        .background(on ? Color(nsColor: .controlBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .shadow(color: on ? .black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Palette.subtle.opacity(0.9), in: RoundedRectangle(cornerRadius: 7))
+        .fixedSize()
+    }
+}
+
+extension View {
+    /// Default font and control styles for a window's content, so everything follows the font settings.
+    func dashyControls() -> some View {
+        font(Typo.ui(size: 13))
+            .buttonStyle(.dashy)
+            .toggleStyle(DashyCheckboxStyle())
+    }
+}
+
 struct CardStyle: ViewModifier {
     var highlight: Color?
     func body(content: Content) -> some View {

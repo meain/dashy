@@ -51,7 +51,7 @@ struct ComposerView: View {
                     Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     Spacer()
                     if agent.isWorking {
-                        Button("Cancel turn") { agent.cancel() }.buttonStyle(.borderless).font(Typo.ui(size: 11.5))
+                        Button("Cancel turn") { agent.cancel() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
                         Kbd("esc")
                     }
                 }

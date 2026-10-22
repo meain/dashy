@@ -158,7 +158,7 @@ struct TerminalDrawer: View {
                               badge: t.isRunning ? "running" : "agent")
                 }
                 Button { manager.newShell(for: agent) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless).padding(.horizontal, 6)
+                    .buttonStyle(.dashyBorderless).padding(.horizontal, 6)
                     .keyboardShortcut("t", modifiers: .command)
                 Spacer()
                 Text(Format.tildify(agent.record.cwd)).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -180,7 +180,7 @@ struct TerminalDrawer: View {
                                 VStack(spacing: 8) {
                                     Text("Shell exited").foregroundStyle(.secondary)
                                     HStack {
-                                        Button("Restart") { t.restart() }.buttonStyle(.borderedProminent)
+                                        Button("Restart") { t.restart() }.buttonStyle(.dashyProminent)
                                         if shells.count > 1 { Button("Close tab") { manager.close(t, agent: agent) } }
                                     }
                                 }
@@ -206,7 +206,7 @@ struct TerminalDrawer: View {
                     Button { model.terminalOpen.remove(agent.id); openWindow(id: "terminal", value: agent.id) } label: {
                         Image(systemName: "rectangle.portrait.and.arrow.right")
                     }
-                    .buttonStyle(.borderless).help("Pop out")
+                    .buttonStyle(.dashyBorderless).help("Pop out")
                 }
             }
             .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
@@ -226,7 +226,7 @@ struct TerminalDrawer: View {
             if let badge { Pill(text: badge, style: .done) }
             if closable, let close {
                 Button(action: close) { Image(systemName: "xmark").font(Typo.ui(size: 8, weight: .bold)) }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.dashyBorderless)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)

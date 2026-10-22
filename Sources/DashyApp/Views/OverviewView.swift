@@ -287,7 +287,7 @@ struct LastMessagePane: View {
                 Text(a.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
                 Spacer()
                 Button { model.focus(a) } label: { HStack(spacing: 4) { Text("Open"); Kbd("space") } }
-                    .buttonStyle(.borderless).font(Typo.ui(size: 12))
+                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             HStack(spacing: 6) {
@@ -368,7 +368,7 @@ struct QuickReply: View {
                 }
             if !(model.drafts[agent.id] ?? "").isEmpty {
                 Button { send(interrupt: false) } label: { Image(systemName: "arrow.up.circle.fill") }
-                    .buttonStyle(.borderless).foregroundStyle(Color.accentColor)
+                    .buttonStyle(.dashyBorderless).foregroundStyle(Color.accentColor)
                     .help(agent.isWorking ? "Queue for after the current turn (⌘↩ interrupts)" : "Send")
             }
         }

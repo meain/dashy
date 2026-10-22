@@ -67,7 +67,7 @@ struct DashyApp: App {
         .commands { DashyCommands(model: delegate.model) }
 
         WindowGroup("Terminal", id: "terminal", for: UUID.self) { $agentId in
-            TerminalWindow(agentId: agentId)
+            TerminalWindow(agentId: agentId).dashyControls()
                 .environment(delegate.model)
         }
         .defaultSize(width: 900, height: 520)
@@ -80,7 +80,7 @@ struct DashyApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            SettingsView().environment(delegate.model)
+            SettingsView().environment(delegate.model).dashyControls()
         }
     }
 }

@@ -28,7 +28,7 @@ enum SnapshotRunner {
             model.mode = .overview
             content = AnyView(ZStack {
                 RootView().environment(model).blur(radius: 2).opacity(0.6)
-                NewAgentSheet().environment(model).frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
+                NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
                     .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
             })
         case "review", "history":

@@ -119,7 +119,7 @@ struct PermissionCard: View {
                     }
                 }
                 .modifier(PermissionShortcut(option: o, enabled: primary && !compact))
-                .buttonStyle(o.kind == .allowOnce ? AnyButtonStyle(.borderedProminent) : AnyButtonStyle(.bordered))
+                .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
             }
             Spacer()
@@ -179,12 +179,6 @@ struct PermissionShortcut: ViewModifier {
     }
 }
 
-struct AnyButtonStyle: PrimitiveButtonStyle {
-    private let make: (Configuration) -> AnyView
-    init<S: PrimitiveButtonStyle>(_ s: S) { make = { AnyView(s.makeBody(configuration: $0)) } }
-    func makeBody(configuration: Configuration) -> some View { make(configuration) }
-}
-
 // MARK: - AskUserQuestion
 
 struct QuestionCard: View {
@@ -223,7 +217,7 @@ struct QuestionCard: View {
                                 Text(o.label)
                             }
                         }
-                        .buttonStyle(.bordered).controlSize(.small)
+                        .buttonStyle(.dashy).controlSize(.small)
                     }
                 }
             } else {
@@ -262,8 +256,9 @@ struct QuestionCard: View {
             HStack(alignment: .top, spacing: 0) {
                 options.frame(maxWidth: .infinity, alignment: .topLeading)
                 if hasPreview {
-                    Divider()
+                    // A border, not a Divider: a vertical Divider is height-flexible and would stretch the card.
                     previewPane.frame(maxWidth: .infinity)
+                        .overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 1) }
                 }
             }
 
@@ -281,14 +276,14 @@ struct QuestionCard: View {
                     Button { submit() } label: {
                         HStack(spacing: 4) { Text("Submit"); if primary { Kbd("⇧⌘↩") } }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.dashyProminent)
                     .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: primary))
                     .disabled(!form.questions.contains { answers.isAnswered($0) })
                 } else {
                     Button { index += 1 } label: {
                         HStack(spacing: 4) { Text("Next"); if primary { Kbd("⇧⌘↩") } }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.dashyProminent)
                     .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: primary))
                 }
             }
@@ -449,7 +444,7 @@ struct FormCard: View {
                     Button("Decline") { agent.declineElicitation(request.id) }
                     Button("Cancel") { agent.cancelElicitation(request.id) }
                     Button("Submit") { agent.answerForm(request.id, content: values) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.dashyProminent)
                         .disabled(form.fields.contains { $0.required && values[$0.key] == nil })
                 }
             }
@@ -520,7 +515,7 @@ struct URLCard: View {
             Text(message).font(Typo.ui(size: 13, weight: .semibold))
             Spacer()
             Button("Open") { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
-            Button("Done") { agent.answerForm(request.id, content: [:]) }.buttonStyle(.borderedProminent)
+            Button("Done") { agent.answerForm(request.id, content: [:]) }.buttonStyle(.dashyProminent)
             Button("Cancel") { agent.cancelElicitation(request.id) }
         }
         .padding(13)

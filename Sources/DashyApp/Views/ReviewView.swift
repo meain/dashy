@@ -20,10 +20,7 @@ struct ReviewView: View {
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker("Review", selection: $model.reviewTab) {
-                    ForEach(ReviewTab.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).frame(width: 190)
+                SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) })
             }
         }
     }
@@ -74,9 +71,9 @@ struct ReviewContent: View {
             Text("Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless)
+            Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.dashyBorderless)
                 .help("Reload")
-            Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.borderless)
+            Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
             Button { model.reviewOpen = false } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
@@ -122,10 +119,7 @@ struct FileList: View {
             if model.reviewTab == .changes {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Compare against").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                    Picker("", selection: $state.base) {
-                        ForEach(ChangesBase.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.radioGroup).labelsHidden().font(Typo.ui(size: 12))
+                    RadioList(selection: $state.base, options: ChangesBase.allCases.map { ($0, $0.rawValue) })
                     if let vcs = state.vcs {
                         Text("\(vcs.kind.rawValue) in \(Format.tildify(vcs.root))").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                             .lineLimit(2)
@@ -306,7 +300,7 @@ struct CommitHeader: View {
                     Text("Changed since you reviewed it. Showing only what changed since then.")
                     Spacer()
                     Button("Full commit") { state.sinceReview = false; Task { await state.loadCommitDiff() } }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.dashyBorderless)
                 }
                 .font(Typo.ui(size: 12.5))
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -346,7 +340,7 @@ struct DiffPane: View {
                     if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
                     Spacer()
                     Button("Open in editor") { model.openInEditor((state.repoRoot as NSString).appendingPathComponent(file.path)) }
-                        .buttonStyle(.borderless).font(Typo.ui(size: 12))
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 Divider()
@@ -485,7 +479,7 @@ struct CommentComposer: View {
                 Button { state.addComment(change: change, sendNow: false) } label: {
                     HStack(spacing: 4) { Text("Add to review"); Kbd("⌘↩") }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.dashyProminent)
                 .keyboardShortcut(.return, modifiers: .command)
                 Button("Send now") { state.addComment(change: change, sendNow: true) }
                 Button("Cancel") { state.selection = nil }
@@ -538,7 +532,7 @@ struct CommentThread: View {
                 statusPill
                 Spacer()
                 if comment.state == .draft && comment.replies.isEmpty {
-                    Button { state.store.deleteComment(comment.id) } label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                    Button { state.store.deleteComment(comment.id) } label: { Image(systemName: "trash") }.buttonStyle(.dashyBorderless)
                 }
             }
             Text(comment.body).font(Typo.ui(size: 12.5)).textSelection(.enabled)
@@ -641,7 +635,7 @@ struct ReviewBar: View {
             Button { state.sendDrafts(); model.reviewOpen = false } label: {
                 HStack(spacing: 5) { Text("Send review to agent"); Kbd("⇧⌘↩") }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.dashyProminent)
             .keyboardShortcut(.return, modifiers: [.command, .shift])
             .disabled(state.drafts.isEmpty || state.agent.status != .ready)
         }
