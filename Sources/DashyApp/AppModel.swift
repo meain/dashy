@@ -16,6 +16,23 @@ final class AppModel {
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
     var expandedId: UUID?
     var showNewAgent = false
+    /// What Overview lists: active agents, the schedules (and the selected one's runs), or archived agents.
+    enum OverviewMode { case agents, schedules, archived }
+    var overviewMode: OverviewMode = .agents
+    /// The schedule highlighted in the Schedules view; the right pane shows it.
+    var selectedScheduleId: UUID?
+    /// The schedule open in the editor sheet.
+    var editingScheduleId: UUID?
+    /// Open the New Agent sheet already set to repeat.
+    var newAgentRepeats = false
+
+    /// Show a schedule (and its runs) in Overview.
+    func showSchedule(_ id: UUID) {
+        collapse()
+        overviewMode = .schedules
+        selectedScheduleId = id
+        overviewPaneOpen = true
+    }
     var newAgentPrefillProject: String?
     /// Review screen inside the full-window view.
     var reviewOpen = false

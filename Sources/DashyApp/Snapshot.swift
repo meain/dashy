@@ -32,6 +32,41 @@ enum SnapshotRunner {
                 NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
                     .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
             })
+        case "schedules", "newschedule", "scheduleedit":
+            model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/src/dashy"]
+            let project = "\(Fixtures.home)/dev/work/api-server"
+            var triage = Schedule(name: "morning-triage", prompt: "Summarise the PRs I authored or review that need action today, and list anything failing CI.",
+                                  projectPath: project, spec: "weekdays 09:00", model: "sonnet", catchUp: true, now: Date().addingTimeInterval(-9 * 86400))
+            let runs = Array(model.store.agents.prefix(3))
+            for (i, a) in runs.enumerated() {
+                let when = Date().addingTimeInterval(-Double(runs.count - i) * 86400)
+                a.record.scheduleId = triage.id
+                a.record.title = "morning-triage · " + when.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+                a.record.createdAt = when
+                triage.log(.started, at: when, agent: a.id)
+            }
+            triage.log(.skipped, at: Date().addingTimeInterval(-3.5 * 86400), note: "Dashy wasn't running at Mon 09:00")
+            triage.log(.failed, at: Date().addingTimeInterval(-0.5 * 86400), note: "couldn't start")
+            var bump = Schedule(name: "dep-bump", prompt: "Check for outdated Go modules and open a draft PR with the safe bumps.",
+                                projectPath: "\(Fixtures.home)/dev/src/dashy", spec: "daily 02:00", model: "haiku")
+            bump.enabled = false
+            model.store.schedules = [triage, bump]
+            model.overviewMode = .schedules
+            model.selectedScheduleId = triage.id
+            if scene == "newschedule" {
+                model.newAgentRepeats = true
+                content = AnyView(ZStack {
+                    RootView().environment(model).blur(radius: 2).opacity(0.6)
+                    NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
+                        .shadow(radius: 30).padding(.top, 30).frame(maxHeight: .infinity, alignment: .top)
+                })
+            } else if scene == "scheduleedit" {
+                content = AnyView(ZStack {
+                    RootView().environment(model).blur(radius: 2).opacity(0.6)
+                    ScheduleEditorSheet(scheduleId: triage.id).environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
+                        .shadow(radius: 30).padding(.top, 80).frame(maxHeight: .infinity, alignment: .top)
+                })
+            }
         case "review", "history":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]

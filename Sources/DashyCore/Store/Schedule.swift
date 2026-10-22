@@ -198,7 +198,7 @@ public struct ScheduleEvent: Codable, Sendable, Hashable, Identifiable {
 extension Schedule {
     public var events: [ScheduleEvent] { history ?? [] }
 
-    mutating func log(_ kind: ScheduleEvent.Kind, at date: Date, agent: UUID? = nil, note: String? = nil) {
+    public mutating func log(_ kind: ScheduleEvent.Kind, at date: Date, agent: UUID? = nil, note: String? = nil) {
         var h = history ?? []
         h.append(ScheduleEvent(date: date, kind: kind, agentId: agent, note: note))
         if h.count > 60 { h.removeFirst(h.count - 60) }

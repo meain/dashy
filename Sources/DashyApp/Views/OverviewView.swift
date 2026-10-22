@@ -11,8 +11,8 @@ struct OverviewView: View {
         nonmutating set { model.overviewCursor = newValue }
     }
     @ViewState private var gridWidth: CGFloat = 1100
-    /// Archived agents are listed below the grid only when asked for.
-    @ViewState private var showArchived = false
+    /// The right pane shows a run's agent rather than its schedule.
+    @ViewState private var paneAgent = false
 
     private var archivedRecords: [AgentRecord] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -26,12 +26,35 @@ struct OverviewView: View {
     /// Matches the adaptive grid: minimum 340pt per column, 14pt spacing.
     private var columns: Int { max(1, Int((gridWidth + 14) / (340 + 14))) }
 
+    /// What the grid lists. Runs started by a schedule stay out of All, Working and Idle; they show under
+    /// Schedules, and under Needs you when one is blocked.
     private var agents: [AgentSession] {
-        model.store.sorted(model.store.ordered, by: sort).filter { a in
-            (stateFilter == nil || AgentStore.group(for: a.state) == stateFilter)
-                && (project == nil || a.record.projectPath == project)
-                && model.matchesFilter(a)
+        switch model.overviewMode {
+        case .archived: return []
+        case .schedules:
+            guard let sid = model.selectedScheduleId else { return [] }
+            return model.store.agents.filter { $0.record.scheduleId == sid && model.matchesFilter($0) }
+                .sorted { $0.record.createdAt > $1.record.createdAt }
+        case .agents:
+            return model.store.sorted(model.store.ordered, by: sort).filter { a in
+                let group = AgentStore.group(for: a.state)
+                let inFilter = stateFilter == nil ? a.record.scheduleId == nil
+                    : group == stateFilter && (a.record.scheduleId == nil || stateFilter == .needsYou)
+                return inFilter && (project == nil || a.record.projectPath == project) && model.matchesFilter(a)
+            }
         }
+    }
+
+    private var schedules: [Schedule] {
+        let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
+        return model.store.schedules.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
+    }
+
+    private func setMode(_ mode: AppModel.OverviewMode, _ filter: AgentStore.Group? = nil) {
+        model.overviewMode = mode
+        stateFilter = filter
+        paneAgent = false
+        if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
     }
 
     private var sort: AgentStore.Sort {
@@ -45,12 +68,14 @@ struct OverviewView: View {
             filters
             ScrollViewReader { proxy in
                 ScrollView {
+                    if model.overviewMode == .schedules { scheduleSection }
+                    if model.overviewMode != .archived {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
                         ForEach(agents) { a in
                             OverviewCard(agent: a, selected: current?.id == a.id && focused)
                                 .id(a.id)
                                 .onTapGesture(count: 2) { model.expand(a) }
-                                .onTapGesture { cursor = a.id; focused = true }
+                                .onTapGesture { cursor = a.id; paneAgent = true; focused = true }
                                 .contextMenu {
                                     if sort == .manual {
                                         Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
@@ -71,7 +96,8 @@ struct OverviewView: View {
                     .background(GeometryReader { g in
                         Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
                     })
-                    if showArchived && !archivedRecords.isEmpty {
+                    }
+                    if model.overviewMode == .archived && !archivedRecords.isEmpty {
                         HStack {
                             SectionHeader("Archived", trailing: "\(archivedRecords.count)")
                         }
@@ -85,14 +111,26 @@ struct OverviewView: View {
                 // ⌘J / a new agent moved the highlight: make sure it's visible and keyboard-active.
                 .onChange(of: model.overviewCursor) { _, id in
                     guard let id else { return }
-                    if !agents.contains(where: { $0.id == id }) { stateFilter = nil; project = nil }
+                    if !agents.contains(where: { $0.id == id }) {
+                        project = nil
+                        // A run started by a schedule isn't in All: show it where it lives.
+                        if let a = model.store.agent(id), let sid = a.record.scheduleId {
+                            if a.state == .needsYou { setMode(.agents, .needsYou) } else {
+                                model.selectedScheduleId = sid
+                                setMode(.schedules)
+                                paneAgent = true
+                            }
+                        } else {
+                            setMode(.agents)
+                        }
+                    }
                     withAnimation { proxy.scrollTo(id, anchor: .center) }
                     if !KeyRouter.textInputFocused { focused = true }
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
             }
             .overlay {
-                if agents.isEmpty {
+                if model.overviewMode == .agents, agents.isEmpty {
                     Text(model.store.agents.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
                         .foregroundStyle(.secondary)
                 }
@@ -103,7 +141,9 @@ struct OverviewView: View {
             if model.overviewPaneOpen {
                 PaneResizeHandle()
                 Group {
-                    if let a = current {
+                    if model.overviewMode == .schedules, !paneAgent, let sid = model.selectedScheduleId {
+                        ScheduleDetailPane(scheduleId: sid) { id in paneAgent = true; cursor = id }.id(sid)
+                    } else if let a = current, model.overviewMode != .archived {
                         AgentPane(agent: a).id(a.id)
                     } else {
                         Text("Select an agent").foregroundStyle(.secondary)
@@ -153,17 +193,37 @@ struct OverviewView: View {
 
     private var gridKeysActive: Bool { !KeyRouter.textInputFocused }
 
+    /// The Schedules view: a card per schedule, then the runs of the selected one.
+    @ViewBuilder private var scheduleSection: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+            ForEach(schedules) { s in
+                ScheduleCard(schedule: s, selected: model.selectedScheduleId == s.id)
+                    .onTapGesture { model.selectedScheduleId = s.id; paneAgent = false }
+                    .onTapGesture(count: 2) { model.editingScheduleId = s.id }
+            }
+            NewScheduleCard()
+        }
+        .padding(.bottom, 20)
+        if let sid = model.selectedScheduleId, let name = model.store.scheduleName(sid) {
+            SectionHeader("Runs of \(name)", trailing: "\(agents.count)").padding(.bottom, 8)
+        }
+    }
+
     private var current: AgentSession? { agents.first { $0.id == cursor } ?? agents.first }
 
     private var filters: some View {
         HStack(spacing: 6) {
-            filterPill("All \(model.store.agents.count)", on: stateFilter == nil) { stateFilter = nil }
+            let plain = model.store.agents.filter { $0.record.scheduleId == nil }
+            let inAgents = model.overviewMode == .agents
+            filterPill("All \(plain.count)", on: inAgents && stateFilter == nil) { setMode(.agents) }
             ForEach(AgentStore.Group.allCases) { g in
-                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
-                filterPill("\(g.rawValue) \(n)", on: stateFilter == g) { stateFilter = g }
+                // A blocked scheduled run counts under Needs you so it can't hide.
+                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g && ($0.record.scheduleId == nil || g == .needsYou) }.count
+                filterPill("\(g.rawValue) \(n)", on: inAgents && stateFilter == g) { setMode(.agents, g) }
             }
+            filterPill("⏱ Schedules \(model.store.schedules.count)", on: model.overviewMode == .schedules) { setMode(.schedules) }
             if !model.store.archived.isEmpty {
-                filterPill("Archived \(model.store.archived.count)", on: showArchived) { showArchived.toggle() }
+                filterPill("Archived \(model.store.archived.count)", on: model.overviewMode == .archived) { setMode(.archived) }
             }
             Divider().frame(height: 14).padding(.horizontal, 4)
             Menu {
@@ -429,7 +489,11 @@ struct OverviewCard: View {
                     Spacer()
                     Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
-                Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).padding(.top, -4)
+                HStack(spacing: 6) {
+                    Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    ScheduleChip(agent: agent)
+                }
+                .padding(.top, -4)
 
                 middle.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
@@ -461,7 +525,6 @@ struct OverviewCard: View {
 
     private var whereLine: String {
         var parts = [agent.record.projectName]
-        if let s = model.store.scheduleName(agent.record.scheduleId) { parts.append("schedule: \(s)") }
         if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
         if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
         if !agent.children.isEmpty { parts.append("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")") }

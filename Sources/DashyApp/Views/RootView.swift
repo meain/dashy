@@ -27,6 +27,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
+        .sheet(isPresented: Binding(get: { model.editingScheduleId != nil }, set: { if !$0 { model.editingScheduleId = nil } })) {
+            if let id = model.editingScheduleId { ScheduleEditorSheet(scheduleId: id).environment(model).dashyControls() }
+        }
         .sheet(item: $model.viewedSubagent) { c in
             SubagentSheet(agent: c).environment(model).dashyControls()
         }

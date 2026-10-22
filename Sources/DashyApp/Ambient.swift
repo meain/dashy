@@ -338,12 +338,16 @@ struct SchedulesSection: View {
                         Button("Runs (\(store.runs(of: s.id).count))") {
                             if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
                         }.buttonStyle(.dashy).controlSize(.small)
+                        Button("Show") { model.showSchedule(s.id); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.dashy).controlSize(.small)
+                        Button("Edit") { model.editingScheduleId = s.id }.buttonStyle(.dashy).controlSize(.small)
                         Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
                         Button(s.enabled ? "Pause" : "Resume") { toggle(s) }.buttonStyle(.dashy).controlSize(.small)
                         Button("Remove") { store.schedules.removeAll { $0.id == s.id } }.buttonStyle(.dashy).controlSize(.small)
                     }
                     Text(s.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
                     Text(detail(s)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                    Toggle("If missed, run once when Dashy opens", isOn: Binding(get: { s.catchUp }, set: { model.setScheduleCatchUp(s.id, $0) }))
+                        .toggleStyle(DashyCheckboxStyle()).font(Typo.ui(size: 11.5))
                     if expanded.contains(s.id) { runList(s) }
                 }
                 .padding(.vertical, 2)

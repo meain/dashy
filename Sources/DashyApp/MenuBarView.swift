@@ -173,6 +173,7 @@ struct MenuBarContent: View {
                 HStack(spacing: 7) {
                     StateDot(state: a.state)
                     Text(a.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                    if a.record.scheduleId != nil { ScheduleBadge(scheduleId: a.record.scheduleId) }
                     Spacer(minLength: 6)
                     if !hl {
                         if let shortcut {
