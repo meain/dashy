@@ -25,7 +25,9 @@ extension AgentStore {
                   let due = schedules[i].nextRun(), due <= now else { continue }
             if now.timeIntervalSince(due) > Self.scheduleGrace, !schedules[i].catchUp {
                 schedules[i].cursor = now
-                schedules[i].lastResult = "skipped: Dashy wasn't running at \(Self.clock(due))"
+                let why = "Dashy wasn't running at \(Self.clock(due))"
+                schedules[i].lastResult = "skipped: \(why)"
+                schedules[i].log(.skipped, at: due, note: why)
                 continue
             }
             if let s = await runSchedule(id, now: now) { started.append(s) }
@@ -46,7 +48,9 @@ extension AgentStore {
         let sch = schedules[i]
         schedules[i].cursor = now
         if !force, let prev = agent(sch.lastAgentId), prev.state == .working || prev.state == .needsYou || prev.state == .connecting {
-            schedules[i].lastResult = "skipped: the previous run is still \(prev.state == .needsYou ? "waiting for you" : "going")"
+            let why = "the previous run is still \(prev.state == .needsYou ? "waiting for you" : "going")"
+            schedules[i].lastResult = "skipped: \(why)"
+            schedules[i].log(.skipped, at: now, note: why)
             return nil
         }
         let f = DateFormatter()
@@ -63,9 +67,12 @@ extension AgentStore {
             s.record.scheduleId = id
             schedules[j].lastAgentId = s.id
             schedules[j].lastResult = "started"
+            schedules[j].log(.started, at: now, agent: s.id)
             save()
         } else {
-            schedules[j].lastResult = "failed: \(lastError ?? "couldn't start")"
+            let why = lastError ?? "couldn't start"
+            schedules[j].lastResult = "failed: \(why)"
+            schedules[j].log(.failed, at: now, note: why)
         }
         return s
     }

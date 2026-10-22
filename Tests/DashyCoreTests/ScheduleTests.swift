@@ -134,3 +134,43 @@ private func date(_ s: String) -> Date {
         #expect(shown["schedule"]?.stringValue == "triage")
     }
 }
+
+@Test func scheduleDraftBuildsAndRoundTripsSpecs() throws {
+    var d = ScheduleDraft()
+    #expect(d.spec == nil && d.problem == nil)
+    d.repeatKind = .weekdays
+    d.time = "9:05"
+    #expect(d.spec == "weekdays 09:05")
+    d.time = "25:00"
+    #expect(d.problem != nil)
+    d.repeatKind = .custom
+    d.time = "08:30"
+    d.days = [1, 3, 5]
+    #expect(d.spec == "30 8 * * 1,3,5")
+    #expect(d.problem == nil && d.nextRun() != nil)
+    d.days = []
+    #expect(d.problem == "Pick at least one day")
+    d.days = Set(0...6)
+    #expect(d.spec == "daily 08:30")
+    d.advanced = "every 45m"
+    #expect(d.spec == "every 45m" && d.problem == nil)
+    d.advanced = "every 10s"
+    #expect(d.problem != nil)
+
+    #expect(ScheduleDraft(spec: "hourly", catchUp: false).repeatKind == .hourly)
+    let w = ScheduleDraft(spec: "weekdays 09:00", catchUp: true)
+    #expect(w.repeatKind == .weekdays && w.time == "09:00" && w.catchUp)
+    let c = ScheduleDraft(spec: "30 8 * * 1,3,5", catchUp: false)
+    #expect(c.repeatKind == .custom && c.days == [1, 3, 5] && c.time == "08:30" && c.advanced.isEmpty)
+    let e = ScheduleDraft(spec: "every 2h", catchUp: false)
+    #expect(e.repeatKind == .custom && e.advanced == "every 2h")
+}
+
+@MainActor @Test func schedulesKeepAHistory() async {
+    let store = AgentStore(persistence: nil)
+    let now = date("2026-10-22T00:00:00Z")
+    store.schedules = [Schedule(name: "h", prompt: "p", projectPath: "/nonexistent-dir", spec: "every 1h", isolation: .jjWorkspace, now: now)]
+    _ = await store.runDueSchedules(now: now.addingTimeInterval(3 * 3600))   // missed → skipped
+    _ = await store.runDueSchedules(now: now.addingTimeInterval(4 * 3600 + 30)) // due → fails (no such dir)
+    #expect(store.schedules[0].events.map(\.kind) == [.skipped, .failed])
+}

@@ -22,6 +22,8 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
     public var lastAgentId: UUID?
     /// "started", "skipped: …" or "failed: …".
     public var lastResult: String?
+    /// What it did, oldest first (capped). Optional so older state files still load.
+    public var history: [ScheduleEvent]?
 
     public init(name: String, prompt: String, projectPath: String, spec: String, isolation: Isolation = .sameDirectory,
                 model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date())
@@ -180,5 +182,26 @@ public struct CronExpr: Sendable, Equatable {
             return t
         }
         return nil
+    }
+}
+
+/// One thing a schedule did, for its history: it started an agent, skipped a run, or failed to start.
+public struct ScheduleEvent: Codable, Sendable, Hashable, Identifiable {
+    public enum Kind: String, Codable, Sendable { case started, skipped, failed }
+    public var date: Date
+    public var kind: Kind
+    public var agentId: UUID?
+    public var note: String?
+    public var id: String { "\(date.timeIntervalSince1970)-\(kind.rawValue)" }
+}
+
+extension Schedule {
+    public var events: [ScheduleEvent] { history ?? [] }
+
+    mutating func log(_ kind: ScheduleEvent.Kind, at date: Date, agent: UUID? = nil, note: String? = nil) {
+        var h = history ?? []
+        h.append(ScheduleEvent(date: date, kind: kind, agentId: agent, note: note))
+        if h.count > 60 { h.removeFirst(h.count - 60) }
+        history = h
     }
 }
