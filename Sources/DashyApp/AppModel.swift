@@ -227,7 +227,32 @@ final class AppModel {
         drafts[a.id] = nil
         attachments[a.id] = nil
         if expandedId == a.id { collapse() }
-        Task { await store.archive(a, removeWorkspace: removeWorkspace) }
+        let id = a.id, title = a.record.title
+        Task {
+            await store.archive(a, removeWorkspace: removeWorkspace)
+            showUndoArchive(id: id, title: title)
+        }
+    }
+
+    /// The agent just archived, offered back as an Undo toast for a few seconds.
+    var undoArchive: (id: UUID, title: String)?
+    private var undoArchiveTask: Task<Void, Never>?
+
+    private func showUndoArchive(id: UUID, title: String) {
+        undoArchive = (id, title)
+        undoArchiveTask?.cancel()
+        undoArchiveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { self?.undoArchive = nil }
+        }
+    }
+
+    func undoLastArchive() {
+        guard let u = undoArchive else { return }
+        undoArchiveTask?.cancel()
+        undoArchive = nil
+        store.unarchive(u.id)
+        if let a = store.agents.first(where: { $0.id == u.id }) { store.selectedId = a.id }
     }
 
     // MARK: External actions
