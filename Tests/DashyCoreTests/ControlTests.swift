@@ -125,17 +125,21 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
         _ = try await h.handle("archive", ["agent": "keep"])
         #expect(store.agents.count == 1 && store.bookmarkedActive.isEmpty && store.bookmarkedArchived.count == 1)
         #expect(store.bookmarkCount == 1)
+        let extra = AgentSession(record: AgentRecord(title: "Not marked", cwd: "/tmp/x", projectPath: "/tmp/x"))
+        store.load(fixtures: store.agents + [extra])
+        await store.archive(extra, removeWorkspace: false)
         let all = try await h.handle("agents", ["all": true, "bookmarked": true])
+        #expect(all.arrayValue?.count == 1, "unbookmarked archived agents are filtered out too")
         #expect(all[0]?["title"]?.stringValue == "Keep this chat")
 
         await #expect(throws: ControlError.self) { _ = try await h.handle("delete", ["agent": "keep"]) }
         await store.deleteArchived(sessions[0].id)
-        #expect(store.archived.count == 1, "the store refuses too")
+        #expect(store.archived.count == 2, "the store refuses too")
 
         _ = try await h.handle("bookmark", ["agent": "keep", "on": false])
         #expect(store.bookmarkCount == 0)
         _ = try await h.handle("delete", ["agent": "keep"])
-        #expect(store.archived.isEmpty)
+        #expect(store.archived.map(\.title) == ["Not marked"])
     }
 
     @Test func bookmarksPersist() throws {

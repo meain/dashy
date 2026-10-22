@@ -159,20 +159,22 @@ public final class ControlHandler {
     }
 
     func agents(_ args: JSONValue) -> JSONValue {
-        let wanted = args["state"]?.stringValue
         var list = store.agents.filter { !$0.isSubagent }.map(summary)
-        if let wanted { list = list.filter { $0["state"]?.stringValue == wanted } }
-        if args["bookmarked"]?.boolValue == true { list = list.filter { $0["bookmarked"]?.boolValue == true } }
-        if let sched = args["schedule"]?.stringValue?.lowercased() {
-            list = list.filter { $0["schedule"]?.stringValue?.lowercased() == sched }
-        }
         if args["all"]?.boolValue == true {
-            list += store.archived.map { r in
+            // Newest archive first.
+            let records = store.archived.sorted { ($0.archivedAt ?? $0.lastActivityAt) > ($1.archivedAt ?? $1.lastActivityAt) }
+            list += records.map { r in
                 ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived",
                  "bookmarked": .bool(r.isBookmarked),
                  "project": .string(r.projectPath), "cwd": .string(r.cwd), "cost": .double(r.cost ?? 0),
                  "updated": .string(Self.iso.string(from: r.lastActivityAt))]
             }
+        }
+        // Filters apply to archived agents too.
+        if let wanted = args["state"]?.stringValue { list = list.filter { $0["state"]?.stringValue == wanted } }
+        if args["bookmarked"]?.boolValue == true { list = list.filter { $0["bookmarked"]?.boolValue == true } }
+        if let sched = args["schedule"]?.stringValue?.lowercased() {
+            list = list.filter { $0["schedule"]?.stringValue?.lowercased() == sched }
         }
         return .array(list)
     }
