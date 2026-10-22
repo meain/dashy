@@ -156,6 +156,10 @@ struct NewAgentSheet: View {
                 Text("⌘1–4 mode").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Plan for later") { start(planOnly: true) }
+                    .buttonStyle(.dashy)
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .disabled(!canPlan)
                 Button(resume == nil ? "Start agent" : "Resume agent") { start() }
                     .buttonStyle(.dashyProminent)
                     .keyboardShortcut(.return, modifiers: .command)
@@ -181,6 +185,11 @@ struct NewAgentSheet: View {
     private var canStart: Bool {
         guard project != nil, !starting else { return false }
         return resume != nil || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Planning needs a prompt to store and a fresh session (not a resume).
+    private var canPlan: Bool {
+        canStart && resume == nil
     }
 
     private func available(_ iso: Isolation) -> Bool {
@@ -262,14 +271,14 @@ struct NewAgentSheet: View {
         if panel.runModal() == .OK, let url = panel.url { setProject(url.path) }
     }
 
-    private func start() {
+    private func start(planOnly: Bool = false) {
         guard let project else { return }
         starting = true
         let req = NewAgentRequest(prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), projectPath: project,
                                   isolation: resume == nil ? isolation : .sameDirectory,
                                   mode: mode, model: modelId == "default" ? nil : modelId,
                                   effort: effort == "default" ? nil : effort,
-                                  resumeSessionId: resume?.sessionId, title: resume?.title)
+                                  resumeSessionId: resume?.sessionId, title: resume?.title, planOnly: planOnly)
         dismiss()
         // Stay where you are (usually Overview); the new card is highlighted there.
         model.reviewOpen = false

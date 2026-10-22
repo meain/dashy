@@ -94,6 +94,10 @@ struct StatusBanner: View {
             banner(icon: "hourglass", color: .secondary, text: agent.record.sessionId == nil ? "Starting agent…" : "Loading session…") {
                 ProgressView().controlSize(.small)
             }
+        case .notStarted where agent.record.plannedPrompt != nil, .stopped where agent.record.plannedPrompt != nil:
+            banner(icon: "clock", color: .secondary, text: "Planned — not started yet.") {
+                Button("Start") { model.store.startPlanned(agent) }
+            }
         case .notStarted, .stopped:
             banner(icon: agent.isPreview ? "doc.text" : "pause.circle", color: .secondary,
                    text: agent.isPreview

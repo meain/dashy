@@ -459,7 +459,16 @@ struct OverviewCard: View {
                     }
                 }
             }
-            if let (owner, req) = agent.allPending.first {
+            if let planned = agent.record.plannedPrompt, agent.status != .ready {
+                Text("PLANNED").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
+                Text(planned).font(Typo.ui(size: 12.5)).lineLimit(6)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    Button("Start") { model.store.startPlanned(agent) }.buttonStyle(.dashyProminent)
+                    Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
+                }
+                .controlSize(.small)
+            } else if let (owner, req) = agent.allPending.first {
                 exchange(userLines: 1, agentLines: 0)
                 if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)

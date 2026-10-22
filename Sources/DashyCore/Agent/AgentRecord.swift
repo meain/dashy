@@ -35,6 +35,9 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var turnSnapshots: [Int: String]
     /// Cumulative cost reported by the adapter.
     public var cost: Double?
+    /// A planned agent: the prompt (and effort) to send when the user starts it. Nil once started.
+    public var plannedPrompt: String?
+    public var plannedEffort: String?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

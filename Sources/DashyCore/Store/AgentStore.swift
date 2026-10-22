@@ -18,10 +18,14 @@ public struct NewAgentRequest: Sendable {
     public var effort: String?
     public var resumeSessionId: String?
     public var title: String?
+    /// Create the card with the prompt stored but don't start the agent.
+    public var planOnly: Bool
 
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
-                model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil)
+                model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
+                planOnly: Bool = false)
     {
+        self.planOnly = planOnly
         self.prompt = prompt
         self.projectPath = projectPath
         self.isolation = isolation
@@ -211,13 +215,27 @@ public final class AgentStore {
                                  workspaceName: workspaceName, model: req.model ?? settings.defaultModel,
                                  mode: req.mode ?? settings.defaultMode)
         record.sessionId = req.resumeSessionId
+        if req.planOnly {
+            record.plannedPrompt = req.prompt
+            record.plannedEffort = req.effort
+            if req.title == nil { record.title = String(req.prompt.split(separator: "\n").first?.prefix(60) ?? "Planned agent") }
+        }
         let s = makeSession(record)
         agents.append(s)
         selectedId = s.id
         rememberProject(project, defaults: ProjectDefaults(isolation: req.isolation, mode: req.mode, model: req.model, effort: req.effort))
         save()
-        await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, effort: req.effort)
+        if !req.planOnly { await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, effort: req.effort) }
         return s
+    }
+
+    /// Start a planned agent and send its stored prompt.
+    public func startPlanned(_ s: AgentSession) {
+        guard let prompt = s.record.plannedPrompt, s.status == .notStarted || s.status == .stopped else { return }
+        let effort = s.record.plannedEffort
+        s.record.plannedPrompt = nil
+        s.record.plannedEffort = nil
+        Task { await start(s, initialPrompt: prompt, effort: effort) }
     }
 
     /// Called when a message couldn't be delivered (the agent failed to start), so the UI can restore the draft.
@@ -243,6 +261,7 @@ public final class AgentStore {
                 return
             }
             starting.insert(s.id)
+            s.record.plannedPrompt = nil
             await start(s, initialPrompt: nil, effort: nil)
             starting.remove(s.id)
             if s.status == .ready { s.send(blocks: blocks, display: display) } else { onSendFailed?(s, display) }
