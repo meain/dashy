@@ -10,6 +10,7 @@ public enum ACPMethod {
     public static let sessionNew = "session/new"
     public static let sessionLoad = "session/load"
     public static let sessionResume = "session/resume"
+    public static let sessionFork = "session/fork"
     public static let sessionList = "session/list"
     public static let sessionClose = "session/close"
     public static let sessionPrompt = "session/prompt"
@@ -171,6 +172,13 @@ public struct NewSessionResponse: Codable, Sendable {
     public var modes: SessionModeState?
     public var configOptions: [SessionConfigOption]?
     public var _meta: JSONValue?
+}
+
+/// `session/fork`: copies the session's log up to (and including) `messageId` into a new session.
+public struct ForkSessionResponse: Codable, Sendable {
+    public var sessionId: String
+    public var modes: SessionModeState?
+    public var configOptions: [SessionConfigOption]?
 }
 
 public struct ResumeSessionRequest: Codable, Sendable {

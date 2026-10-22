@@ -57,6 +57,7 @@ snapshots: build
 e2e: cli
 	.build/debug/dashy-cli store
 	.build/debug/dashy-cli shared
+	.build/debug/dashy-cli rewind
 
 adapter:
 	./scripts/install-adapter.sh

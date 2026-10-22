@@ -54,22 +54,31 @@ struct WorkingIndicator: View {
 struct EntryView: View {
     let agent: AgentSession
     let entry: TranscriptEntry
+    @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
+    @ViewState private var hovering = false
+    @ViewState private var armed = false
 
     var body: some View {
         switch entry.kind {
         case .user:
-            HStack {
+            HStack(alignment: .top) {
                 Spacer(minLength: 80)
+                rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
                 Text(entry.text)
                     .textSelection(.enabled)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
             }
+            .onHover { hovering = $0 }
         case .agent:
-            MarkdownText(text: entry.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                MarkdownText(text: entry.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if entry.messageId != nil { rewindButton(label: "Resume from here", icon: "arrow.uturn.backward") }
+            }
+            .onHover { hovering = $0 }
         case .thought:
             DisclosureGroup(isExpanded: $thoughtOpen) {
                 Text(entry.text).font(Typo.ui(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
@@ -96,6 +105,27 @@ struct EntryView: View {
                 Text(turnEndLabel(stop)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).fixedSize()
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
+        }
+    }
+
+    /// Hover action that cuts the conversation here. Asks for a second click when it would drop later messages.
+    @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
+        if (hovering || armed) && agent.canRewind(at: entry.id) {
+            let later = agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
+            Button {
+                if armed || later == 0 {
+                    armed = false
+                    model.rewind(agent, at: entry.id)
+                } else {
+                    armed = true
+                }
+            } label: {
+                Label(armed ? "Drop \(later) later message\(later == 1 ? "" : "s")? Click again" : label, systemImage: icon)
+            }
+            .buttonStyle(.dashyBorderless)
+            .controlSize(.small)
+            .foregroundStyle(armed ? Palette.error : .secondary)
+            .help("The agent keeps your files as they are; only the conversation goes back.")
         }
     }
 

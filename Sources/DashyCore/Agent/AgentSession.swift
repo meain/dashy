@@ -75,6 +75,7 @@ public final class AgentSession: Identifiable {
     }
     /// Bumped whenever the runtime changes, so prompts from a dead runtime don't touch state.
     @ObservationIgnored private var runtimeGeneration = 0
+    @ObservationIgnored private var isRewinding = false
     @ObservationIgnored private var continuations: [String: CheckedContinuation<PendingResolution, Never>] = [:]
 
     /// Called before each prompt is sent (store records VCS snapshots).
@@ -382,6 +383,62 @@ public final class AgentSession: Identifiable {
     }
 
     public func markRead() { unread = false }
+
+    // MARK: Rewind
+
+    /// Whether the transcript can be cut at this entry right now.
+    public func canRewind(at entryId: String) -> Bool {
+        status == .ready && !isWorking && !isSubagent && entries.contains { $0.id == entryId }
+    }
+
+    /// Cut the conversation back to `entryId`: before it when it's a user message (the text comes back),
+    /// through it when it's an agent message. The agent continues in a fork of its session, so files on
+    /// disk are untouched. With nothing earlier to keep, it starts a fresh session.
+    @discardableResult
+    public func rewind(at entryId: String) async throws -> String? {
+        guard let rt = runtime, let old = record.sessionId, status == .ready, !isWorking, !isRewinding,
+              let i = entries.firstIndex(where: { $0.id == entryId })
+        else { throw ACPError(code: ACPError.invalidParams, message: "Can't rewind right now") }
+        let entry = entries[i]
+        let cut: Int
+        switch entry.kind {
+        case .user: cut = i
+        case .agent: cut = i + 1
+        default: throw ACPError(code: ACPError.invalidParams, message: "Can only rewind at messages")
+        }
+        isRewinding = true
+        defer { isRewinding = false }
+        cancelPending()
+        let forkPoint = entries[..<cut].last { $0.kind == .agent && $0.messageId != nil }?.messageId
+        let subagents = children.compactMap(\.sessionId)
+        let wantModel = record.model, wantMode = record.mode
+        if let forkPoint {
+            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint)
+            rt.closeSession(old, subagents: subagents)
+            record.sessionId = r.sessionId
+            rt.register(self)
+            apply(configOptions: r.configOptions, modes: r.modes)
+        } else {
+            rt.closeSession(old, subagents: subagents)
+            let r = try await rt.createSession(for: self)
+            record.sessionId = r.sessionId
+            apply(configOptions: r.configOptions, modes: r.modes)
+            if let m = wantModel { await setOption(categoryOrId: "model", value: m) }
+            if let m = wantMode { await setOption(categoryOrId: "mode", value: m) }
+        }
+        children = []
+        entries.removeSubrange(cut...)
+        let kept = Set(entries.compactMap(\.toolCallId))
+        toolOrder = toolOrder.filter { kept.contains($0) }
+        tools = tools.filter { kept.contains($0.key) }
+        plan = []
+        turn = min(turn, entries.filter { $0.kind == .user }.count)
+        lastStopReason = nil
+        lastError = nil
+        record.lastActivityAt = Date()
+        onRecordChange?(self)
+        return entry.kind == .user ? entry.text : nil
+    }
 
     // MARK: Config
 

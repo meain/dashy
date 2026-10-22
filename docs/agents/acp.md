@@ -31,6 +31,7 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
 - **`session/new {cwd, mcpServers}`** starts a session.
 - **`session/load`** replays the history. Dashy uses it when resuming a stopped agent.
 - **`session/resume`** reconnects without a replay.
+- **`session/fork {sessionId, cwd, mcpServers, _meta}`** copies the log into a new session and starts it. The cut point is `_meta.jetbrains.air.fork = {version: 1, messageId}`: an agent message id, inclusive. Without it the whole session is copied. Used by `AgentSession.rewind` (hover action in the transcript); verified by `dashy-cli rewind`.
 - **`session/list {cwd, cursor}`** reads `~/.claude`. The new-agent sheet uses it via `AgentStore.listSessions`, with a 15s timeout.
 - **`session/close {sessionId}`** drops a session. Used on stop, archive and restart.
 - **`session/set_config_option {sessionId, configId, value}`:**

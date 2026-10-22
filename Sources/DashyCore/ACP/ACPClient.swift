@@ -64,6 +64,16 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
         try await connection.request(ACPMethod.sessionLoad, LoadSessionRequest(sessionId: id, cwd: cwd, mcpServers: []))
     }
 
+    /// Copy a session up to the agent message `messageId` (inclusive). The fork point travels in `_meta`
+    /// because the adapter reads it from there; without it the whole session is copied.
+    public func forkSession(id: String, cwd: String, messageId: String) async throws -> ForkSessionResponse {
+        let params: JSONValue = [
+            "sessionId": .string(id), "cwd": .string(cwd), "mcpServers": [],
+            "_meta": ["jetbrains": ["air": ["fork": ["version": 1, "messageId": .string(messageId)]]]],
+        ]
+        return try await connection.request(ACPMethod.sessionFork, params).decode(ForkSessionResponse.self)
+    }
+
     public func listSessions(cwd: String?, cursor: String? = nil) async throws -> ListSessionsResponse {
         try await connection.request(ACPMethod.sessionList, ListSessionsRequest(cwd: cwd, cursor: cursor))
     }

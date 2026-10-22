@@ -356,8 +356,57 @@ func runShared(_ o: Options) async -> Int32 {
     return failed ? 1 : 0
 }
 
+/// Rewind before the second message: the agent must remember the first message only.
+@MainActor
+func runRewind(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-rewind-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base + "/a", withIntermediateDirectories: true)
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    var turns = 0
+    store.onTurnEnd = { _, stop in out("turn-end: \(stop.rawValue)"); turns += 1 }
+    func wait(_ n: Int) async {
+        let deadline = Date().addingTimeInterval(180)
+        while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+    let first = "The secret word is pelican. Reply with just: ok"
+    guard let agent = await store.create(NewAgentRequest(prompt: first, projectPath: base + "/a", mode: "default", model: o.model)) else {
+        out("FAIL create: \(store.lastError ?? "?")")
+        return 1
+    }
+    await wait(1)
+    let second = "A second secret word is walrus. Reply with just: ok"
+    agent.send(second)
+    await wait(2)
+    let users = agent.entries.filter { $0.kind == .user }
+    failed = !check(users.count == 2 && agent.turn == 2, "two user messages, turn \(agent.turn)") || failed
+    let oldSession = agent.sessionId
+    do {
+        let text = try await store.rewind(agent, at: users[1].id)
+        failed = !check(text == second, "rewind returns the cut message") || failed
+    } catch {
+        out("FAIL rewind: \(error)")
+        return 1
+    }
+    failed = !check(agent.sessionId != oldSession, "agent moved to a new session") || failed
+    failed = !check(agent.entries.filter { $0.kind == .user }.count == 1 && agent.turn == 1, "transcript cut to the first turn") || failed
+    agent.send("Which secret words have I told you? Reply with just the words, comma separated.")
+    await wait(3)
+    let reply = agent.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
+    out("reply: \(reply)")
+    failed = !check(reply.contains("pelican") && !reply.contains("walrus"), "agent remembers only the first message") || failed
+    store.shutdown()
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}
+
 func run() async -> Int32 {
     let o = parse()
+    if o.command == "rewind" { return await runRewind(o) }
     if o.command == "session" { return await runSession(o) }
     if o.command == "shared" { return await runShared(o) }
     if o.command == "store" { return await runStore(o) }

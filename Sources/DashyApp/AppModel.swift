@@ -59,6 +59,21 @@ final class AppModel {
         }
     }
 
+    /// Cut an agent's conversation back at a transcript entry. A rewound user message returns to its composer.
+    func rewind(_ s: AgentSession, at entryId: String) {
+        Task {
+            do {
+                if let text = try await store.rewind(s, at: entryId), !text.isEmpty {
+                    let existing = drafts[s.id] ?? ""
+                    drafts[s.id] = existing.isEmpty ? text : existing + "\n" + text
+                    composerFocusToken += 1
+                }
+            } catch {
+                store.lastError = "Couldn't rewind: \((error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     var selected: AgentSession? { store.selected }
     var expanded: AgentSession? { store.agent(expandedId) }
 
