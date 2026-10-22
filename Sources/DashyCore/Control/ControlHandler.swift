@@ -151,6 +151,9 @@ public final class ControlHandler {
         let wanted = args["state"]?.stringValue
         var list = store.agents.filter { !$0.isSubagent }.map(summary)
         if let wanted { list = list.filter { $0["state"]?.stringValue == wanted } }
+        if let sched = args["schedule"]?.stringValue?.lowercased() {
+            list = list.filter { $0["schedule"]?.stringValue?.lowercased() == sched }
+        }
         if args["all"]?.boolValue == true {
             list += store.archived.map { r in
                 ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived",

@@ -30,7 +30,9 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Missed runs:** if the app was closed and a run is more than 5 minutes late, it's skipped (`lastResult` says so) unless the schedule has `catchUp`, which runs it once at launch.
 - **Overlap:** a run is skipped while the previous agent is still working or waiting on you.
 - **Permissions:** scheduled agents use the schedule's mode (or the default). One that hits a permission shows up as needs-you like any other.
-- **Settings → Schedules** lists them with Run now, Pause and Remove. Adding is CLI-only for now.
+- **History:** each schedule keeps its last 60 events (started, skipped, failed) in `history`, shown as the health bars and run list.
+- **UI:** a "Schedules" pill in Overview, exclusive like Archived. Scheduled runs stay out of All, Working and Idle (a blocked one still shows under Needs you); they list under their schedule. Selecting a schedule shows its detail and runs in the right pane. Create from the New Agent sheet (Repeat row) or "New schedule"; edit from the pane. The missed-run choice is two pills. Settings → Schedules is the plain list.
+- **CLI:** `schedule runs NAME`, `agents --schedule NAME`.
 
 ## Testing
 

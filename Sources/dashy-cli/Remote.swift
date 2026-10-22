@@ -6,7 +6,7 @@ import Foundation
 let remoteHelp = """
 dashy-cli — control the running Dashy app
 
-  agents [--all] [--state STATE]          list agents (--all adds archived)
+  agents [--all] [--state STATE] [--schedule NAME]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
       [--effort E] [--title T] [--plan] [--wait]
@@ -149,6 +149,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
         case "agents":
             var args: JSONValue = ["all": .bool(a.has("all"))]
             if let s = a.flag("state") { args = args.setting("state", .string(s)) }
+            if let s = a.flag("schedule") { args = args.setting("schedule", .string(s)) }
             let r = try await ControlClient.call("agents", args)
             if json { printJSON(r) } else { printAgents(r.arrayValue ?? []) }
         case "show":
@@ -321,6 +322,10 @@ func runControlE2E(_ o: Options) async -> Int32 {
         failed = !check(sw["lastMessage"]?.stringValue?.uppercased().contains("GANNET") == true, "scheduled agent ran its prompt") || failed
         let sl = try await ControlClient.call("schedule.ls", socket: socket)
         failed = !check(sl[0]?["lastResult"]?.stringValue == "started" && sl[0]?["next"] != nil, "schedule records its last run and next run") || failed
+        let sr = try await ControlClient.call("schedule.runs", ["name": "nightly"], socket: socket)
+        failed = !check(sr.arrayValue?.count == 1, "schedule runs lists the run") || failed
+        let byName = try await ControlClient.call("agents", ["schedule": "nightly"], socket: socket)
+        failed = !check(byName.arrayValue?.count == 1 && byName[0]?["schedule"]?.stringValue == "nightly", "agents --schedule filters to its runs") || failed
         _ = try await ControlClient.call("schedule.rm", ["name": "nightly"], socket: socket)
 
         let fork = try await ControlClient.call("fork", ["agent": .string(id), "title": "forked", "prompt": "Which word did you reply with first in this conversation? Answer with just that word."], socket: socket)
