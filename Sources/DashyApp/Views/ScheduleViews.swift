@@ -45,27 +45,16 @@ struct MissedPicker: View {
     @Binding var catchUp: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             Text("If Dashy is closed or the Mac is asleep at the scheduled time").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-            option(false, "Skip that run", "Wait for the next one. Dashy still starts it if it opens within 5 minutes.")
-            option(true, "Run once when Dashy opens", "Several missed runs become one run, however late.")
-        }
-    }
-
-    private func option(_ value: Bool, _ title: String, _ detail: String) -> some View {
-        Button { catchUp = value } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: catchUp == value ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(catchUp == value ? Color.accentColor : .secondary)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(Typo.ui(size: 12.5, weight: .medium))
-                    Text(detail).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                ChoiceChip(text: "Run when Dashy opens", on: catchUp) { catchUp = true }
+                ChoiceChip(text: "Skip it", on: !catchUp) { catchUp = false }
             }
-            .contentShape(Rectangle())
+            Text(catchUp ? "Missed runs become one run when Dashy next opens, however late."
+                         : "Wait for the next run. Dashy still starts it if it opens within 5 minutes.")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain)
     }
 }
 
