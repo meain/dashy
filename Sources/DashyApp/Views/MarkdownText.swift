@@ -8,6 +8,7 @@ struct MarkdownText: View {
         case paragraph(String)
         case heading(Int, String)
         case code(lang: String, body: String)
+        case table(header: [String], rows: [[String]])
     }
 
     var body: some View {
@@ -32,9 +33,53 @@ struct MarkdownText: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.subtle.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                case .table(let header, let rows):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                            GridRow {
+                                ForEach(Array(header.enumerated()), id: \.offset) { _, c in
+                                    cell(c, bold: true).background(Palette.subtle)
+                                }
+                            }
+                            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                                GridRow {
+                                    ForEach(0..<header.count, id: \.self) { i in
+                                        cell(i < r.count ? r[i] : "", bold: false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
             }
         }
+    }
+
+    private func cell(_ s: String, bold: Bool) -> some View {
+        Text(MarkdownText.inline(s))
+            .font(Typo.ui(size: 12.5, weight: bold ? .semibold : .regular))
+            .textSelection(.enabled)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .frame(maxWidth: 360, alignment: .leading)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+    }
+
+    static func splitRow(_ line: String) -> [String] {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t.removeFirst() }
+        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
+        return t.replacingOccurrences(of: "\\|", with: "\u{1}")
+            .components(separatedBy: "|")
+            .map { $0.replacingOccurrences(of: "\u{1}", with: "|").trimmingCharacters(in: .whitespaces) }
+    }
+
+    static func isSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-"), t.contains("|") || t.hasPrefix(":") else { return false }
+        return splitRow(t).allSatisfy { $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }
     }
 
     static func inline(_ s: String) -> AttributedString {
@@ -52,7 +97,24 @@ struct MarkdownText: View {
             if !p.isEmpty { out.append(.paragraph(p)) }
             para = []
         }
-        for line in text.components(separatedBy: "\n") {
+        let lines = text.components(separatedBy: "\n")
+        var i = 0
+        while i < lines.count {
+            let line = lines[i]
+            i += 1
+            if code == nil, line.contains("|"), i < lines.count, isSeparator(lines[i]) {
+                flush()
+                let header = splitRow(line)
+                var rows: [[String]] = []
+                i += 1
+                while i < lines.count, lines[i].contains("|"),
+                      !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
+                    rows.append(splitRow(lines[i]))
+                    i += 1
+                }
+                out.append(.table(header: header, rows: rows))
+                continue
+            }
             if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
                 if let c = code {
                     out.append(.code(lang: lang, body: c.joined(separator: "\n")))
