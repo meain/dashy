@@ -62,8 +62,6 @@ struct MainToolbar: ToolbarContent {
                 .buttonStyle(.dashyBorderless)
                 .keyboardShortcut("[", modifiers: .command)
                 .help("Back to Overview (⌘[ or esc)")
-            } else {
-                Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
