@@ -56,7 +56,18 @@ struct AgentPane: View {
                 Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)
             }
             if agent.cost > 0 { Text("· \(Format.cost(agent.cost))") }
-            if !agent.children.isEmpty { Text("· \(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")") }
+            if !agent.children.isEmpty {
+                Text("·")
+                Menu {
+                    ForEach(agent.children) { c in
+                        Button(c.subagentName ?? "Subagent") { model.viewedSubagent = c }
+                    }
+                } label: {
+                    Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")")
+                }
+                .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                .help("View a subagent's thread")
+            }
             let overlaps = model.store.overlaps(for: agent)
             if !overlaps.isEmpty {
                 Label("\(overlaps.count) overlap", systemImage: "exclamationmark.triangle.fill")

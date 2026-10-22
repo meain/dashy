@@ -90,13 +90,19 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader("Subagents", trailing: "\(agent.children.count)")
             ForEach(agent.children) { c in
-                HStack(spacing: 8) {
-                    StateDot(state: c.state, size: 6)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(c.subagentName ?? "Subagent").font(Typo.ui(size: 12.5))
-                        if let t = c.subagentTask { Text(t).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
+                Button { model.viewedSubagent = c } label: {
+                    HStack(spacing: 8) {
+                        StateDot(state: c.state, size: 6)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(c.subagentName ?? "Subagent").font(Typo.ui(size: 12.5))
+                            if let t = c.subagentTask { Text(t).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                        Spacer(minLength: 0)
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("View thread")
             }
         }
     }
@@ -127,5 +133,38 @@ struct InspectorView: View {
             Text(v).lineLimit(1).truncationMode(.head).textSelection(.enabled)
         }
         .font(Typo.ui(size: 12))
+    }
+}
+
+/// A subagent's own transcript, read-only, in a sheet over the window.
+struct SubagentSheet: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                StateDot(state: agent.state, size: 7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(agent.subagentName ?? "Subagent").font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
+                    if let t = agent.subagentTask {
+                        Text(t).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer()
+                if let s = agent.subagentState { Pill(text: s) }
+                Button("Done") { model.viewedSubagent = nil }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            Divider()
+            if agent.entries.isEmpty {
+                Text("No messages yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                TranscriptView(agent: agent)
+            }
+        }
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 640)
     }
 }

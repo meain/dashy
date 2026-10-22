@@ -19,6 +19,8 @@ final class AppModel {
     var newAgentPrefillProject: String?
     /// Review screen inside the full-window view.
     var reviewOpen = false
+    /// The subagent whose thread is open in a sheet.
+    var viewedSubagent: AgentSession?
     var reviewTab: ReviewTab = .changes
     var terminalOpen: Set<UUID> = []
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.

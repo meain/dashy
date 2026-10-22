@@ -27,6 +27,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
+        .sheet(item: $model.viewedSubagent) { c in
+            SubagentSheet(agent: c).environment(model).dashyControls()
+        }
         .onAppear {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model
