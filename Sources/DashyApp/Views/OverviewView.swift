@@ -466,18 +466,24 @@ struct OverviewCard: View {
             } else if agent.state == .unread || agent.state == .idle, lastMessage != nil {
                 exchange(userLines: 2, agentLines: 5)
                 Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    Button("Review diff") { model.select(agent.id); model.toggleReview() }
-                    Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
-                    Button("Archive") { model.archive(agent, removeWorkspace: false) }
-                }
-                .buttonStyle(.dashy)
-                .controlSize(.small)
+                actions
             } else {
                 exchange(userLines: 1, agentLines: 2)
                 tail(limit: 3)
+                Spacer(minLength: 0)
+                actions
             }
         }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 6) {
+            Button("Review diff") { model.select(agent.id); model.toggleReview() }
+            Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
+            Button("Archive") { model.archive(agent, removeWorkspace: false) }
+        }
+        .buttonStyle(.dashy)
+        .controlSize(.small)
     }
 
     private var lastMessage: String? { lastText(.agent) }
