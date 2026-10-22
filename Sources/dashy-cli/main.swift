@@ -405,6 +405,8 @@ func runRewind(_ o: Options) async -> Int32 {
 }
 
 func run() async -> Int32 {
+    if CommandLine.arguments.dropFirst().first == "control" { return await runControlE2E(parse()) }
+    if let code = await runRemote(Array(CommandLine.arguments.dropFirst())) { return code }
     let o = parse()
     if o.command == "rewind" { return await runRewind(o) }
     if o.command == "session" { return await runSession(o) }

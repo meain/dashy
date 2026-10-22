@@ -22,12 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     let notifier: Notifier
     private(set) var menuBar: MenuBarController!
+    let control: ControlService
 
     override init() {
         let store = AgentStore()
         store.restore()
         FontSettings.shared.load(store.settings)
         model = AppModel(store: store)
+        control = ControlService(store: store)
         notifier = Notifier(model: model)
         super.init()
         AppDelegate.shared = self
@@ -37,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeyRouter.shared.install()
         notifier.start()
         model.store.startHost()
+        do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
     }
@@ -52,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         for a in model.store.agents { TerminalManager.shared.closeAll(for: a.id) }
+        control.stop()
         model.store.shutdown()
     }
 }

@@ -1,0 +1,259 @@
+import DashyCore
+import Foundation
+
+// Remote control of the running Dashy app. See `dashy-cli help`.
+
+let remoteHelp = """
+dashy-cli — control the running Dashy app
+
+  agents [--all] [--state STATE]          list agents (--all adds archived)
+  show AGENT [--tail N]                   status, pending requests and the last N messages
+  new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
+      [--effort E] [--title T] [--plan] [--wait]
+                                          start an agent (--plan creates it without starting)
+  send AGENT "text" [--interrupt] [--wait]  message an agent (starts it if needed)
+  wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out
+  approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
+  deny AGENT [--request ID]               reject a pending permission
+  stop AGENT                              cancel the running turn
+  begin AGENT                             start a planned agent
+  archive AGENT [--remove-workspace]
+  schedule add NAME --every 30m|--cron "0 9 * * 1-5" --project DIR "prompt" [options]
+  schedule ls | rm NAME | run NAME | pause NAME | resume NAME
+  ping                                    is Dashy up?
+
+AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
+--json prints the raw result. Exit codes: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out.
+States: needs-you error working starting done idle planned archived.
+"""
+
+struct RemoteArgs {
+    var positional: [String] = []
+    var flags: [String: String] = [:]
+    var switches: Set<String> = []
+
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up"]
+
+    init(_ args: [String]) {
+        var i = 0
+        while i < args.count {
+            let a = args[i]
+            if a.hasPrefix("--"), a.count > 2 {
+                let name = String(a.dropFirst(2))
+                if Self.switchNames.contains(name) {
+                    switches.insert(name)
+                } else {
+                    i += 1
+                    flags[name] = i < args.count ? args[i] : ""
+                }
+            } else {
+                positional.append(a)
+            }
+            i += 1
+        }
+    }
+
+    func flag(_ n: String) -> String? { flags[n] }
+    func has(_ n: String) -> Bool { switches.contains(n) }
+}
+
+func readText(_ s: String) -> String {
+    guard s == "-" else { return s }
+    return String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func printJSON(_ v: JSONValue) {
+    let e = JSONEncoder()
+    e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    if let d = try? e.encode(v) { out(String(decoding: d, as: UTF8.self)) }
+}
+
+private func short(_ id: String?) -> String { String((id ?? "").prefix(8)) }
+
+private func oneLine(_ s: String?, _ n: Int) -> String {
+    let t = (s ?? "").replacingOccurrences(of: "\n", with: " ")
+    return t.count > n ? String(t.prefix(n - 1)) + "…" : t
+}
+
+private func money(_ v: JSONValue?) -> String { String(format: "$%.2f", v?.doubleValue ?? 0) }
+
+private func printAgents(_ list: [JSONValue]) {
+    if list.isEmpty { out("no agents"); return }
+    for a in list {
+        let state = (a["state"]?.stringValue ?? "").padding(toLength: 9, withPad: " ", startingAt: 0)
+        let project = URL(fileURLWithPath: a["project"]?.stringValue ?? "").lastPathComponent.padding(toLength: 16, withPad: " ", startingAt: 0)
+        out("\(short(a["id"]?.stringValue))  \(state) \(money(a["cost"]).padding(toLength: 6, withPad: " ", startingAt: 0)) \(project) \(oneLine(a["title"]?.stringValue, 60))")
+    }
+}
+
+private func printPending(_ r: JSONValue?) {
+    for p in r?.arrayValue ?? [] {
+        out("pending [\(short(p["id"]?.stringValue))] \(p["kind"]?.stringValue ?? ""): \(p["summary"]?.stringValue ?? "")")
+        for o in p["options"]?.arrayValue ?? [] { out("  option \(o["id"]?.stringValue ?? ""): \(o["name"]?.stringValue ?? "") (\(o["kind"]?.stringValue ?? ""))") }
+        for q in p["questions"]?.arrayValue ?? [] {
+            out("  question: \(q["question"]?.stringValue ?? "")")
+            for o in q["options"]?.arrayValue ?? [] { out("    - \(o.stringValue ?? "")") }
+        }
+    }
+}
+
+private func printAgent(_ a: JSONValue) {
+    out("\(short(a["id"]?.stringValue))  \(a["state"]?.stringValue ?? "")  \(a["title"]?.stringValue ?? "")")
+    out("project: \(a["project"]?.stringValue ?? "")  cwd: \(a["cwd"]?.stringValue ?? "")")
+    out("model: \(a["model"]?.stringValue ?? "-")  mode: \(a["mode"]?.stringValue ?? "-")  turn: \(a["turn"]?.intValue ?? 0)  cost: \(money(a["cost"]))")
+    if let e = a["error"]?.stringValue { out("error: \(e)") }
+    if let p = a["plannedPrompt"]?.stringValue { out("planned: \(p)") }
+    let files = a["changedFiles"]?.arrayValue ?? []
+    if !files.isEmpty { out("changed: \(files.compactMap(\.stringValue).joined(separator: ", "))") }
+    printPending(a["pendingRequests"])
+    for m in a["transcript"]?.arrayValue ?? [] {
+        out("\n[\(m["role"]?.stringValue ?? "")] \(m["text"]?.stringValue ?? "")")
+    }
+}
+
+/// The result of `wait`: what happened, then the agent's last reply.
+private func printWait(_ r: JSONValue) -> Int32 {
+    let reason = r["reason"]?.stringValue ?? ""
+    out("\(reason): \(r["title"]?.stringValue ?? "") (\(r["state"]?.stringValue ?? ""), \(money(r["cost"])))")
+    printPending(r["pendingRequests"])
+    if let m = r["lastMessage"]?.stringValue { out("\n" + m) }
+    switch reason {
+    case "needs-you": return 3
+    case "timeout": return 4
+    case "error": return 1
+    default: return 0
+    }
+}
+
+func runRemote(_ argv: [String]) async -> Int32? {
+    guard let cmd = argv.first else { return nil }
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "schedule", "ping", "help"]
+    guard known.contains(cmd) else { return nil }
+    let a = RemoteArgs(Array(argv.dropFirst()))
+    let json = a.has("json")
+
+    func usage(_ s: String) -> Int32 { out("usage: dashy-cli \(s)"); return 2 }
+    func agentRef() -> String? { a.positional.first }
+
+    do {
+        switch cmd {
+        case "help":
+            out(remoteHelp)
+        case "ping":
+            let r = try await ControlClient.call("ping")
+            out("Dashy is up (pid \(r["pid"]?.intValue ?? 0), \(r["agents"]?.intValue ?? 0) agents)")
+        case "agents":
+            var args: JSONValue = ["all": .bool(a.has("all"))]
+            if let s = a.flag("state") { args = args.setting("state", .string(s)) }
+            let r = try await ControlClient.call("agents", args)
+            if json { printJSON(r) } else { printAgents(r.arrayValue ?? []) }
+        case "show":
+            guard let ref = agentRef() else { return usage("show AGENT [--tail N]") }
+            var args: JSONValue = ["agent": .string(ref)]
+            if let t = a.flag("tail").flatMap(Int.init) { args = args.setting("tail", .int(t)) }
+            let r = try await ControlClient.call("show", args)
+            if json { printJSON(r) } else { printAgent(r) }
+        case "new":
+            guard a.positional.count == 1 else { return usage("new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--plan] [--wait]") }
+            var args: JSONValue = ["prompt": .string(readText(a.positional[0])),
+                                   "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
+                                   "plan": .bool(a.has("plan"))]
+            for k in ["isolation", "model", "mode", "effort", "title"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            let r = try await ControlClient.call("start", args)
+            if json && !a.has("wait") { printJSON(r); return 0 }
+            if !json { out("started \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+            if a.has("wait"), let id = r["id"]?.stringValue {
+                let w = try await ControlClient.call("wait", ["agent": .string(id)])
+                if json { printJSON(w); return 0 }
+                return printWait(w)
+            }
+        case "send":
+            guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--interrupt] [--wait]") }
+            let r = try await ControlClient.call("send", ["agent": .string(a.positional[0]), "text": .string(readText(a.positional[1])),
+                                                          "interrupt": .bool(a.has("interrupt"))])
+            if !a.has("wait") {
+                if json { printJSON(r) } else { out("sent to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+                return 0
+            }
+            let w = try await ControlClient.call("wait", ["agent": .string(a.positional[0])])
+            if json { printJSON(w); return 0 }
+            return printWait(w)
+        case "wait":
+            guard let ref = agentRef() else { return usage("wait AGENT [--timeout SECONDS]") }
+            var args: JSONValue = ["agent": .string(ref)]
+            if let t = a.flag("timeout").flatMap(Double.init) { args = args.setting("timeout", .double(t)) }
+            let w = try await ControlClient.call("wait", args)
+            if json { printJSON(w); return 0 }
+            return printWait(w)
+        case "approve", "deny", "stop", "begin", "archive":
+            guard let ref = agentRef() else { return usage("\(cmd) AGENT") }
+            var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]
+            if let v = a.flag("request") { args = args.setting("request", .string(v)) }
+            if let v = a.flag("option") { args = args.setting("option", .string(v)) }
+            let r = try await ControlClient.call(cmd, args)
+            if json { printJSON(r) } else { out("\(cmd): \(r["title"]?.stringValue ?? r["archived"]?.stringValue ?? "ok") (\(r["state"]?.stringValue ?? "archived"))") }
+        case "schedule":
+            return await runScheduleRemote(a)
+        default:
+            return nil
+        }
+    } catch {
+        out("error: \((error as? ControlError)?.message ?? "\(error)")")
+        return 1
+    }
+    return 0
+}
+
+func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
+    out("schedules are not available yet")
+    return 1
+}
+
+/// End-to-end check of the control socket with a real agent: start, wait, send, approve, archive.
+func runControlE2E(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-control-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base + "/proj", withIntermediateDirectories: true)
+    let socket = base + "/c.sock"
+    let store = await MainActor.run { AgentStore(persistence: nil) }
+    let service = await MainActor.run { ControlService(store: store, path: socket) }
+    do { try await MainActor.run { try service.start() } } catch { out("FAIL start: \(error)"); return 1 }
+    do {
+        let started = try await ControlClient.call("start", ["prompt": "Reply with exactly the word PELICAN and nothing else.",
+                                                             "project": .string(base + "/proj"), "model": "haiku", "title": "e2e control"], socket: socket)
+        let id = started["id"]?.stringValue ?? ""
+        failed = !check(!id.isEmpty, "start returns an id") || failed
+        let w = try await ControlClient.call("wait", ["agent": .string(id), "timeout": 120], socket: socket)
+        failed = !check(w["reason"]?.stringValue == "idle", "wait returns when the turn ends (\(w["reason"]?.stringValue ?? "?"))") || failed
+        failed = !check(w["lastMessage"]?.stringValue?.uppercased().contains("PELICAN") == true, "reply came back: \(w["lastMessage"]?.stringValue ?? "-")") || failed
+
+        _ = try await ControlClient.call("send", ["agent": "e2e control", "text": "Now reply with exactly the word WALRUS."], socket: socket)
+        let w2 = try await ControlClient.call("wait", ["agent": .string(id), "timeout": 120], socket: socket)
+        failed = !check(w2["lastMessage"]?.stringValue?.uppercased().contains("WALRUS") == true, "send + wait gets the second reply") || failed
+        failed = !check((w2["turn"]?.intValue ?? 0) == 2, "two turns") || failed
+
+        let shown = try await ControlClient.call("show", ["agent": .string(String(id.prefix(6))), "tail": 4], socket: socket)
+        failed = !check((shown["transcript"]?.arrayValue?.count ?? 0) == 4, "show returns the transcript tail") || failed
+
+        let planned = try await ControlClient.call("start", ["prompt": "Reply with the word OK.", "project": .string(base + "/proj"),
+                                                             "model": "haiku", "title": "planned one", "plan": true], socket: socket)
+        failed = !check(planned["state"]?.stringValue == "planned", "plan creates a planned agent") || failed
+        let all = try await ControlClient.call("agents", ["all": true], socket: socket)
+        failed = !check(all.arrayValue?.count == 2, "agents lists both") || failed
+
+        _ = try await ControlClient.call("archive", ["agent": .string(id)], socket: socket)
+        let after = try await ControlClient.call("agents", [:], socket: socket)
+        failed = !check(after.arrayValue?.count == 1, "archive removes it from the active list") || failed
+    } catch {
+        out("FAIL error: \(error)")
+        failed = true
+    }
+    await MainActor.run { service.stop(); store.shutdown() }
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}

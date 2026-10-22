@@ -58,6 +58,7 @@ e2e: cli
 	.build/debug/dashy-cli store
 	.build/debug/dashy-cli shared
 	.build/debug/dashy-cli rewind
+	.build/debug/dashy-cli control
 
 adapter:
 	./scripts/install-adapter.sh

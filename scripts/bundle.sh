@@ -8,12 +8,14 @@ config="${1:-debug}"
 # The default swiftbuild backend fails with only CommandLineTools installed; use native.
 build=(swift build --build-system native -c "$config")
 "${build[@]}" --product dashy
+"${build[@]}" --product dashy-cli
 bin="$("${build[@]}" --show-bin-path)/dashy"
 
 app="build/Dashy.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/dashy"
+cp "$(dirname "$bin")/dashy-cli" "$app/Contents/MacOS/dashy-cli"
 cp scripts/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
 cat > "$app/Contents/Info.plist" <<'PLIST'
