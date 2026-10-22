@@ -48,6 +48,7 @@ public final class AgentStore {
     public var projectDefaults: [String: ProjectDefaults] = [:]
     public var recentProjects: [String] = []
     public var settings = AppSettings() { didSet { scheduleSave() } }
+    public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
     public var lastError: String?
 
     @ObservationIgnored private let persistence: Persistence?
@@ -55,6 +56,7 @@ public final class AgentStore {
     @ObservationIgnored private var runtime: AgentRuntime?
     @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
     @ObservationIgnored private var hostCrashes: [Date] = []
+    @ObservationIgnored var schedulerTask: Task<Void, Never>?
     /// App hooks (notifications, dock badge).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
@@ -71,6 +73,7 @@ public final class AgentStore {
         restoring = true
         let s = p.load()
         settings = s.settings
+        schedules = s.schedules ?? []
         comments = s.comments
         reviewMarks = s.reviewMarks
         projectDefaults = s.projectDefaults
@@ -102,6 +105,7 @@ public final class AgentStore {
         s.projectDefaults = projectDefaults
         s.recentProjects = recentProjects
         s.settings = settings
+        s.schedules = schedules
         p.save(s, immediately: immediately)
     }
 
@@ -538,6 +542,7 @@ public final class AgentStore {
     }
 
     public func shutdown() {
+        schedulerTask?.cancel()
         for a in agents { a.stop(closing: false) }
         runtime?.shutdown()
         runtime = nil

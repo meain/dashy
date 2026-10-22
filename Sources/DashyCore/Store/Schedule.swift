@@ -1,0 +1,184 @@
+import Foundation
+
+/// A prompt Dashy starts on a timer, as a new agent each time.
+public struct Schedule: Codable, Sendable, Identifiable, Hashable {
+    public var id: UUID
+    public var name: String
+    public var prompt: String
+    public var projectPath: String
+    public var isolation: Isolation
+    public var model: String?
+    public var mode: String?
+    public var effort: String?
+    /// As typed: "every 30m", "daily 09:00", "weekdays 09:00" or a five-field cron expression.
+    public var spec: String
+    public var enabled: Bool
+    /// Run once at launch when a run was missed while the app was closed. Otherwise missed runs are skipped.
+    public var catchUp: Bool
+    public var createdAt: Date
+    /// Time up to which runs have been handled. The next run is the first match after it.
+    public var cursor: Date
+    public var lastRunAt: Date?
+    public var lastAgentId: UUID?
+    /// "started", "skipped: …" or "failed: …".
+    public var lastResult: String?
+
+    public init(name: String, prompt: String, projectPath: String, spec: String, isolation: Isolation = .sameDirectory,
+                model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date())
+    {
+        id = UUID()
+        self.name = name
+        self.prompt = prompt
+        self.projectPath = projectPath
+        self.spec = spec
+        self.isolation = isolation
+        self.model = model
+        self.mode = mode
+        self.effort = effort
+        self.catchUp = catchUp
+        enabled = true
+        createdAt = now
+        cursor = now
+    }
+
+    public func parsedSpec() throws -> ScheduleSpec { try ScheduleSpec.parse(spec) }
+
+    /// When this schedule is next due, or nil if it is paused or the spec is invalid.
+    public func nextRun() -> Date? {
+        guard enabled, let s = try? parsedSpec() else { return nil }
+        return s.next(after: cursor)
+    }
+}
+
+public struct ScheduleError: Error, CustomStringConvertible, Sendable {
+    public var description: String
+    public init(_ d: String) { description = d }
+}
+
+public enum ScheduleSpec: Sendable, Equatable {
+    case interval(TimeInterval)
+    case cron(CronExpr)
+
+    /// "every 30m" (s, m, h, d; at least a minute), "hourly", "daily 09:00", "weekdays 09:00", or a cron expression.
+    public static func parse(_ input: String) throws -> ScheduleSpec {
+        let s = input.trimmingCharacters(in: .whitespaces).lowercased()
+        let words = s.split(separator: " ").map(String.init)
+        guard let first = words.first else { throw ScheduleError("Empty schedule") }
+        if first == "every", words.count == 2 { return .interval(try interval(words[1])) }
+        if first == "hourly", words.count == 1 { return .cron(try CronExpr("0 * * * *")) }
+        if first == "daily" || first == "weekdays", words.count == 2 {
+            let hm = words[1].split(separator: ":")
+            guard hm.count == 2, let h = Int(hm[0]), let m = Int(hm[1]), (0..<24).contains(h), (0..<60).contains(m) else {
+                throw ScheduleError("Expected a time like 09:00, got \"\(words[1])\"")
+            }
+            return .cron(try CronExpr("\(m) \(h) * * \(first == "daily" ? "*" : "1-5")"))
+        }
+        if words.count == 5 { return .cron(try CronExpr(s)) }
+        throw ScheduleError("Unrecognised schedule \"\(input)\". Use \"every 30m\", \"daily 09:00\", \"weekdays 09:00\" or a cron expression like \"0 9 * * 1-5\".")
+    }
+
+    static func interval(_ s: String) throws -> TimeInterval {
+        guard let unit = s.last, let n = Double(s.dropLast()), n > 0 else { throw ScheduleError("Expected an interval like 30m, got \"\(s)\"") }
+        let secs: Double
+        switch unit {
+        case "s": secs = n
+        case "m": secs = n * 60
+        case "h": secs = n * 3600
+        case "d": secs = n * 86400
+        default: throw ScheduleError("Unknown unit \"\(unit)\" in \"\(s)\" (use s, m, h or d)")
+        }
+        guard secs >= 60 else { throw ScheduleError("Intervals shorter than a minute aren't allowed") }
+        return secs
+    }
+
+    public func next(after date: Date, calendar: Calendar = .current) -> Date? {
+        switch self {
+        case .interval(let i): return date.addingTimeInterval(i)
+        case .cron(let c): return c.next(after: date, calendar: calendar)
+        }
+    }
+}
+
+/// Five-field cron: minute hour day-of-month month day-of-week. Supports `*`, lists, ranges and `/step`.
+public struct CronExpr: Sendable, Equatable {
+    let minutes: Set<Int>, hours: Set<Int>, days: Set<Int>, months: Set<Int>, weekdays: Set<Int>
+    let anyDay: Bool, anyWeekday: Bool
+
+    public init(_ text: String) throws {
+        let f = text.split(separator: " ").map(String.init)
+        guard f.count == 5 else { throw ScheduleError("A cron expression has five fields: minute hour day month weekday") }
+        minutes = try Self.field(f[0], 0...59, "minute")
+        hours = try Self.field(f[1], 0...23, "hour")
+        days = try Self.field(f[2], 1...31, "day")
+        months = try Self.field(f[3], 1...12, "month")
+        // 7 is also Sunday.
+        weekdays = Set(try Self.field(f[4], 0...7, "weekday").map { $0 == 7 ? 0 : $0 })
+        anyDay = f[2].hasPrefix("*")
+        anyWeekday = f[4].hasPrefix("*")
+    }
+
+    static func field(_ s: String, _ range: ClosedRange<Int>, _ name: String) throws -> Set<Int> {
+        var out = Set<Int>()
+        for part in s.split(separator: ",") {
+            let stepSplit = part.split(separator: "/", maxSplits: 1).map(String.init)
+            var step = 1
+            if stepSplit.count == 2 {
+                guard let st = Int(stepSplit[1]), st > 0 else { throw ScheduleError("Bad step in \(name): \"\(part)\"") }
+                step = st
+            }
+            let base = stepSplit[0]
+            var lo = range.lowerBound, hi = range.upperBound
+            if base != "*" {
+                let ends = base.split(separator: "-").map(String.init)
+                guard ends.count <= 2, let a = Int(ends[0]) else { throw ScheduleError("Bad \(name): \"\(part)\"") }
+                lo = a
+                if ends.count == 2 {
+                    guard let b = Int(ends[1]) else { throw ScheduleError("Bad \(name): \"\(part)\"") }
+                    hi = b
+                } else {
+                    hi = stepSplit.count == 2 ? range.upperBound : a
+                }
+            }
+            guard range.contains(lo), range.contains(hi), lo <= hi else { throw ScheduleError("\(name) out of range \(range.lowerBound)-\(range.upperBound): \"\(part)\"") }
+            for v in stride(from: lo, through: hi, by: step) { out.insert(v) }
+        }
+        return out
+    }
+
+    func dayMatches(_ day: Int, _ weekday0: Int) -> Bool {
+        let d = days.contains(day), w = weekdays.contains(weekday0)
+        // Like cron: when both are restricted, either may match.
+        if !anyDay && !anyWeekday { return d || w }
+        return d && w
+    }
+
+    /// The first matching minute strictly after `date`.
+    public func next(after date: Date, calendar cal: Calendar = .current) -> Date? {
+        var t = cal.dateInterval(of: .minute, for: date)?.start ?? date
+        t = cal.date(byAdding: .minute, value: 1, to: t) ?? t
+        let limit = cal.date(byAdding: .year, value: 5, to: t) ?? t
+        while t < limit {
+            let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: t)
+            guard let mo = c.month, let d = c.day, let h = c.hour, let mi = c.minute, let wd = c.weekday else { return nil }
+            if !months.contains(mo) {
+                guard let first = cal.date(from: DateComponents(year: c.year, month: mo + 1, day: 1)) else { return nil }
+                t = first
+                continue
+            }
+            if !dayMatches(d, wd - 1) {
+                t = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: t) ?? t)
+                continue
+            }
+            if !hours.contains(h) {
+                t = cal.date(bySetting: .minute, value: 0, of: cal.date(byAdding: .hour, value: 1, to: t) ?? t) ?? t
+                continue
+            }
+            if !minutes.contains(mi) {
+                t = cal.date(byAdding: .minute, value: 1, to: t) ?? t
+                continue
+            }
+            return t
+        }
+        return nil
+    }
+}

@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+private var utc: Calendar {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = TimeZone(identifier: "UTC")!
+    return c
+}
+
+private func date(_ s: String) -> Date {
+    let f = ISO8601DateFormatter()
+    return f.date(from: s)!
+}
+
+@Test func parsesFriendlySpecs() throws {
+    #expect(try ScheduleSpec.parse("every 30m") == .interval(1800))
+    #expect(try ScheduleSpec.parse("every 2h") == .interval(7200))
+    #expect(try ScheduleSpec.parse("daily 09:30") == .cron(CronExpr("30 9 * * *")))
+    #expect(try ScheduleSpec.parse("weekdays 08:00") == .cron(CronExpr("0 8 * * 1-5")))
+    #expect(try ScheduleSpec.parse("hourly") == .cron(CronExpr("0 * * * *")))
+    #expect(throws: ScheduleError.self) { try ScheduleSpec.parse("every 10s") }
+    #expect(throws: ScheduleError.self) { try ScheduleSpec.parse("daily 25:00") }
+    #expect(throws: ScheduleError.self) { try ScheduleSpec.parse("whenever") }
+    #expect(throws: ScheduleError.self) { try CronExpr("61 * * * *") }
+}
+
+@Test func cronFindsTheNextMatch() throws {
+    let weekdays = try CronExpr("0 9 * * 1-5")
+    // Friday 2026-10-23 10:00 → Monday 09:00.
+    #expect(weekdays.next(after: date("2026-10-23T10:00:00Z"), calendar: utc) == date("2026-10-26T09:00:00Z"))
+    // Before 9 on a weekday → the same day.
+    #expect(weekdays.next(after: date("2026-10-22T08:59:30Z"), calendar: utc) == date("2026-10-22T09:00:00Z"))
+    // Strictly after: at exactly 09:00 it moves on.
+    #expect(weekdays.next(after: date("2026-10-22T09:00:00Z"), calendar: utc) == date("2026-10-23T09:00:00Z"))
+    let steps = try CronExpr("*/15 * * * *")
+    #expect(steps.next(after: date("2026-10-22T10:07:00Z"), calendar: utc) == date("2026-10-22T10:15:00Z"))
+    let monthly = try CronExpr("0 0 1 * *")
+    #expect(monthly.next(after: date("2026-12-15T00:00:00Z"), calendar: utc) == date("2027-01-01T00:00:00Z"))
+    // Day-of-month and weekday both set: either matches. Oct 22 2026 is a Thursday; the 25th comes before the next one.
+    let either = try CronExpr("0 0 25 * 4")
+    #expect(either.next(after: date("2026-10-22T00:00:00Z"), calendar: utc) == date("2026-10-25T00:00:00Z"))
+    #expect(either.next(after: date("2026-10-25T00:00:00Z"), calendar: utc) == date("2026-10-29T00:00:00Z"))
+    #expect(try CronExpr("0 12 * * 7").next(after: date("2026-10-22T00:00:00Z"), calendar: utc) == date("2026-10-25T12:00:00Z"))
+}
+
+@Suite(.serialized) @MainActor struct SchedulerTests {
+    @Test func missedRunsAreSkippedUnlessCatchUp() async {
+        let store = AgentStore(persistence: nil)
+        let created = date("2026-10-22T00:00:00Z")
+        var skipped = Schedule(name: "nightly", prompt: "p", projectPath: "/nonexistent-dir", spec: "every 1h", now: created)
+        skipped.catchUp = false
+        store.schedules = [skipped]
+        // Three hours later (app was closed): the run is too late, so it's skipped and the cursor moves on.
+        let started = await store.runDueSchedules(now: created.addingTimeInterval(3 * 3600))
+        #expect(started.isEmpty)
+        #expect(store.schedules[0].lastResult?.hasPrefix("skipped") == true)
+        #expect(store.schedules[0].cursor == created.addingTimeInterval(3 * 3600))
+        #expect(store.schedules[0].lastRunAt == nil)
+    }
+
+    @Test func pausedAndNotYetDueSchedulesDoNothing() async {
+        let store = AgentStore(persistence: nil)
+        let now = date("2026-10-22T00:00:00Z")
+        var paused = Schedule(name: "paused", prompt: "p", projectPath: "/x", spec: "every 1h", now: now)
+        paused.enabled = false
+        let future = Schedule(name: "later", prompt: "p", projectPath: "/x", spec: "every 1h", now: now)
+        store.schedules = [paused, future]
+        let started = await store.runDueSchedules(now: now.addingTimeInterval(1800))
+        #expect(started.isEmpty)
+        #expect(store.schedules.allSatisfy { $0.lastResult == nil })
+        #expect(store.schedules[0].nextRun() == nil)
+    }
+
+    @Test func dueRunThatCantStartIsRecordedAsFailed() async {
+        let store = AgentStore(persistence: nil)
+        let now = date("2026-10-22T00:00:00Z")
+        store.schedules = [Schedule(name: "broken", prompt: "p", projectPath: "/nonexistent-dir", spec: "every 1h", isolation: .jjWorkspace, now: now)]
+        let started = await store.runDueSchedules(now: now.addingTimeInterval(3600 + 30))
+        #expect(started.isEmpty)
+        #expect(store.schedules[0].lastResult?.hasPrefix("failed") == true)
+    }
+
+    @Test func scheduleCommandsRoundTrip() async throws {
+        let store = AgentStore(persistence: nil)
+        let h = ControlHandler(store: store)
+        let added = try await h.handle("schedule.add", ["name": "Morning", "prompt": "hi", "project": "/tmp", "when": "weekdays 09:00"])
+        #expect(added["next"]?.stringValue != nil)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("schedule.add", ["name": "morning", "prompt": "x", "project": "/tmp", "when": "daily 10:00"]) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("schedule.add", ["name": "bad", "prompt": "x", "project": "/tmp", "when": "someday"]) }
+        let paused = try await h.handle("schedule.pause", ["name": "morning"])
+        #expect(paused["enabled"]?.boolValue == false)
+        #expect(paused["next"] == nil)
+        _ = try await h.handle("schedule.resume", ["name": "morning"])
+        #expect(try await h.handle("schedule.ls", [:]).arrayValue?.count == 1)
+        _ = try await h.handle("schedule.rm", ["name": "Morning"])
+        #expect(store.schedules.isEmpty)
+    }
+
+    @Test func schedulesPersist() throws {
+        let url = URL(fileURLWithPath: "/tmp/dashy-sched-\(UUID().uuidString.prefix(6)).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AgentStore(persistence: Persistence(url: url))
+        store.schedules = [Schedule(name: "keep", prompt: "p", projectPath: "/tmp", spec: "hourly")]
+        store.save(immediately: true)
+        let again = AgentStore(persistence: Persistence(url: url))
+        again.restore()
+        #expect(again.schedules.map(\.name) == ["keep"])
+    }
+}

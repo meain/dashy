@@ -43,6 +43,7 @@ public struct PersistedState: Codable, Sendable {
     public var reviewMarks: [ReviewMark] = []
     public var projectDefaults: [String: ProjectDefaults] = [:]
     public var recentProjects: [String] = []
+    public var schedules: [Schedule]?
     public var settings = AppSettings()
     public init() {}
 }

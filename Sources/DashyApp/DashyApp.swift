@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeyRouter.shared.install()
         notifier.start()
         model.store.startHost()
+        model.store.startScheduler()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }

@@ -18,7 +18,8 @@ dashy-cli — control the running Dashy app
   stop AGENT                              cancel the running turn
   begin AGENT                             start a planned agent
   archive AGENT [--remove-workspace]
-  schedule add NAME --every 30m|--cron "0 9 * * 1-5" --project DIR "prompt" [options]
+  schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
+      [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
   schedule ls | rm NAME | run NAME | pause NAME | resume NAME
   ping                                    is Dashy up?
 
@@ -206,8 +207,50 @@ func runRemote(_ argv: [String]) async -> Int32? {
 }
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
-    out("schedules are not available yet")
-    return 1
+    func usage() -> Int32 {
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule ls | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        return 2
+    }
+    guard let sub = a.positional.first else { return usage() }
+    let json = a.has("json")
+    do {
+        switch sub {
+        case "ls":
+            let r = try await ControlClient.call("schedule.ls")
+            if json { printJSON(r); return 0 }
+            let list = r.arrayValue ?? []
+            if list.isEmpty { out("no schedules"); return 0 }
+            for s in list {
+                let state = s["enabled"]?.boolValue == true ? "on " : "off"
+                out("\(state) \((s["name"]?.stringValue ?? "").padding(toLength: 20, withPad: " ", startingAt: 0)) \((s["spec"]?.stringValue ?? "").padding(toLength: 16, withPad: " ", startingAt: 0)) next \(s["next"]?.stringValue ?? "-")  last: \(s["lastResult"]?.stringValue ?? "never")")
+            }
+        case "add":
+            guard a.positional.count == 3 else { return usage() }
+            let when = a.flag("when") ?? a.flag("every").map { "every \($0)" } ?? a.flag("cron")
+            guard let when else { out("error: give --when, --every or --cron"); return 2 }
+            var args: JSONValue = ["name": .string(a.positional[1]), "prompt": .string(readText(a.positional[2])), "when": .string(when),
+                                   "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
+                                   "catchUp": .bool(a.has("catch-up"))]
+            for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            let r = try await ControlClient.call("schedule.add", args)
+            if json { printJSON(r) } else { out("scheduled \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
+        case "rm", "run", "pause", "resume":
+            guard a.positional.count == 2 else { return usage() }
+            let r = try await ControlClient.call("schedule.\(sub)", ["name": .string(a.positional[1])])
+            if json { printJSON(r); return 0 }
+            switch sub {
+            case "rm": out("removed \(r["removed"]?.stringValue ?? "")")
+            case "run": out("started \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")")
+            default: out("\(sub)d \(r["name"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")")
+            }
+        default:
+            return usage()
+        }
+    } catch {
+        out("error: \((error as? ControlError)?.message ?? "\(error)")")
+        return 1
+    }
+    return 0
 }
 
 /// End-to-end check of the control socket with a real agent: start, wait, send, approve, archive.
@@ -232,7 +275,7 @@ func runControlE2E(_ o: Options) async -> Int32 {
         failed = !check(w["reason"]?.stringValue == "idle", "wait returns when the turn ends (\(w["reason"]?.stringValue ?? "?"))") || failed
         failed = !check(w["lastMessage"]?.stringValue?.uppercased().contains("PELICAN") == true, "reply came back: \(w["lastMessage"]?.stringValue ?? "-")") || failed
 
-        _ = try await ControlClient.call("send", ["agent": "e2e control", "text": "Now reply with exactly the word WALRUS."], socket: socket)
+        _ = try await ControlClient.call("send", ["agent": .string(id), "text": "Now reply with exactly the word WALRUS."], socket: socket)
         let w2 = try await ControlClient.call("wait", ["agent": .string(id), "timeout": 120], socket: socket)
         failed = !check(w2["lastMessage"]?.stringValue?.uppercased().contains("WALRUS") == true, "send + wait gets the second reply") || failed
         failed = !check((w2["turn"]?.intValue ?? 0) == 2, "two turns") || failed
@@ -246,9 +289,19 @@ func runControlE2E(_ o: Options) async -> Int32 {
         let all = try await ControlClient.call("agents", ["all": true], socket: socket)
         failed = !check(all.arrayValue?.count == 2, "agents lists both") || failed
 
+        _ = try await ControlClient.call("schedule.add", ["name": "nightly", "prompt": "Reply with exactly the word GANNET.", "project": .string(base + "/proj"),
+                                                          "when": "every 1h", "model": "haiku"], socket: socket)
+        let ran = try await ControlClient.call("schedule.run", ["name": "nightly"], socket: socket)
+        failed = !check(ran["title"]?.stringValue?.hasPrefix("nightly") == true, "schedule run starts an agent titled after it (\(ran["title"]?.stringValue ?? "-"))") || failed
+        let sw = try await ControlClient.call("wait", ["agent": .string(ran["id"]?.stringValue ?? ""), "timeout": 120], socket: socket)
+        failed = !check(sw["lastMessage"]?.stringValue?.uppercased().contains("GANNET") == true, "scheduled agent ran its prompt") || failed
+        let sl = try await ControlClient.call("schedule.ls", socket: socket)
+        failed = !check(sl[0]?["lastResult"]?.stringValue == "started" && sl[0]?["next"] != nil, "schedule records its last run and next run") || failed
+        _ = try await ControlClient.call("schedule.rm", ["name": "nightly"], socket: socket)
+
         _ = try await ControlClient.call("archive", ["agent": .string(id)], socket: socket)
         let after = try await ControlClient.call("agents", [:], socket: socket)
-        failed = !check(after.arrayValue?.count == 1, "archive removes it from the active list") || failed
+        failed = !check(after.arrayValue?.count == 2, "archive removes it from the active list") || failed
     } catch {
         out("FAIL error: \(error)")
         failed = true

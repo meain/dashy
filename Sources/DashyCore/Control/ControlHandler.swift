@@ -206,7 +206,6 @@ public final class ControlHandler {
         }
     }
 
-    func scheduleCommand(_ cmd: String, _ args: JSONValue) async throws -> JSONValue? { nil }
 
     /// Block until the agent finishes its turn (or needs you, or the timeout passes).
     private func wait(_ args: JSONValue) async throws -> JSONValue {
@@ -253,5 +252,82 @@ public final class ControlHandler {
             owner.rejectPermission(p.id)
         }
         return summary(s)
+    }
+
+    // MARK: Schedules
+
+    func scheduleJSON(_ s: Schedule) -> JSONValue {
+        var o: [String: JSONValue] = [
+            "id": .string(s.id.uuidString), "name": .string(s.name), "spec": .string(s.spec), "enabled": .bool(s.enabled),
+            "prompt": .string(s.prompt), "project": .string(s.projectPath), "isolation": .string(s.isolation.rawValue),
+            "catchUp": .bool(s.catchUp),
+        ]
+        if let m = s.model { o["model"] = .string(m) }
+        if let m = s.mode { o["mode"] = .string(m) }
+        if let n = s.nextRun() { o["next"] = .string(Self.iso.string(from: n)) }
+        if let l = s.lastRunAt { o["lastRun"] = .string(Self.iso.string(from: l)) }
+        if let r = s.lastResult { o["lastResult"] = .string(r) }
+        if let a = s.lastAgentId { o["lastAgent"] = .string(a.uuidString) }
+        return .object(o)
+    }
+
+    func resolveSchedule(_ args: JSONValue) throws -> Schedule {
+        guard let ref = args["name"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing schedule name") }
+        let lower = ref.lowercased()
+        let hits = store.schedules.filter { $0.name.lowercased() == lower }
+            + (lower.count >= 4 ? store.schedules.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : [])
+        guard let first = hits.first else { throw ControlError("No schedule named \"\(ref)\"") }
+        return first
+    }
+
+    func scheduleCommand(_ cmd: String, _ args: JSONValue) async throws -> JSONValue? {
+        switch cmd {
+        case "schedule.ls":
+            return .array(store.schedules.map(scheduleJSON))
+        case "schedule.add":
+            guard let name = args["name"]?.stringValue, !name.isEmpty else { throw ControlError("Missing schedule name") }
+            guard let prompt = args["prompt"]?.stringValue, !prompt.isEmpty else { throw ControlError("Missing prompt") }
+            guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
+            let path = (project as NSString).expandingTildeInPath
+            guard FileManager.default.fileExists(atPath: path) else { throw ControlError("No such directory: \(project)") }
+            guard let spec = args["when"]?.stringValue else { throw ControlError("Missing --when (or --every / --cron)") }
+            do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }
+            guard !store.schedules.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+                throw ControlError("A schedule named \"\(name)\" already exists")
+            }
+            let iso: Isolation
+            switch args["isolation"]?.stringValue ?? "same" {
+            case "same": iso = .sameDirectory
+            case "jj": iso = .jjWorkspace
+            case "git": iso = .gitWorktree
+            case let other: throw ControlError("Unknown isolation \"\(other)\" (same, jj or git)")
+            }
+            let sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
+                               model: args["model"]?.stringValue, mode: args["mode"]?.stringValue,
+                               effort: args["effort"]?.stringValue, catchUp: args["catchUp"]?.boolValue ?? false)
+            store.schedules.append(sch)
+            return scheduleJSON(sch)
+        case "schedule.rm":
+            let sch = try resolveSchedule(args)
+            store.schedules.removeAll { $0.id == sch.id }
+            return ["removed": .string(sch.name)]
+        case "schedule.pause", "schedule.resume":
+            let sch = try resolveSchedule(args)
+            guard let i = store.schedules.firstIndex(where: { $0.id == sch.id }) else { return nil }
+            store.schedules[i].enabled = cmd == "schedule.resume"
+            // Resuming doesn't replay what was due while it was paused.
+            if cmd == "schedule.resume" { store.schedules[i].cursor = Date() }
+            return scheduleJSON(store.schedules[i])
+        case "schedule.run":
+            let sch = try resolveSchedule(args)
+            store.lastError = nil
+            guard let s = await store.runSchedule(sch.id, force: true) else {
+                throw ControlError(store.lastError ?? "Couldn't start \(sch.name)")
+            }
+            try await waitForTurn(s, after: 0)
+            return summary(s)
+        default:
+            return nil
+        }
     }
 }
