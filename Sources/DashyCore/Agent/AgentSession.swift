@@ -107,6 +107,11 @@ public final class AgentSession: Identifiable {
 
     public var sessionId: String? { record.sessionId }
     public var isSubagent: Bool { parent != nil }
+    /// What to call a subagent: its task description, since the adapter's title is only the agent type ("Explore").
+    public var subagentLabel: String {
+        if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
+        return subagentName ?? "Subagent"
+    }
     public var title: String { record.title }
 
     // MARK: Derived state

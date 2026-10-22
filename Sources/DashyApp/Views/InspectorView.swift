@@ -94,8 +94,8 @@ struct InspectorView: View {
                     HStack(spacing: 8) {
                         StateDot(state: c.state, size: 6)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(c.subagentName ?? "Subagent").font(Typo.ui(size: 12.5))
-                            if let t = c.subagentTask { Text(t).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
+                            Text(c.subagentLabel).font(Typo.ui(size: 12.5)).lineLimit(2)
+                            if let n = c.subagentName { Text(n).font(Typo.ui(size: 11)).foregroundStyle(.secondary) }
                         }
                         Spacer(minLength: 0)
                     }
@@ -146,9 +146,9 @@ struct SubagentSheet: View {
             HStack(spacing: 8) {
                 StateDot(state: agent.state, size: 7)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(agent.subagentName ?? "Subagent").font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
-                    if let t = agent.subagentTask {
-                        Text(t).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(agent.subagentLabel).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
+                    if let n = agent.subagentName {
+                        Text(n).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer()

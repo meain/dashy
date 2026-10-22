@@ -60,7 +60,7 @@ struct AgentPane: View {
                 Text("·")
                 Menu {
                     ForEach(agent.children) { c in
-                        Button(c.subagentName ?? "Subagent") { model.viewedSubagent = c }
+                        Button(c.subagentLabel) { model.viewedSubagent = c }
                     }
                 } label: {
                     Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")")
