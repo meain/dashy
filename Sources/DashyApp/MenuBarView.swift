@@ -33,9 +33,21 @@ struct MenuBarContent: View {
                 Text(model.store.agents.isEmpty ? "No agents" : "No match").font(Typo.ui(size: 13))
                     .foregroundStyle(.secondary).padding(8)
             }
-            section("Needs you", agents.filter { AgentStore.group(for: $0.state) == .needsYou }, shortcuts: true)
-            section("Working", agents.filter { AgentStore.group(for: $0.state) == .working })
-            section("Idle", agents.filter { AgentStore.group(for: $0.state) == .idle })
+            // Cards are tall, so the list scrolls past a height that fits under the menu bar.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        section("Needs you", agents.filter { AgentStore.group(for: $0.state) == .needsYou }, shortcuts: true)
+                        section("Working", agents.filter { AgentStore.group(for: $0.state) == .working })
+                        section("Idle", agents.filter { AgentStore.group(for: $0.state) == .idle })
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .frame(maxHeight: 500)
+                .onChange(of: model.menuCursor) { _, id in
+                    if let id { withAnimation(.none) { proxy.scrollTo(id) } }
+                }
+            }
             if !agents.isEmpty { Divider().padding(.vertical, 4) }
             menuButton("New agent…", shortcut: "⌘N") { model.closeMenu?(false); activate(); model.showNewAgent = true }
             menuButton("Open Dashy", shortcut: "") { model.closeMenu?(false); activate() }
@@ -176,6 +188,7 @@ struct MenuBarContent: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 2)
+        .id(a.id)
         .onHover { if $0 { model.menuCursor = a.id } }
     }
 
