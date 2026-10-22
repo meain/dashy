@@ -115,12 +115,16 @@ public final class AgentStore {
 
     public var selected: AgentSession? { agent(selectedId) }
 
-    /// Agents ordered by state (needs you first), then most recent activity.
-    public var ordered: [AgentSession] {
-        agents.sorted {
-            if $0.state != $1.state { return $0.state < $1.state }
-            return $0.record.lastActivityAt > $1.record.lastActivityAt
-        }
+    /// Agents in the order you arranged them. State changes never reshuffle this.
+    public var ordered: [AgentSession] { agents }
+
+    /// Move an agent to sit just before another (or to the end when `target` is nil).
+    public func moveAgent(_ id: UUID, before target: UUID?) {
+        guard id != target, let from = agents.firstIndex(where: { $0.id == id }) else { return }
+        let moved = agents.remove(at: from)
+        let to = target.flatMap { t in agents.firstIndex { $0.id == t } } ?? agents.count
+        agents.insert(moved, at: to)
+        save()
     }
 
     public enum Group: String, CaseIterable, Identifiable, Sendable {

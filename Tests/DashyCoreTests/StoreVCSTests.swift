@@ -215,8 +215,12 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     d.addFixturePending(.permission(RequestPermissionRequest(sessionId: "s", toolCall: ToolCallFields(toolCallId: "p"), options: [])))
     store.load(fixtures: [a, b, c, d])
 
-    #expect(store.ordered.first?.state == .needsYou)
-    #expect(store.ordered.last?.title == "idle")
+    // Order is manual: state changes don't reshuffle, moveAgent does.
+    #expect(store.ordered.map(\.id) == [a, b, c, d].map(\.id))
+    store.moveAgent(d.id, before: a.id)
+    #expect(store.ordered.map(\.id) == [d, a, b, c].map(\.id))
+    store.moveAgent(d.id, before: nil)
+    #expect(store.ordered.map(\.id) == [a, b, c, d].map(\.id))
     #expect(store.grouped.map(\.0) == [.needsYou, .working, .idle])
     #expect(store.needsYouCount == 2)
     let first = store.nextNeedingAttention()

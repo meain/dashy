@@ -46,7 +46,18 @@ struct OverviewView: View {
                                 .id(a.id)
                                 .onTapGesture(count: 2) { model.expand(a) }
                                 .onTapGesture { cursor = a.id; focused = true }
-                                .contextMenu { AgentContextMenu(agent: a) }
+                                .contextMenu {
+                                    Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
+                                    Button("Move to end") { model.store.moveAgent(a.id, before: nil) }
+                                    Divider()
+                                    AgentContextMenu(agent: a)
+                                }
+                                .draggable(a.id.uuidString)
+                                .dropDestination(for: String.self) { items, _ in
+                                    guard let id = items.first.flatMap(UUID.init(uuidString:)) else { return false }
+                                    model.store.moveAgent(id, before: a.id)
+                                    return true
+                                }
                         }
                     }
                     .padding(.bottom, 20)
