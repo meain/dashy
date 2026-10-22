@@ -455,6 +455,7 @@ struct OverviewCard: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     Button("Start") { model.store.startPlanned(agent) }.buttonStyle(.dashyProminent)
+                    Button("Edit") { model.expand(agent) }.buttonStyle(.dashy)
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
                 }
                 .controlSize(.small)

@@ -241,6 +241,15 @@ public final class AgentStore {
         Task { await start(s, initialPrompt: prompt, effort: effort) }
     }
 
+    /// Replace the stored prompt of a planned agent that hasn't started.
+    public func updatePlanned(_ s: AgentSession, prompt: String) {
+        guard s.record.plannedPrompt != nil else { return }
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        s.record.plannedPrompt = trimmed
+        save()
+    }
+
     /// Called when a message couldn't be delivered (the agent failed to start), so the UI can restore the draft.
     @ObservationIgnored public var onSendFailed: ((AgentSession, String) -> Void)?
     @ObservationIgnored private var starting: Set<UUID> = []

@@ -79,6 +79,50 @@ struct OptionMenu: View {
     }
 }
 
+/// A planned agent's stored prompt, editable until it is started.
+struct PlannedBanner: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+    @ViewState private var editing = false
+    @ViewState private var text = ""
+    @ViewState private var height: CGFloat = 22
+
+    private func save() {
+        model.store.updatePlanned(agent, prompt: text)
+        editing = false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "clock").foregroundStyle(.secondary)
+                Text("Planned — not started yet.").font(Typo.ui(size: 12.5))
+                Spacer()
+                if editing {
+                    Button("Cancel") { editing = false }
+                    Button("Save") { save() }
+                } else {
+                    Button("Edit") {
+                        text = agent.record.plannedPrompt ?? ""
+                        editing = true
+                    }
+                    Button("Start") { model.store.startPlanned(agent) }
+                }
+            }
+            if editing {
+                ComposerTextView(text: $text, height: $height, placeholder: "Prompt", focusToken: model.composerFocusToken,
+                                 onSubmit: { _ in save() }, onEscape: { editing = false; return true })
+                    .frame(height: min(200 * FontSettings.shared.scale, max(44 * FontSettings.shared.scale, height)))
+            } else if let p = agent.record.plannedPrompt {
+                Text(p).font(Typo.ui(size: 12.5)).foregroundStyle(.secondary).lineLimit(4)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+        .background(Color.secondary.opacity(0.08))
+    }
+}
+
 struct StatusBanner: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
@@ -95,9 +139,7 @@ struct StatusBanner: View {
                 ProgressView().controlSize(.small)
             }
         case .notStarted where agent.record.plannedPrompt != nil, .stopped where agent.record.plannedPrompt != nil:
-            banner(icon: "clock", color: .secondary, text: "Planned — not started yet.") {
-                Button("Start") { model.store.startPlanned(agent) }
-            }
+            PlannedBanner(agent: agent)
         case .notStarted, .stopped:
             banner(icon: agent.isPreview ? "doc.text" : "pause.circle", color: .secondary,
                    text: agent.isPreview
