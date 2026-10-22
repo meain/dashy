@@ -293,7 +293,6 @@ struct SettingsView: View {
                 Text("Global shortcut that opens the menu bar popover to find an agent and message it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            SchedulesSection()
             Section("Power") {
                 Toggle("Keep the Mac awake while an agent is working", isOn: Binding(get: { store.settings.keepAwakeWhileWorking ?? false },
                                                                                        set: { store.settings.keepAwakeWhileWorking = $0; AppDelegate.shared.awake.update() }))
@@ -315,82 +314,5 @@ struct SettingsView: View {
             Text(detected.map { "Using \(Format.tildify($0))" } ?? "Not found — run scripts/install-adapter.sh or set a path")
                 .font(.caption).foregroundStyle(detected == nil ? Palette.error : .secondary)
         }
-    }
-}
-
-struct SchedulesSection: View {
-    @Environment(AppModel.self) private var model
-    @ViewState private var expanded: Set<UUID> = []
-
-    var body: some View {
-        let store = model.store
-        Section("Schedules") {
-            if store.schedules.isEmpty {
-                Text("None yet. Add one with `dashy-cli schedule add NAME --when \"weekdays 09:00\" --project DIR \"prompt\"`.")
-                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-            }
-            ForEach(store.schedules) { s in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(s.name).font(Typo.ui(size: 13, weight: .semibold))
-                        Text(s.spec).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Runs (\(store.runs(of: s.id).count))") {
-                            if expanded.contains(s.id) { expanded.remove(s.id) } else { expanded.insert(s.id) }
-                        }.buttonStyle(.dashy).controlSize(.small)
-                        Button("Show") { model.showSchedule(s.id); NSApp.activate(ignoringOtherApps: true) }.buttonStyle(.dashy).controlSize(.small)
-                        Button("Edit") { model.editingScheduleId = s.id }.buttonStyle(.dashy).controlSize(.small)
-                        Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
-                        Button(s.enabled ? "Pause" : "Resume") { toggle(s) }.buttonStyle(.dashy).controlSize(.small)
-                        Button("Remove") { store.schedules.removeAll { $0.id == s.id } }.buttonStyle(.dashy).controlSize(.small)
-                    }
-                    Text(s.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
-                    Text(detail(s)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
-                    Toggle("If missed, run once when Dashy opens", isOn: Binding(get: { s.catchUp }, set: { model.setScheduleCatchUp(s.id, $0) }))
-                        .toggleStyle(DashyCheckboxStyle()).font(Typo.ui(size: 11.5))
-                    if expanded.contains(s.id) { runList(s) }
-                }
-                .padding(.vertical, 2)
-            }
-        }
-    }
-
-    @ViewBuilder private func runList(_ s: Schedule) -> some View {
-        let runs = model.store.runs(of: s.id)
-        VStack(alignment: .leading, spacing: 3) {
-            if runs.isEmpty { Text("No runs yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary) }
-            ForEach(runs.prefix(20)) { r in
-                HStack(spacing: 8) {
-                    Text(r.state).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
-                    Text(r.title).font(Typo.ui(size: 12)).lineLimit(1)
-                    Spacer()
-                    Text(Format.ago(r.startedAt) + " ago").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                    Text(Format.cost(r.cost)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                    if !r.archived {
-                        Button("Open") {
-                            model.select(r.id)
-                            NSApp.activate(ignoringOtherApps: true)
-                            NSApp.windows.first { $0.title == "Dashy" }?.makeKeyAndOrderFront(nil)
-                        }.buttonStyle(.dashy).controlSize(.small)
-                    }
-                }
-            }
-            if runs.count > 20 { Text("\(runs.count - 20) older runs").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
-        }
-        .padding(.leading, 8).padding(.top, 2)
-    }
-
-    private func toggle(_ s: Schedule) {
-        guard let i = model.store.schedules.firstIndex(where: { $0.id == s.id }) else { return }
-        model.store.schedules[i].enabled.toggle()
-        // Resuming doesn't replay what was due while it was paused.
-        if model.store.schedules[i].enabled { model.store.schedules[i].cursor = Date() }
-    }
-
-    private func detail(_ s: Schedule) -> String {
-        var parts = [Format.tildify(s.projectPath)]
-        if let n = s.nextRun() { parts.append("next \(n.formatted(date: .abbreviated, time: .shortened))") } else if !s.enabled { parts.append("paused") }
-        if let r = s.lastResult { parts.append("last: \(r)" + (s.lastRunAt.map { " \(Format.ago($0))" } ?? "")) }
-        return parts.joined(separator: " · ")
     }
 }

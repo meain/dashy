@@ -31,7 +31,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Overlap:** a run is skipped while the previous agent is still working or waiting on you.
 - **Permissions:** scheduled agents use the schedule's mode (or the default). One that hits a permission shows up as needs-you like any other.
 - **History:** each schedule keeps its last 60 events (started, skipped, failed) in `history`, shown as the health bars and run list.
-- **UI:** a "Schedules" pill in Overview, exclusive like Archived: it lists the schedules themselves, and below them the runs of the selected one. The runs are ordinary agents, so they also show in All, Working and the rest like any agent, marked with a clock. Selecting a schedule shows its detail and run history in the right pane. Create from the New Agent sheet (its Schedule section has an on/off switch; off means a one-off run) or the "New schedule" card; edit from the pane (Edit). The missed-run choice is two pills. Settings → Schedules is the plain list.
+- **UI:** a "Schedules" pill in Overview, exclusive like Archived: it lists the schedules themselves, and below them the runs of the selected one. The runs are ordinary agents, so they also show in All, Working and the rest like any agent, marked with a clock. Selecting a schedule shows its detail and run history in the right pane. Create from the New Agent sheet (its Schedule section has an on/off switch; off means a one-off run) or the "New schedule" card; edit from the pane (Edit). The missed-run choice is two pills.
 - **CLI:** `schedule runs NAME`, `agents --schedule NAME`.
 
 ## Testing
