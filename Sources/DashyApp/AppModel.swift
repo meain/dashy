@@ -167,6 +167,16 @@ final class AppModel {
         menuCursor = list[min(list.count - 1, max(0, i + delta))].id
     }
 
+    /// Bring Dashy forward from the menu bar picker. `NSApp.activate()` is ignored there: the picker is a
+    /// non-activating panel, so macOS doesn't treat the click as a request from the active app. Asking
+    /// LaunchServices to open our own bundle does activate it.
+    func bringToFront() {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { _, _ in }
+        NSApp.activate()
+    }
+
     /// Send the popover's draft for `a` and close it.
     func sendFromMenu(_ a: AgentSession, interrupt: Bool) {
         let t = (drafts[a.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

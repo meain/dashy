@@ -40,7 +40,7 @@ struct MenuBarContent: View {
             menuButton("Open Dashy", shortcut: "") { model.closeMenu?(false); activate() }
             menuButton("Settings…", shortcut: hotKeyLabel) {
                 model.closeMenu?(false)
-                NSApp.activate()
+                model.bringToFront()
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
             }
             Divider().padding(.vertical, 4)
@@ -185,7 +185,7 @@ struct MenuBarContent: View {
     }
 
     private func activate() {
-        NSApp.activate()
+        model.bringToFront()
         // The main window is the one titled "Dashy"; a pop-out terminal doesn't count.
         if let main = NSApp.windows.first(where: { $0.title == "Dashy" && $0.canBecomeMain }) {
             main.makeKeyAndOrderFront(nil)
