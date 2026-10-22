@@ -123,17 +123,18 @@ final class MenuBarController {
         }
     }
 
-    /// Icon plus the number of requests waiting on you, same as the Dock badge. Re-armed on every change.
+    /// Icon plus the number of agents running or waiting on you; the icon fills while a request waits
+    /// on you (the Dock badge counts those). Re-armed on every change.
     private func updateLabel() {
-        let n = withObservationTracking {
-            model.store.allPending.count
+        let (pending, active) = withObservationTracking {
+            (model.store.allPending.count, model.activeAgentCount)
         } onChange: { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.updateLabel() } }
         }
         guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: n > 0 ? "circle.hexagongrid.fill" : "circle.hexagongrid",
+        button.image = NSImage(systemSymbolName: pending > 0 ? "circle.hexagongrid.fill" : "circle.hexagongrid",
                                accessibilityDescription: "Dashy")
-        button.imagePosition = n > 0 ? .imageLeading : .imageOnly
-        button.title = n > 0 ? " \(n)" : ""
+        button.imagePosition = active > 0 ? .imageLeading : .imageOnly
+        button.title = active > 0 ? " \(active)" : ""
     }
 }

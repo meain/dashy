@@ -37,9 +37,15 @@ struct MenuBarContent: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
-                        section("Needs you", agents.filter { AgentStore.group(for: $0.state) == .needsYou }, shortcuts: true)
-                        section("Working", agents.filter { AgentStore.group(for: $0.state) == .working })
-                        section("Idle", agents.filter { AgentStore.group(for: $0.state) == .idle })
+                        let needs = agents.filter { model.menuSection($0) == .needsYou }
+                        ForEach(agents) { a in
+                            if model.menuSection(a) == .quiet {
+                                quietRow(a)
+                            } else {
+                                let i = needs.firstIndex { $0.id == a.id }
+                                card(a, shortcut: i.flatMap { $0 < 9 ? "\($0 + 1)" : nil })
+                            }
+                        }
                     }
                 }
                 .scrollIndicators(.hidden)
@@ -123,13 +129,29 @@ struct MenuBarContent: View {
 
     // MARK: Rows
 
-    @ViewBuilder
-    private func section(_ title: String, _ agents: [AgentSession], shortcuts: Bool = false) -> some View {
-        if !agents.isEmpty {
-            ForEach(Array(agents.enumerated()), id: \.element.id) { i, a in
-                card(a, shortcut: shortcuts && i < 9 ? "\(i + 1)" : nil)
+    /// Idle agents untouched for a while collapse to one line so they don't take a card's height.
+    private func quietRow(_ a: AgentSession) -> some View {
+        let hl = cursorId == a.id
+        return Button { open(a) } label: {
+            HStack(spacing: 8) {
+                StateDot(state: a.state)
+                Text(a.title).font(Typo.ui(size: 12.5)).lineLimit(1)
+                Spacer(minLength: 6)
+                if hl {
+                    pill("Message ⌘↩", filled: false) { compose(a) }
+                } else {
+                    Text(Format.ago(a.record.lastActivityAt)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
             }
+            .foregroundStyle(hl ? Color.white : Color.secondary)
+            .padding(.horizontal, 12).padding(.vertical, 5)
+            .background(hl ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 2)
+        .id(a.id)
+        .onHover { if $0 { model.menuCursor = a.id } }
     }
 
     /// One agent as a card: title and state, the agent's last line, your last prompt, and (when

@@ -166,10 +166,28 @@ final class AppModel {
     /// Subagents and archived agents are left out.
     var menuAgents: [AgentSession] {
         let all = store.ordered.filter { !$0.isSubagent && $0.matches(query: menuQuery) }
-        let order: [AgentStore.Group] = [.needsYou, .working, .idle]
-        return Array(order.flatMap { g in all.filter { AgentStore.group(for: $0.state) == g } }.prefix(Self.menuLimit))
+        return Array(MenuSection.allCases.flatMap { s in all.filter { menuSection($0) == s } }.prefix(Self.menuLimit))
     }
     static let menuLimit = 10
+
+    /// The popover's grouping, in display order: what needs you, what finished and awaits you, what's
+    /// still running, then idle agents, with ones untouched for `quietAfter` as a compact tail.
+    enum MenuSection: Int, CaseIterable { case needsYou, finished, working, idle, quiet }
+    static let quietAfter: TimeInterval = 30 * 60
+
+    func menuSection(_ a: AgentSession) -> MenuSection {
+        switch a.state {
+        case .needsYou, .error: return .needsYou
+        case .working, .connecting: return .working
+        case .unread: return .finished
+        case .idle: return Date().timeIntervalSince(a.record.lastActivityAt) > Self.quietAfter ? .quiet : .idle
+        }
+    }
+
+    /// Agents that are running or waiting on you, for the menu bar icon.
+    var activeAgentCount: Int {
+        store.ordered.filter { !$0.isSubagent && AgentStore.group(for: $0.state) != .idle }.count
+    }
 
     func resetMenu() {
         menuQuery = ""
