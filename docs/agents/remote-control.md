@@ -1,0 +1,38 @@
+# Remote control and schedules
+
+The running app listens on a Unix socket, and `dashy-cli` is the client. Scheduled agents run inside the same app.
+
+## Socket
+
+- **Path:** `~/Library/Application Support/dashy/control.sock`, mode 0600. `DASHY_CONTROL_SOCKET` overrides it. A newer instance replaces the socket, so the latest app wins; the older one only removes the socket on quit if it's still its own.
+- **Protocol:** one request per connection. `{"cmd":"agents","args":{…}}\n` → `{"ok":true,"result":…}\n` or `{"ok":false,"error":"…"}\n`. `wait` simply holds the connection open.
+- **Code:** `DashyCore/Control/ControlSocket.swift` (server, client, `ControlService`) and `ControlHandler.swift` (commands, on the main actor against `AgentStore`). `AppDelegate` owns the `ControlService`.
+- **No app, no control:** the CLI can't edit `state.json` itself (the app would overwrite it), so every command needs Dashy running.
+
+## Commands
+
+`dashy-cli help` is the reference. The CLI binary is also in the bundle: `build/Dashy.app/Contents/MacOS/dashy-cli`.
+
+- **`agents`, `show`:** `state` is one of needs-you, error, working, starting, done, idle, planned, archived. `show` includes pending requests with option ids and the last N messages.
+- **`new`, `send`:** both wait until the prompt has actually gone out (the agent may have to start first), so a following `wait` never sees a half-started agent as idle. `--wait` blocks until the turn ends.
+- **`wait`:** returns on end of turn, on needs-you (pass `attention: false` over the wire to ignore that), or on timeout. Exit codes: 0 done, 1 failed, 3 needs you, 4 timed out.
+- **`approve`, `deny`:** permissions only. A question or form is answered by `send`, which declines it and sends the text (same as typing in the composer).
+- **`fork`:** copies the whole conversation into a new agent next to the original (`session/fork` with no fork point, then the normal resume path). The fork shares the original's folder, so archiving it never removes a workspace.
+- **`delete`:** only for archived agents (normal or planned). Drops the record, its review comments and marks, and clears a schedule's link to it. Claude Code's own log stays in `~/.claude`.
+- **A remote start never moves the highlight** in the window.
+- **Agent references:** id, id prefix (4+), exact title, then unique title substring. The adapter can retitle an agent after its first turn, so scripts should keep the id from `new`.
+
+## Schedules
+
+- **Model:** `Schedule` (`Store/Schedule.swift`), persisted in `state.json` as an optional field so older files still load. Each run creates a new agent titled `<name> · <date>`, with `AgentRecord.scheduleId` set.
+- **Specs:** `every 30m` (minimum a minute), `hourly`, `daily 09:00`, `weekdays 09:00`, or five-field cron (`*`, lists, ranges, `/step`; day-of-month and weekday both set means either; 7 is Sunday). Times are local.
+- **Timer:** `AgentStore.startScheduler()` checks every 20 seconds. `cursor` is the time up to which runs are handled; the next run is the first match after it.
+- **Missed runs:** if the app was closed and a run is more than 5 minutes late, it's skipped (`lastResult` says so) unless the schedule has `catchUp`, which runs it once at launch.
+- **Overlap:** a run is skipped while the previous agent is still working or waiting on you.
+- **Permissions:** scheduled agents use the schedule's mode (or the default). One that hits a permission shows up as needs-you like any other.
+- **Settings → Schedules** lists them with Run now, Pause and Remove. Adding is CLI-only for now.
+
+## Testing
+
+- **Unit:** `ControlTests` (handler and socket on fixture agents), `ScheduleTests` (specs, cron, due logic, persistence), `DeleteTests`.
+- **Real agent:** `dashy-cli control` (part of `make e2e`) hosts the socket in-process and drives a haiku agent through start, wait, send, show, plan, schedule, fork, archive and delete.

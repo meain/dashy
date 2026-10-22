@@ -21,9 +21,11 @@ Build it with `make cli`, then run `.build/debug/dashy-cli <command>`:
 - **`handshake --cwd DIR`:** lists the modes, models and effort options.
 - **`prompt "…" [--mode default] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace]`:** raw ACP. `--trace` prints the JSON to stderr.
 - **`session "…"`:** drives `AgentSession` exactly as the app does, and prints entries and subagent children.
+- **Remote commands** (`agents`, `new`, `send`, `wait`, `fork`, `delete`, `schedule`…): see remote-control.md.
 - **`list` and `resume ID "…"`:** session listing and resume.
 - **`preview SESSION_ID --cwd DIR`:** shows the session-log preview.
 - **`store` (part of `make e2e`):** 15 PASS/FAIL checks through `AgentStore`. It covers the jj workspace, an agent edit, the diff, a review comment and its fix, archive, and persistence.
+- **`control` (part of `make e2e`):** the remote-control socket and schedules against a real agent (start, wait, send, plan, schedule, fork, archive, delete). See remote-control.md.
 - **`shared` (part of `make e2e`):** two agents on the one shared adapter, then a SIGKILL of the adapter. Checks that the working agent reloads by itself and the idle one resumes on its next message. It kills only the adapter pid it started.
 
 The default model is haiku and prompts are tiny (cents). Use scratch dirs under /tmp, never the user's repos.

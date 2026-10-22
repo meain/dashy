@@ -13,6 +13,8 @@ Sources/DashyCore/          no UI; testable headless
   Agent/ClientHandlers.swift fs/* and terminal/* for the agent
   Store/AgentStore.swift    agents, create/resume/archive, isolation, comments, review marks, send()
   Store/Persistence.swift   state.json + AppSettings
+  Store/Schedule.swift      Schedule, cron + interval specs; Scheduler.swift runs the due ones
+  Control/                  Unix-socket server, client and the command handler (see remote-control.md)
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
   VCS/                      Shell, DiffParser, LineDiff (Myers), JJ/Git
   Review/ReviewModel.swift  comments (draft/sent/resolved), marks, ReviewPrompt
