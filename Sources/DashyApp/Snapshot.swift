@@ -29,7 +29,7 @@ enum SnapshotRunner {
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
             content = AnyView(ZStack {
                 RootView().environment(model).blur(radius: 2).opacity(0.6)
-                NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
+                NewAgentSheet().environment(model).dashyControls().frame(width: 940).background(.background, in: RoundedRectangle(cornerRadius: 12))
                     .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
             })
         case "schedules", "newschedule", "scheduleedit":
@@ -57,7 +57,7 @@ enum SnapshotRunner {
                 model.newAgentRepeats = true
                 content = AnyView(ZStack {
                     RootView().environment(model).blur(radius: 2).opacity(0.6)
-                    NewAgentSheet().environment(model).dashyControls().frame(width: 720).background(.background, in: RoundedRectangle(cornerRadius: 12))
+                    NewAgentSheet().environment(model).dashyControls().frame(width: 940).background(.background, in: RoundedRectangle(cornerRadius: 12))
                         .shadow(radius: 30).padding(.top, 30).frame(maxHeight: .infinity, alignment: .top)
                 })
             } else if scene == "scheduleedit" {

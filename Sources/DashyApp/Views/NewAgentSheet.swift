@@ -56,6 +56,8 @@ struct NewAgentSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
             ZStack(alignment: .topLeading) {
                 if prompt.isEmpty {
                     Text(resume == nil ? "What should this agent do?" : "Optional message to send when it resumes…")
@@ -71,6 +73,7 @@ struct NewAgentSheet: View {
 
             Divider()
 
+            sectionLabel("Agent").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.top, 10)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
                 GridRow {
                     label("Project")
@@ -110,20 +113,14 @@ struct NewAgentSheet: View {
                         .menuStyle(.button).buttonStyle(.plain).fixedSize()
                     }
                 }
-                GridRow {
-                    label("Repeat")
-                    ScheduleFields(draft: $draft)
-                }
-                if repeating {
-                    GridRow {
-                        label("Name")
-                        FieldBox(prompt: defaultScheduleName, text: $scheduleName)
-                    }
-                }
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .padding(.horizontal, 18).padding(.vertical, 10)
 
-            Divider()
+            scheduleSection
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+
+            Rectangle().fill(Palette.line).frame(width: 1)
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -154,14 +151,19 @@ struct NewAgentSheet: View {
                         }
                     }
                 }
-                .frame(maxHeight: 150)
+                .frame(maxHeight: .infinity)
                 if resume != nil {
                     SessionPreviewBox(lines: resumePreview)
                         .padding(.horizontal, 18).padding(.top, 6)
                 }
             }
             .padding(.bottom, 6)
+            .frame(width: 320)
+            .opacity(draft.repeatKind == .once ? 1 : 0.45)
+            .allowsHitTesting(draft.repeatKind == .once)
             .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
+            }
+            .frame(minHeight: 400, maxHeight: 560)
 
             Divider()
             HStack(spacing: 8) {
@@ -188,7 +190,7 @@ struct NewAgentSheet: View {
             }
             .padding(.horizontal, 18).padding(.vertical, 10)
         }
-        .frame(width: 720)
+        .frame(width: 940)
         .onAppear {
             let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
             if let initial { setProject(initial) }
@@ -196,6 +198,41 @@ struct NewAgentSheet: View {
             promptFocused = true
         }
         .onDisappear { listTask?.cancel() }
+    }
+
+    private func sectionLabel(_ s: String) -> some View {
+        Text(s.uppercased()).font(Typo.ui(size: 10.5, weight: .semibold)).kerning(0.4).foregroundStyle(.secondary)
+    }
+
+    /// The Schedule section: a switch in its header; off means a one-off run now.
+    private var scheduleSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                sectionLabel("Schedule")
+                Rectangle().fill(Palette.line).frame(height: 1)
+                if draft.repeatKind == .once {
+                    Text(resume == nil ? "runs once, now" : "not for a resumed session").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
+                SwitchControl(isOn: Binding(get: { draft.repeatKind != .once },
+                                            set: { on in
+                                                if on { resume = nil; draft.repeatKind = .weekdays } else { draft.repeatKind = .once }
+                                            }))
+                    .opacity(resume == nil ? 1 : 0.4).allowsHitTesting(resume == nil)
+            }
+            if draft.repeatKind != .once {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
+                    GridRow {
+                        label("Name")
+                        FieldBox(prompt: defaultScheduleName, text: $scheduleName)
+                    }
+                    GridRow {
+                        label("Repeat")
+                        ScheduleFields(draft: $draft, allowOnce: false)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
     }
 
     private var projects: [String] {

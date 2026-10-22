@@ -469,3 +469,19 @@ extension AppModel {
         store.schedules[i].catchUp = on
     }
 }
+
+/// A small on/off switch drawn in SwiftUI, so it follows the app's look rather than the native toggle.
+struct SwitchControl: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { isOn.toggle() } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule().fill(isOn ? Color.accentColor : Palette.line).frame(width: 28, height: 16)
+                Circle().fill(.white).frame(width: 12, height: 12).padding(.horizontal, 2).shadow(color: .black.opacity(0.2), radius: 1)
+            }
+            .animation(.easeOut(duration: 0.12), value: isOn)
+        }
+        .buttonStyle(.plain)
+    }
+}
