@@ -32,6 +32,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var hotKeyModifiers: UInt32?
     /// Overview sort (`AgentStore.Sort` raw value; nil = manual).
     public var overviewSort: String?
+    /// Prevent idle sleep while any agent is working (nil = off).
+    public var keepAwakeWhileWorking: Bool?
     public init() { notifications = true }
 }
 

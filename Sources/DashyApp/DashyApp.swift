@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let notifier: Notifier
     private(set) var menuBar: MenuBarController!
     let control: ControlService
+    private(set) var awake: AwakeKeeper!
 
     override init() {
         let store = AgentStore()
@@ -40,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifier.start()
         model.store.startHost()
         model.store.startScheduler()
+        awake = AwakeKeeper(store: model.store)
+        awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
@@ -57,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         for a in model.store.agents { TerminalManager.shared.closeAll(for: a.id) }
         control.stop()
+        awake.stop()
         model.store.shutdown()
     }
 }
