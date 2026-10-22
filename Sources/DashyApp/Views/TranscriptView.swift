@@ -62,14 +62,16 @@ struct EntryView: View {
     var body: some View {
         switch entry.kind {
         case .user:
-            HStack(alignment: .top) {
+            HStack {
                 Spacer(minLength: 80)
-                rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
-                Text(entry.text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(entry.text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                    rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
+                }
             }
             .onHover { hovering = $0 }
         case .agent:
@@ -109,8 +111,10 @@ struct EntryView: View {
     }
 
     /// Hover action that cuts the conversation here. Asks for a second click when it would drop later messages.
+    /// Its row is always laid out (just invisible), so hovering never moves the message.
     @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
-        if (hovering || armed) && agent.canRewind(at: entry.id) {
+        if agent.canRewind(at: entry.id) {
+            let shown = hovering || armed
             let later = agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
             Button {
                 if armed || later == 0 {
@@ -126,6 +130,8 @@ struct EntryView: View {
             .controlSize(.small)
             .foregroundStyle(armed ? Palette.error : .secondary)
             .help("The agent keeps your files as they are; only the conversation goes back.")
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
         }
     }
 
