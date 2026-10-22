@@ -26,9 +26,13 @@ final class AppModel {
     var terminalOpen: Set<UUID> = []
     /// The highlighted card in Overview (keyboard target).
     var overviewCursor: UUID?
+    /// Bump to give keyboard focus back to the Overview grid (e.g. Esc in a card's message box).
+    var overviewFocusToken = 0
     /// Agents whose terminals are in a pop-out window.
     var poppedOut: Set<UUID> = []
     var inspectorOpen = true
+    /// Right pane in Overview with the highlighted agent's last message.
+    var overviewPaneOpen = true
     var filter = ""
     var composerFocusToken = 0
     var filterFocusToken = 0
@@ -38,6 +42,12 @@ final class AppModel {
 
     init(store: AgentStore) {
         self.store = store
+        store.onSendFailed = { [weak self] s, text in
+            // Don't lose what you typed when the agent couldn't start.
+            guard let self else { return }
+            let existing = self.drafts[s.id] ?? ""
+            self.drafts[s.id] = existing.isEmpty ? text : existing + "\n" + text
+        }
         store.onTurnEnd = { [weak self] s, _ in
             // A turn that ends while you're looking at it isn't "unread".
             guard let self else { return }
@@ -47,10 +57,11 @@ final class AppModel {
 
     var selected: AgentSession? { store.selected }
 
+    /// Selecting doesn't start an agent; a stopped one shows its session-log preview
+    /// until you send a message or press Resume.
     func select(_ id: UUID?) {
         store.selectedId = id
         guard let a = store.agent(id) else { return }
-        store.ensureStarted(a)
         a.markRead()
     }
 

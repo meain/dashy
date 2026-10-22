@@ -400,17 +400,6 @@ struct SettingsView: View {
             Section("Notifications") {
                 Toggle("Notify when an agent needs me or finishes", isOn: $store.settings.notifications)
             }
-            Section("Archived agents") {
-                if store.archived.isEmpty { Text("None").foregroundStyle(.secondary) }
-                ForEach(store.archived) { r in
-                    HStack {
-                        Text(r.title)
-                        Text(r.projectName).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Restore") { store.unarchive(r.id) }
-                    }
-                }
-            }
         }
         .formStyle(.grouped)
         .frame(width: 580, height: 680)

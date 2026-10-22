@@ -94,7 +94,8 @@ struct DashyCommands: Commands {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
         }
         CommandGroup(after: .toolbar) {
-            Button("Bigger Text") { model.bumpFontSize(0.1) }.keyboardShortcut("+")
+            // "=" so plain ⌘= (the ⌘+ key without shift) works on US layouts.
+            Button("Bigger Text") { model.bumpFontSize(0.1) }.keyboardShortcut("=")
             Button("Smaller Text") { model.bumpFontSize(-0.1) }.keyboardShortcut("-")
             Button("Actual Size") { model.setFonts(scale: 1) }.keyboardShortcut("0")
             Divider()
@@ -113,7 +114,9 @@ struct DashyCommands: Commands {
                     openWindow(id: "terminal", value: id)
                 }
             }.keyboardShortcut("t", modifiers: [.command, .shift])
-            Button("Toggle Inspector") { model.inspectorOpen.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            Button("Toggle Inspector") {
+                if model.mode == .overview { model.overviewPaneOpen.toggle() } else { model.inspectorOpen.toggle() }
+            }.keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
             Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
             Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }

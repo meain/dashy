@@ -11,6 +11,14 @@ struct OverviewView: View {
         nonmutating set { model.overviewCursor = newValue }
     }
     @ViewState private var gridWidth: CGFloat = 1100
+    /// Archived agents are listed below the grid only when asked for.
+    @ViewState private var showArchived = false
+
+    private var archivedRecords: [AgentRecord] {
+        model.store.archived
+            .filter { project == nil || $0.projectPath == project }
+            .sorted { $0.lastActivityAt > $1.lastActivityAt }
+    }
     @FocusState private var focused: Bool
 
     /// Matches the adaptive grid: minimum 340pt per column, 14pt spacing.
@@ -24,21 +32,43 @@ struct OverviewView: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 12) {
             filters
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
-                    ForEach(agents) { a in
-                        OverviewCard(agent: a, selected: current?.id == a.id && focused)
-                            .onTapGesture(count: 2) { model.focus(a) }
-                            .onTapGesture { cursor = a.id; focused = true }
-                            .contextMenu { AgentContextMenu(agent: a) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                        ForEach(agents) { a in
+                            OverviewCard(agent: a, selected: current?.id == a.id && focused)
+                                .id(a.id)
+                                .onTapGesture(count: 2) { model.focus(a) }
+                                .onTapGesture { cursor = a.id; focused = true }
+                                .contextMenu { AgentContextMenu(agent: a) }
+                        }
+                    }
+                    .padding(.bottom, 20)
+                    .background(GeometryReader { g in
+                        Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
+                    })
+                    if showArchived && !archivedRecords.isEmpty {
+                        HStack {
+                            SectionHeader("Archived", trailing: "\(archivedRecords.count)")
+                        }
+                        .padding(.top, 4).padding(.bottom, 8)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                            ForEach(archivedRecords) { r in ArchivedCard(record: r) }
+                        }
+                        .padding(.bottom, 20)
                     }
                 }
-                .padding(.bottom, 20)
-                .background(GeometryReader { g in
-                    Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
-                })
+                // ⌘J / a new agent moved the highlight: make sure it's visible and keyboard-active.
+                .onChange(of: model.overviewCursor) { _, id in
+                    guard let id else { return }
+                    if !agents.contains(where: { $0.id == id }) { stateFilter = nil; project = nil }
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                    if !KeyRouter.textInputFocused { focused = true }
+                }
+                .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
             }
             .overlay {
                 if agents.isEmpty {
@@ -49,6 +79,12 @@ struct OverviewView: View {
         }
         .padding(.horizontal, 22)
         .padding(.top, 14)
+            if model.overviewPaneOpen {
+                Divider()
+                LastMessagePane(agent: current)
+                    .frame(width: 400)
+            }
+        }
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
         .focusable()
         .focusEffectDisabled()
@@ -96,6 +132,9 @@ struct OverviewView: View {
             ForEach(AgentStore.Group.allCases) { g in
                 let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
                 filterPill("\(g.rawValue) \(n)", on: stateFilter == g) { stateFilter = g }
+            }
+            if !model.store.archived.isEmpty {
+                filterPill("Archived \(model.store.archived.count)", on: showArchived) { showArchived.toggle() }
             }
             Divider().frame(height: 14).padding(.horizontal, 4)
             Menu {
@@ -171,6 +210,126 @@ struct OverviewView: View {
     }
 }
 
+/// A dimmed card for an archived agent: its last message from the session log, and Restore.
+struct ArchivedCard: View {
+    let record: AgentRecord
+    @Environment(AppModel.self) private var model
+    @ViewState private var lastMessage: String?
+    @ViewState private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "archivebox").foregroundStyle(.secondary)
+                Text(record.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Text(Format.ago(record.lastActivityAt)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            }
+            Text(record.isolation == .sameDirectory ? record.projectName : "\(record.projectName) · \(record.directoryName)")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            Group {
+                if let m = lastMessage {
+                    Text(m).lineLimit(4)
+                } else {
+                    Text(loaded ? "No session log" : "…").foregroundStyle(.tertiary)
+                }
+            }
+            .font(Typo.ui(size: 12))
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                Button("Restore") { model.store.unarchive(record.id) }.controlSize(.small)
+                if record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd) {
+                    Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
+                Spacer()
+                Text(Format.cost(record.cost ?? 0)).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(height: 170 * max(1, FontSettings.shared.scale))
+        .background(Palette.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .opacity(0.85)
+        .task(id: record.id) {
+            guard let sid = record.sessionId else { loaded = true; return }
+            let cwd = record.cwd
+            let text = await Task.detached(priority: .utility) {
+                SessionLog.preview(sessionId: sid, cwd: cwd)?.lines.last { $0.role == "Claude" }?.text
+            }.value
+            lastMessage = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            loaded = true
+        }
+    }
+}
+
+/// Overview's right pane: the highlighted agent's latest reply, in full.
+struct LastMessagePane: View {
+    let agent: AgentSession?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let agent {
+            content(agent)
+        } else {
+            Text("Select an agent to read its last message").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func content(_ a: AgentSession) -> some View {
+        let reply = a.entries.last { $0.kind == .agent }
+        // The prompt that reply was answering (or the latest one, if Claude hasn't answered yet).
+        let prompt = a.entries.last { $0.kind == .user && $0.turn <= (reply?.turn ?? Int.max) }
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                StateDot(state: a.state)
+                Text(a.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Button { model.focus(a) } label: { HStack(spacing: 4) { Text("Open"); Kbd("space") } }
+                    .buttonStyle(.borderless).font(Typo.ui(size: 12))
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            HStack(spacing: 6) {
+                Text(a.state.label).foregroundStyle(a.state.color)
+                if let r = reply { Text("· \(Format.agoPhrase(r.date))") }
+                if a.isPreview { Text("· from session log") }
+            }
+            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            .padding(.horizontal, 16).padding(.bottom, 10)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let p = prompt {
+                        Text(p.text)
+                            .font(Typo.ui(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(4)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    if let r = reply {
+                        MarkdownText(text: r.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(a.isWorking ? a.activityLine : "No reply yet")
+                            .font(Typo.ui(size: 12.5)).foregroundStyle(.secondary)
+                    }
+                    if a.isWorking, reply != nil {
+                        Label(a.activityLine, systemImage: "ellipsis")
+                            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .padding(16)
+            }
+            .defaultScrollAnchor(.top)
+            .id(reply?.id ?? a.id.uuidString) // new reply → start at its top
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+}
+
 /// One-line composer on an Overview card. Shares the draft with the agent's main composer.
 struct QuickReply: View {
     let agent: AgentSession
@@ -191,7 +350,15 @@ struct QuickReply: View {
                 .focused($focused)
                 .onSubmit { send(interrupt: false) }
                 .onKeyPress(.escape) {
-                    if agent.isWorking { agent.cancel() } else { focused = false }
+                    let draftEmpty = (model.drafts[agent.id] ?? "").isEmpty
+                    if agent.isWorking && draftEmpty {
+                        agent.cancel()
+                    } else {
+                        // Leave the field and give the arrow/↩/⌫ shortcuts back to the grid.
+                        focused = false
+                        model.overviewCursor = agent.id
+                        model.overviewFocusToken += 1
+                    }
                     return .handled
                 }
                 .onKeyPress(.return, phases: .down) { press in
@@ -213,7 +380,8 @@ struct QuickReply: View {
     private var placeholder: String {
         if hasQuestion { return "Reply in your own words (skips the question)…" }
         if agent.isWorking { return "Message — queued until this turn ends…" }
-        if agent.status != .ready { return "Message — starts the agent…" }
+        if agent.status == .connecting { return "Message — sent once the agent is up…" }
+        if agent.status != .ready { return agent.isPreview ? "Message — resumes this session…" : "Message — starts the agent…" }
         return "Message \(agent.isSubagent ? "subagent" : "this agent")…"
     }
 
@@ -257,7 +425,7 @@ struct OverviewCard: View {
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(height: 280)
+            .frame(height: 280 * max(1, FontSettings.shared.scale))
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(border, lineWidth: agent.state == .needsYou || selected ? 1.5 : 1))
             .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)

@@ -154,6 +154,12 @@ enum Format {
         return "\(s / 86400)d"
     }
 
+    /// "just now" / "5m ago" — for prose, where `ago` alone reads oddly.
+    static func agoPhrase(_ d: Date, now: Date = Date()) -> String {
+        let a = ago(d, now: now)
+        return a == "now" ? "just now" : "\(a) ago"
+    }
+
     static func duration(_ t: TimeInterval) -> String {
         let s = Int(t)
         if s < 60 { return "\(s)s" }

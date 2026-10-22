@@ -88,7 +88,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "sparkles.rectangle.stack").font(Typo.ui(size: 40)).foregroundStyle(.tertiary)
-            Text("No agent selected").font(.title3.weight(.semibold))
+            Text("No agent selected").font(Typo.ui(size: 16, weight: .semibold))
             Text("Start one with ⌘N, or pick one from the sidebar.").foregroundStyle(.secondary)
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut(.defaultAction)
         }
