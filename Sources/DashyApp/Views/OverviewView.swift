@@ -490,7 +490,7 @@ struct OverviewCard: View {
                     StateDot(state: agent.state)
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
-                    if agent.record.isBookmarked { BookmarkStar(id: agent.id, on: true) }
+                    BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true)
                     Spacer()
                     Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
