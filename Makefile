@@ -5,12 +5,13 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview focus question plan newagent review history terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
-.PHONY: help build cli app debug-app restart open quit test snapshot snapshots e2e adapter clean
+.PHONY: help build cli app debug-app link restart open quit test snapshot snapshots e2e adapter clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
 	@echo "make app          release build/Dashy.app"
 	@echo "make restart      release bundle, quit the running Dashy, open the new one"
+	@echo "make link         build the bundle, link it into /Applications and dashy, dashy-cli into ~/.local/bin"
 	@echo "make test         unit tests (swift-testing via CommandLineTools)"
 	@echo "make snapshot SCENE=overview   render one scene to $(SHOTS)/<scene>.png"
 	@echo "make snapshots    render every scene"
@@ -40,6 +41,15 @@ open:
 restart: app quit open
 	@sleep 2
 	@pgrep -fl 'Dashy.app/Contents/MacOS/dashy' || (echo "Dashy did not start"; exit 1)
+
+# Link the release bundle into /Applications and the CLI/app binaries into ~/.local/bin (like monica).
+# The links point into build/Dashy.app, so `make app` / `make restart` update what they run.
+link: app
+	ln -sfn "$(CURDIR)/build/Dashy.app" /Applications/Dashy.app
+	mkdir -p $(HOME)/.local/bin
+	ln -sfn "$(CURDIR)/build/Dashy.app/Contents/MacOS/dashy-cli" $(HOME)/.local/bin/dashy-cli
+	ln -sfn "$(CURDIR)/build/Dashy.app/Contents/MacOS/dashy" $(HOME)/.local/bin/dashy
+	@ls -l /Applications/Dashy.app $(HOME)/.local/bin/dashy $(HOME)/.local/bin/dashy-cli
 
 test:
 	./scripts/test.sh

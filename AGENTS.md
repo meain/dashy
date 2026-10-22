@@ -9,6 +9,7 @@ make adapter    # once: install the pinned adapter
 make build      # debug build (app, dashy-cli, DashyCore)
 make test       # unit tests
 make restart    # release bundle → quit running Dashy → open the new one
+make link       # release bundle, linked into /Applications and ~/.local/bin (dashy, dashy-cli)
 make snapshots  # render UI scenes to build/shots/*.png (inspect with Read)
 make e2e        # real-agent end-to-end check (haiku, cents)
 ```
