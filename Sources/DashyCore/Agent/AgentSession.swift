@@ -183,6 +183,20 @@ public final class AgentSession: Identifiable {
         return "Waiting for your next prompt"
     }
 
+    /// The latest user prompt, flattened to one line for compact lists.
+    public var lastUserSnippet: String? { Self.snippet(entries.last { $0.kind == .user }?.text) }
+
+    /// The latest agent reply, flattened to one line for compact lists.
+    public var lastAgentSnippet: String? { Self.snippet(entries.last { $0.kind == .agent }?.text) }
+
+    private static func snippet(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let joined = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("```") }.joined(separator: " ")
+            .replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        return joined.isEmpty ? nil : String(joined.prefix(240))
+    }
+
     public var changedFiles: [ChangedFile] {
         var byPath: [String: ChangedFile] = [:]
         var order: [String] = []

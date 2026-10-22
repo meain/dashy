@@ -117,7 +117,7 @@ struct MenuBarContent: View {
                 .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
             ForEach(Array(agents.enumerated()), id: \.element.id) { i, a in
                 let key = shortcuts && i < 9 ? "\(i + 1)" : nil
-                row(a, shortcut: key, subtitle: shortcuts ? a.activityLine : nil)
+                row(a, shortcut: key, subtitle: shortcuts || a.isWorking ? a.activityLine : nil)
             }
             Divider().padding(.vertical, 4)
         }
@@ -126,6 +126,7 @@ struct MenuBarContent: View {
     private func row(_ a: AgentSession, shortcut: String?, subtitle: String?) -> some View {
         let hl = cursorId == a.id
         let main = Color.primary
+        let dim: Color = hl ? Color.white.opacity(0.8) : .secondary
         return HStack(spacing: 6) {
             Button { open(a) } label: {
                 HStack(alignment: .top, spacing: 8) {
@@ -133,7 +134,14 @@ struct MenuBarContent: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(a.title).font(Typo.ui(size: 13)).lineLimit(1)
                         if let subtitle {
-                            Text(subtitle).font(Typo.ui(size: 11.5)).foregroundStyle(hl ? Color.white.opacity(0.8) : .secondary).lineLimit(1)
+                            Text(subtitle).font(Typo.ui(size: 11.5)).foregroundStyle(dim).lineLimit(1)
+                        }
+                        if let u = a.lastUserSnippet {
+                            Text("You: \(u)").font(Typo.ui(size: 11)).foregroundStyle(dim.opacity(0.85)).lineLimit(hl ? 2 : 1)
+                        }
+                        // While idle the subtitle already is the agent's last line.
+                        if subtitle == nil || a.isWorking, let m = a.lastAgentSnippet {
+                            Text(m).font(Typo.ui(size: 11)).foregroundStyle(dim.opacity(0.85)).lineLimit(hl ? 2 : 1)
                         }
                     }
                     Spacer()
