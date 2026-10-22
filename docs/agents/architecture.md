@@ -51,6 +51,7 @@ Sources/dashy-cli/main.swift headless harness
   - `expand(a)` opens it full-window (double-click or space).
   - `toggleReview()` opens Review full-window.
 - **Menu bar popover:** the icon or the global hotkey opens it. `AppModel.menuQuery/menuCursor/menuComposeTarget` are separate from the window's selection. Up/Down move the cursor, ↩ opens the agent in Dashy, ⌘↩ swaps the search field for a message field, ↩ there sends (⌘↩ interrupts) and closes the popover, Esc goes back. Shows at most `menuLimit` non-archived, non-subagent agents; the message goes through `AgentStore.send` and the shared draft.
+- **Loading a session:** while `AgentSession.isReplaying` (a resumed session replaying its history through `session/load`), the transcript, Overview card, pane stats, inspector and menu bar card show "Loading session…" instead of streaming each message, which flickered. They reveal the finished state when the replay ends. New views that read transcript data should gate on `isReplaying` the same way.
 - **Drafts:** each agent has its draft in `AppModel.drafts`, shared by the card's QuickReply and both composers. If the agent couldn't start, the text comes back via `AgentStore.onSendFailed`.
 - **Being watched:** `AppModel.isShowing(s)` decides whether you're looking at an agent. It drives unread marking and suppresses notifications.
 - **States:** needsYou, error, working, connecting, unread (finished, unseen) and idle, in that sort order.

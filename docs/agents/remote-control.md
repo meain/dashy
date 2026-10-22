@@ -45,6 +45,6 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 
 ## Bookmarks and archive order
 
-- **Bookmark:** `AgentRecord.bookmarked` marks a chat to come back to. It survives archiving, so you can bookmark, archive, and still find it. The star is on the card, the pane header, the context menu and Agents → Bookmark Agent (⇧⌘B). The "★ Bookmarks" pill (a mode, like Archived) lists open bookmarks and, below them, archived ones. An archived bookmark can't be deleted until the bookmark is removed.
+- **Bookmark:** `AgentRecord.bookmarked` marks a chat to come back to. It survives archiving, so you can bookmark, archive, and still find it. The star is next to every card title (outline until bookmarked), in the pane header, the context menu and Agents → Bookmark Agent (⇧⌘B). The "★ Bookmarks" pill (a mode, like Archived) lists open bookmarks and, below them, archived ones. An archived bookmark can't be deleted until the bookmark is removed.
 - **CLI:** `dashy-cli bookmark AGENT [--off]` (works on archived agents too), `agents --bookmarked`. `show` and the JSON list include `bookmarked`.
 - **Archive order:** archiving stamps `archivedAt`, and the Archived and Bookmarks lists sort newest-archived first. Older archives without a stamp fall back to their last activity.
