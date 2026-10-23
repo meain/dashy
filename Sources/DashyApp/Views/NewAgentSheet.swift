@@ -51,6 +51,7 @@ struct NewAgentSheet: View {
     @ViewState private var attachments: [Attachment] = []
     @ViewState private var promptHeight: CGFloat = 70
     @ViewState private var focusToken = 0
+    @ViewState private var isDropTargeted = false
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -73,6 +74,7 @@ struct NewAgentSheet: View {
                                      attachments += found
                                      return true
                                  },
+                                 onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: { _ in
                                      if repeating { createSchedule() } else if canStart { start() }
                                  },
@@ -91,10 +93,11 @@ struct NewAgentSheet: View {
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 14)
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2).padding(4).opacity(isDropTargeted ? 1 : 0))
             .dropDestination(for: URL.self) { urls, _ in
                 attachments += urls.compactMap(Attachment.from(url:))
                 return !urls.isEmpty
-            }
+            } isTargeted: { isDropTargeted = $0 }
 
             Divider()
 

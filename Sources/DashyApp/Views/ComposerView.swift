@@ -7,6 +7,7 @@ struct ComposerView: View {
     @Environment(AppModel.self) private var model
     @ViewState private var text = ""
     @ViewState private var height: CGFloat = 22
+    @ViewState private var isDropTargeted = false
 
     private var commandMatches: [AvailableCommand] {
         guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
@@ -51,6 +52,7 @@ struct ComposerView: View {
                                      model.attachments[agent.id, default: []] += found
                                      return true
                                  },
+                                 onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: submit,
                                  onEscape: {
                                      guard agent.isWorking else { return false }
@@ -71,11 +73,12 @@ struct ComposerView: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+            .overlay(RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isDropTargeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isDropTargeted ? 2 : 1))
             .dropDestination(for: URL.self) { urls, _ in
                 add(urls.compactMap(Attachment.from(url:)))
                 return !urls.isEmpty
-            }
+            } isTargeted: { isDropTargeted = $0 }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
@@ -125,8 +128,10 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     var placeholder: String
     var focusToken: Int
-    /// Called on ⌘V; return true when the pasteboard held attachments and was consumed.
+    /// Called on ⌘V and on a drop; return true when the pasteboard held attachments and was consumed.
     var onPaste: (NSPasteboard) -> Bool = { _ in false }
+    /// Files or images are being dragged over the text.
+    var onDragTarget: (Bool) -> Void = { _ in }
     var onSubmit: (Bool) -> Void
     /// Returns true when it handled the key (a turn was cancelled).
     var onEscape: () -> Bool
@@ -212,6 +217,31 @@ final class SubmitTextView: NSTextView {
     override func paste(_ sender: Any?) {
         if coordinator?.parent.onPaste(.general) == true { return }
         super.paste(sender)
+    }
+
+    // NSTextView takes drops itself (a file becomes its path as text, an image is refused), so files and
+    // images have to be claimed here, before the SwiftUI drop destination around us ever sees them.
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        if sender.draggingPasteboard.hasAttachments {
+            coordinator?.parent.onDragTarget(true)
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        sender.draggingPasteboard.hasAttachments ? .copy : super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        coordinator?.parent.onDragTarget(false)
+        super.draggingExited(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        coordinator?.parent.onDragTarget(false)
+        if coordinator?.parent.onPaste(sender.draggingPasteboard) == true { return true }
+        return super.performDragOperation(sender)
     }
 
     override func becomeFirstResponder() -> Bool {

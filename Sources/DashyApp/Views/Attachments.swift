@@ -80,6 +80,12 @@ private extension URL {
 }
 
 extension NSPasteboard {
+    /// Cheap check for drag hover: would `attachments()` find anything?
+    var hasAttachments: Bool {
+        canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            || canReadObject(forClasses: [NSImage.self], options: nil)
+    }
+
     /// File URLs and bitmap images on the pasteboard, as attachments. Empty for plain text.
     func attachments() -> [Attachment] {
         if let urls = readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
