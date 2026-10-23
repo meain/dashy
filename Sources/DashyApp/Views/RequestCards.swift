@@ -110,14 +110,35 @@ struct PermissionCard: View {
         return nil
     }
 
-    /// On a plan card (Overview and chat) only Approve and Reject show; the other options sit behind "More".
+    /// On a plan card Approve sends the auto-accept option (not "clear context" or "bypass"), falling back
+    /// to the first always-option, then to allow-once.
+    private var approve: PermissionOption? {
+        guard request.isPlanApproval else { return nil }
+        let always = ordered.filter { $0.kind == .allowAlways }
+        let plain = always.first { o in
+            let n = o.name.lowercased()
+            return !n.contains("clear context") && !n.contains("bypass")
+        }
+        return plain ?? always.first ?? ordered.first { $0.kind == .allowOnce }
+    }
+
+    /// On a plan card (Overview and chat) only Approve and Reject show; the other allow options sit behind "More".
     private var folded: [PermissionOption] {
-        guard request.isPlanApproval else { return [] }
-        return ordered.filter { $0.kind == .allowAlways }
+        guard let approve else { return [] }
+        return ordered.filter { $0.id != approve.id && ($0.kind == .allowOnce || $0.kind == .allowAlways) }
     }
 
     private var visible: [PermissionOption] {
         ordered.filter { o in !folded.contains { $0.id == o.id } }
+    }
+
+    private func isApprove(_ o: PermissionOption) -> Bool {
+        approve.map { $0.id == o.id } ?? (o.kind == .allowOnce)
+    }
+
+    /// The kind that decides an option's shortcut: Approve always gets the allow-once one.
+    private func shortcutKind(_ o: PermissionOption) -> PermissionOption.Kind {
+        isApprove(o) ? .allowOnce : o.kind
     }
 
     private var buttons: some View {
@@ -129,8 +150,8 @@ struct PermissionCard: View {
                         if primary && !compact, let k = keyHint(o) { Kbd(k) }
                     }
                 }
-                .modifier(PermissionShortcut(option: o, enabled: primary && !compact && hasShortcut(o)))
-                .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
+                .modifier(PermissionShortcut(kind: shortcutKind(o), enabled: primary && !compact && hasShortcut(o)))
+                .buttonStyle(DashyButtonStyle(isApprove(o) ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
             }
             if !folded.isEmpty { moreButton }
@@ -175,11 +196,8 @@ struct PermissionCard: View {
 
     private func label(_ o: PermissionOption) -> String {
         if request.isPlanApproval {
-            switch o.kind {
-            case .allowOnce: return "Approve"
-            case .rejectOnce: return "Reject"
-            default: return shortName(o)
-            }
+            if isApprove(o) { return "Approve" }
+            return o.kind == .rejectOnce ? "Reject" : shortName(o)
         }
         if compact {
             switch o.kind {
@@ -194,12 +212,12 @@ struct PermissionCard: View {
 
     /// ⌥⌘↩ belongs to the first always-option only; the others are click-only.
     private func hasShortcut(_ o: PermissionOption) -> Bool {
-        o.kind != .allowAlways || o.optionId == ordered.first { $0.kind == .allowAlways }?.optionId
+        shortcutKind(o) != .allowAlways || o.optionId == ordered.first { $0.kind == .allowAlways }?.optionId
     }
 
     private func keyHint(_ o: PermissionOption) -> String? {
         guard hasShortcut(o) else { return nil }
-        switch o.kind {
+        switch shortcutKind(o) {
         // Modified so typing in the composer can never trigger them.
         case .allowOnce: return "⇧⌘↩"
         case .allowAlways: return "⌥⌘↩"
@@ -214,13 +232,13 @@ struct PermissionCard: View {
 }
 
 struct PermissionShortcut: ViewModifier {
-    let option: PermissionOption
+    let kind: PermissionOption.Kind
     let enabled: Bool
     func body(content: Content) -> some View {
         if !enabled {
             content
         } else {
-            switch option.kind {
+            switch kind {
             case .allowOnce: content.keyboardShortcut(.return, modifiers: [.command, .shift])
             case .allowAlways: content.keyboardShortcut(.return, modifiers: [.command, .option])
             case .rejectOnce: content.keyboardShortcut(.delete, modifiers: [.command, .shift])
