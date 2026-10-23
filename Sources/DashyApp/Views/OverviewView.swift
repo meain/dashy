@@ -522,16 +522,15 @@ struct CardComposer: View {
     }
 
     private var replies: [Reply] {
-        func say(_ text: String) -> () -> Void { { model.store.send(text, to: agent, interrupt: false) } }
+        func say(_ chip: ChipPrompt) -> Reply {
+            // Read when clicked, so a prompt edited in Settings applies to cards that are already open.
+            Reply(label: chip.label) { model.store.send(model.store.settings.prompt(chip), to: agent, interrupt: false) }
+        }
         switch agent.state {
         case .working:
-            return [Reply(label: "Stop", destructive: true) { agent.cancel() },
-                    Reply(label: "Keep going", action: say("Keep going.")),
-                    Reply(label: "Summarize", action: say("Summarize what you've done so far and what's left."))]
+            return [Reply(label: "Stop", destructive: true) { agent.cancel() }, say(.keepGoing), say(.summarizeWorking)]
         case .unread, .idle:
-            return [Reply(label: "Run tests", action: say("Run the tests and report the result.")),
-                    Reply(label: "Commit", action: say("Commit your changes with a short, descriptive message.")),
-                    Reply(label: "Summarize", action: say("Summarize what you did and anything I should check."))]
+            return [say(.runTests), say(.commit), say(.summarizeDone)]
         default:
             return []
         }

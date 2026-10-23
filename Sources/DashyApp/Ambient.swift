@@ -280,6 +280,24 @@ struct SettingsView: View {
                     ForEach(NewAgentSheet.models, id: \.0) { Text($0.1).tag($0.0) }
                 }
             }
+            Section("Quick replies") {
+                ForEach(ChipPrompt.allCases, id: \.self) { chip in
+                    VStack(alignment: .leading, spacing: 3) {
+                        TextField("\(chip.label) · \(chip.shownWhen)",
+                                  text: Binding(get: { store.settings.chipPrompts?[chip.rawValue] ?? "" },
+                                                set: { store.settings.setPrompt($0, for: chip) }),
+                                  prompt: Text(chip.defaultPrompt), axis: .vertical)
+                            .lineLimit(1...3)
+                    }
+                }
+                HStack {
+                    Text("The chips that slide up when you hover a card send these messages. Empty uses the default.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Reset all") { store.settings.chipPrompts = nil }
+                        .controlSize(.small).disabled(store.settings.chipPrompts == nil)
+                }
+            }
             Section("Workspaces") {
                 TextField("Folder for new jj workspaces / git worktrees",
                           text: Binding(get: { store.settings.workspacesRoot ?? "" },

@@ -37,6 +37,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Sound for "needs you" notifications: nil = system default, "none" = silent,
     /// a name from /System/Library/Sounds, or an absolute path to an audio file.
     public var notificationSound: String?
+    /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
+    public var chipPrompts: [String: String]?
     public init() { notifications = true }
 }
 
