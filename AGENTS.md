@@ -45,4 +45,4 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - Turns in progress stop when the app quits (no helper process). Sessions resume when you send a message.
 - Turn-to-commit linking is a timestamp heuristic. git's "changed since review" has no range-diff matching.
 - Menus and the window title use the system font.
-- The latest UI changes (no Focus tab, the agent pane, the archived section, fonts on controls) were checked with snapshots and tests, but not by a separate test pass.
+- The latest UI changes (Overview tabs and filters, our own traffic lights, plan approval, attachments and drops, bookmarks, schedules UI) were checked with snapshots, tests and the live app, but not by a separate test pass. Snapshots can't show window chrome.

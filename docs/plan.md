@@ -92,6 +92,10 @@ MenuBarExtra with needs-you list, actionable notifications (permission buttons, 
 ### M11 Final verification
 Full build + bundle, all unit tests, harness end to end, all snapshots reviewed, the app is launched and a real agent is driven through permission + question + review + terminal flows.
 
+### After M11
+
+Work since the milestones, in the order it landed (details in docs/agents/): shared adapter, menu bar popup and hotkey, rewind and subagent sheet, planned agents and the Plan button, attachments, remote control and `dashy-cli`, scheduled agents with a UI, fork and delete, bookmarks, keep-awake, custom notification sound, Overview tabs and filters, new-agent defaults, plan approval, own traffic lights, composer drops, and a benchmark mode.
+
 ## Checklist
 
 - [x] M1 Scaffold

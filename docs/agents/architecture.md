@@ -23,7 +23,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   DashyApp.swift            @main Entry (--snapshot), AppDelegate, scenes, menu commands
   AppModel.swift            UI state (see below)
   Theme.swift, Typography.swift, KeyRouter.swift   look, fonts, bare-key shortcuts
-  Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion); the system toolbar shows only in the expanded view
+  Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion, HeaderTrafficLights drawn by us on Overview); the system toolbar and lights show only in the expanded view
   Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, the hover CardComposer (state-based quick replies + QuickReply) on cards, ArchivedCard, pane resize handle
   Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
   Views/NewAgentSheet.swift Two-column new-agent sheet: Agent and Schedule sections on the left, resume list on the right
@@ -60,7 +60,7 @@ Sources/dashy-cli/main.swift headless harness
 - **New agent defaults:** a new agent starts from Settings defaults (`AppSettings.defaultModel/Mode/Effort/Isolation`). Nothing is remembered per project any more, so the sheet only prefills the project folder.
 - **Plan approval:** on a plan card (Overview and chat) only Approve and Reject show. Approve sends the auto-accept option (never "clear context" or "bypass"); the other allow options sit behind "More". A **Plan** button on the New Agent sheet starts the agent in plan mode (separate from "Plan for later", which stores a prompt).
 - **Cards:** compact cards show a context-used ring, icon actions and the hover composer. The quick-reply chips (`ChipPrompt`) have prompts editable in Settings.
-- **Attachments:** the first message of a new agent can carry images and files (paperclip, drop, paste; `Views/Attachments.swift`). "Plan for later" and schedules stay text-only.
+- **Attachments:** the New Agent sheet's first message and the chat composer can carry images and files (paperclip, drop, paste; `Views/Attachments.swift`). Drops onto the composer text go through the same handler as paste, because `NSTextView` takes drops before a SwiftUI `.dropDestination` (files used to paste as a path and images were refused); the target highlights while dragging. "Plan for later" and schedules stay text-only. The sheet's session list is titled "Past chats".
 - **Overview modes:** `AppModel.overviewMode` is agents, schedules, archived or bookmarks (the tabs). Agents started by a schedule (`record.scheduleId`) are ordinary agents in the agents mode; the schedules mode lists only the schedules (filterable by project); the runs of the selected one are in its pane. `selectedScheduleId` drives the right pane in that mode.
 - **Archived agents** are `AgentRecord`s in `store.archived`. Overview shows them behind the "Archived" pill, and they count towards the toolbar total.
 - **Subagents** are child `AgentSession`s (`isSubagent`). Their requests bubble up to the parent's `allPending`.

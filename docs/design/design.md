@@ -2,7 +2,7 @@
 
 A native macOS window for running many Claude Code agents at once, talking to them over ACP through `@agentclientprotocol/claude-agent-acp`.
 
-Draft for discussion. Nothing is built yet.
+This started as a draft and is now built. The screen descriptions below are the original design; the "Current state" section just above "Decisions" lists where the app has moved on (Overview as the only screen, tabs, bookmarks, schedules, plan mode, attachments, remote control).
 
 ## Philosophy
 
@@ -211,6 +211,22 @@ Recommendation: start with ACP, pin the adapter, and keep the escape hatches.
 - Cloud or remote agents, PR and CI status, merging from the app.
 - Kanban view.
 - Editing files in the app. "Open in editor" and "Open in terminal" cover it.
+
+## Current state
+
+Where the shipped app differs from the screens above:
+
+- **One screen:** the sidebar and Focus tab are gone. Overview has Agents, Schedules, Bookmarks and Archived tabs, then State, Project and Sort filters. The right pane is a compact Focus for the highlighted agent and runs the full window height; double-click opens it full-window. The window has no title bar, so Overview draws its own traffic lights.
+- **Cards:** compact, with a context-used ring, icon actions, your last message and the agent's last reply (markdown), and a hover composer with quick-reply chips whose prompts are editable in Settings.
+- **New agents:** start from the defaults in Settings (model, mode, effort, isolation) instead of remembering the last choice per project. A Plan button starts the agent in plan mode; "Plan for later" stores the prompt. Images and files can be attached by paperclip, paste or drop, here and in the chat composer.
+- **Plan approval:** Approve (sends auto-accept) and Reject; the other allow options sit behind More.
+- **Bookmarks:** a star on every card keeps a chat findable across archiving. Archiving has an undo toast.
+- **Schedules:** timer-driven prompts (interval, daily, weekdays or cron). Each run is an ordinary agent marked with a clock. The Schedules tab lists schedules, and the right pane shows the selected one's history.
+- **Rewind and fork:** rewind a conversation to an earlier message; fork copies a whole conversation into a new agent. Subagent threads open in a sheet.
+- **Menu bar:** a popup with a card per agent (finished first, then running), search, and a message field, opened from the global hotkey without activating Dashy.
+- **Remote control:** the running app serves a Unix socket and `dashy-cli` drives it (agents, new, send, wait, approve, fork, bookmark, archive, delete, schedule).
+- **Power and sound:** an optional keep-awake assertion while agents work, and a custom notification sound.
+- **Resumed sessions** show "Loading session…" while their history replays.
 
 ## Decisions
 
