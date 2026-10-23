@@ -149,7 +149,7 @@ struct NewAgentSheet: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    SectionHeader("Or resume a Claude Code session in this project")
+                    SectionHeader("Past chats")
                     if loadingSessions { ProgressView().controlSize(.mini) }
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
