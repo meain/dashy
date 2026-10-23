@@ -25,8 +25,8 @@ dashy-cli — control the running Dashy app
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
       [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
-  schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
-  ping                                   is Dashy up?
+  schedule ls | runs REF | rm REF | run REF [--plan] | pause REF | resume REF   --plan: one run in plan mode
+  ping                                  is Dashy up?
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
 --json prints the raw result. Exit codes: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out.
@@ -233,7 +233,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF [--plan] | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -283,7 +283,9 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             }
         case "rm", "run", "pause", "resume":
             guard a.positional.count == 2 else { return usage() }
-            let r = try await ControlClient.call("schedule.\(sub)", ["name": .string(a.positional[1])])
+            var args: JSONValue = ["name": .string(a.positional[1])]
+            if sub == "run", a.has("plan") { args = args.setting("mode", .string("plan")) }
+            let r = try await ControlClient.call("schedule.\(sub)", args)
             if json { printJSON(r); return 0 }
             switch sub {
             case "rm": out("removed \(r["removed"]?.stringValue ?? "")")
