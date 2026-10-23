@@ -24,7 +24,7 @@ public final class ControlHandler {
         case "begin": // start a planned agent
             let s = try resolve(args)
             guard s.record.plannedPrompt != nil else { throw ControlError("\(s.title) isn't a planned agent") }
-            store.startPlanned(s)
+            store.startPlanned(s, mode: args["mode"]?.stringValue)
             return summary(s)
         case "fork":
             let s = try resolve(args)

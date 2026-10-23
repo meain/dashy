@@ -106,6 +106,8 @@ struct PlannedBanner: View {
                         text = agent.record.plannedPrompt ?? ""
                         editing = true
                     }
+                    Button("Plan") { model.store.startPlanned(agent, mode: "plan") }
+                        .help("Start in plan mode, whatever the agent's mode")
                     Button("Start") { model.store.startPlanned(agent) }
                 }
             }

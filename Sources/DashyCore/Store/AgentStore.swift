@@ -273,9 +273,10 @@ public final class AgentStore {
         return s
     }
 
-    /// Start a planned agent and send its stored prompt.
-    public func startPlanned(_ s: AgentSession) {
+    /// Start a planned agent and send its stored prompt. `mode` overrides the agent's own mode, e.g. "plan" to only plan first.
+    public func startPlanned(_ s: AgentSession, mode: String? = nil) {
         guard let prompt = s.record.plannedPrompt, s.status == .notStarted || s.status == .stopped else { return }
+        if let mode { s.record.mode = mode }
         let effort = s.record.plannedEffort
         s.record.plannedPrompt = nil
         s.record.plannedEffort = nil

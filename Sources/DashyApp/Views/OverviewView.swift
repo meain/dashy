@@ -572,6 +572,8 @@ struct OverviewCard: View {
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     Button("Start") { model.store.startPlanned(agent) }.buttonStyle(.dashyProminent)
+                    Button("Plan") { model.store.startPlanned(agent, mode: "plan") }.buttonStyle(.dashy)
+                        .help("Start in plan mode, whatever the agent's mode")
                     Button("Edit") { model.expand(agent) }.buttonStyle(.dashy)
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
                 }

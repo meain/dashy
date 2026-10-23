@@ -16,7 +16,7 @@ dashy-cli — control the running Dashy app
   approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
   deny AGENT [--request ID]               reject a pending permission
   stop AGENT                              cancel the running turn
-  begin AGENT                             start a planned agent
+  begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
@@ -217,6 +217,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]
             if let v = a.flag("request") { args = args.setting("request", .string(v)) }
             if let v = a.flag("option") { args = args.setting("option", .string(v)) }
+            if cmd == "begin", a.has("plan") { args = args.setting("mode", .string("plan")) }
             let r = try await ControlClient.call(cmd, args)
             if json { printJSON(r) } else { out("\(cmd): \(r["title"]?.stringValue ?? r["deleted"]?.stringValue ?? r["archived"]?.stringValue ?? "ok")") }
         case "schedule":
