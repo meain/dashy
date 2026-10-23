@@ -210,7 +210,7 @@ struct ScheduleCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             Button("Run Now") { Task { await store.runSchedule(schedule.id, force: true) } }
-            Button("Plan First") { Task { await store.runSchedule(schedule.id, force: true, modeOverride: "plan") } }
+            Button("Plan") { Task { await store.runSchedule(schedule.id, force: true, modeOverride: "plan") } }
             Button("Edit…") { model.editingScheduleId = schedule.id }
             Button(schedule.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(schedule.id, !schedule.enabled) }
             Divider()

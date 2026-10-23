@@ -50,7 +50,7 @@ struct NewAgentSheet: View {
     @ViewState private var scheduleName = ""
     @FocusState private var promptFocused: Bool
 
-    static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan first"), ("auto", "Auto")]
+    static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
     static let efforts = ["default", "low", "medium", "high", "xhigh", "max"]
 
