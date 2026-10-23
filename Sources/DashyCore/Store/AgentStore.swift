@@ -549,9 +549,11 @@ public final class AgentStore {
         var r = s.record
         r.archived = true
         r.archivedAt = Date()
+        let index = agents.firstIndex { $0.id == s.id }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
-        if selectedId == s.id { selectedId = ordered.first?.id }
+        // The card that slides into its place, rather than jumping back to the first one.
+        if selectedId == s.id { selectedId = index.flatMap { agents.isEmpty ? nil : agents[min($0, agents.count - 1)].id } }
         save()
         guard removeWorkspace else { return }
         // Remove the workspace after the card is gone, so archiving feels instant. Skipped if the user

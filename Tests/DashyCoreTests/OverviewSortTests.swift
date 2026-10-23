@@ -18,4 +18,17 @@ import Testing
         #expect(titles(.updated) == ["a", "c", "b"])
         #expect(titles(.name) == ["a", "b", "c"])
     }
+
+    @Test func archivingSelectsTheNextCard() async {
+        let store = AgentStore(persistence: nil)
+        let list = ["a", "b", "c"].map { AgentSession(record: AgentRecord(title: $0, cwd: "/x", projectPath: "/x")) }
+        store.load(fixtures: list)
+        store.selectedId = list[1].id
+        await store.archive(list[1], removeWorkspace: false)
+        #expect(store.selectedId == list[2].id)
+        await store.archive(list[2], removeWorkspace: false)
+        #expect(store.selectedId == list[0].id)
+        await store.archive(list[0], removeWorkspace: false)
+        #expect(store.selectedId == nil)
+    }
 }

@@ -379,6 +379,7 @@ struct ArchivedCard: View {
     @ViewState private var lastMessage: String?
     @ViewState private var confirmDelete = false
     @ViewState private var loaded = false
+    @ViewState private var workspaceGone = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -422,7 +423,7 @@ struct ArchivedCard: View {
                 .foregroundStyle(confirmDelete ? Palette.error : Color.secondary)
                 .opacity(record.isBookmarked ? 0.4 : 1)
                 .help(record.isBookmarked ? "Bookmarked: remove the bookmark first." : "Remove this agent and its review comments. Claude Code's own session log stays in ~/.claude.")
-                if record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd) {
+                if workspaceGone {
                     Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
                 Spacer()
@@ -435,6 +436,7 @@ struct ArchivedCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .opacity(0.85)
         .task(id: record.id) {
+            workspaceGone = record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd)
             guard let sid = record.sessionId else { loaded = true; return }
             let cwd = record.cwd
             let text = await Task.detached(priority: .utility) {
