@@ -336,9 +336,10 @@ public final class ControlHandler {
     func resolveSchedule(_ args: JSONValue) throws -> Schedule {
         guard let ref = args["name"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing schedule name") }
         let lower = ref.lowercased()
-        let hits = store.schedules.filter { $0.name.lowercased() == lower }
-            + (lower.count >= 4 ? store.schedules.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : [])
-        guard let first = hits.first else { throw ControlError("No schedule named \"\(ref)\"") }
+        if let byName = store.schedules.first(where: { $0.name.lowercased() == lower }) { return byName }
+        let byId = lower.count >= 4 ? store.schedules.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : []
+        guard let first = byId.first else { throw ControlError("No schedule with name or id \"\(ref)\"") }
+        guard byId.count == 1 else { throw ControlError("\"\(ref)\" matches \(byId.count) schedules; use more of the id or the name") }
         return first
     }
 

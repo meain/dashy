@@ -23,9 +23,9 @@ dashy-cli — control the running Dashy app
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
-  schedule edit NAME [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
+  schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
       [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
-  schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME
+  schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
   ping                                   is Dashy up?
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
@@ -233,7 +233,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -247,7 +247,7 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             if list.isEmpty { out("no schedules"); return 0 }
             for s in list {
                 let state = s["enabled"]?.boolValue == true ? "on " : "off"
-                out("\(state) \((s["name"]?.stringValue ?? "").padding(toLength: 20, withPad: " ", startingAt: 0)) \((s["spec"]?.stringValue ?? "").padding(toLength: 16, withPad: " ", startingAt: 0)) next \(s["next"]?.stringValue ?? "-")  last: \(s["lastResult"]?.stringValue ?? "never")")
+                out("\(short(s["id"]?.stringValue))  \(state) \((s["name"]?.stringValue ?? "").padding(toLength: 20, withPad: " ", startingAt: 0)) \((s["spec"]?.stringValue ?? "").padding(toLength: 16, withPad: " ", startingAt: 0)) next \(s["next"]?.stringValue ?? "-")  last: \(s["lastResult"]?.stringValue ?? "never")")
             }
         case "add":
             guard a.positional.count == 3 else { return usage() }

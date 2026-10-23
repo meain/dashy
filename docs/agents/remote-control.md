@@ -32,7 +32,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Permissions:** scheduled agents use the schedule's mode (or the default). One that hits a permission shows up as needs-you like any other.
 - **History:** each schedule keeps its last 60 events (started, skipped, failed) in `history`, shown as the health bars and run list.
 - **UI:** a "Schedules" pill in Overview, exclusive like Archived: it lists the schedules themselves, and below them the runs of the selected one. The runs are ordinary agents, so they also show in All, Working and the rest like any agent, marked with a clock. Selecting a schedule shows its detail and run history in the right pane. Create from the New Agent sheet (its Schedule section has an on/off switch; off means a one-off run) or the "New schedule" card; edit from the pane (Edit: name, prompt, timing, isolation, mode, model, effort). The missed-run choice is two pills.
-- **CLI:** `schedule edit NAME` changes only the flags passed (name, prompt, when, project, isolation, model, mode, effort, catch-up; `default` clears model, mode or effort), `schedule runs NAME`, `agents --schedule NAME`.
+- **CLI:** `schedule edit` (like every schedule command, takes a name or an id prefix of 4+ characters; `schedule ls` shows ids) changes only the flags passed (name, prompt, when, project, isolation, model, mode, effort, catch-up; `default` clears model, mode or effort), `schedule runs NAME`, `agents --schedule NAME`.
 
 ## Testing
 
