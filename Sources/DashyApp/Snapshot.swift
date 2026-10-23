@@ -3,7 +3,7 @@ import DashyCore
 import SwiftUI
 
 /// `dashy --snapshot <scene> <out.png>` renders a scene with fixture data, for visual checks.
-/// Scenes: focus, overview, newagent, review, history, terminal, question, plan, empty, menubar
+/// Scenes: focus, overview, narrow, newagent, review, history, terminal, question, plan, empty, menubar
 @MainActor
 enum SnapshotRunner {
     static func run(scene: String, output: String) {
@@ -70,6 +70,10 @@ enum SnapshotRunner {
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks
+        case "narrow":
+            // Too narrow for one row of filter pills: they wrap, and separators never start or end a row.
+            size = NSSize(width: 1000, height: 640)
+            for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
         case "review", "history":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]

@@ -232,14 +232,14 @@ struct OverviewView: View {
     }
 
     private var filters: some View {
-        HStack(spacing: 6) {
+        FlowRow(spacing: 6) {
             let inAgents = model.overviewMode == .agents
             filterPill("All \(model.store.agents.count)", icon: "square.grid.2x2", on: inAgents && stateFilter == nil) { setMode(.agents) }
             ForEach(AgentStore.Group.allCases) { g in
                 let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
                 filterPill("\(g.rawValue) \(n)", icon: Self.icon(for: g), on: inAgents && stateFilter == g) { setMode(.agents, g) }
             }
-            Divider().frame(height: 14).padding(.horizontal, 4)
+            FlowSeparator()
             filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: model.overviewMode == .schedules) { setMode(.schedules) }
             if model.store.bookmarkCount > 0 {
                 filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: model.overviewMode == .bookmarks) { setMode(.bookmarks) }
@@ -247,13 +247,13 @@ struct OverviewView: View {
             if !model.store.archived.isEmpty {
                 filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: model.overviewMode == .archived) { setMode(.archived) }
             }
-            Divider().frame(height: 14).padding(.horizontal, 4)
+            FlowSeparator()
             Menu {
                 Button("Any project") { project = nil }
                 let projects = Array(Set(model.store.agents.map(\.record.projectPath))).sorted()
                 ForEach(projects, id: \.self) { p in Button(URL(fileURLWithPath: p).lastPathComponent) { project = p } }
             } label: {
-                Pill(text: "Project: \(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "any") ▾")
+                Pill(text: "Project: \(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "any")", trailingImage: "chevron.down")
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
             Menu {
@@ -261,10 +261,9 @@ struct OverviewView: View {
                     Button(s == sort ? "✓ \(s.rawValue)" : s.rawValue) { sort = s }
                 }
             } label: {
-                Pill(text: "Sort: \(sort.rawValue.lowercased()) ▾")
+                Pill(text: "Sort: \(sort.rawValue.lowercased())", trailingImage: "chevron.down")
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
-            Spacer(minLength: 0)
         }
     }
 
@@ -272,7 +271,8 @@ struct OverviewView: View {
         switch g {
         case .needsYou: return "exclamationmark.circle"
         case .working: return "bolt"
-        case .idle: return "moon"
+        // Not a moon: moon.fill is the header's keep-awake badge.
+        case .idle: return "checkmark.circle"
         }
     }
 

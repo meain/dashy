@@ -79,6 +79,8 @@ struct Pill: View {
     var text: String
     var style: Style = .plain
     var systemImage: String?
+    /// A trailing glyph, e.g. a chevron on a pill that opens a menu.
+    var trailingImage: String?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -86,6 +88,7 @@ struct Pill: View {
             Text(text)
                 .font(style == .mono ? Typo.mono(size: 11) : Typo.ui(size: 11.5, weight: style == .need ? .semibold : .regular))
                 .lineLimit(1)
+            if let trailingImage { Image(systemName: trailingImage).font(Typo.ui(size: 8, weight: .semibold)) }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 2.5)

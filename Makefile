@@ -2,7 +2,7 @@
 # The default swiftbuild backend fails with only CommandLineTools installed, so everything uses native.
 
 SWIFT_BUILD := swift build --build-system native
-SCENES := overview bookmarks schedules newschedule scheduleedit focus question plan newagent review history terminal menubar menubar-compose menubar-search empty
+SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus question plan newagent review history terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
 .PHONY: help build cli app debug-app link restart open quit test snapshot snapshots e2e adapter clean

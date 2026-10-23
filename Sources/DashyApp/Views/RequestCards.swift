@@ -473,31 +473,65 @@ struct OptionalShortcut: ViewModifier {
     }
 }
 
-/// Wrapping horizontal layout for option chips.
+/// Wrapping horizontal layout for option chips. Items in a row are centred vertically.
+/// A `FlowSeparator` is drawn only between two items on the same row, never at a row's start or end.
 struct FlowRow: Layout {
     var spacing: CGFloat = 6
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 400
-        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x + sz.width > width, x > 0 { x = 0; y += rowH + spacing; rowH = 0 }
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
-        }
-        return CGSize(width: width, height: y + rowH)
+        let frames = arrange(width: width, subviews: subviews)
+        return CGSize(width: width, height: frames.compactMap { $0?.maxY }.max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
-        for s in subviews {
-            let sz = s.sizeThatFits(.unspecified)
-            if x + sz.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
-            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
-            x += sz.width + spacing
-            rowH = max(rowH, sz.height)
+        for (s, f) in zip(subviews, arrange(width: bounds.width, subviews: subviews)) {
+            // A hidden separator gets a zero proposal; it takes whatever it's offered, so it vanishes.
+            let f = f ?? .zero
+            s.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
         }
     }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [CGRect?] {
+        let sizes = subviews.map { $0[FlowSeparator.Key.self] ? FlowSeparator.size : $0.sizeThatFits(.unspecified) }
+        var frames = [CGRect?](repeating: nil, count: subviews.count)
+        var row: [Int] = [], x: CGFloat = 0, y: CGFloat = 0
+        func endRow() {
+            let h = row.map { sizes[$0].height }.max() ?? 0
+            for i in row { frames[i] = CGRect(x: frames[i]!.minX, y: y + (h - sizes[i].height) / 2, width: sizes[i].width, height: sizes[i].height) }
+            if !row.isEmpty { y += h + spacing }
+            row = []; x = 0
+        }
+        for i in subviews.indices {
+            let sz = sizes[i]
+            if subviews[i][FlowSeparator.Key.self] {
+                // Only between two items: skip it at a row start, at the end, or when the next item wraps.
+                guard x > 0, i + 1 < subviews.count,
+                      x + sz.width + FlowSeparator.margin * 2 + spacing + sizes[i + 1].width <= width else { continue }
+                frames[i] = CGRect(origin: CGPoint(x: x + FlowSeparator.margin, y: 0), size: sz)
+                row.append(i)
+                x += sz.width + FlowSeparator.margin * 2 + spacing
+                continue
+            }
+            if x + sz.width > width, x > 0 { endRow() }
+            frames[i] = CGRect(origin: CGPoint(x: x, y: 0), size: sz)
+            row.append(i)
+            x += sz.width + spacing
+        }
+        endRow()
+        return frames
+    }
+}
+
+/// A thin vertical rule for `FlowRow`. A `Divider` can't be used there: outside an HStack it draws horizontally.
+struct FlowSeparator: View {
+    nonisolated static let size = CGSize(width: 1, height: 14)
+    nonisolated static let margin: CGFloat = 4
+
+    var body: some View {
+        Rectangle().fill(Color(nsColor: .separatorColor)).layoutValue(key: Key.self, value: true)
+    }
+
+    enum Key: LayoutValueKey { static let defaultValue = false }
 }
 
 // MARK: - Generic form
