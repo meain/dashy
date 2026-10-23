@@ -185,7 +185,7 @@ struct ScheduleCard: View {
                 Text(schedule.name).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                 Pill(text: schedule.spec, style: .mono)
                 Spacer()
-                if !schedule.enabled { Text("paused").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
+                if !schedule.enabled { Pill(text: "Paused", style: .need, systemImage: "pause.fill") }
             }
             Text("\(URL(fileURLWithPath: schedule.projectPath).lastPathComponent) · \(schedule.model ?? "default model")"
                 + (schedule.nextRun().map { " · next \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
@@ -266,6 +266,7 @@ struct ScheduleDetailPane: View {
                         Image(systemName: "clock").foregroundStyle(Color.accentColor)
                         Text(s.name).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
                         Pill(text: s.spec, style: .mono)
+                        if !s.enabled { Pill(text: "Paused", style: .need, systemImage: "pause.fill") }
                         Spacer()
                     }
                     Text(headline(s)).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
