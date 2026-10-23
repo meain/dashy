@@ -221,11 +221,19 @@ struct HiddenWindowTitle: NSViewRepresentable {
             guard let w = v.window else { return }
             let names: [Notification.Name] = [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
                                               NSWindow.didEnterFullScreenNotification, NSWindow.didEndLiveResizeNotification]
-            c.observers = names.map { n in
-                NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak c, weak w] _ in
-                    guard let c else { return }
-                    Self.apply(w, toolbarVisible: c.show)
-                }
+            let reapply: (Notification) -> Void = { [weak c, weak w] _ in
+                guard let c else { return }
+                Self.apply(w, toolbarVisible: c.show)
+            }
+            c.observers = (names + [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification]).map {
+                NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main, using: reapply)
+            }
+            // A sheet closing makes AppKit lay the lights out again with no window-level event: watch them directly.
+            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = w.standardWindowButton(b) else { continue }
+                button.postsFrameChangedNotifications = true
+                c.observers.append(NotificationCenter.default.addObserver(
+                    forName: NSView.frameDidChangeNotification, object: button, queue: .main, using: reapply))
             }
         }
         return v
