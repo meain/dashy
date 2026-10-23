@@ -280,7 +280,7 @@ final class AppModel {
         if expandedId == a.id { collapse() }
         let id = a.id, title = a.record.title
         Task {
-            await store.archive(a, removeWorkspace: removeWorkspace)
+            await store.archive(a, removeWorkspace: removeWorkspace, waitForRemoval: false)
             showUndoArchive(id: id, title: title)
         }
     }

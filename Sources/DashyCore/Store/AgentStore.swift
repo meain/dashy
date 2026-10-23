@@ -515,7 +515,8 @@ public final class AgentStore {
             switch r.isolation {
             case .jjWorkspace:
                 if let name = r.workspaceName { try await JJ(root: r.projectPath).forgetWorkspace(name: name) }
-                try? FileManager.default.removeItem(atPath: r.cwd)
+                let cwd = r.cwd
+                await Task.detached { try? FileManager.default.removeItem(atPath: cwd) }.value
             case .gitWorktree:
                 try await Git(root: r.projectPath).removeWorktree(path: r.cwd)
             case .sameDirectory: break
@@ -526,16 +527,28 @@ public final class AgentStore {
         }
     }
 
-    public func archive(_ s: AgentSession, removeWorkspace: Bool) async {
+    public func archive(_ s: AgentSession, removeWorkspace: Bool, waitForRemoval: Bool = true) async {
         s.stop()
         var r = s.record
         r.archived = true
         r.archivedAt = Date()
-        if removeWorkspace, let e = await removeIsolation(r) { lastError = "Archived, but couldn't remove the workspace: \(e)" }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
         if selectedId == s.id { selectedId = ordered.first?.id }
         save()
+        guard removeWorkspace else { return }
+        // Remove the workspace after the card is gone, so archiving feels instant. Skipped if the user
+        // already undid the archive; on failure the agent comes back with the error.
+        let id = r.id
+        let removal = Task { [weak self] in
+            guard let self, self.archived.contains(where: { $0.id == id }) else { return }
+            if let e = await self.removeIsolation(r) {
+                self.unarchive(id)
+                self.lastError = "Couldn't remove the workspace, so the agent is back: \(e)"
+            }
+        }
+        // Scripted callers (dashy-cli, control socket, tests) want the folder gone when this returns.
+        if waitForRemoval { await removal.value }
     }
 
     public func unarchive(_ id: UUID) {
