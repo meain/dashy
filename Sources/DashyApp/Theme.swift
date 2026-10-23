@@ -39,23 +39,38 @@ extension AgentState {
 struct StateDot: View {
     var state: AgentState
     var size: CGFloat = 8
+    /// Fraction of the context window used. When set, a ring around the dot shows it (orange from 70%).
+    var context: Double?
     @ViewState private var pulse = false
 
     var body: some View {
-        Circle()
+        let dot = Circle()
             .fill(state.color)
             .frame(width: size, height: size)
             .background(
                 Circle()
                     .fill(state.color.opacity(state == .needsYou || state == .working ? 0.22 : 0))
                     .frame(width: size + 6, height: size + 6)
-                    .scaleEffect(state == .working && pulse ? 1.25 : 1)
+                    .scaleEffect(state == .working && pulse ? (context == nil ? 1.25 : 1.1) : 1)
             )
             .onAppear {
                 guard state == .working else { return }
                 withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true }
             }
             .accessibilityLabel(state.label)
+        if let context {
+            ZStack {
+                Circle().stroke(Palette.subtle, lineWidth: 2)
+                Circle().trim(from: 0, to: max(0, min(1, context)))
+                    .stroke(context >= 0.7 ? Palette.need : Color.secondary.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+                dot
+            }
+            .frame(width: size + 8, height: size + 8)
+            .help("\(Int(context * 100))% of the context window used")
+        } else {
+            dot
+        }
     }
 }
 

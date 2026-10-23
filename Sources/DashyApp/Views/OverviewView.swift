@@ -428,6 +428,8 @@ struct ArchivedCard: View {
 /// One-line composer on an Overview card. Shares the draft with the agent's main composer.
 struct QuickReply: View {
     let agent: AgentSession
+    /// Tells the card whether the field has focus, so the hover composer stays open while you type.
+    var onFocusChange: ((Bool) -> Void)?
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
 
@@ -466,6 +468,7 @@ struct QuickReply: View {
         .padding(.horizontal, 9).padding(.vertical, 6)
         .background(Palette.subtle.opacity(focused ? 0.6 : 0.35), in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focused ? Color.accentColor.opacity(0.5) : .clear))
+        .onChange(of: focused) { _, f in onFocusChange?(f) }
     }
 
     private var placeholder: String { agent.messagePlaceholder }
@@ -478,48 +481,124 @@ struct QuickReply: View {
     }
 }
 
+/// The sheet that slides up over a card on hover: replies that make sense for the agent's state, then the
+/// one-line composer.
+struct CardComposer: View {
+    let agent: AgentSession
+    var onFocusChange: (Bool) -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if !replies.isEmpty {
+                HStack(spacing: 5) {
+                    ForEach(replies, id: \.label) { r in
+                        Button(action: r.action) {
+                            Text(r.label)
+                                .font(Typo.ui(size: 11))
+                                .foregroundStyle(r.destructive ? Palette.error : Color.secondary)
+                                .padding(.horizontal, 8).padding(.vertical, 1.5)
+                                .background(Palette.card, in: Capsule())
+                                .overlay(Capsule().strokeBorder(r.destructive ? Palette.error.opacity(0.35) : Palette.line))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            QuickReply(agent: agent, onFocusChange: onFocusChange)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
+        .background(Palette.card)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .shadow(color: .black.opacity(0.06), radius: 6, y: -3)
+    }
+
+    private struct Reply {
+        var label: String
+        var destructive = false
+        var action: () -> Void
+    }
+
+    private var replies: [Reply] {
+        func say(_ text: String) -> () -> Void { { model.store.send(text, to: agent, interrupt: false) } }
+        switch agent.state {
+        case .working:
+            return [Reply(label: "Stop", destructive: true) { agent.cancel() },
+                    Reply(label: "Keep going", action: say("Keep going.")),
+                    Reply(label: "Summarize", action: say("Summarize what you've done so far and what's left."))]
+        case .unread, .idle:
+            return [Reply(label: "Run tests", action: say("Run the tests and report the result.")),
+                    Reply(label: "Commit", action: say("Commit your changes with a short, descriptive message.")),
+                    Reply(label: "Summarize", action: say("Summarize what you did and anything I should check."))]
+        default:
+            return []
+        }
+    }
+}
+
 struct OverviewCard: View {
     let agent: AgentSession
     var selected = false
     @Environment(AppModel.self) private var model
+    @ViewState private var hovering = false
+    @ViewState private var composerFocused = false
+
+    /// The hover composer stays open while the pointer is over the card, while its field has focus and
+    /// while there's a draft. It never covers a pending request, whose buttons are the reply.
+    private var showComposer: Bool {
+        guard agent.allPending.isEmpty, !agent.isReplaying else { return false }
+        if agent.record.plannedPrompt != nil, agent.status != .ready { return false }
+        return hovering || composerFocused || !(model.drafts[agent.id] ?? "").isEmpty
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { ctx in
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
-                    StateDot(state: agent.state)
+                    StateDot(state: agent.state, context: agent.usage?.fraction)
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
                     BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true)
-                    Spacer()
-                    Text(Format.ago(agent.record.lastActivityAt, now: ctx.date)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 4)
+                    actions
                 }
                 HStack(spacing: 6) {
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
+                    Text("· " + Format.ago(agent.record.lastActivityAt, now: ctx.date))
+                        .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1).fixedSize().layoutPriority(1)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 5) {
+                        Text(Format.cost(agent.cost))
+                        if let u = agent.usage {
+                            Text("·").foregroundStyle(.tertiary)
+                            Text("\(Int(u.fraction * 100))%")
+                                .foregroundStyle(u.fraction >= 0.7 ? Palette.need : Color.primary)
+                                .fontWeight(u.fraction >= 0.7 ? .semibold : .regular)
+                        }
+                    }
+                    .font(Typo.ui(size: 11.5)).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(2)
                 }
                 .padding(.top, -4)
 
                 middle.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-                QuickReply(agent: agent)
-
-                HStack(spacing: 10) {
-                    Text(Format.cost(agent.cost))
-                    if let u = agent.usage {
-                        Meter(fraction: u.fraction)
-                        Text("\(Int(u.fraction * 100))%")
-                    } else {
-                        Spacer()
-                    }
-                }
-                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(height: 280 * max(1, FontSettings.shared.scale))
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+            .frame(height: 210 * max(1, FontSettings.shared.scale))
+            .background(Palette.card)
+            .overlay(alignment: .bottom) {
+                if showComposer {
+                    CardComposer(agent: agent) { composerFocused = $0 }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(border, lineWidth: agent.state == .needsYou || selected ? 1.5 : 1))
             .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)
+            .animation(.easeOut(duration: 0.15), value: showComposer)
+            .onHover { hovering = $0 }
         }
     }
 
@@ -582,31 +661,30 @@ struct OverviewCard: View {
                 exchange(userLines: 1, agentLines: 0)
                 if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)
-                if req.isPlanApproval {
-                    Spacer(minLength: 0)
-                    actions
-                }
             } else if agent.state == .unread || agent.state == .idle, lastMessage != nil {
                 exchange(userLines: 2, agentLines: 5)
-                Spacer(minLength: 0)
-                actions
             } else {
                 exchange(userLines: 1, agentLines: 2)
                 tail(limit: 3)
-                Spacer(minLength: 0)
-                actions
             }
         }
     }
 
+    /// Review diff, Terminal and Archive as icon buttons in the card's top right.
     private var actions: some View {
-        HStack(spacing: 6) {
-            Button("Review diff") { model.select(agent.id); model.toggleReview() }
-            Button("Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
-            Button("Archive") { model.archive(agent, removeWorkspace: false) }
+        HStack(spacing: 2) {
+            iconButton("plusminus", help: "Review diff") { model.select(agent.id); model.toggleReview() }
+            iconButton("terminal", help: "Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
+            iconButton("archivebox", help: "Archive") { model.archive(agent, removeWorkspace: false) }
         }
-        .buttonStyle(.dashy)
-        .controlSize(.small)
+    }
+
+    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(Typo.ui(size: 11)).foregroundStyle(.secondary).frame(width: 18, height: 16)
+        }
+        .buttonStyle(.dashyBorderless)
+        .help(help)
     }
 
     private var lastMessage: String? { lastText(.agent) }
