@@ -31,6 +31,13 @@ final class ReviewState {
     var sinceReview = true
     var showingInterdiff = false
 
+    // Files
+    var repoFiles: [String] = []
+    var collapsedDirs: Set<String> = []
+    var fileFilter = ""
+    var selectedRepoFile: String?
+    var fileText: String?   // nil for binary or unreadable files
+
     // Comment composition
     var selection: LineSelection?
     var draftText = ""
@@ -93,6 +100,38 @@ final class ReviewState {
             files = []
         }
         loading = false
+    }
+
+    func loadFiles() async {
+        guard let vcs else { error = "Not a jj or git repository"; return }
+        loading = true
+        error = nil
+        do {
+            repoFiles = try await vcs.listFiles()
+        } catch {
+            self.error = "\(error)"
+            repoFiles = []
+        }
+        loading = false
+        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileText = nil }
+        else { await loadFileText() }
+    }
+
+    func selectRepoFile(_ path: String) {
+        selectedRepoFile = path
+        Task { await loadFileText() }
+    }
+
+    /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary.
+    func loadFileText() async {
+        guard let path = selectedRepoFile else { return }
+        let full = (repoRoot as NSString).appendingPathComponent(path)
+        let text = await Task.detached { () -> String? in
+            guard let data = FileManager.default.contents(atPath: full), data.count <= 2_000_000 else { return nil }
+            return String(data: data, encoding: .utf8)
+        }.value
+        guard path == selectedRepoFile else { return }
+        fileText = text
     }
 
     /// Fallback for non-repos: rebuild a diff from the agent's own edit tool calls.

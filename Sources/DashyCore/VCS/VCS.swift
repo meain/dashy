@@ -56,6 +56,8 @@ public protocol VCS: Sendable {
     func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff]
     /// The current commit id for a change id (jj) or the sha itself (git).
     func resolve(_ change: String) async throws -> String?
+    /// Every file in the working copy right now (tracked and untracked, minus ignored), repo-relative and sorted.
+    func listFiles() async throws -> [String]
     var defaultRevset: String { get }
 }
 
@@ -140,6 +142,10 @@ public struct JJ: VCS {
     /// The working-copy commit id; jj snapshots the working copy when the command runs.
     public func snapshot() async throws -> String {
         try await jj(["log", "--no-graph", "-r", "@", "-T", "commit_id"]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func listFiles() async throws -> [String] {
+        try await jj(["file", "list", "-r", "@"]).split(separator: "\n").map(String.init).sorted()
     }
 
     public func evolution(of change: String) async throws -> [String] {
@@ -290,6 +296,11 @@ public struct Git: VCS {
         let s = try await git(["rev-parse", "--verify", "--quiet", "\(change)^{commit}"], allowFailure: true)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? nil : s
+    }
+
+    public func listFiles() async throws -> [String] {
+        let out = try await git(["ls-files", "--cached", "--others", "--exclude-standard"])
+        return Set(out.split(separator: "\n").map(String.init)).sorted()
     }
 
     public func addWorktree(path: String, branch: String) async throws {

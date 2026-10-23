@@ -169,6 +169,10 @@ private func mkgit(_ name: String, branch: String = "main") throws -> String {
         #expect(r.count == c.count)
         let r2 = try await vcs.diff(.range(from: log[1].id, to: "WORKTREE"))
         #expect(r2.contains { $0.path == "untracked file.txt" } == false) // known: range->WORKTREE ignores untracked
+        // current files: tracked + untracked, deleted ones gone
+        let files = try await vcs.listFiles()
+        #expect(files.contains("untracked file.txt") && files.contains("new name.txt"))
+        #expect(!files.contains("gone.txt") && !files.contains("old name.txt"))
     }
 
     @Test func m4rGitNoMainDetachedRootRange() async throws {

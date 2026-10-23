@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum ReviewTab: String, CaseIterable, Identifiable {
-    case changes = "Changes", history = "History"
+    case changes = "Changes", history = "History", files = "Files"
     var id: String { rawValue }
 }
 

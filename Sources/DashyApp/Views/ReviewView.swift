@@ -39,16 +39,24 @@ struct ReviewContent: View {
                     CommitGraph(state: state).frame(width: 330)
                     Divider()
                 }
-                FileList(state: state, files: currentFiles).frame(width: model.reviewTab == .history ? 220 : 260)
+                if model.reviewTab == .files {
+                    RepoFileList(state: state).frame(width: 300)
+                } else {
+                    FileList(state: state, files: currentFiles).frame(width: model.reviewTab == .history ? 220 : 260)
+                }
                 Divider()
                 VStack(spacing: 0) {
                     if let e = state.error {
                         Label(e, systemImage: "exclamationmark.triangle").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Palette.subtle.opacity(0.4))
                     }
-                    if model.reviewTab == .history, let c = selectedCommit { CommitHeader(state: state, commit: c) }
-                    DiffPane(state: state, files: currentFiles, change: model.reviewTab == .history ? selectedCommit : nil)
-                    ReviewBar(state: state)
+                    if model.reviewTab == .files {
+                        RepoFileViewer(state: state)
+                    } else {
+                        if model.reviewTab == .history, let c = selectedCommit { CommitHeader(state: state, commit: c) }
+                        DiffPane(state: state, files: currentFiles, change: model.reviewTab == .history ? selectedCommit : nil)
+                        ReviewBar(state: state)
+                    }
                 }
             }
         }
@@ -61,7 +69,11 @@ struct ReviewContent: View {
     private var selectedCommit: Commit? { state.commits.first { $0.id == state.selectedCommit } }
 
     private func reload() async {
-        if model.reviewTab == .changes { await state.loadChanges() } else { await state.loadHistory() }
+        switch model.reviewTab {
+        case .changes: await state.loadChanges()
+        case .history: await state.loadHistory()
+        case .files: await state.loadFiles()
+        }
     }
 
     private var header: some View {

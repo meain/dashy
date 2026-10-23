@@ -31,7 +31,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/AgentPane.swift     right pane = compact Focus
   Views/FocusView.swift     full-window agent view (+ InspectorView), StatusBanner, PendingStack
   Views/RequestCards.swift  permission / question / form / url cards
-  Views/ReviewView.swift, ReviewModel.swift   Changes/History review with comments
+  Views/ReviewView.swift, ReviewModel.swift   Changes/History review with comments; RepoBrowser.swift is the Files tab (tree of the current working copy + read-only viewer, `VCS.listFiles`)
   Views/TerminalDrawer.swift SwiftTerm shells; TerminalManager keeps the NSViews alive per agent
   Ambient.swift             notifications (actions), Dock badge, Settings (Appearance, menu bar hotkey, notification sound)
   NotificationSound.swift   resolves/plays the custom notification sound (system name or file path)
