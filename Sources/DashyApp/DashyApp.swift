@@ -12,6 +12,10 @@ enum Entry {
             MainActor.assumeIsolated { SnapshotRunner.run(scene: scene, output: out) }
             return
         }
+        if args.contains("--bench") {
+            MainActor.assumeIsolated { BenchRunner.run() }
+            return
+        }
         DashyApp.main()
     }
 }
@@ -46,6 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
+        if Perf.enabled {
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+                if e.modifierFlags.contains(.command), e.charactersIgnoringModifiers == "," { Perf.mark("settings") }
+                return e
+            }
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {

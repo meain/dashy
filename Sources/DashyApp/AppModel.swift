@@ -15,7 +15,9 @@ final class AppModel {
     let store: AgentStore
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
     var expandedId: UUID?
-    var showNewAgent = false
+    var showNewAgent = false {
+        didSet { if showNewAgent { Perf.mark("new agent sheet") } }
+    }
     /// What Overview lists: active agents, the schedules (and the selected one's runs), archived agents, or bookmarked ones (open and archived).
     enum OverviewMode { case agents, schedules, archived, bookmarks }
     var overviewMode: OverviewMode = .agents
@@ -106,6 +108,7 @@ final class AppModel {
     /// Selecting doesn't start an agent; a stopped one shows its session-log preview
     /// until you send a message or press Resume.
     func select(_ id: UUID?) {
+        if id != store.selectedId { Perf.mark("select") }
         store.selectedId = id
         guard let a = store.agent(id) else { return }
         a.markRead()
@@ -273,6 +276,7 @@ final class AppModel {
     }
 
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
+        Perf.mark("archive")
         TerminalManager.shared.closeAll(for: a.id)
         terminalOpen.remove(a.id)
         drafts[a.id] = nil
