@@ -118,7 +118,7 @@ struct PermissionCard: View {
                         if primary && !compact, let k = keyHint(o) { Kbd(k) }
                     }
                 }
-                .modifier(PermissionShortcut(option: o, enabled: primary && !compact))
+                .modifier(PermissionShortcut(option: o, enabled: primary && !compact && hasShortcut(o)))
                 .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
             }
@@ -139,7 +139,11 @@ struct PermissionCard: View {
         if compact {
             switch o.kind {
             case .allowOnce: return request.isPlanApproval ? "Approve" : "Allow"
-            case .allowAlways: return "Always"
+            case .allowAlways:
+                // Plan approval offers several "always" options; the generic label would repeat.
+                guard permission.options.filter({ $0.kind == o.kind }).count > 1 else { return "Always" }
+                let short = o.name.replacingOccurrences(of: #"^Yes,\s*(and\s+)?"#, with: "", options: .regularExpression)
+                return short.prefix(1).uppercased() + short.dropFirst()
             case .rejectOnce: return request.isPlanApproval ? "Keep planning" : "Deny"
             case .rejectAlways: return "Never"
             }
@@ -147,7 +151,13 @@ struct PermissionCard: View {
         return o.name
     }
 
+    /// ⌥⌘↩ belongs to the first always-option only; the others are click-only.
+    private func hasShortcut(_ o: PermissionOption) -> Bool {
+        o.kind != .allowAlways || o.optionId == ordered.first { $0.kind == .allowAlways }?.optionId
+    }
+
     private func keyHint(_ o: PermissionOption) -> String? {
+        guard hasShortcut(o) else { return nil }
         switch o.kind {
         // Modified so typing in the composer can never trigger them.
         case .allowOnce: return "⇧⌘↩"

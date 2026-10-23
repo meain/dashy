@@ -580,6 +580,10 @@ struct OverviewCard: View {
                 exchange(userLines: 1, agentLines: 0)
                 if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)
+                if req.isPlanApproval {
+                    Spacer(minLength: 0)
+                    actions
+                }
             } else if agent.state == .unread || agent.state == .idle, lastMessage != nil {
                 exchange(userLines: 2, agentLines: 5)
                 Spacer(minLength: 0)

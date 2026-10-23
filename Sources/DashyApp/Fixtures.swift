@@ -122,6 +122,8 @@ enum Fixtures {
         f._meta = ["claudeCode": ["toolName": "ExitPlanMode"]]
         s.addFixturePending(.permission(RequestPermissionRequest(sessionId: "s", toolCall: f, options: [
             PermissionOption(optionId: "a", name: "Yes, and auto-accept edits", kind: .allowAlways),
+            PermissionOption(optionId: "a2", name: "Yes, and clear context and auto-accept edits", kind: .allowAlways),
+            PermissionOption(optionId: "a3", name: "Yes, and bypass permissions", kind: .allowAlways),
             PermissionOption(optionId: "b", name: "Yes, and manually approve edits", kind: .allowOnce),
             PermissionOption(optionId: "c", name: "No, keep planning", kind: .rejectOnce),
         ])), toolCallId: "p1")
