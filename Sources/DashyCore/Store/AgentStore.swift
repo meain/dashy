@@ -249,7 +249,9 @@ public final class AgentStore {
             switch req.isolation {
             case .sameDirectory: break
             case .jjWorkspace, .gitWorktree:
-                let (path, name) = try await createIsolation(req.isolation, project: project, hint: req.title ?? req.prompt)
+                var hint = req.title ?? req.prompt
+                if settings.aiEnabled, !req.prompt.isEmpty, let named = await Summarizer.workspaceName(for: req.prompt) { hint = named }
+                let (path, name) = try await createIsolation(req.isolation, project: project, hint: hint)
                 cwd = path
                 workspaceName = name
             }
@@ -453,6 +455,7 @@ public final class AgentStore {
 
     private func wire(_ s: AgentSession) {
         s.onRecordChange = { [weak self] _ in self?.save() }
+        s.aiEnabled = { [weak self] in self?.settings.aiEnabled ?? false }
         s.onPending = { [weak self] session, p in self?.onPending?(session, p) }
         s.onTurnEnd = { [weak self] session, stop in
             self?.save()

@@ -70,6 +70,15 @@ public final class AgentSession: Identifiable {
     /// Output of agent-requested terminals (ACP terminal/*).
     public private(set) var agentTerminals: [String: TerminalSnapshot] = [:]
 
+    /// One sentence on how the last turn went, from the on-device model. Cleared when you send the next message.
+    public private(set) var turnSummary: String?
+    /// Short replies the on-device model suggests after a turn ends.
+    public private(set) var suggestedReplies: [String] = []
+    /// Set by the store; the on-device model is only used while it returns true.
+    @ObservationIgnored public var aiEnabled: () -> Bool = { false }
+    /// The summary and replies being written for the turn that just ended; notifications wait for it.
+    @ObservationIgnored public private(set) var summaryTask: Task<Void, Never>?
+
     @ObservationIgnored var runtime: AgentRuntime? {
         didSet { if runtime !== oldValue { runtimeGeneration += 1 } }
     }
@@ -343,6 +352,10 @@ public final class AgentSession: Identifiable {
         if inFlightPrompts == 0 { turnStartedAt = Date() }
         inFlightPrompts += 1
         unread = false
+        summaryTask?.cancel()
+        summaryTask = nil
+        turnSummary = nil
+        suggestedReplies = []
         record.lastActivityAt = Date()
         if record.title == "New agent" || record.title.isEmpty {
             record.title = String(display.split(separator: "\n").first ?? "New agent").prefix(60).description
@@ -380,7 +393,26 @@ public final class AgentSession: Identifiable {
         record.lastActivityAt = Date()
         if let c = usage?.cost?.amount { record.cost = c }
         onRecordChange?(self)
+        if inFlightPrompts == 0, stop == .endTurn { summarizeTurn() }
         onTurnEnd?(self, stop)
+    }
+
+    /// Ask the on-device model for a one-line outcome and a few reply suggestions. Both stay empty when it's
+    /// unavailable or too slow, and the card falls back to the reply text.
+    private func summarizeTurn() {
+        guard !isSubagent, aiEnabled(), Summarizer.isAvailable,
+              let reply = entries.last(where: { $0.kind == .agent })?.text.trimmingCharacters(in: .whitespacesAndNewlines),
+              !reply.isEmpty else { return }
+        let prompt = entries.last { $0.kind == .user }?.text
+        let thisTurn = turn
+        summaryTask = Task { [weak self] in
+            async let outcome = Summarizer.outcome(prompt: prompt, reply: reply)
+            async let replies = Summarizer.replies(to: reply)
+            let (o, r) = await (outcome, replies)
+            guard let self, !Task.isCancelled, self.turn == thisTurn else { return }
+            self.turnSummary = o
+            self.suggestedReplies = r
+        }
     }
 
     /// Cancel the running turn (and every pending request, as ACP requires).

@@ -601,6 +601,11 @@ struct CardComposer: View {
         case .working:
             return [Reply(label: "Stop", destructive: true) { agent.cancel() }, say(.keepGoing), say(.summarizeWorking)]
         case .unread, .idle:
+            // Suggestions from the on-device model take the first two slots; Commit stays.
+            let suggested = agent.suggestedReplies.prefix(2).map { text in
+                Reply(label: text) { model.store.send(text, to: agent, interrupt: false) }
+            }
+            if !suggested.isEmpty { return suggested + [say(.commit)] }
             return [say(.runTests), say(.commit), say(.summarizeDone)]
         default:
             return []
@@ -771,7 +776,12 @@ struct OverviewCard: View {
             if userLines > 0, let sent = lastSent {
                 Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
             }
-            if agentLines > 0, let msg = lastMessage {
+            if agentLines > 0, let summary = agent.turnSummary {
+                Text(summary).font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(3)
+                if let msg = lastMessage {
+                    Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(max(1, agentLines - 2))
+                }
+            } else if agentLines > 0, let msg = lastMessage {
                 Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
             }
         }

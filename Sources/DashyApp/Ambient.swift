@@ -133,14 +133,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func turnEnded(_ s: AgentSession, _ stop: StopReason) {
         guard model.store.settings.notifications, stop != .cancelled, s.inFlightPrompts == 0, !isWatching(s),
               !s.isSubagent, let center else { return }
-        let content = UNMutableNotificationContent()
-        content.title = s.title
-        let last = s.entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        content.body = last.isEmpty ? "Finished" : String(last.prefix(240))
-        content.subtitle = stop == .endTurn ? "Done" : "Stopped: \(stop.rawValue)"
-        content.categoryIdentifier = "done"
-        content.userInfo = ["agent": s.id.uuidString, "root": s.id.uuidString]
-        center.add(UNNotificationRequest(identifier: "done-\(s.id)-\(s.turn)", content: content, trigger: nil))
+        let turn = s.turn
+        Task {
+            // The on-device summary is bounded by its own timeout; without one this doesn't wait.
+            await s.summaryTask?.value
+            guard s.turn == turn, s.inFlightPrompts == 0, !isWatching(s) else { return }
+            let content = UNMutableNotificationContent()
+            content.title = s.title
+            let last = s.entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            content.body = s.turnSummary ?? (last.isEmpty ? "Finished" : String(last.prefix(240)))
+            content.subtitle = stop == .endTurn ? "Done" : "Stopped: \(stop.rawValue)"
+            content.categoryIdentifier = "done"
+            content.userInfo = ["agent": s.id.uuidString, "root": s.id.uuidString]
+            try? await center.add(UNNotificationRequest(identifier: "done-\(s.id)-\(s.turn)", content: content, trigger: nil))
+        }
     }
 
     func clear(requestId: String) {
@@ -290,6 +296,14 @@ struct SettingsView: View {
                                                                set: { store.settings.defaultIsolation = $0.rawValue })) {
                     ForEach(Isolation.allCases) { Text($0.label).tag($0) }
                 }
+            }
+            Section("On-device AI") {
+                Toggle("Summaries, suggested replies and workspace names", isOn: Binding(get: { store.settings.aiEnabled },
+                                                                                      set: { store.settings.onDeviceAI = $0 }))
+                Text(Summarizer.isAvailable
+                     ? "Written by Apple's on-device model; nothing leaves your Mac."
+                     : "Needs macOS 26 or later with Apple Intelligence turned on. Until then cards show the agent's reply as is.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Quick replies") {
                 ForEach(ChipPrompt.allCases, id: \.self) { chip in

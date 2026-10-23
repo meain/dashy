@@ -30,6 +30,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var notificationSound: String?
     /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
     public var chipPrompts: [String: String]?
+    /// Use Apple's on-device model for card summaries, suggested replies and workspace names (nil = on when available).
+    public var onDeviceAI: Bool?
+    public var aiEnabled: Bool { onDeviceAI ?? true }
     public init() { notifications = true }
 }
 
