@@ -131,6 +131,9 @@ struct ComposerTextView: NSViewRepresentable {
     /// Returns true when it handled the key (a turn was cancelled).
     var onEscape: () -> Bool
     var onFocusChange: (Bool) -> Void = { _ in }
+    var fontSize: CGFloat = 13
+    /// Plain ↩ inserts a newline and only ⌘↩ submits (for multi-line prompts that start something).
+    var returnInsertsNewline = false
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -140,7 +143,7 @@ struct ComposerTextView: NSViewRepresentable {
         let tv = SubmitTextView()
         tv.isRichText = false
         tv.allowsUndo = true
-        tv.font = FontSettings.shared.nsUI(size: 13)
+        tv.font = FontSettings.shared.nsUI(size: fontSize)
         tv.drawsBackground = false
         tv.textContainerInset = .zero
         tv.textContainer?.lineFragmentPadding = 0
@@ -161,7 +164,7 @@ struct ComposerTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let tv = scroll.documentView as? SubmitTextView else { return }
-        let font = FontSettings.shared.nsUI(size: 13)
+        let font = FontSettings.shared.nsUI(size: fontSize)
         if tv.font != font { tv.font = font; context.coordinator.recalc() }
         if tv.string != text { tv.string = text; context.coordinator.recalc() }
         tv.placeholder = placeholder
@@ -232,7 +235,7 @@ final class SubmitTextView: NSTextView {
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         if isReturn {
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if mods.contains(.shift) || mods.contains(.option) {
+            if mods.contains(.shift) || mods.contains(.option) || (coordinator?.parent.returnInsertsNewline == true && !mods.contains(.command)) {
                 insertNewline(nil)
             } else {
                 coordinator?.parent.onSubmit(mods.contains(.command))

@@ -20,12 +20,17 @@ public struct NewAgentRequest: Sendable {
     public var title: String?
     /// Create the card with the prompt stored but don't start the agent.
     public var planOnly: Bool
+    /// Full first message including attachments, and the text shown in the transcript. Replaces `prompt` when sending.
+    public var blocks: [ContentBlock]?
+    public var display: String?
 
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
                 model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
-                planOnly: Bool = false)
+                planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil)
     {
         self.planOnly = planOnly
+        self.blocks = blocks
+        self.display = display
         self.prompt = prompt
         self.projectPath = projectPath
         self.isolation = isolation
@@ -269,7 +274,10 @@ public final class AgentStore {
         selectedId = s.id
         rememberProject(project, defaults: ProjectDefaults(isolation: req.isolation, mode: req.mode, model: req.model, effort: req.effort))
         save()
-        if !req.planOnly { await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, effort: req.effort) }
+        if !req.planOnly {
+            await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, blocks: req.blocks, display: req.display,
+                        effort: req.effort)
+        }
         return s
     }
 
@@ -420,12 +428,20 @@ public final class AgentStore {
         return all.sorted { ($0.updatedDate ?? .distantPast) > ($1.updatedDate ?? .distantPast) }
     }
 
-    private func start(_ s: AgentSession, initialPrompt: String?, effort: String?) async {
+    private func start(_ s: AgentSession, initialPrompt: String?, blocks: [ContentBlock]? = nil, display: String? = nil,
+                       effort: String?) async
+    {
         do {
             let rt = try await ensureHost()
             await s.start(runtime: rt, initialPrompt: nil)
             if let effort, s.status == .ready { await s.setOption(categoryOrId: "effort", value: effort) }
-            if let p = initialPrompt, s.status == .ready { s.send(p) }
+            if s.status == .ready {
+                if let blocks, !blocks.isEmpty {
+                    s.send(blocks: blocks, display: display ?? initialPrompt ?? "")
+                } else if let p = initialPrompt {
+                    s.send(p)
+                }
+            }
         } catch {
             lastError = "\(error)"
             s.record.lastActivityAt = Date()

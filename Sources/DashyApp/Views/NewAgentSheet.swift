@@ -48,7 +48,9 @@ struct NewAgentSheet: View {
     @ViewState private var resumePreview: [(role: String, text: String)]?
     @ViewState private var draft = ScheduleDraft()
     @ViewState private var scheduleName = ""
-    @FocusState private var promptFocused: Bool
+    @ViewState private var attachments: [Attachment] = []
+    @ViewState private var promptHeight: CGFloat = 70
+    @ViewState private var focusToken = 0
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -58,18 +60,41 @@ struct NewAgentSheet: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                if prompt.isEmpty {
-                    Text(resume == nil ? "What should this agent do?" : "Optional message to send when it resumes…")
-                        .foregroundStyle(.tertiary).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 8) {
+                if !attachments.isEmpty {
+                    AttachmentStrip(attachments: attachments) { a in attachments.removeAll { $0.id == a.id } }
                 }
-                TextEditor(text: $prompt)
-                    .scrollContentBackground(.hidden)
-                    .focused($promptFocused)
+                ComposerTextView(text: $prompt, height: $promptHeight,
+                                 placeholder: resume == nil ? "What should this agent do?" : "Optional message to send when it resumes…",
+                                 focusToken: focusToken,
+                                 onPaste: { pb in
+                                     let found = pb.attachments()
+                                     guard !found.isEmpty else { return false }
+                                     attachments += found
+                                     return true
+                                 },
+                                 onSubmit: { _ in
+                                     if repeating { createSchedule() } else if canStart { start() }
+                                 },
+                                 onEscape: { false },
+                                 fontSize: 15, returnInsertsNewline: true)
+                    .frame(height: min(140 * FontSettings.shared.scale, max(70 * FontSettings.shared.scale, promptHeight)))
+                HStack(spacing: 8) {
+                    Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
+                        .buttonStyle(.dashyBorderless)
+                        .help("Attach images or files (or paste / drop them)")
+                    if !attachments.isEmpty {
+                        Text("Sent with Start agent; not kept by Plan for later or schedules")
+                            .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                }
             }
-            .font(Typo.ui(size: 15))
-            .frame(minHeight: 70, maxHeight: 140)
             .padding(.horizontal, 18).padding(.vertical, 14)
+            .dropDestination(for: URL.self) { urls, _ in
+                attachments += urls.compactMap(Attachment.from(url:))
+                return !urls.isEmpty
+            }
 
             Divider()
 
@@ -195,7 +220,7 @@ struct NewAgentSheet: View {
             let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
             if let initial { setProject(initial) }
             if model.newAgentRepeats { draft.repeatKind = .weekdays; model.newAgentRepeats = false }
-            promptFocused = true
+            focusToken += 1
         }
         .onDisappear { listTask?.cancel() }
     }
@@ -243,12 +268,12 @@ struct NewAgentSheet: View {
 
     private var canStart: Bool {
         guard project != nil, !starting else { return false }
-        return resume != nil || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return resume != nil || !attachments.isEmpty || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Planning needs a prompt to store and a fresh session (not a resume).
+    /// Planning needs a prompt to store and a fresh session (not a resume). Attachments aren't stored with a plan.
     private var canPlan: Bool {
-        canStart && resume == nil
+        canStart && resume == nil && attachments.isEmpty
     }
 
     private var repeating: Bool { draft.repeatKind != .once && resume == nil }
@@ -260,6 +285,16 @@ struct NewAgentSheet: View {
 
     private var canSchedule: Bool {
         project != nil && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.spec != nil && draft.problem == nil
+            && attachments.isEmpty
+    }
+
+    private func pickFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Attach images or files"
+        guard panel.runModal() == .OK else { return }
+        attachments += panel.urls.compactMap(Attachment.from(url:))
     }
 
     private func createSchedule() {
@@ -363,11 +398,14 @@ struct NewAgentSheet: View {
     private func start(planOnly: Bool = false) {
         guard let project else { return }
         starting = true
-        let req = NewAgentRequest(prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), projectPath: project,
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let msg = planOnly || attachments.isEmpty ? nil : Attachment.compose(text, attachments)
+        let req = NewAgentRequest(prompt: text, projectPath: project,
                                   isolation: resume == nil ? isolation : .sameDirectory,
                                   mode: mode, model: modelId == "default" ? nil : modelId,
                                   effort: effort == "default" ? nil : effort,
-                                  resumeSessionId: resume?.sessionId, title: resume?.title, planOnly: planOnly)
+                                  resumeSessionId: resume?.sessionId, title: resume?.title, planOnly: planOnly,
+                                  blocks: msg?.blocks, display: msg?.display)
         dismiss()
         // Stay where you are (usually Overview); the new card is highlighted there.
         model.reviewOpen = false
