@@ -200,7 +200,7 @@ struct HiddenWindowTitle: NSViewRepresentable {
     var toolbarVisible: Bool
 
     /// Re-applies after resizes and full-screen changes, which make AppKit lay the lights out again.
-    final class Coordinator {
+    final class Coordinator: @unchecked Sendable {
         var show = false
         var observers: [NSObjectProtocol] = []
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }
@@ -213,14 +213,16 @@ struct HiddenWindowTitle: NSViewRepresentable {
         let show = toolbarVisible
         let c = context.coordinator
         c.show = show
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [c] in
             Self.apply(v.window, toolbarVisible: show)
             guard let w = v.window else { return }
             let names: [Notification.Name] = [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
                                               NSWindow.didEnterFullScreenNotification, NSWindow.didEndLiveResizeNotification]
-            let reapply: (Notification) -> Void = { [weak c, weak w] _ in
-                guard let c else { return }
-                Self.apply(w, toolbarVisible: c.show)
+            let reapply: @Sendable (Notification) -> Void = { [weak c, weak w] _ in
+                MainActor.assumeIsolated {
+                    guard let c else { return }
+                    Self.apply(w, toolbarVisible: c.show)
+                }
             }
             c.observers = (names + [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification]).map {
                 NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main, using: reapply)
