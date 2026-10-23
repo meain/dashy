@@ -43,7 +43,7 @@ extension AgentStore {
 
     /// Start one schedule's agent now, unless its previous run is still going.
     @discardableResult
-    public func runSchedule(_ id: UUID, now: Date = Date(), force: Bool = false, modeOverride: String? = nil) async -> AgentSession? {
+    public func runSchedule(_ id: UUID, now: Date = Date(), force: Bool = false) async -> AgentSession? {
         guard let i = schedules.firstIndex(where: { $0.id == id }) else { return nil }
         let sch = schedules[i]
         schedules[i].cursor = now
@@ -57,7 +57,7 @@ extension AgentStore {
         f.dateFormat = "MMM d HH:mm"
         let before = selectedId
         lastError = nil
-        let req = NewAgentRequest(prompt: sch.prompt, projectPath: sch.projectPath, isolation: sch.isolation, mode: modeOverride ?? sch.mode,
+        let req = NewAgentRequest(prompt: sch.prompt, projectPath: sch.projectPath, isolation: sch.isolation, mode: sch.mode,
                                   model: sch.model, effort: sch.effort, title: "\(sch.name) · \(f.string(from: now))")
         let s = await create(req)
         if before != nil, agent(before) != nil { selectedId = before }

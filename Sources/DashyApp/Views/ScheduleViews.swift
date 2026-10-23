@@ -197,8 +197,6 @@ struct ScheduleCard: View {
             HStack(spacing: 8) {
                 Text(store.scheduleSummary(schedule)).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                Button("Plan") { Task { await store.runSchedule(schedule.id, force: true, modeOverride: "plan") } }.buttonStyle(.dashy).controlSize(.small)
-                    .help("Run once in plan mode, whatever the schedule's mode")
                 Button("Run now") { Task { await store.runSchedule(schedule.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
             }
         }
@@ -210,7 +208,6 @@ struct ScheduleCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .contextMenu {
             Button("Run Now") { Task { await store.runSchedule(schedule.id, force: true) } }
-            Button("Plan") { Task { await store.runSchedule(schedule.id, force: true, modeOverride: "plan") } }
             Button("Edit…") { model.editingScheduleId = schedule.id }
             Button(schedule.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(schedule.id, !schedule.enabled) }
             Divider()
@@ -275,8 +272,6 @@ struct ScheduleDetailPane: View {
                     Text(headline(s)).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     HStack(spacing: 6) {
                         Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashyProminent).controlSize(.small)
-                        Button("Plan") { Task { await store.runSchedule(s.id, force: true, modeOverride: "plan") } }.buttonStyle(.dashy).controlSize(.small)
-                            .help("Run once in plan mode, whatever the schedule's mode")
                         Button("Edit") { model.editingScheduleId = s.id }.buttonStyle(.dashy).controlSize(.small)
                         Button(s.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(s.id, !s.enabled) }.buttonStyle(.dashy).controlSize(.small)
                         Button(confirmDelete ? "Delete schedule?" : "Delete") {

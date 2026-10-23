@@ -81,18 +81,6 @@ private func date(_ s: String) -> Date {
         #expect(store.schedules[0].lastResult?.hasPrefix("failed") == true)
     }
 
-    @Test func modeOverrideAppliesToOneRunOnly() async throws {
-        let store = AgentStore(persistence: nil)
-        var sch = Schedule(name: "nightly", prompt: "", projectPath: "/tmp", spec: "hourly")
-        sch.mode = "auto"
-        store.schedules = [sch]
-        let planned = try #require(await store.runSchedule(sch.id, force: true, modeOverride: "plan"))
-        #expect(planned.record.mode == "plan")
-        #expect(store.schedules[0].mode == "auto")
-        let normal = try #require(await store.runSchedule(sch.id, force: true))
-        #expect(normal.record.mode == "auto")
-    }
-
     @Test func scheduleCommandsRoundTrip() async throws {
         let store = AgentStore(persistence: nil)
         let h = ControlHandler(store: store)

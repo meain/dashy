@@ -422,7 +422,7 @@ public final class ControlHandler {
         case "schedule.run":
             let sch = try resolveSchedule(args)
             store.lastError = nil
-            guard let s = await store.runSchedule(sch.id, force: true, modeOverride: args["mode"]?.stringValue) else {
+            guard let s = await store.runSchedule(sch.id, force: true) else {
                 throw ControlError(store.lastError ?? "Couldn't start \(sch.name)")
             }
             try await waitForTurn(s, after: 0)
