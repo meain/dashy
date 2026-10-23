@@ -33,6 +33,7 @@ struct PermissionCard: View {
     let permission: RequestPermissionRequest
     let compact: Bool
     let primary: Bool
+    @ViewState private var moreOpen = false
 
     private var tool: ToolCallFields { permission.toolCall }
     private var existing: ToolCallState? { agent.tools[tool.toolCallId] }
@@ -109,9 +110,19 @@ struct PermissionCard: View {
         return nil
     }
 
+    /// On a plan card (Overview and chat) only Approve and Reject show; the other options sit behind "More".
+    private var folded: [PermissionOption] {
+        guard request.isPlanApproval else { return [] }
+        return ordered.filter { $0.kind == .allowAlways }
+    }
+
+    private var visible: [PermissionOption] {
+        ordered.filter { o in !folded.contains { $0.id == o.id } }
+    }
+
     private var buttons: some View {
         HStack(spacing: 8) {
-            ForEach(ordered) { o in
+            ForEach(visible) { o in
                 Button { choose(o) } label: {
                     HStack(spacing: 5) {
                         Text(label(o))
@@ -122,6 +133,7 @@ struct PermissionCard: View {
                 .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
             }
+            if !folded.isEmpty { moreButton }
             Spacer()
             if !compact {
                 Text("Next waiting agent").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
@@ -130,21 +142,50 @@ struct PermissionCard: View {
         }
     }
 
+    private var moreButton: some View {
+        Button { moreOpen = true } label: { Text("More ▾") }
+            .buttonStyle(.dashy)
+            .controlSize(.small)
+            .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(folded) { o in
+                        Button { moreOpen = false; choose(o) } label: {
+                            Text(shortName(o)).font(Typo.ui(size: 12))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                        }
+                        .buttonStyle(.dashyBorderless)
+                    }
+                }
+                .padding(6)
+                .frame(width: 250)
+            }
+    }
+
+    /// The adapter's option name without the "Yes, and" lead-in, capitalised.
+    private func shortName(_ o: PermissionOption) -> String {
+        let short = o.name.replacingOccurrences(of: #"^Yes,\s*(and\s+)?"#, with: "", options: .regularExpression)
+        return short.prefix(1).uppercased() + short.dropFirst()
+    }
+
     private var ordered: [PermissionOption] {
         let rank: [PermissionOption.Kind: Int] = [.allowOnce: 0, .allowAlways: 1, .rejectOnce: 2, .rejectAlways: 3]
         return permission.options.sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 
     private func label(_ o: PermissionOption) -> String {
+        if request.isPlanApproval {
+            switch o.kind {
+            case .allowOnce: return "Approve"
+            case .rejectOnce: return "Reject"
+            default: return shortName(o)
+            }
+        }
         if compact {
             switch o.kind {
-            case .allowOnce: return request.isPlanApproval ? "Approve" : "Allow"
-            case .allowAlways:
-                // Plan approval offers several "always" options; the generic label would repeat.
-                guard permission.options.filter({ $0.kind == o.kind }).count > 1 else { return "Always" }
-                let short = o.name.replacingOccurrences(of: #"^Yes,\s*(and\s+)?"#, with: "", options: .regularExpression)
-                return short.prefix(1).uppercased() + short.dropFirst()
-            case .rejectOnce: return request.isPlanApproval ? "Keep planning" : "Deny"
+            case .allowOnce: return "Allow"
+            case .allowAlways: return "Always"
+            case .rejectOnce: return "Deny"
             case .rejectAlways: return "Never"
             }
         }
