@@ -30,16 +30,13 @@ struct OverviewView: View {
     private var columns: Int { max(1, Int((gridWidth + 14) / (340 + 14))) }
 
     /// What the grid lists. Runs started by a schedule are ordinary agents, so they show here like any other;
-    /// the Schedules view lists the schedules themselves and the runs of the selected one.
+    /// the Schedules view lists only the schedules (a schedule's runs are in its pane).
     private var agents: [AgentSession] {
         switch model.overviewMode {
         case .archived: return []
         case .bookmarks:
             return model.store.bookmarkedActive.filter { (project == nil || $0.record.projectPath == project) && model.matchesFilter($0) }
-        case .schedules:
-            guard let sid = model.selectedScheduleId else { return [] }
-            return model.store.agents.filter { $0.record.scheduleId == sid && model.matchesFilter($0) }
-                .sorted { $0.record.createdAt > $1.record.createdAt }
+        case .schedules: return []
         case .agents:
             return model.store.sorted(model.store.ordered, by: sort).filter { a in
                 let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
@@ -50,7 +47,7 @@ struct OverviewView: View {
 
     private var schedules: [Schedule] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
-        return model.store.schedules.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
+        return model.store.schedules.filter { project == nil || $0.projectPath == project }.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
     }
 
     private func setMode(_ mode: AppModel.OverviewMode) {
@@ -211,7 +208,7 @@ struct OverviewView: View {
     /// The click being handled is the second of a double-click.
     private static var isDoubleClick: Bool { (NSApp.currentEvent?.clickCount ?? 1) == 2 }
 
-    /// The Schedules view: a card per schedule, then the runs of the selected one.
+    /// The Schedules view: a card per schedule.
     @ViewBuilder private var scheduleSection: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
             ForEach(schedules) { s in
@@ -224,9 +221,6 @@ struct OverviewView: View {
             NewScheduleCard()
         }
         .padding(.bottom, 20)
-        if let sid = model.selectedScheduleId, let name = model.store.scheduleName(sid) {
-            SectionHeader("Runs of \(name)", trailing: "\(agents.count)").padding(.bottom, 8)
-        }
     }
 
     private var current: AgentSession? { Self.current(in: agents, cursor: cursor) }
@@ -236,7 +230,7 @@ struct OverviewView: View {
     }
 
     /// The modes behave like tabs (Agents, Schedules, Bookmarks, Archived); the pills after the divider filter
-    /// whichever one is open, so each only shows where it applies.
+    /// whichever one is open, so each only shows where it applies (Schedules has Project only).
     private var filters: some View {
         FlowRow(spacing: 6) {
             let mode = model.overviewMode
@@ -244,7 +238,7 @@ struct OverviewView: View {
             filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
             filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
             filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }
-            if mode != .schedules { FlowSeparator() }
+            FlowSeparator()
             if mode == .agents {
                 Menu {
                     Button("Any state") { stateFilter = nil }
@@ -259,7 +253,7 @@ struct OverviewView: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
-            if mode != .schedules {
+            do {
                 Menu {
                     Button("Any project") { project = nil }
                     ForEach(projectOptions, id: \.self) { p in
@@ -292,6 +286,7 @@ struct OverviewView: View {
         let paths: [String]
         switch model.overviewMode {
         case .archived: paths = model.store.archived.map(\.projectPath)
+        case .schedules: paths = model.store.schedules.map(\.projectPath)
         case .bookmarks: paths = model.store.bookmarkedActive.map(\.record.projectPath) + model.store.archived.filter(\.isBookmarked).map(\.projectPath)
         default: paths = model.store.agents.map(\.record.projectPath)
         }
