@@ -52,6 +52,10 @@ struct NewAgentSheet: View {
     @ViewState private var promptHeight: CGFloat = 70
     @ViewState private var focusToken = 0
     @ViewState private var isDropTargeted = false
+    @ViewState private var slashIndex = 0
+    @ViewState private var skills: [AvailableCommand] = []
+
+    private var slashMatches: [AvailableCommand] { SlashMenu.matches(prompt, in: skills) }
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -62,6 +66,9 @@ struct NewAgentSheet: View {
             HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
+                if !slashMatches.isEmpty {
+                    SlashMenu(commands: slashMatches, selected: slashIndex) { prompt = "/\($0.name) " }
+                }
                 if !attachments.isEmpty {
                     AttachmentStrip(attachments: attachments) { a in attachments.removeAll { $0.id == a.id } }
                 }
@@ -77,6 +84,9 @@ struct NewAgentSheet: View {
                                  onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: { _ in
                                      if repeating { createSchedule() } else if canStart { start() }
+                                 },
+                                 onMenuKey: { key in
+                                     SlashMenu.handle(key, matches: slashMatches, index: $slashIndex) { prompt = "/\($0.name) " }
                                  },
                                  onEscape: { false },
                                  fontSize: 15, returnInsertsNewline: true)
@@ -226,6 +236,7 @@ struct NewAgentSheet: View {
             focusToken += 1
         }
         .onDisappear { listTask?.cancel() }
+        .onChange(of: prompt) { _, _ in slashIndex = 0 }
     }
 
     private func sectionLabel(_ s: String) -> some View {
@@ -347,6 +358,7 @@ struct NewAgentSheet: View {
     private func setProject(_ p: String) {
         project = p
         resume = nil
+        skills = SkillScanner.commands(project: p)
         let settings = model.store.settings
         let kind = VCSDetector.detect(p)?.kind
         vcs = kind

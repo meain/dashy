@@ -9,34 +9,15 @@ struct ComposerView: View {
     @ViewState private var height: CGFloat = 22
     @ViewState private var isDropTargeted = false
 
-    private var commandMatches: [AvailableCommand] {
-        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
-        let q = text.dropFirst().lowercased()
-        return agent.availableCommands.filter { q.isEmpty || $0.name.lowercased().hasPrefix(q) }.prefix(8).map { $0 }
-    }
+    @ViewState private var commandIndex = 0
+
+    private var commandMatches: [AvailableCommand] { SlashMenu.matches(text, in: agent.availableCommands) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !commandMatches.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(commandMatches, id: \.name) { c in
-                        Button {
-                            text = "/\(c.name) "
-                        } label: {
-                            HStack {
-                                Text("/\(c.name)").font(Typo.ui(size: 12, design: .monospaced))
-                                Text(c.description).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 4)
-                .card()
-                .padding(.bottom, 6)
+                SlashMenu(commands: commandMatches, selected: commandIndex) { text = "/\($0.name) " }
+                    .padding(.bottom, 6)
             }
             VStack(alignment: .leading, spacing: 8) {
                 if !attached.isEmpty {
@@ -54,6 +35,9 @@ struct ComposerView: View {
                                  },
                                  onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: submit,
+                                 onMenuKey: { key in
+                                     SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { text = "/\($0.name) " }
+                                 },
                                  onEscape: {
                                      guard agent.isWorking else { return false }
                                      agent.cancel()
@@ -84,7 +68,10 @@ struct ComposerView: View {
         .padding(.bottom, 14)
         .padding(.top, 4)
         .onAppear { text = model.drafts[agent.id] ?? "" }
-        .onChange(of: text) { _, t in model.drafts[agent.id] = t.isEmpty ? nil : t }
+        .onChange(of: text) { _, t in
+            model.drafts[agent.id] = t.isEmpty ? nil : t
+            commandIndex = 0
+        }
     }
 
     private var placeholder: String {
@@ -122,6 +109,58 @@ struct ComposerView: View {
     }
 }
 
+/// The "/" popup: slash commands and skills matching what's typed.
+struct SlashMenu: View {
+    let commands: [AvailableCommand]
+    let selected: Int
+    let pick: (AvailableCommand) -> Void
+
+    enum Key { case up, down, tab, enter }
+
+    static func matches(_ text: String, in all: [AvailableCommand]) -> [AvailableCommand] {
+        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
+        let q = text.dropFirst().lowercased()
+        guard !q.isEmpty else { return Array(all.prefix(8)) }
+        // Substring match anywhere in the name; prefix matches first.
+        let hits = all.filter { $0.name.lowercased().contains(q) }
+        let prefixed = hits.filter { $0.name.lowercased().hasPrefix(q) }
+        return Array((prefixed + hits.filter { !$0.name.lowercased().hasPrefix(q) }).prefix(8))
+    }
+
+    /// Returns true when the key was used by the menu (so the text view should ignore it).
+    @MainActor
+    static func handle(_ key: Key, matches: [AvailableCommand], index: Binding<Int>, pick: (AvailableCommand) -> Void) -> Bool {
+        guard !matches.isEmpty else { return false }
+        let i = min(index.wrappedValue, matches.count - 1)
+        switch key {
+        case .up: index.wrappedValue = max(0, i - 1)
+        case .down: index.wrappedValue = min(matches.count - 1, i + 1)
+        case .tab, .enter: pick(matches[i])
+        }
+        return true
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(commands.enumerated()), id: \.element.name) { i, c in
+                Button { pick(c) } label: {
+                    HStack {
+                        Text("/\(c.name)").font(Typo.ui(size: 12, design: .monospaced))
+                        Text(c.description).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(i == min(selected, commands.count - 1) ? Color.accentColor.opacity(0.12) : .clear)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+        .card()
+    }
+}
+
 /// NSTextView wrapper: ↩ submits, ⇧↩ inserts a newline, ⌘↩ submits as interrupt, esc cancels.
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
@@ -133,6 +172,8 @@ struct ComposerTextView: NSViewRepresentable {
     /// Files or images are being dragged over the text.
     var onDragTarget: (Bool) -> Void = { _ in }
     var onSubmit: (Bool) -> Void
+    /// Up, down, tab and plain ↩ go here first while a command menu is open; true means it was used.
+    var onMenuKey: (SlashMenu.Key) -> Bool = { _ in false }
     /// Returns true when it handled the key (a turn was cancelled).
     var onEscape: () -> Bool
     var onFocusChange: (Bool) -> Void = { _ in }
@@ -263,8 +304,18 @@ final class SubmitTextView: NSTextView {
             return
         }
         let isReturn = event.keyCode == 36 || event.keyCode == 76
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if mods.isEmpty {
+            let menuKey: SlashMenu.Key? = switch event.keyCode {
+            case 126: .up
+            case 125: .down
+            case 48: .tab
+            case 36, 76: .enter
+            default: nil
+            }
+            if let menuKey, coordinator?.parent.onMenuKey(menuKey) == true { return }
+        }
         if isReturn {
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if mods.contains(.shift) || mods.contains(.option) || (coordinator?.parent.returnInsertsNewline == true && !mods.contains(.command)) {
                 insertNewline(nil)
             } else {
