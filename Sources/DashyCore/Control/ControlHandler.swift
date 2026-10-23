@@ -316,11 +316,21 @@ public final class ControlHandler {
         ]
         if let m = s.model { o["model"] = .string(m) }
         if let m = s.mode { o["mode"] = .string(m) }
+        if let e = s.effort { o["effort"] = .string(e) }
         if let n = s.nextRun() { o["next"] = .string(Self.iso.string(from: n)) }
         if let l = s.lastRunAt { o["lastRun"] = .string(Self.iso.string(from: l)) }
         if let r = s.lastResult { o["lastResult"] = .string(r) }
         if let a = s.lastAgentId { o["lastAgent"] = .string(a.uuidString) }
         return .object(o)
+    }
+
+    static func isolation(_ s: String) throws -> Isolation {
+        switch s {
+        case "same": return .sameDirectory
+        case "jj": return .jjWorkspace
+        case "git": return .gitWorktree
+        default: throw ControlError("Unknown isolation \"\(s)\" (same, jj or git)")
+        }
     }
 
     func resolveSchedule(_ args: JSONValue) throws -> Schedule {
@@ -347,18 +357,50 @@ public final class ControlHandler {
             guard !store.schedules.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
                 throw ControlError("A schedule named \"\(name)\" already exists")
             }
-            let iso: Isolation
-            switch args["isolation"]?.stringValue ?? "same" {
-            case "same": iso = .sameDirectory
-            case "jj": iso = .jjWorkspace
-            case "git": iso = .gitWorktree
-            case let other: throw ControlError("Unknown isolation \"\(other)\" (same, jj or git)")
-            }
+            let iso = try Self.isolation(args["isolation"]?.stringValue ?? "same")
             let sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
                                model: args["model"]?.stringValue, mode: args["mode"]?.stringValue,
                                effort: args["effort"]?.stringValue, catchUp: args["catchUp"]?.boolValue ?? false)
             store.schedules.append(sch)
             return scheduleJSON(sch)
+        case "schedule.edit":
+            let sch = try resolveSchedule(args)
+            guard let i = store.schedules.firstIndex(where: { $0.id == sch.id }) else { return nil }
+            var s = sch
+            if let n = args["newName"]?.stringValue {
+                guard !n.isEmpty else { throw ControlError("Name can't be empty") }
+                guard !store.schedules.contains(where: { $0.id != s.id && $0.name.lowercased() == n.lowercased() }) else {
+                    throw ControlError("A schedule named \"\(n)\" already exists")
+                }
+                s.name = n
+            }
+            if let p = args["prompt"]?.stringValue {
+                guard !p.isEmpty else { throw ControlError("Prompt can't be empty") }
+                s.prompt = p
+            }
+            if let project = args["project"]?.stringValue {
+                let path = (project as NSString).expandingTildeInPath
+                guard FileManager.default.fileExists(atPath: path) else { throw ControlError("No such directory: \(project)") }
+                s.projectPath = path
+            }
+            if let iso = args["isolation"]?.stringValue { s.isolation = try Self.isolation(iso) }
+            // "default" clears an override.
+            func opt(_ k: String) -> String?? {
+                guard let v = args[k]?.stringValue else { return nil }
+                return .some(v == "default" ? nil : v)
+            }
+            if let v = opt("model") { s.model = v }
+            if let v = opt("mode") { s.mode = v }
+            if let v = opt("effort") { s.effort = v }
+            if let c = args["catchUp"]?.boolValue { s.catchUp = c }
+            if let spec = args["when"]?.stringValue, spec != s.spec {
+                do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }
+                s.spec = spec
+                // A new time counts from now, so editing doesn't replay what was due before.
+                s.cursor = Date()
+            }
+            store.schedules[i] = s
+            return scheduleJSON(s)
         case "schedule.runs":
             let sch = try resolveSchedule(args)
             return .array(store.runs(of: sch.id).map {

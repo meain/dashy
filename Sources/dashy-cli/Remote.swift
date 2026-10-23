@@ -23,8 +23,10 @@ dashy-cli — control the running Dashy app
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
+  schedule edit NAME [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
+      [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
   schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME
-  ping                                    is Dashy up?
+  ping                                   is Dashy up?
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
 --json prints the raw result. Exit codes: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out.
@@ -36,7 +38,7 @@ struct RemoteArgs {
     var flags: [String: String] = [:]
     var switches: Set<String> = []
 
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "off", "bookmarked"]
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked"]
 
     init(_ args: [String]) {
         var i = 0
@@ -231,7 +233,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs NAME | rm NAME | run NAME | pause NAME | resume NAME\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -257,6 +259,19 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             let r = try await ControlClient.call("schedule.add", args)
             if json { printJSON(r) } else { out("scheduled \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
+        case "edit":
+            guard a.positional.count == 2 else { return usage() }
+            var args: JSONValue = ["name": .string(a.positional[1])]
+            if let when = a.flag("when") ?? a.flag("every").map({ "every \($0)" }) ?? a.flag("cron") { args = args.setting("when", .string(when)) }
+            if let p = a.flag("prompt") { args = args.setting("prompt", .string(readText(p))) }
+            if let n = a.flag("name") { args = args.setting("newName", .string(n)) }
+            if let p = a.flag("project") { args = args.setting("project", .string((p as NSString).expandingTildeInPath)) }
+            for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            if a.has("catch-up") { args = args.setting("catchUp", .bool(true)) }
+            if a.has("no-catch-up") { args = args.setting("catchUp", .bool(false)) }
+            guard args.objectValue?.count ?? 0 > 1 else { out("error: nothing to change"); return 2 }
+            let r = try await ControlClient.call("schedule.edit", args)
+            if json { printJSON(r) } else { out("updated \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
         case "runs":
             guard a.positional.count == 2 else { return usage() }
             let r = try await ControlClient.call("schedule.runs", ["name": .string(a.positional[1])])

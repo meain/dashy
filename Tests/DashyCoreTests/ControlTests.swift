@@ -171,3 +171,19 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
         #expect(store.agents.first?.record.archivedAt == nil)
     }
 }
+
+@Suite(.serialized) @MainActor struct ScheduleEditTests {
+    @Test func editChangesOnlyWhatIsGiven() async throws {
+        let (store, _) = makeStore([])
+        let h = ControlHandler(store: store)
+        var sch = Schedule(name: "nightly", prompt: "p", projectPath: "/tmp", spec: "hourly", model: "opus", mode: "plan")
+        sch.cursor = Date(timeIntervalSince1970: 0)
+        store.schedules = [sch]
+        let r = try await h.handle("schedule.edit", ["name": "nightly", "when": "daily 09:00", "model": "default", "effort": "high", "newName": "morning"])
+        #expect(r["name"]?.stringValue == "morning" && r["spec"]?.stringValue == "daily 09:00" && r["effort"]?.stringValue == "high")
+        #expect(store.schedules[0].model == nil && store.schedules[0].mode == "plan" && store.schedules[0].prompt == "p")
+        #expect(store.schedules[0].cursor > Date(timeIntervalSince1970: 1))
+        await #expect(throws: ControlError.self) { _ = try await h.handle("schedule.edit", ["name": "morning", "when": "nonsense"]) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("schedule.edit", ["name": "morning", "isolation": "bogus"]) }
+    }
+}

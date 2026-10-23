@@ -347,7 +347,7 @@ struct ScheduleDetailPane: View {
     }
 }
 
-/// Edit a schedule's name, prompt and timing. The project, model and mode stay as created.
+/// Edit a schedule's name, prompt, timing and agent settings. The project stays as created.
 struct ScheduleEditorSheet: View {
     let scheduleId: UUID
     @Environment(AppModel.self) private var model
@@ -356,6 +356,25 @@ struct ScheduleEditorSheet: View {
     @ViewState private var prompt = ""
     @ViewState private var draft = ScheduleDraft()
     @ViewState private var loaded = false
+    @ViewState private var isolation: Isolation = .sameDirectory
+    @ViewState private var mode = "default"
+    @ViewState private var modelId = "default"
+    @ViewState private var effort = "default"
+
+    /// "default" here means no override, so the schedule follows the project's default mode.
+    static let modes: [(String, String)] = [("default", "Default")] + NewAgentSheet.modes.filter { $0.0 != "default" }
+
+    private func chip(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(Typo.ui(size: 12, weight: on ? .medium : .regular))
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .foregroundStyle(on ? Color.accentColor : .primary)
+                .background(on ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Palette.line))
+        }
+        .buttonStyle(.plain)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -378,12 +397,36 @@ struct ScheduleEditorSheet: View {
                     label("Repeat")
                     ScheduleFields(draft: $draft, allowOnce: false)
                 }
+                GridRow {
+                    label("Isolation")
+                    HStack(spacing: 6) {
+                        ForEach(Isolation.allCases) { iso in chip(iso.label, on: isolation == iso) { isolation = iso } }
+                    }
+                }
+                GridRow {
+                    label("Mode")
+                    HStack(spacing: 6) {
+                        ForEach(Self.modes, id: \.0) { m in chip(m.1, on: mode == m.0) { mode = m.0 } }
+                    }
+                }
+                GridRow {
+                    label("Model")
+                    HStack(spacing: 6) {
+                        ForEach(NewAgentSheet.models, id: \.0) { m in chip(m.1, on: modelId == m.0) { modelId = m.0 } }
+                        Menu {
+                            ForEach(NewAgentSheet.efforts, id: \.self) { e in Button(e) { effort = e } }
+                        } label: {
+                            Text("effort: \(effort) ▾").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                        }
+                        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    }
+                }
             }
             .padding(.horizontal, 18).padding(.bottom, 12)
             Divider()
             HStack {
                 if let s = model.store.schedules.first(where: { $0.id == scheduleId }) {
-                    Text("\(Format.tildify(s.projectPath)) · \(s.model ?? "default model") · \(s.mode ?? "default mode")")
+                    Text(Format.tildify(s.projectPath))
                         .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
@@ -412,6 +455,10 @@ struct ScheduleEditorSheet: View {
         name = s.name
         prompt = s.prompt
         draft = ScheduleDraft(spec: s.spec, catchUp: s.catchUp)
+        isolation = s.isolation
+        mode = s.mode ?? "default"
+        modelId = s.model ?? "default"
+        effort = s.effort ?? "default"
     }
 
     private func save() {
@@ -425,6 +472,10 @@ struct ScheduleEditorSheet: View {
         model.store.schedules[i].prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         model.store.schedules[i].spec = spec
         model.store.schedules[i].catchUp = draft.catchUp
+        model.store.schedules[i].isolation = isolation
+        model.store.schedules[i].mode = mode == "default" ? nil : mode
+        model.store.schedules[i].model = modelId == "default" ? nil : modelId
+        model.store.schedules[i].effort = effort == "default" ? nil : effort
         // A new time counts from now, so editing doesn't replay what was due before.
         model.store.schedules[i].cursor = Date()
         dismiss()
