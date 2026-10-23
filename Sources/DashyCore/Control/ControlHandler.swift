@@ -207,7 +207,7 @@ public final class ControlHandler {
 
     private func start(_ args: JSONValue) async throws -> JSONValue {
         let plan = args["plan"]?.boolValue ?? false
-        let prompt = args["prompt"]?.stringValue ?? ""
+        let prompt = try withAttachments(args["prompt"]?.stringValue ?? "", args)
         guard !prompt.isEmpty else { throw ControlError("Missing prompt") }
         guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
         guard FileManager.default.fileExists(atPath: (project as NSString).expandingTildeInPath) else {
@@ -233,9 +233,20 @@ public final class ControlHandler {
         return summary(s)
     }
 
+    /// Attached files go in as "Attached file: <path>" lines, like the app's composer does for non-image files.
+    private func withAttachments(_ text: String, _ args: JSONValue) throws -> String {
+        var body = text
+        for p in args["attachments"]?.arrayValue?.compactMap(\.stringValue) ?? [] {
+            guard FileManager.default.fileExists(atPath: p) else { throw ControlError("No such file: \(p)") }
+            body += (body.isEmpty ? "" : "\n\n") + "Attached file: \(p)"
+        }
+        return body
+    }
+
     private func send(_ args: JSONValue) async throws -> JSONValue {
         let s = try resolve(args)
-        guard let text = args["text"]?.stringValue, !text.isEmpty else { throw ControlError("Missing text") }
+        let text = try withAttachments(args["text"]?.stringValue ?? "", args)
+        guard !text.isEmpty else { throw ControlError("Missing text") }
         let before = s.turn
         store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
         try await waitForTurn(s, after: before)

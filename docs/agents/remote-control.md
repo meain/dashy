@@ -14,7 +14,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 `dashy-cli help` is the reference. The CLI binary is also in the bundle: `build/Dashy.app/Contents/MacOS/dashy-cli`.
 
 - **`agents`, `show`:** `state` is one of needs-you, error, working, starting, done, idle, planned, archived. `show` includes pending requests with option ids and the last N messages.
-- **`new`, `send`:** both wait until the prompt has actually gone out (the agent may have to start first), so a following `wait` never sees a half-started agent as idle. `--wait` blocks until the turn ends.
+- **`new`, `send`:** both wait until the prompt has actually gone out (the agent may have to start first), so a following `wait` never sees a half-started agent as idle. `--wait` blocks until the turn ends. `--attach PATH` (repeatable) adds `Attached file: <abs path>` lines to the message; the CLI makes paths absolute, the app rejects missing files. Files only, never inline images, since the image encoding lives in the app target.
 - **`wait`:** returns on end of turn, on needs-you (pass `attention: false` over the wire to ignore that), or on timeout. Exit codes: 0 done, 1 failed, 3 needs you, 4 timed out.
 - **`approve`, `deny`:** permissions only. A question or form is answered by `send`, which declines it and sends the text (same as typing in the composer).
 - **`fork`:** copies the whole conversation into a new agent next to the original (`session/fork` with no fork point, then the normal resume path). The fork shares the original's folder, so archiving it never removes a workspace.

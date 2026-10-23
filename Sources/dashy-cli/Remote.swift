@@ -9,9 +9,9 @@ dashy-cli — control the running Dashy app
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
-      [--effort E] [--title T] [--plan] [--wait]
-                                          start an agent (--plan creates it without starting)
-  send AGENT "text" [--interrupt] [--wait]  message an agent (starts it if needed)
+      [--effort E] [--title T] [--attach PATH]... [--plan] [--wait]
+                                          start an agent (--plan creates it without starting; --attach adds a file path to the message, repeatable)
+  send AGENT "text" [--attach PATH]... [--interrupt] [--wait]  message an agent (starts it if needed)
   wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out
   approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
   deny AGENT [--request ID]               reject a pending permission
@@ -37,6 +37,7 @@ struct RemoteArgs {
     var positional: [String] = []
     var flags: [String: String] = [:]
     var switches: Set<String> = []
+    var attachments: [String] = []
 
     static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked"]
 
@@ -50,7 +51,9 @@ struct RemoteArgs {
                     switches.insert(name)
                 } else {
                     i += 1
-                    flags[name] = i < args.count ? args[i] : ""
+                    let v = i < args.count ? args[i] : ""
+                    flags[name] = v
+                    if name == "attach" { attachments.append(v) }
                 }
             } else {
                 positional.append(a)
@@ -61,6 +64,11 @@ struct RemoteArgs {
 
     func flag(_ n: String) -> String? { flags[n] }
     func has(_ n: String) -> Bool { switches.contains(n) }
+
+    /// Every --attach PATH, as absolute paths (the app's working directory isn't ours).
+    var attachmentPaths: JSONValue {
+        .array(attachments.map { .string(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardized.path) })
+    }
 }
 
 func readText(_ s: String) -> String {
@@ -164,8 +172,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let r = try await ControlClient.call("show", args)
             if json { printJSON(r) } else { printAgent(r) }
         case "new":
-            guard a.positional.count == 1 else { return usage("new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--plan] [--wait]") }
-            var args: JSONValue = ["prompt": .string(readText(a.positional[0])),
+            guard a.positional.count == 1 else { return usage("new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--attach PATH]... [--plan] [--wait]") }
+            var args: JSONValue = ["prompt": .string(readText(a.positional[0])), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan"))]
             for k in ["isolation", "model", "mode", "effort", "title"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
@@ -178,9 +186,9 @@ func runRemote(_ argv: [String]) async -> Int32? {
                 return printWait(w)
             }
         case "send":
-            guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--interrupt] [--wait]") }
+            guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--attach PATH]... [--interrupt] [--wait]") }
             let r = try await ControlClient.call("send", ["agent": .string(a.positional[0]), "text": .string(readText(a.positional[1])),
-                                                          "interrupt": .bool(a.has("interrupt"))])
+                                                          "attachments": a.attachmentPaths, "interrupt": .bool(a.has("interrupt"))])
             if !a.has("wait") {
                 if json { printJSON(r) } else { out("sent to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
                 return 0
