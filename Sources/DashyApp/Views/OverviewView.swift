@@ -13,6 +13,8 @@ struct OverviewView: View {
     @ViewState private var gridWidth: CGFloat = 1100
     /// The right pane shows a run's agent rather than its schedule.
     @ViewState private var paneAgent = false
+    /// The card just clicked, so moving the highlight to it doesn't scroll the grid.
+    @ViewState private var tappedId: UUID?
 
     private var archivedRecords: [AgentRecord] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -64,6 +66,10 @@ struct OverviewView: View {
     }
 
     var body: some View {
+        // Filter and sort once per render: reading the properties per card made every selection
+        // re-sort the whole list once for each card.
+        let agents = self.agents
+        let current = Self.current(in: agents, cursor: cursor)
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
         OverviewHeader().padding(.trailing, 22)
@@ -77,8 +83,13 @@ struct OverviewView: View {
                         ForEach(agents) { a in
                             OverviewCard(agent: a, selected: current?.id == a.id && focused)
                                 .id(a.id)
-                                .onTapGesture(count: 2) { model.expand(a) }
-                                .onTapGesture { cursor = a.id; paneAgent = true; focused = true }
+                                // One handler for both: alongside a count-2 gesture, SwiftUI holds every single
+                                // click back until the double-click interval has passed.
+                                .onTapGesture {
+                                    if cursor != a.id { tappedId = a.id }
+                                    cursor = a.id; paneAgent = true; focused = true
+                                    if Self.isDoubleClick { model.expand(a) }
+                                }
                                 .contextMenu {
                                     if sort == .manual {
                                         Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
@@ -118,7 +129,8 @@ struct OverviewView: View {
                         project = nil
                         setMode(.agents)
                     }
-                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                    // A clicked card is already on screen; recentring the grid under the pointer is just motion.
+                    if tappedId == id { tappedId = nil } else { withAnimation { proxy.scrollTo(id, anchor: .center) } }
                     if !KeyRouter.textInputFocused { focused = true }
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
@@ -192,13 +204,18 @@ struct OverviewView: View {
 
     private var gridKeysActive: Bool { !KeyRouter.textInputFocused }
 
+    /// The click being handled is the second of a double-click.
+    private static var isDoubleClick: Bool { (NSApp.currentEvent?.clickCount ?? 1) == 2 }
+
     /// The Schedules view: a card per schedule, then the runs of the selected one.
     @ViewBuilder private var scheduleSection: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
             ForEach(schedules) { s in
                 ScheduleCard(schedule: s, selected: model.selectedScheduleId == s.id)
-                    .onTapGesture { model.selectedScheduleId = s.id; paneAgent = false }
-                    .onTapGesture(count: 2) { model.editingScheduleId = s.id }
+                    .onTapGesture {
+                        model.selectedScheduleId = s.id; paneAgent = false
+                        if Self.isDoubleClick { model.editingScheduleId = s.id }
+                    }
             }
             NewScheduleCard()
         }
@@ -208,7 +225,11 @@ struct OverviewView: View {
         }
     }
 
-    private var current: AgentSession? { agents.first { $0.id == cursor } ?? agents.first }
+    private var current: AgentSession? { Self.current(in: agents, cursor: cursor) }
+
+    private static func current(in agents: [AgentSession], cursor: UUID?) -> AgentSession? {
+        agents.first { $0.id == cursor } ?? agents.first
+    }
 
     private var filters: some View {
         HStack(spacing: 6) {

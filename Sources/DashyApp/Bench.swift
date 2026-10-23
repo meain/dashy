@@ -56,7 +56,8 @@ enum BenchRunner {
         // Card switching: click through every agent twice.
         let ids = store.agents.map(\.id)
         var selects: [Double] = []
-        for _ in 0..<2 { for id in ids { selects.append(time("select") { model.select(id) }) } }
+        let rounds = ProcessInfo.processInfo.environment["DASHY_BENCH_ROUNDS"].flatMap(Int.init) ?? 2
+        for _ in 0..<rounds { for id in ids { selects.append(time("select") { model.select(id) }) } }
         report("select", selects)
 
         // Settings: build a fresh window's worth of the Appearance section (the font pickers) each time.
