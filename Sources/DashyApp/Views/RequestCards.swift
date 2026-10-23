@@ -183,9 +183,11 @@ struct PermissionCard: View {
             }
     }
 
-    /// The adapter's option name without the "Yes, and" lead-in, capitalised.
+    /// The adapter's option name without the "Yes, and" lead-in and any "(72% used)" note, capitalised.
     private func shortName(_ o: PermissionOption) -> String {
-        let short = o.name.replacingOccurrences(of: #"^Yes,\s*(and\s+)?"#, with: "", options: .regularExpression)
+        let short = o.name
+            .replacingOccurrences(of: #"^Yes,\s*(and\s+)?"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*\([^)]*used[^)]*\)"#, with: "", options: .regularExpression)
         return short.prefix(1).uppercased() + short.dropFirst()
     }
 
