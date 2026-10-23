@@ -377,7 +377,8 @@ struct PaneResizeHandle: View {
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1).onChanged { g in
+                    // Global: the handle moves with the width, so a local translation feeds back and jitters.
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
                         let s = start ?? model.paneWidth
                         start = s
                         model.paneWidth = min(1000, max(380, s - g.translation.width))
