@@ -25,13 +25,39 @@ final class FontSettings {
         scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, (scale + delta * 10).rounded() / 10))
     }
 
-    static var uiFamilies: [String] { NSFontManager.shared.availableFontFamilies }
-
+    /// Installed families for the Appearance pickers. Listing them takes the better part of a second with many
+    /// fonts installed, so it's done once, off the main thread, at launch (`loadFamilies`).
+    private(set) var uiFamilies: [String] = []
     /// Families with a fixed-pitch member.
-    static var monoFamilies: [String] {
-        let names = NSFontManager.shared.availableFontNames(with: .fixedPitchFontMask) ?? []
-        let families = Set(names.compactMap { NSFont(name: $0, size: 12)?.familyName })
-        return families.sorted()
+    private(set) var monoFamilies: [String] = []
+    @ObservationIgnored private var familiesTask: Task<Void, Never>?
+
+    func loadFamilies() {
+        guard familiesTask == nil else { return }
+        familiesTask = Task {
+            let (ui, mono) = await Task.detached(priority: .utility) { FontSettings.scanFamilies() }.value
+            uiFamilies = ui
+            monoFamilies = mono
+        }
+    }
+
+    /// CoreText rather than NSFontManager: it's safe off the main thread and reads the monospace trait from
+    /// the descriptors without instantiating every face.
+    nonisolated static func scanFamilies() -> (ui: [String], mono: [String]) {
+        let ui = (CTFontManagerCopyAvailableFontFamilyNames() as? [String] ?? []).filter { !$0.hasPrefix(".") }
+        let descriptors = CTFontCollectionCreateMatchingFontDescriptors(CTFontCollectionCreateFromAvailableFonts(nil))
+            as? [CTFontDescriptor] ?? []
+        var mono = Set<String>()
+        for d in descriptors {
+            guard let traits = CTFontDescriptorCopyAttribute(d, kCTFontTraitsAttribute) as? [CFString: Any],
+                  let sym = traits[kCTFontSymbolicTrait] as? UInt32,
+                  sym & CTFontSymbolicTraits.traitMonoSpace.rawValue != 0,
+                  let family = CTFontDescriptorCopyAttribute(d, kCTFontFamilyNameAttribute) as? String,
+                  !family.hasPrefix(".")
+            else { continue }
+            mono.insert(family)
+        }
+        return (ui.sorted(), mono.sorted())
     }
 
     func nsMono(size: CGFloat) -> NSFont {

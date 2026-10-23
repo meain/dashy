@@ -12,6 +12,7 @@ enum BenchRunner {
         app.setActivationPolicy(.accessory)
         let state = Persistence().load()
         FontSettings.shared.load(state.settings)
+        FontSettings.shared.loadFamilies()
         let store = AgentStore(persistence: nil)
         // `--bench all` also loads archived agents as active ones, for a bigger grid.
         let all = CommandLine.arguments.contains("all")

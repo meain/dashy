@@ -218,11 +218,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
 struct AppearanceSection: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var uiFamilies: [String] = []
-    @ViewState private var monoFamilies: [String] = []
 
     var body: some View {
         let fs = FontSettings.shared
+        let uiFamilies = Self.withCurrent(fs.uiFamilies, fs.uiFamily)
+        let monoFamilies = Self.withCurrent(fs.monoFamilies, fs.monoFamily)
         Section("Appearance") {
             Picker("Interface font", selection: Binding(get: { fs.uiFamily ?? "" },
                                                         set: { model.setFonts(ui: .some($0.isEmpty ? nil : $0)) })) {
@@ -250,10 +250,13 @@ struct AppearanceSection: View {
             .padding(.vertical, 2)
             Text("⌘+ / ⌘− / ⌘0 change the size from anywhere.").font(.caption).foregroundStyle(.secondary)
         }
-        .onAppear {
-            if uiFamilies.isEmpty { uiFamilies = FontSettings.uiFamilies }
-            if monoFamilies.isEmpty { monoFamilies = FontSettings.monoFamilies }
-        }
+        .onAppear { fs.loadFamilies() }
+    }
+
+    /// Until the font list has loaded, still offer the chosen family so the picker shows it.
+    private static func withCurrent(_ families: [String], _ current: String?) -> [String] {
+        guard let current, !families.contains(current) else { return families }
+        return [current] + families
     }
 }
 

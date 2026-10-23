@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         KeyRouter.shared.install()
+        FontSettings.shared.loadFamilies()
         notifier.start()
         model.store.startHost()
         model.store.startScheduler()

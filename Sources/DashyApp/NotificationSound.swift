@@ -8,10 +8,10 @@ enum NotificationSound {
     static let silent = "none"
     private static var current: NSSound?
 
-    static var systemNames: [String] {
+    static let systemNames: [String] = {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
         return files.filter { $0.hasSuffix(".aiff") }.map { ($0 as NSString).deletingPathExtension }.sorted()
-    }
+    }()
 
     static func isPath(_ s: String) -> Bool { s.hasPrefix("/") }
 
