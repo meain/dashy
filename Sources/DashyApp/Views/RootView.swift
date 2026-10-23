@@ -204,6 +204,8 @@ struct HiddenWindowTitle: NSViewRepresentable {
 
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async { Self.apply(v.window) }
+        // Hiding the toolbar (Overview) can hide the title bar container after this first pass; re-assert.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window) }
     }
 
     /// No title, and content that runs under a transparent title bar: Overview draws its own headers there.
@@ -212,6 +214,18 @@ struct HiddenWindowTitle: NSViewRepresentable {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.styleMask.insert(.fullSizeContentView)
+        // The traffic lights must stay visible even when the toolbar is hidden.
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = w.standardWindowButton(b) else { continue }
+            button.isHidden = false
+            button.alphaValue = 1
+            var s = button.superview
+            while let v = s, v !== w.contentView {
+                v.isHidden = false
+                v.alphaValue = 1
+                s = v.superview
+            }
+        }
     }
 }
 

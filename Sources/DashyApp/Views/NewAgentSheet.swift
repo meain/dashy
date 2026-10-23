@@ -188,7 +188,7 @@ struct NewAgentSheet: View {
             .allowsHitTesting(draft.repeatKind == .once)
             .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
             }
-            .frame(minHeight: 400, maxHeight: 560)
+            .frame(height: 520)
 
             Divider()
             HStack(spacing: 8) {
