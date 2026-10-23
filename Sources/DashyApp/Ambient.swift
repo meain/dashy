@@ -282,6 +282,14 @@ struct SettingsView: View {
                                                            set: { store.settings.defaultModel = $0 == "default" ? nil : $0 })) {
                     ForEach(NewAgentSheet.models, id: \.0) { Text($0.1).tag($0.0) }
                 }
+                Picker("Default effort", selection: Binding(get: { store.settings.defaultEffort ?? "default" },
+                                                            set: { store.settings.defaultEffort = $0 == "default" ? nil : $0 })) {
+                    ForEach(NewAgentSheet.efforts, id: \.self) { Text($0).tag($0) }
+                }
+                Picker("Default isolation", selection: Binding(get: { store.settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory },
+                                                               set: { store.settings.defaultIsolation = $0.rawValue })) {
+                    ForEach(Isolation.allCases) { Text($0.label).tag($0) }
+                }
             }
             Section("Quick replies") {
                 ForEach(ChipPrompt.allCases, id: \.self) { chip in

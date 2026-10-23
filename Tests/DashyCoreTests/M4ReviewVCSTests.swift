@@ -306,7 +306,6 @@ private func mkgit(_ name: String, branch: String = "main") throws -> String {
         c.replies = [CommentReply(author: "agent", text: "ok")]
         s.comments = [c]
         s.reviewMarks = [ReviewMark(agentId: r.id, change: "ch", commitId: "cid")]
-        s.projectDefaults = ["/p": ProjectDefaults(isolation: .jjWorkspace, mode: "m", model: "mo", effort: "high")]
         s.recentProjects = ["/p"]
         s.settings.adapterPath = "/a"; s.settings.workspacesRoot = "~/w"; s.settings.notifications = false
         p.save(s, immediately: true)
@@ -319,7 +318,6 @@ private func mkgit(_ name: String, branch: String = "main") throws -> String {
         #expect(b.comments.first?.sentTurn == 2)
         #expect(b.comments.first?.replies.count == 1)
         #expect(b.reviewMarks.count == 1)
-        #expect(b.projectDefaults["/p"]?.effort == "high")
         #expect(b.settings.notifications == false && b.settings.workspacesRoot == "~/w")
     }
 

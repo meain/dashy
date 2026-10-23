@@ -1,18 +1,5 @@
 import Foundation
 
-public struct ProjectDefaults: Codable, Sendable, Hashable {
-    public var isolation: Isolation
-    public var mode: String?
-    public var model: String?
-    public var effort: String?
-    public init(isolation: Isolation = .sameDirectory, mode: String? = nil, model: String? = nil, effort: String? = nil) {
-        self.isolation = isolation
-        self.mode = mode
-        self.model = model
-        self.effort = effort
-    }
-}
-
 public struct AppSettings: Codable, Sendable, Hashable {
     public var adapterPath: String?
     public var claudePath: String?
@@ -20,6 +7,10 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var workspacesRoot: String?
     public var defaultModel: String?
     public var defaultMode: String?
+    /// `Isolation` raw value (nil = same directory).
+    public var defaultIsolation: String?
+    /// Effort level (nil = adapter default).
+    public var defaultEffort: String?
     public var notifications: Bool
     /// UI font family (nil = system font).
     public var uiFontFamily: String?
@@ -48,7 +39,6 @@ public struct PersistedState: Codable, Sendable {
     public var agents: [AgentRecord] = []
     public var comments: [ReviewComment] = []
     public var reviewMarks: [ReviewMark] = []
-    public var projectDefaults: [String: ProjectDefaults] = [:]
     public var recentProjects: [String] = []
     public var schedules: [Schedule]?
     public var settings = AppSettings()

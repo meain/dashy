@@ -50,7 +50,6 @@ public final class AgentStore {
     public var selectedId: UUID?
     public var comments: [ReviewComment] = [] { didSet { scheduleSave() } }
     public var reviewMarks: [ReviewMark] = [] { didSet { scheduleSave() } }
-    public var projectDefaults: [String: ProjectDefaults] = [:]
     public var recentProjects: [String] = []
     public var settings = AppSettings() { didSet { scheduleSave() } }
     public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
@@ -81,7 +80,6 @@ public final class AgentStore {
         schedules = s.schedules ?? []
         comments = s.comments
         reviewMarks = s.reviewMarks
-        projectDefaults = s.projectDefaults
         recentProjects = s.recentProjects
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
@@ -107,7 +105,6 @@ public final class AgentStore {
         s.agents = agents.map(\.record) + archived
         s.comments = comments
         s.reviewMarks = reviewMarks
-        s.projectDefaults = projectDefaults
         s.recentProjects = recentProjects
         s.settings = settings
         s.schedules = schedules
@@ -272,7 +269,7 @@ public final class AgentStore {
         let s = makeSession(record)
         agents.append(s)
         selectedId = s.id
-        rememberProject(project, defaults: ProjectDefaults(isolation: req.isolation, mode: req.mode, model: req.model, effort: req.effort))
+        rememberProject(project)
         save()
         if !req.planOnly {
             await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, blocks: req.blocks, display: req.display,
@@ -465,15 +462,10 @@ public final class AgentStore {
         s.onTurnStart = { [weak self] session, turn in self?.recordSnapshot(session, turn: turn) }
     }
 
-    private func rememberProject(_ path: String, defaults: ProjectDefaults) {
+    private func rememberProject(_ path: String) {
         recentProjects.removeAll { $0 == path }
         recentProjects.insert(path, at: 0)
         if recentProjects.count > 12 { recentProjects.removeLast(recentProjects.count - 12) }
-        projectDefaults[path] = defaults
-    }
-
-    public func defaults(for project: String) -> ProjectDefaults {
-        projectDefaults[project] ?? ProjectDefaults(isolation: .sameDirectory, mode: settings.defaultMode, model: settings.defaultModel)
     }
 
     // MARK: Isolation

@@ -344,14 +344,15 @@ struct NewAgentSheet: View {
     private func setProject(_ p: String) {
         project = p
         resume = nil
-        let d = model.store.defaults(for: p)
+        let settings = model.store.settings
         let kind = VCSDetector.detect(p)?.kind
         vcs = kind
-        isolation = available(d.isolation) ? d.isolation : .sameDirectory
-        // Start from the global defaults so one project's choices don't leak into the next.
-        mode = d.mode ?? model.store.settings.defaultMode ?? "acceptEdits"
-        modelId = d.model ?? model.store.settings.defaultModel ?? "default"
-        effort = d.effort ?? "default"
+        // Always start from the Settings defaults; past choices are never remembered.
+        let iso = settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
+        isolation = available(iso) ? iso : .sameDirectory
+        mode = settings.defaultMode ?? "acceptEdits"
+        modelId = settings.defaultModel ?? "default"
+        effort = settings.defaultEffort ?? "default"
         loadSessions(p)
     }
 
