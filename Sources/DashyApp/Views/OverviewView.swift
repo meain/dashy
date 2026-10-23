@@ -53,9 +53,8 @@ struct OverviewView: View {
         return model.store.schedules.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
     }
 
-    private func setMode(_ mode: AppModel.OverviewMode, _ filter: AgentStore.Group? = nil) {
+    private func setMode(_ mode: AppModel.OverviewMode) {
         model.overviewMode = mode
-        stateFilter = filter
         paneAgent = false
         if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
     }
@@ -127,6 +126,7 @@ struct OverviewView: View {
                     guard let id else { return }
                     if !agents.contains(where: { $0.id == id }) {
                         project = nil
+                        stateFilter = nil
                         setMode(.agents)
                     }
                     // A clicked card is already on screen; recentring the grid under the pointer is just motion.
@@ -134,6 +134,10 @@ struct OverviewView: View {
                     if !KeyRouter.textInputFocused { focused = true }
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
+                // A project picked in one tab may not exist in the next (e.g. none archived there).
+                .onChange(of: model.overviewMode) { _, _ in
+                    if let p = project, !projectOptions.contains(p) { project = nil }
+                }
             }
             .overlay {
                 if model.overviewMode == .agents, agents.isEmpty {
@@ -231,40 +235,67 @@ struct OverviewView: View {
         agents.first { $0.id == cursor } ?? agents.first
     }
 
+    /// The modes behave like tabs (Agents, Schedules, Bookmarks, Archived); the pills after the divider filter
+    /// whichever one is open, so each only shows where it applies.
     private var filters: some View {
         FlowRow(spacing: 6) {
-            let inAgents = model.overviewMode == .agents
-            filterPill("All \(model.store.agents.count)", icon: "square.grid.2x2", on: inAgents && stateFilter == nil) { setMode(.agents) }
-            ForEach(AgentStore.Group.allCases) { g in
-                let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
-                filterPill("\(g.rawValue) \(n)", icon: Self.icon(for: g), on: inAgents && stateFilter == g) { setMode(.agents, g) }
-            }
-            FlowSeparator()
-            filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: model.overviewMode == .schedules) { setMode(.schedules) }
-            if model.store.bookmarkCount > 0 {
-                filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: model.overviewMode == .bookmarks) { setMode(.bookmarks) }
-            }
-            if !model.store.archived.isEmpty {
-                filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: model.overviewMode == .archived) { setMode(.archived) }
-            }
-            FlowSeparator()
-            Menu {
-                Button("Any project") { project = nil }
-                let projects = Array(Set(model.store.agents.map(\.record.projectPath))).sorted()
-                ForEach(projects, id: \.self) { p in Button(URL(fileURLWithPath: p).lastPathComponent) { project = p } }
-            } label: {
-                Pill(text: "Project: \(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "any")", trailingImage: "chevron.down")
-            }
-            .menuStyle(.button).buttonStyle(.plain).fixedSize()
-            Menu {
-                ForEach(AgentStore.Sort.allCases) { s in
-                    Button(s == sort ? "✓ \(s.rawValue)" : s.rawValue) { sort = s }
+            let mode = model.overviewMode
+            filterPill("Agents \(model.store.agents.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
+            filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
+            filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
+            filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }
+            if mode != .schedules { FlowSeparator() }
+            if mode == .agents {
+                Menu {
+                    Button("Any state") { stateFilter = nil }
+                    ForEach(AgentStore.Group.allCases) { g in
+                        Button { stateFilter = g } label: {
+                            Label("\(g.rawValue) \(count(of: g))", systemImage: stateFilter == g ? "checkmark" : Self.icon(for: g))
+                        }
+                    }
+                } label: {
+                    pillLabel(stateFilter.map { "\($0.rawValue) \(count(of: $0))" } ?? "State", icon: stateFilter.map(Self.icon(for:)) ?? "circle.dotted",
+                              on: stateFilter != nil, chevron: true)
                 }
-            } label: {
-                Pill(text: "Sort: \(sort.rawValue.lowercased())", trailingImage: "chevron.down")
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
-            .menuStyle(.button).buttonStyle(.plain).fixedSize()
+            if mode != .schedules {
+                Menu {
+                    Button("Any project") { project = nil }
+                    ForEach(projectOptions, id: \.self) { p in
+                        Button { project = p } label: {
+                            Label(URL(fileURLWithPath: p).lastPathComponent, systemImage: project == p ? "checkmark" : "folder")
+                        }
+                    }
+                } label: {
+                    pillLabel(project.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Project", icon: "folder", on: project != nil, chevron: true)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            }
+            if mode == .agents {
+                Menu {
+                    ForEach(AgentStore.Sort.allCases) { s in
+                        Button { sort = s } label: {
+                            Label(s.rawValue, systemImage: s == sort ? "checkmark" : "arrow.up.arrow.down")
+                        }
+                    }
+                } label: {
+                    pillLabel("Sort: \(sort.rawValue.lowercased())", icon: "arrow.up.arrow.down", on: false, chevron: true)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            }
         }
+    }
+
+    /// The projects the open tab can be filtered to: only those with something in it.
+    private var projectOptions: [String] {
+        let paths: [String]
+        switch model.overviewMode {
+        case .archived: paths = model.store.archived.map(\.projectPath)
+        case .bookmarks: paths = model.store.bookmarkedActive.map(\.record.projectPath) + model.store.archived.filter(\.isBookmarked).map(\.projectPath)
+        default: paths = model.store.agents.map(\.record.projectPath)
+        }
+        return Array(Set(paths)).sorted()
     }
 
     private static func icon(for g: AgentStore.Group) -> String {
@@ -276,20 +307,27 @@ struct OverviewView: View {
         }
     }
 
+    private func count(of g: AgentStore.Group) -> Int {
+        model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
+    }
+
     private func filterPill(_ text: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(Typo.ui(size: 10, weight: .semibold))
-                    .frame(width: 12)
-                Text(text)
-                    .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
-            }
-            .padding(.horizontal, 9).padding(.vertical, 3)
-            .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
-            .background(on ? Color.primary : Palette.subtle, in: Capsule())
+        Button(action: action) { pillLabel(text, icon: icon, on: on) }
+            .buttonStyle(.plain)
+    }
+
+    private func pillLabel(_ text: String, icon: String, on: Bool, chevron: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(Typo.ui(size: 10, weight: .semibold))
+                .frame(width: 12)
+            Text(text)
+                .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
+            if chevron { Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold)) }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 9).padding(.vertical, 3)
+        .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
+        .background(on ? Color.primary : Palette.subtle, in: Capsule())
     }
 
     private func move(_ key: KeyEquivalent) {
