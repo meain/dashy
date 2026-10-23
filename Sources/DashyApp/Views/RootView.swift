@@ -199,15 +199,41 @@ struct HiddenWindowTitle: NSViewRepresentable {
     /// False on Overview, which draws its own header; only the traffic lights remain then.
     var toolbarVisible: Bool
 
+    /// The system's own y for each light, remembered before we move them.
+    private static var systemY: [UInt: CGFloat] = [:]
+
+    /// Re-applies after resizes and full-screen changes, which make AppKit lay the lights out again.
+    final class Coordinator {
+        var show = false
+        var observers: [NSObjectProtocol] = []
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
         let show = toolbarVisible
-        DispatchQueue.main.async { Self.apply(v.window, toolbarVisible: show) }
+        let c = context.coordinator
+        c.show = show
+        DispatchQueue.main.async {
+            Self.apply(v.window, toolbarVisible: show)
+            guard let w = v.window else { return }
+            let names: [Notification.Name] = [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
+                                              NSWindow.didEnterFullScreenNotification, NSWindow.didEndLiveResizeNotification]
+            c.observers = names.map { n in
+                NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak c, weak w] _ in
+                    guard let c else { return }
+                    Self.apply(w, toolbarVisible: c.show)
+                }
+            }
+        }
         return v
     }
 
     func updateNSView(_ v: NSView, context: Context) {
         let show = toolbarVisible
+        context.coordinator.show = show
         DispatchQueue.main.async { Self.apply(v.window, toolbarVisible: show) }
         // Hiding the toolbar can hide the title bar container after this first pass; re-assert.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window, toolbarVisible: show) }
@@ -236,6 +262,19 @@ struct HiddenWindowTitle: NSViewRepresentable {
                 v.alphaValue = 1
                 s = v.superview
             }
+        }
+        // On Overview, line the lights up with the header's vertical centre; elsewhere use the system spot.
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let button = w.standardWindowButton(b), let parent = button.superview else { continue }
+            let key = b.rawValue
+            if systemY[key] == nil { systemY[key] = button.frame.origin.y }
+            var y = systemY[key] ?? button.frame.origin.y
+            if !toolbarVisible {
+                let headerMid = 20 * max(1, FontSettings.shared.scale)
+                let inWindow = NSPoint(x: 0, y: w.frame.height - headerMid)
+                y = parent.convert(inWindow, from: nil).y - button.frame.height / 2
+            }
+            if abs(button.frame.origin.y - y) > 0.5 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
         }
         // Unhiding the title bar container above also revealed the toolbar; keep it hidden on Overview.
         if let root = w.contentView?.superview {
