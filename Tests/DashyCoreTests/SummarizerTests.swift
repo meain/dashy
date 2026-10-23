@@ -21,3 +21,8 @@ import Testing
     #expect(Summarizer.cleanSlug("add retry logic to the http client now") == "add-retry-logic-to")
     #expect(Summarizer.cleanSlug("!!!") == nil)
 }
+
+@Test func dropsRepliesThatDuplicateChips() {
+    let raw = "Run the tests.\nCommit changes\nShow the diff\nSummarize it\nExplain why"
+    #expect(Summarizer.cleanReplies(raw, excluding: ["Run tests", "Commit", "Summarize"]) == ["Show the diff", "Explain why"])
+}

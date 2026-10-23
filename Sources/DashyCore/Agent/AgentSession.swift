@@ -407,7 +407,7 @@ public final class AgentSession: Identifiable {
         let thisTurn = turn
         summaryTask = Task { [weak self] in
             async let outcome = Summarizer.outcome(prompt: prompt, reply: reply)
-            async let replies = Summarizer.replies(to: reply)
+            async let replies = Summarizer.replies(to: reply, excluding: ChipPrompt.allCases.map(\.label) + ["Stop"])
             let (o, r) = await (outcome, replies)
             guard let self, !Task.isCancelled, self.turn == thisTurn else { return }
             self.turnSummary = o

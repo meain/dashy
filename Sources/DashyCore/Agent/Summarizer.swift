@@ -27,14 +27,24 @@ public enum Summarizer {
         return raw.flatMap(cleanLine)
     }
 
-    /// A few short replies you might send next, such as "Yes, go ahead" or "Run the tests".
-    public static func replies(to reply: String) async -> [String] {
-        let raw = await generate(instructions: """
-            You suggest what a user could reply to a coding agent's last message. Give 3 short replies, one \
-            per line, each 2 to 5 words, written as the user speaking to the agent. If the agent asked a \
-            question, the replies are answers to it. No numbering, no quotes, no explanations.
-            """, input: "The agent's message:\n\(tail(reply, 2500))")
-        return raw.map(cleanReplies) ?? []
+    /// Up to three short commands you might send next. `existing` are the chips the card already shows, which
+    /// the model is told to avoid and which are dropped from its answer if it suggests them anyway.
+    public static func replies(to reply: String, excluding existing: [String] = []) async -> [String] {
+        var instructions = """
+            Output 3 short commands a developer might type to their AI coding agent next, based on its last \
+            message. One per line, 1-4 words each, imperative mood. No numbering, no quotes, no headings, no \
+            questions. Output only the 3 lines.
+
+            If the agent asked a question or offered options, the first two lines answer it using its own \
+            options, and the third line is a different next step. Otherwise all three lines are next steps for \
+            the work it described.
+            """
+        if !existing.isEmpty {
+            instructions += "\n\nThe interface already has buttons for: \(existing.joined(separator: ", ")). "
+                + "Never suggest those or anything close to them."
+        }
+        let raw = await generate(instructions: instructions, input: "The agent's message:\n\(tail(reply, 2500))")
+        return raw.map { cleanReplies($0, excluding: existing) } ?? []
     }
 
     /// A short kebab-case name for the workspace an agent will work in.
@@ -55,7 +65,8 @@ public enum Summarizer {
         return t.count > 160 ? String(t.prefix(157)) + "…" : t
     }
 
-    static func cleanReplies(_ s: String) -> [String] {
+    static func cleanReplies(_ s: String, excluding existing: [String] = []) -> [String] {
+        let taken = existing.map(normalized)
         var seen = Set<String>()
         var out: [String] = []
         for line in s.split(whereSeparator: \.isNewline) {
@@ -64,11 +75,17 @@ public enum Summarizer {
             while let c = t.first, c.isNumber || c == "." || c == ")" || c == "-" || c == "•" { t.removeFirst() }
             t = stripDecoration(t)
             while t.hasSuffix(".") { t.removeLast() }
-            guard !t.isEmpty, t.count <= 40, seen.insert(t.lowercased()).inserted else { continue }
+            guard !t.isEmpty, t.count <= 40, !taken.contains(where: { normalized(t).contains($0) }),
+                  seen.insert(t.lowercased()).inserted else { continue }
             out.append(t)
             if out.count == 3 { break }
         }
         return out
+    }
+
+    /// Lowercase without filler words, so "Run the tests" matches a "Run tests" chip.
+    private static func normalized(_ s: String) -> String {
+        s.lowercased().split { !$0.isLetter }.filter { !["the", "a", "an", "it", "now", "again"].contains($0) }.joined(separator: " ")
     }
 
     static func cleanSlug(_ s: String) -> String? {
