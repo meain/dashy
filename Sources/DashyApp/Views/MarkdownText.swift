@@ -83,11 +83,15 @@ struct MarkdownText: View {
     }
 
     static func inline(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(s)
+        MarkdownCache.inline.value(s) {
+            (try? AttributedString(markdown: $0, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                ?? AttributedString($0)
+        }
     }
 
-    static func blocks(_ text: String) -> [Block] {
+    static func blocks(_ text: String) -> [Block] { MarkdownCache.blocks.value(text, parseBlocks) }
+
+    private static func parseBlocks(_ text: String) -> [Block] {
         var out: [Block] = []
         var para: [String] = []
         var code: [String]?
@@ -152,7 +156,9 @@ struct MarkdownText: View {
 
 extension MarkdownText {
     /// Flattens markdown into one styled string so a card can clamp it with `lineLimit`.
-    static func preview(_ text: String) -> AttributedString {
+    static func preview(_ text: String) -> AttributedString { MarkdownCache.preview.value(text, buildPreview) }
+
+    private static func buildPreview(_ text: String) -> AttributedString {
         var out = AttributedString()
         for b in blocks(text) {
             var piece: AttributedString
@@ -171,5 +177,28 @@ extension MarkdownText {
             out += piece
         }
         return out
+    }
+}
+
+/// Parsed markdown by source text. Views re-render often (cards tick every few seconds, the pane on every
+/// selection) and `AttributedString(markdown:)` is slow, while the texts themselves rarely change.
+@MainActor
+enum MarkdownCache {
+    static var inline = Memo<AttributedString>()
+    static var blocks = Memo<[MarkdownText.Block]>()
+    static var preview = Memo<AttributedString>()
+
+    struct Memo<Value> {
+        private var values: [String: Value] = [:]
+        /// Plenty for every message on screen; past it, start over rather than track recency.
+        private let limit = 4000
+
+        mutating func value(_ key: String, _ make: (String) -> Value) -> Value {
+            if let v = values[key] { return v }
+            let v = make(key)
+            if values.count >= limit { values.removeAll(keepingCapacity: true) }
+            values[key] = v
+            return v
+        }
     }
 }
