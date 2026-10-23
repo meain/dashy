@@ -14,7 +14,7 @@ Agents that aren't running show a preview rebuilt from the log file:
 
 ## Persistence
 
-- **State:** `~/Library/Application Support/dashy/state.json` holds agents (`AgentRecord`), archived agents, comments, review marks, per-project defaults, recent projects, schedules (with their event history; optional so older files still load) and `AppSettings` (adapter/claude paths, workspaces root, defaults, notifications, fonts, keep-awake). Saves are debounced. A corrupt file is copied to `state.json.corrupt-<ts>` and never overwritten.
+- **State:** `~/Library/Application Support/dashy/state.json` holds agents (`AgentRecord`), archived agents, comments, review marks, recent projects, bookmarks, schedules (with their event history; optional so older files still load) and `AppSettings` (adapter/claude paths, workspaces root, defaults, notifications, fonts, keep-awake). Saves are debounced. A corrupt file is copied to `state.json.corrupt-<ts>` and never overwritten.
 - **Not stored:** transcripts stay in `~/.claude`; Dashy never stores them.
 
 ## VCS (`Sources/DashyCore/VCS/`)
