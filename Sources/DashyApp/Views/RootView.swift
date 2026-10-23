@@ -24,7 +24,7 @@ struct RootView: View {
         .dashyControls()
         .mainToolbars()
         .toolbar(model.expanded == nil ? .hidden : .automatic, for: .windowToolbar)
-        .background(HiddenWindowTitle())
+        .background(HiddenWindowTitle(toolbarVisible: model.expanded != nil))
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
@@ -196,20 +196,31 @@ private struct MainToolbars: ViewModifier {
 /// Hides the system window title (the toolbar shows our own label) without
 /// `.toolbar(removing: .title)`, which also pulls the right-hand toolbar group to the left.
 struct HiddenWindowTitle: NSViewRepresentable {
+    /// False on Overview, which draws its own header; only the traffic lights remain then.
+    var toolbarVisible: Bool
+
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
-        DispatchQueue.main.async { Self.apply(v.window) }
+        let show = toolbarVisible
+        DispatchQueue.main.async { Self.apply(v.window, toolbarVisible: show) }
         return v
     }
 
     func updateNSView(_ v: NSView, context: Context) {
-        DispatchQueue.main.async { Self.apply(v.window) }
-        // Hiding the toolbar (Overview) can hide the title bar container after this first pass; re-assert.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window) }
+        let show = toolbarVisible
+        DispatchQueue.main.async { Self.apply(v.window, toolbarVisible: show) }
+        // Hiding the toolbar can hide the title bar container after this first pass; re-assert.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window, toolbarVisible: show) }
+    }
+
+    private static func toolbarViews(in v: NSView) -> [NSView] {
+        v.subviews.flatMap { s in
+            String(describing: type(of: s)).contains("NSToolbarView") ? [s] : toolbarViews(in: s)
+        }
     }
 
     /// No title, and content that runs under a transparent title bar: Overview draws its own headers there.
-    private static func apply(_ w: NSWindow?) {
+    private static func apply(_ w: NSWindow?, toolbarVisible: Bool) {
         guard let w else { return }
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
@@ -225,6 +236,10 @@ struct HiddenWindowTitle: NSViewRepresentable {
                 v.alphaValue = 1
                 s = v.superview
             }
+        }
+        // Unhiding the title bar container above also revealed the toolbar; keep it hidden on Overview.
+        if let root = w.contentView?.superview {
+            for t in toolbarViews(in: root) { t.isHidden = !toolbarVisible }
         }
     }
 }

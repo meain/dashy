@@ -853,7 +853,7 @@ struct OverviewHeader: View {
             HeaderCapsule()
         }
         // Room for the traffic lights, and a height that lines up with the chat pane's header.
-        .padding(.leading, 78)
+        .padding(.leading, 92)
         .frame(height: 40 * max(1, FontSettings.shared.scale))
         .background(WindowDragRegion())
     }
