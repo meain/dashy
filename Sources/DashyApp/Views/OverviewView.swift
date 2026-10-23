@@ -234,17 +234,18 @@ struct OverviewView: View {
     private var filters: some View {
         HStack(spacing: 6) {
             let inAgents = model.overviewMode == .agents
-            filterPill("All \(model.store.agents.count)", on: inAgents && stateFilter == nil) { setMode(.agents) }
+            filterPill("All \(model.store.agents.count)", icon: "square.grid.2x2", on: inAgents && stateFilter == nil) { setMode(.agents) }
             ForEach(AgentStore.Group.allCases) { g in
                 let n = model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
-                filterPill("\(g.rawValue) \(n)", on: inAgents && stateFilter == g) { setMode(.agents, g) }
+                filterPill("\(g.rawValue) \(n)", icon: Self.icon(for: g), on: inAgents && stateFilter == g) { setMode(.agents, g) }
             }
-            filterPill("⏱ Schedules \(model.store.schedules.count)", on: model.overviewMode == .schedules) { setMode(.schedules) }
+            Divider().frame(height: 14).padding(.horizontal, 4)
+            filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: model.overviewMode == .schedules) { setMode(.schedules) }
             if model.store.bookmarkCount > 0 {
-                filterPill("★ Bookmarks \(model.store.bookmarkCount)", on: model.overviewMode == .bookmarks) { setMode(.bookmarks) }
+                filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: model.overviewMode == .bookmarks) { setMode(.bookmarks) }
             }
             if !model.store.archived.isEmpty {
-                filterPill("Archived \(model.store.archived.count)", on: model.overviewMode == .archived) { setMode(.archived) }
+                filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: model.overviewMode == .archived) { setMode(.archived) }
             }
             Divider().frame(height: 14).padding(.horizontal, 4)
             Menu {
@@ -267,13 +268,26 @@ struct OverviewView: View {
         }
     }
 
-    private func filterPill(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
+    private static func icon(for g: AgentStore.Group) -> String {
+        switch g {
+        case .needsYou: return "exclamationmark.circle"
+        case .working: return "bolt"
+        case .idle: return "moon"
+        }
+    }
+
+    private func filterPill(_ text: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(text)
-                .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 9).padding(.vertical, 3)
-                .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
-                .background(on ? Color.primary : Palette.subtle, in: Capsule())
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(Typo.ui(size: 10, weight: .semibold))
+                    .frame(width: 12)
+                Text(text)
+                    .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
+            }
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
+            .background(on ? Color.primary : Palette.subtle, in: Capsule())
         }
         .buttonStyle(.plain)
     }
