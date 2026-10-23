@@ -834,7 +834,8 @@ struct OverviewHeader: View {
     var body: some View {
         let needs = model.store.needsYouCount
         HStack(spacing: 8) {
-            Text("Dashy").font(Typo.ui(size: 13, weight: .semibold))
+            HeaderTrafficLights()
+            Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 5)
             Spacer(minLength: 8)
             if needs > 0 {
                 Button { model.jumpToNextNeedingYou() } label: {
@@ -852,8 +853,8 @@ struct OverviewHeader: View {
             AwakePill()
             HeaderCapsule()
         }
-        // Room for the traffic lights, and a height that lines up with the chat pane's header.
-        .padding(.leading, 92)
+        // The lights sit where the system ones would, and the height lines up with the chat pane's header.
+        .padding(.leading, 19)
         .frame(height: 40 * max(1, FontSettings.shared.scale))
         .background(WindowDragRegion())
     }

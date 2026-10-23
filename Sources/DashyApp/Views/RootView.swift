@@ -199,9 +199,6 @@ struct HiddenWindowTitle: NSViewRepresentable {
     /// False on Overview, which draws its own header; only the traffic lights remain then.
     var toolbarVisible: Bool
 
-    /// The system's own y for each light, remembered before we move them.
-    private static var systemY: [UInt: CGFloat] = [:]
-
     /// Re-applies after resizes and full-screen changes, which make AppKit lay the lights out again.
     final class Coordinator {
         var show = false
@@ -271,23 +268,48 @@ struct HiddenWindowTitle: NSViewRepresentable {
                 s = v.superview
             }
         }
-        // On Overview, line the lights up with the header's vertical centre; elsewhere use the system spot.
+        // On Overview the header draws its own lights (`HeaderTrafficLights`): AppKit keeps moving the
+        // system ones (e.g. while a sheet is up), so hide them there.
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = w.standardWindowButton(b), let parent = button.superview else { continue }
-            let key = b.rawValue
-            if systemY[key] == nil { systemY[key] = button.frame.origin.y }
-            var y = systemY[key] ?? button.frame.origin.y
-            if !toolbarVisible {
-                let headerMid = 20 * max(1, FontSettings.shared.scale)
-                let inWindow = NSPoint(x: 0, y: w.frame.height - headerMid)
-                y = parent.convert(inWindow, from: nil).y - button.frame.height / 2
-            }
-            if abs(button.frame.origin.y - y) > 0.5 { button.setFrameOrigin(NSPoint(x: button.frame.origin.x, y: y)) }
+            w.standardWindowButton(b)?.isHidden = !toolbarVisible
         }
         // Unhiding the title bar container above also revealed the toolbar; keep it hidden on Overview.
         if let root = w.contentView?.superview {
             for t in toolbarViews(in: root) { t.isHidden = !toolbarVisible }
         }
+    }
+}
+
+/// Close, minimize and zoom drawn by us for Overview, so they stay put whatever AppKit does to the title bar.
+struct HeaderTrafficLights: View {
+    @Environment(\.controlActiveState) private var active
+    @ViewState private var hovering = false
+
+    private var window: NSWindow? { NSApp.mainWindow ?? NSApp.keyWindow }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            light(Color(red: 1, green: 0.373, blue: 0.341), "xmark") { window?.performClose(nil) }
+            light(Color(red: 0.996, green: 0.737, blue: 0.18), "minus") { window?.miniaturize(nil) }
+            light(Color(red: 0.157, green: 0.784, blue: 0.251), "plus") { window?.zoom(nil) }
+        }
+        .onHover { hovering = $0 }
+    }
+
+    private func light(_ color: Color, _ glyph: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle().fill(active == .inactive ? Color.secondary.opacity(0.35) : color)
+                Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5)
+                if hovering {
+                    Image(systemName: glyph).font(Typo.ui(size: 7.5, weight: .bold)).foregroundStyle(Color.black.opacity(0.6))
+                }
+            }
+            .frame(width: 14, height: 14)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
     }
 }
 
