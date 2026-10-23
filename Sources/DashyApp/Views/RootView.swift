@@ -23,8 +23,9 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .dashyControls()
         .mainToolbars()
-        .toolbar(model.expanded == nil ? .hidden : .automatic, for: .windowToolbar)
-        .background(HiddenWindowTitle(toolbarVisible: model.expanded != nil))
+        // Overview and Review draw their own header (and traffic lights); the chat view keeps the system toolbar.
+        .toolbar(model.expanded == nil || model.reviewOpen ? .hidden : .automatic, for: .windowToolbar)
+        .background(HiddenWindowTitle(toolbarVisible: model.expanded != nil && !model.reviewOpen))
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }

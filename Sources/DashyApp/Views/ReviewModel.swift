@@ -1,3 +1,4 @@
+import AppKit
 import DashyCore
 import Foundation
 import Observation
@@ -36,7 +37,7 @@ final class ReviewState {
     var collapsedDirs: Set<String> = []
     var fileFilter = ""
     var selectedRepoFile: String?
-    var fileText: String?   // nil for binary or unreadable files
+    var fileLines: [[CodeSpan]]?   // nil for binary or unreadable files
 
     // Comment composition
     var selection: LineSelection?
@@ -113,7 +114,7 @@ final class ReviewState {
             repoFiles = []
         }
         loading = false
-        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileText = nil }
+        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileLines = nil }
         else { await loadFileText() }
     }
 
@@ -131,7 +132,11 @@ final class ReviewState {
             return String(data: data, encoding: .utf8)
         }.value
         guard path == selectedRepoFile else { return }
-        fileText = text
+        guard let text else { fileLines = nil; return }
+        fileLines = CodeHighlighter.plain(text) // shown at once; colours follow
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let coloured = await CodeHighlighter.shared.lines(text, path: path, dark: dark)
+        if path == selectedRepoFile { fileLines = coloured }
     }
 
     /// Fallback for non-repos: rebuild a diff from the agent's own edit tool calls.

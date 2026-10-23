@@ -112,21 +112,24 @@ struct RepoFileViewer: View {
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 Divider()
-                if let text = state.fileText {
-                    let lines = text.components(separatedBy: "\n")
-                    ScrollView([.vertical, .horizontal]) {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                                HStack(alignment: .top, spacing: 12) {
-                                    Text("\(i + 1)").foregroundStyle(.tertiary).frame(width: 44, alignment: .trailing)
-                                    Text(line.isEmpty ? " " : line).foregroundStyle(.primary)
+                if let lines = state.fileLines {
+                    GeometryReader { geo in
+                        ScrollView([.vertical, .horizontal]) {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                                    HStack(alignment: .top, spacing: 12) {
+                                        Text("\(i + 1)").foregroundStyle(.tertiary).frame(width: 44, alignment: .trailing)
+                                        // One row per line: a wrapping Text in a two-axis ScrollView is squeezed to its narrowest width.
+                                        codeText(line).lineLimit(1).fixedSize()
+                                    }
+                                    .font(Typo.mono(size: 11.5))
+                                    .padding(.vertical, 0.5)
                                 }
-                                .font(Typo.ui(size: 11.5, design: .monospaced))
-                                .padding(.vertical, 0.5)
                             }
+                            .textSelection(.enabled)
+                            .padding(.vertical, 8).padding(.trailing, 18)
+                            .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
                         }
-                        .textSelection(.enabled)
-                        .padding(.vertical, 8).padding(.trailing, 18)
                     }
                 } else {
                     Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)

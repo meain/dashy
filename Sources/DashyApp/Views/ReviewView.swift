@@ -8,21 +8,71 @@ struct ReviewView: View {
 
     var body: some View {
         @Bindable var model = model
-        Group {
-            if let state {
-                ReviewContent(state: state)
-            } else {
-                ProgressView()
+        VStack(spacing: 0) {
+            ReviewTopBar()
+            Divider()
+            Group {
+                if let state {
+                    ReviewContent(state: state)
+                } else {
+                    ProgressView()
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear {
             if state == nil { state = ReviewState(agent: agent, store: model.store) }
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) })
+    }
+}
+
+/// The review window's own header, like Overview's: our traffic lights, back, the tabs, then status on the right.
+struct ReviewTopBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let needs = model.store.needsYouCount
+        ZStack {
+            SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) })
+            HStack(spacing: 8) {
+                HeaderTrafficLights()
+                Button { model.collapse() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Overview")
+                        Kbd("esc")
+                    }
+                }
+                .buttonStyle(.dashyBorderless)
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Back to Overview (⌘[ or esc)")
+                .padding(.leading, 5)
+                Spacer(minLength: 8)
+                if needs > 0 {
+                    Button { model.jumpToNextNeedingYou() } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(Palette.need).frame(width: 7, height: 7)
+                            Text("\(needs) need\(needs == 1 ? "s" : "") you")
+                            Kbd("⌘J")
+                        }
+                        .font(Typo.ui(size: 12, weight: .semibold))
+                        .foregroundStyle(Palette.need)
+                    }
+                    .buttonStyle(.dashyBorderless)
+                    .help("Jump to the next agent waiting on you")
+                }
+                AwakePill()
+                Text("\(model.store.totalAgentCount) agents").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                Button { model.showNewAgent = true } label: { Image(systemName: "plus").font(Typo.ui(size: 12, weight: .semibold)) }
+                    .buttonStyle(.dashyBorderless)
+                    .help("New agent (⌘N)")
             }
         }
+        .padding(.leading, 19).padding(.trailing, 14)
+        .frame(height: 40 * max(1, FontSettings.shared.scale))
+        .background(WindowDragRegion())
     }
 }
 
