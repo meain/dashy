@@ -93,7 +93,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = root.title
         content.userInfo = ["agent": s.id.uuidString, "root": root.id.uuidString, "request": p.id]
-        content.sound = .default
+        let soundSetting = model.store.settings.notificationSound
+        if NotificationSound.usesDefault(soundSetting) {
+            content.sound = .default
+        } else {
+            NotificationSound.play(soundSetting)
+        }
         switch p.kind {
         case .permission(let r):
             content.body = p.isPlanApproval ? "Plan ready — start implementing?" : p.summary
@@ -302,10 +307,47 @@ struct SettingsView: View {
             }
             Section("Notifications") {
                 Toggle("Notify when an agent needs me or finishes", isOn: $store.settings.notifications)
+                let sound = store.settings.notificationSound ?? ""
+                Picker("Sound", selection: Binding(get: { sound }, set: { store.settings.notificationSound = $0.isEmpty ? nil : $0 })) {
+                    Text("Default").tag("")
+                    Text("Silent").tag(NotificationSound.silent)
+                    Divider()
+                    ForEach(NotificationSound.systemNames, id: \.self) { Text($0).tag($0) }
+                    if NotificationSound.isPath(sound) {
+                        Divider()
+                        Text(URL(fileURLWithPath: sound).lastPathComponent).tag(sound)
+                    }
+                }
+                HStack {
+                    Button("Choose file…") { chooseSound() }
+                    Button("Test") { NotificationSound.play(store.settings.notificationSound) }
+                        .disabled(NotificationSound.usesDefault(store.settings.notificationSound))
+                }
+                .controlSize(.small)
+                if NotificationSound.isPath(sound) {
+                    Text(FileManager.default.isReadableFile(atPath: sound)
+                         ? Format.tildify(sound) : "\(Format.tildify(sound)) not found — using the default sound")
+                        .font(.caption)
+                        .foregroundStyle(FileManager.default.isReadableFile(atPath: sound) ? Color.secondary : Palette.error)
+                }
             }
         }
         .formStyle(.grouped)
         .frame(width: 580, height: 680)
+    }
+
+    private func chooseSound() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        panel.directoryURL = URL(fileURLWithPath: "/System/Library/Sounds")
+        panel.message = "Choose a notification sound"
+        if panel.runModal() == .OK, let url = panel.url {
+            model.store.settings.notificationSound = url.path
+            NotificationSound.play(url.path)
+        }
     }
 
     private func pathField(_ label: String, text: Binding<String>, detected: String?) -> some View {

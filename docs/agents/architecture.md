@@ -33,7 +33,8 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/RequestCards.swift  permission / question / form / url cards
   Views/ReviewView.swift, ReviewModel.swift   Changes/History review with comments
   Views/TerminalDrawer.swift SwiftTerm shells; TerminalManager keeps the NSViews alive per agent
-  Ambient.swift             notifications (actions), Dock badge, Settings (Appearance, menu bar hotkey)
+  Ambient.swift             notifications (actions), Dock badge, Settings (Appearance, menu bar hotkey, notification sound)
+  NotificationSound.swift   resolves/plays the custom notification sound (system name or file path)
   MenuBarController.swift   NSStatusItem + non-activating NSPanel (not MenuBarExtra/NSPopover: the hotkey must open it and take typing without activating Dashy), label with pending count
   MenuBarView.swift         popover: search, agent list, ⌘↩ message field; OpenWindowBridge
   HotKey.swift              Carbon global hotkey (default ⌃⌥D, stored in AppSettings), formatter, recorder
