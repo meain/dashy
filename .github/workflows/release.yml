@@ -1,0 +1,26 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build bundle
+        run: VERSION="${GITHUB_REF_NAME#v}" ./scripts/bundle.sh release
+      - name: Package
+        run: |
+          ditto -c -k --keepParent build/Dashy.app "Dashy-${GITHUB_REF_NAME}-macos-arm64.zip"
+          shasum -a 256 "Dashy-${GITHUB_REF_NAME}-macos-arm64.zip" > "Dashy-${GITHUB_REF_NAME}-macos-arm64.zip.sha256"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes \
+            Dashy-*.zip Dashy-*.zip.sha256

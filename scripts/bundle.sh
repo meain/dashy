@@ -4,6 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 config="${1:-debug}"
+version="${VERSION:-0.1.0}"
 
 # The default swiftbuild backend fails with only CommandLineTools installed; use native.
 build=(swift build --build-system native -c "$config")
@@ -18,7 +19,7 @@ cp "$bin" "$app/Contents/MacOS/dashy"
 cp "$(dirname "$bin")/dashy-cli" "$app/Contents/MacOS/dashy-cli"
 cp scripts/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -29,7 +30,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>dashy</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSCalendarsUsageDescription</key><string>Agents started from Dashy read your calendar (icalBuddy) to plan your day.</string>
