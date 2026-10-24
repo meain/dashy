@@ -34,22 +34,21 @@ struct MarkdownText: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.subtle.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
                 case .table(let header, let rows):
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                            GridRow {
-                                ForEach(Array(header.enumerated()), id: \.offset) { _, c in
-                                    cell(c, bold: true).background(Palette.subtle)
-                                }
+                    Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                        GridRow {
+                            ForEach(Array(header.enumerated()), id: \.offset) { _, c in
+                                cell(c, bold: true).background(Palette.subtle)
                             }
-                            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                                GridRow {
-                                    ForEach(0..<header.count, id: \.self) { i in
-                                        cell(i < r.count ? r[i] : "", bold: false)
-                                    }
+                        }
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                            GridRow {
+                                ForEach(0..<header.count, id: \.self) { i in
+                                    cell(i < r.count ? r[i] : "", bold: false)
                                 }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
@@ -63,7 +62,7 @@ struct MarkdownText: View {
             .textSelection(.enabled)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .frame(maxWidth: 360, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
     }
 
