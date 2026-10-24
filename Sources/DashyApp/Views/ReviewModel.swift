@@ -104,11 +104,15 @@ final class ReviewState {
     }
 
     func loadFiles() async {
-        guard let vcs else { error = "Not a jj or git repository"; return }
         loading = true
         error = nil
         do {
-            repoFiles = try await vcs.listFiles()
+            if let vcs {
+                repoFiles = try await vcs.listFiles()
+            } else {
+                let root = repoRoot
+                repoFiles = await Task.detached { Self.walkFiles(root) }.value
+            }
         } catch {
             self.error = "\(error)"
             repoFiles = []
@@ -116,6 +120,22 @@ final class ReviewState {
         loading = false
         if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileLines = nil }
         else { await loadFileText() }
+    }
+
+    /// Non-repo fallback: every regular file under `root`, skipping hidden entries, capped so a huge tree stays cheap.
+    nonisolated private static func walkFiles(_ root: String) -> [String] {
+        let base = URL(fileURLWithPath: root)
+        guard let en = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey],
+                                                      options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var out: [String] = []
+        let prefix = base.standardizedFileURL.path + "/"
+        for case let url as URL in en {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            let p = url.standardizedFileURL.path
+            if p.hasPrefix(prefix) { out.append(String(p.dropFirst(prefix.count))) }
+            if out.count >= 20_000 { break }
+        }
+        return out.sorted()
     }
 
     func selectRepoFile(_ path: String) {
