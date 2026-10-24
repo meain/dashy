@@ -212,7 +212,14 @@ struct SummaryBlock: View {
         agent.record.pendingSummary != nil && agent.entries.last { $0.kind == .summary }?.id == entry.id
     }
 
-    private var isLong: Bool { entry.text.count > 600 || entry.text.split(separator: "\n").count > 8 }
+    /// Collapsed, only the first lines show. Cutting the text is safer than clipping the view, which squeezes
+    /// wrapping text into ellipses instead of cutting it off.
+    private static let previewLines = 8
+    private var lines: [Substring] { entry.text.split(separator: "\n", omittingEmptySubsequences: false) }
+    private var isLong: Bool { lines.count > Self.previewLines }
+    private var shown: String {
+        isLong && !expanded ? lines.prefix(Self.previewLines).joined(separator: "\n") + "\n…" : entry.text
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -224,9 +231,8 @@ struct SummaryBlock: View {
                     .font(Typo.ui(size: 11))
                     .foregroundStyle(waiting ? Palette.need : Color.secondary)
             }
-            MarkdownText(text: entry.text)
-                .frame(maxWidth: .infinity, maxHeight: isLong && !expanded ? 150 : nil, alignment: .topLeading)
-                .clipped()
+            MarkdownText(text: shown)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if isLong {
                 Button(expanded ? "Show less" : "Show all") { expanded = !expanded }
                     .buttonStyle(.dashyBorderless)

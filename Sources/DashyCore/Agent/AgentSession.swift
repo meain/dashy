@@ -826,5 +826,11 @@ public final class AgentSession: Identifiable {
         pending.append(PendingRequest(kind: kind, toolCallId: toolCallId))
     }
 
+    /// Add a "Summarize from here" summary at the end of the transcript (fixtures only).
+    public func addFixtureSummary(_ text: String, pending: Bool) {
+        entries.append(TranscriptEntry(kind: .summary, text: text, turn: turn))
+        record.pendingSummary = pending ? text : nil
+    }
+
     public func setFixtureStatus(_ s: ConnectionStatus) { status = s }
 }

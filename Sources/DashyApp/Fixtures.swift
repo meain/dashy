@@ -204,6 +204,34 @@ enum Fixtures {
         return s
     }
 
+    /// A finished agent whose review rounds were folded into a summary that hasn't gone to the agent yet.
+    static func summarized() -> AgentSession {
+        let r = record("Fix token refresh race", project: "api-server", ws: "token-refresh", iso: .jjWorkspace, ago: 3, cost: 2.40)
+        let s = AgentSession.fixture(record: r, updates: [
+            config(model: "opus", mode: "acceptEdits"),
+            text("agent_message_chunk", "Two goroutines can both see the token as expired before either stores the new one. I guarded the refresh with a per-subject **singleflight** so only one refresh runs per subject, and added a race test."),
+            usage(61_000, 2.40),
+        ], prompts: ["The refresh middleware sometimes issues two refreshes for the same token under load. Find the race and fix it, add a test."])
+        s.addFixtureSummary("""
+        1. Primary Request and Intent: address two rounds of review comments on the refresh fix in `internal/audit/consumer.go` and its test.
+        2. Key Technical Concepts: singleflight per subject; `DecodeStrict` vs `Decode`; wrapping errors with `%w`.
+        3. Files and Code Sections:
+           - `internal/audit/consumer.go`: kept `DecodeStrict` because it rejects v1 payloads that carry a trailing schema field; wrapped the error with `%w` and added a `decodeErrors` counter.
+           - `internal/audit/v2_test.go`: added a table test for unknown schema versions and moved it to package `audit_test`.
+        4. Errors and fixes: the first table test passed for the wrong reason (it never reached `DecodeStrict`); fixed by feeding it a v1 payload.
+        5. Problem Solving: no open troubleshooting.
+        6. Decisions and things not to do: don't switch back to `Decode`; keep the singleflight key on the subject id, not the token id.
+        7. Pending Tasks: the v1 shim in `shim.go` still uses `Decode`.
+        8. Current Work: the second review round had just been applied and the tests were green.
+        9. Optional Next Step: update `shim.go`, if the user asks.
+
+        The user's messages in that part, word for word:
+        - Here are 2 review comments on your changes. Respond to each one: answer it if it asks something, change the code if it asks for a change, or both. 1. consumer.go:4 Why DecodeStrict and not Decode? 2. consumer.go:6 Wrap the error and count decode failures.
+        - Here are 1 review comments on your changes. 1. v2_test.go:1 Use package audit_test so this only exercises the public API.
+        """, pending: true)
+        return s
+    }
+
     static func all() -> [AgentSession] {
         [tokenRefresh(), adxPlan(), auditV2(), flakyE2E(), dashySkeleton(), goBump(), eglot()]
     }

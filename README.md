@@ -29,7 +29,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 
   <img src="https://github.com/user-attachments/assets/46ec9bfe-57b0-4f56-bdbb-cb22df839755" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
 
-- **A terminal per session**, bookmarks that survive archiving, scheduled agents, images and files (paperclip, paste or drop), rewind and fork.
+- **A terminal per session**, bookmarks that survive archiving, scheduled agents, images and files (paperclip, paste or drop), rewind, summarize from here and fork.
 - **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `schedule` and more.
 
 Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md).
@@ -76,7 +76,7 @@ swift build --build-system native                   # everything
 .build/debug/dashy-cli session "Reply with ok" --cwd /tmp/scratch   # drive a real agent headlessly
 ```
 
-Snapshot scenes: `overview`, `narrow`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `question`, `plan`, `newagent`, `review`, `history`, `terminal`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
+Snapshot scenes: `overview`, `narrow`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `summary`, `question`, `plan`, `newagent`, `review`, `history`, `terminal`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
 `dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `fork`, `bookmark`, `archive`, `delete`, `schedule`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 

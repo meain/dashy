@@ -17,6 +17,21 @@ Agents that aren't running show a preview rebuilt from the log file:
 - **State:** `~/Library/Application Support/dashy/state.json` holds agents (`AgentRecord`), archived agents, comments, review marks, recent projects, bookmarks, schedules (with their event history; optional so older files still load) and `AppSettings` (adapter/claude paths, workspaces root, defaults, notifications, fonts, keep-awake). Saves are debounced. A corrupt file is copied to `state.json.corrupt-<ts>` and never overwritten.
 - **Not stored:** transcripts stay in `~/.claude`; Dashy never stores them.
 
+## Summarize from here
+
+ACP has no request to summarize or compact, and none that starts from a message (the adapter only accepts `/compact` as a prompt, for the whole chat). So the summary is an ordinary turn in the same session.
+
+- **Flow** (`AgentSession.summarize(from:)`, `ConversationSummary`):
+  - The anchor is an agent message with a `messageId`, with later messages after it.
+  - The agent is asked for a summary in the same session.
+  - The anchor is then cut with `rewind(at:)`, so files are untouched and the card keeps its identity. The request and the reply are cut with everything else.
+  - A `.summary` entry (display only) is added and the text is saved as `AgentRecord.pendingSummary`.
+- **Sent later:** `takePromptBlocks` puts the pending summary in front of the next prompt as a text block of its own, once. The chat shows only what you typed. If the prompt fails, the summary goes back to pending.
+- **User messages:** Dashy appends the user's messages from the cut part word for word (each capped at 1500 characters), so the agent can't paraphrase your intent away.
+- **Naming the range:** the agent can't be given a message id. The request quotes the start of the anchor, the start of the first user message after it, and how many user messages the range holds. Agent replies are often alike ("ok", "Done."), so quoting the anchor alone made the agent pick the wrong one in testing.
+- **After a restart or resume:** the log holds the summary and your text in one user message. `splitSummaryMessages` turns it back into a summary entry and your message, keyed on the opening and closing lines. The cut messages themselves are not shown again.
+- **Not handled:** the turn counter drops after a rewind, so a later turn reuses a cut turn's number. Per-turn snapshots and a review comment's sent turn are keyed by it. `make e2e` doesn't cover that.
+
 ## VCS (`Sources/DashyCore/VCS/`)
 
 - **Detection:** `VCSDetector.detect(path)` prefers jj; repos are colocated.

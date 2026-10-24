@@ -25,6 +25,11 @@ enum SnapshotRunner {
         case "focus":
             // Full-window agent (double-click in Overview).
             model.expandedId = model.store.selectedId
+        case "summary":
+            // Full-window agent whose review rounds were folded into a summary that waits for the next message.
+            model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())
+            model.store.selectedId = model.store.agents.first?.id
+            model.expandedId = model.store.selectedId
         case "newagent":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
             content = AnyView(ZStack {
