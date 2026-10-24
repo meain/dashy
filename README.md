@@ -1,20 +1,62 @@
 # Dashy
 
-A native macOS window for running many Claude Code agents at once. It talks to Claude Code over the [Agent Client Protocol](https://agentclientprotocol.com) through [`@agentclientprotocol/claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), with one shared adapter process and one session per agent.
+Run many Claude Code agents at once, and only look at the ones that need you.
 
-The idea: your attention is the scarce resource. Dashy keeps the agents that are blocked on you at the top, lets you answer permissions and questions from wherever you are (the transcript, an overview card, the menu bar or a notification), and gives you a diff review with comments, a commit-history review and a terminal per session. Sessions are ordinary Claude Code sessions in `~/.claude`, so `claude --resume` keeps working.
+Dashy is a native macOS app (SwiftUI) that talks to Claude Code over the [Agent Client Protocol](https://agentclientprotocol.com) through [`@agentclientprotocol/claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), with one shared adapter process and one session per agent. Sessions are ordinary Claude Code sessions in `~/.claude`, so `claude --resume` keeps working.
 
-Overview is the only screen: tabs for Agents, Schedules, Bookmarks and Archived, with State, Project and Sort filters, a card grid, and a compact chat pane on the right. Agents can be bookmarked (kept across archiving), scheduled, started in plan mode, given images and files (paperclip, paste or drop), rewound, forked, and driven from a script with `dashy-cli`. The menu bar popup (global hotkey ⌃⌥D) lists agents and sends messages without bringing Dashy forward.
+<img src="https://github.com/user-attachments/assets/d0832ede-c337-4fae-b922-d01e41e39a0f" alt="Dashy overview: a grid of agent cards with two waiting on a permission and a plan approval, and a focused chat with an inline diff on the right" />
+
+## Why
+
+Your attention is the scarce resource. Agents blocked on you float to the top, and you can answer from wherever you are: the transcript, an overview card, the menu bar or a notification. Overview is the only screen, and starting an agent never takes you away from it.
+
+## Features
+
+- **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs, State / Project / Sort filters, and a compact chat pane on the right (double-click for full window).
+- **Answer in place**: allow or deny permissions, approve plans and answer Claude's multiple-choice questions straight from the card.
+
+  <img src="https://github.com/user-attachments/assets/0f718eee-e066-46ed-8593-ca7abba811ef" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
+
+- **Plan mode**: start an agent in plan mode and approve, reject or tweak the plan before it writes code.
+
+  <img src="https://github.com/user-attachments/assets/6e200121-74d6-44da-b7e9-9d071f11eb86" alt="A plan awaiting approval in the focus pane" />
+
+- **Review**: diff with line comments you can send back to the agent, a commit-history review and a file browser, for both jj and git, including workspaces.
+
+  <img src="https://github.com/user-attachments/assets/e26b14dc-9f08-4b0f-bd30-cda9430e7fdd" alt="Full-window diff review with a pending inline comment and a Send review to agent button" />
+
+- **Menu bar popup** (global hotkey ⌃⌥D) lists agents and sends messages without bringing Dashy forward.
+
+  <img src="https://github.com/user-attachments/assets/46ec9bfe-57b0-4f56-bdbb-cb22df839755" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
+
+- **A terminal per session**, bookmarks that survive archiving, scheduled agents, images and files (paperclip, paste or drop), rewind and fork.
+- **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `schedule` and more.
 
 Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md).
 
+## Install
+
+Grab `Dashy-<version>-macos-arm64.zip` from the [latest release](https://github.com/meain/dashy/releases/latest), unzip it and move `Dashy.app` to `/Applications`. The app is ad-hoc signed, so clear the quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Dashy.app
+```
+
+Then install the pinned ACP adapter (needs node):
+
+```sh
+git clone https://github.com/meain/dashy && cd dashy && ./scripts/install-adapter.sh
+```
+
 ## Requirements
 
-- macOS 15+ with the Swift toolchain (Xcode or just the CommandLineTools)
-- node (the flake's dev shell provides it), `jj` and/or `git`
+- macOS 15+ on Apple silicon
+- node, for the adapter, and `jj` and/or `git`
 - a logged-in `claude` CLI; Dashy points the adapter at it via `CLAUDE_CODE_EXECUTABLE`
 
-## Setup
+## Build from source
+
+Needs the Swift toolchain (Xcode or just the CommandLineTools).
 
 ```sh
 nix develop                 # node, jj, git

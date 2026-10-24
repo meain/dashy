@@ -12,4 +12,4 @@ if [ -d "$dev/Library/Developer/Frameworks/Testing.framework" ]; then
   flags=(-Xswiftc -F -Xswiftc "$fw" -Xlinker -F -Xlinker "$fw"
          -Xlinker -rpath -Xlinker "$fw" -Xlinker -rpath -Xlinker "$lib")
 fi
-exec swift test --build-system native "${flags[@]}" "$@"
+exec swift test --build-system native ${flags[@]+"${flags[@]}"} "$@"
