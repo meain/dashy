@@ -19,6 +19,12 @@ jobs:
           path: .build
           key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
           restore-keys: spm-${{ runner.os }}-
+      - name: Install jj and the ACP adapter
+        run: |
+          brew install jj
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          ./scripts/install-adapter.sh
       - name: Build
         run: swift build --build-system native
       - name: Test
