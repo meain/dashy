@@ -404,11 +404,77 @@ func runRewind(_ o: Options) async -> Int32 {
     return failed ? 1 : 0
 }
 
+/// Summarize from the first reply: the later facts must come back out of the summary alone, once, with the next message.
+@MainActor
+func runSummarize(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-summarize-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base + "/a", withIntermediateDirectories: true)
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    var turns = 0
+    store.onTurnEnd = { _, stop in out("turn-end: \(stop.rawValue)"); turns += 1 }
+    func wait(_ n: Int) async {
+        let deadline = Date().addingTimeInterval(180)
+        while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+    guard let agent = await store.create(NewAgentRequest(prompt: "The project is called Atlas. Reply with just: ok", projectPath: base + "/a",
+                                                         mode: "default", model: o.model))
+    else {
+        out("FAIL create: \(store.lastError ?? "?")")
+        return 1
+    }
+    await wait(1)
+    agent.send("Decision: the cache TTL is 90 seconds, never 60. Reply with just: ok")
+    await wait(2)
+    agent.send("The codeword is PELICAN-42. Still pending: write the README. Reply with just: ok")
+    await wait(3)
+    guard let anchor = agent.entries.first(where: { $0.kind == .agent }), anchor.messageId != nil else {
+        out("FAIL no agent message with an id to summarize from")
+        return 1
+    }
+    failed = !check(agent.canSummarize(from: anchor.id), "summarize is offered on the first reply") || failed
+    let oldSession = agent.sessionId
+    do {
+        try await store.summarize(agent, from: anchor.id)
+    } catch {
+        out("FAIL summarize: \(error)")
+        return 1
+    }
+    let summary = agent.entries.last { $0.kind == .summary }?.text ?? ""
+    out("summary:\n\(summary)")
+    failed = !check(agent.entries.last?.kind == .summary, "the summary is the last entry in the chat") || failed
+    failed = !check(agent.entries.filter { $0.kind == .user }.count == 1, "the later messages and the summary request are cut") || failed
+    failed = !check(agent.sessionId != oldSession, "agent moved to a new session") || failed
+    failed = !check(agent.record.pendingSummary == summary, "the summary waits for the next message") || failed
+    // The user's messages are added word for word, so only the part the agent wrote shows whether it found the range.
+    let written = summary.components(separatedBy: "The user's messages in that part, word for word:").first?.lowercased() ?? ""
+    failed = !check(written.contains("pelican-42") && written.contains("90") && written.contains("readme"),
+                    "what the agent wrote holds the codeword, the TTL and the pending item") || failed
+    failed = !check(summary.contains("word for word") && summary.contains("PELICAN-42. Still pending"),
+                    "the user's messages are quoted word for word") || failed
+    let ask = "Without me repeating anything: what is the codeword, the cache TTL in seconds, and what is pending? Reply in one line."
+    agent.send(ask)
+    await wait(5)
+    failed = !check(agent.record.pendingSummary == nil, "the summary was used up by that message") || failed
+    failed = !check(agent.entries.last(where: { $0.kind == .user })?.text == ask, "the chat shows only your message as yours") || failed
+    let reply = agent.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
+    out("reply: \(reply)")
+    failed = !check(reply.contains("pelican") && reply.contains("90") && reply.contains("readme"), "agent carries on from the summary alone") || failed
+    store.shutdown()
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}
+
 func run() async -> Int32 {
     if CommandLine.arguments.dropFirst().first == "control" { return await runControlE2E(parse()) }
     if let code = await runRemote(Array(CommandLine.arguments.dropFirst())) { return code }
     let o = parse()
     if o.command == "rewind" { return await runRewind(o) }
+    if o.command == "summarize" { return await runSummarize(o) }
     if o.command == "session" { return await runSession(o) }
     if o.command == "shared" { return await runShared(o) }
     if o.command == "store" { return await runStore(o) }

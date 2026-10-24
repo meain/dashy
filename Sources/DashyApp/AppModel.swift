@@ -95,6 +95,18 @@ final class AppModel {
         }
     }
 
+    /// Replace everything after an agent message with a summary the agent writes. The summary shows in the chat
+    /// and goes to the agent with the next message.
+    func summarize(_ s: AgentSession, from entryId: String) {
+        Task {
+            do {
+                try await store.summarize(s, from: entryId)
+            } catch {
+                store.lastError = "Couldn't summarize: \((error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     var selected: AgentSession? { store.selected }
     var expanded: AgentSession? { store.agent(expandedId) }
 

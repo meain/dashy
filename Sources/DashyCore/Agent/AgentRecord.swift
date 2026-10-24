@@ -44,6 +44,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var scheduleId: UUID?
     /// Kept for coming back to. A bookmark survives archiving, so a chat can be closed and still found.
     public var bookmarked: Bool?
+    /// A summary from "Summarize from here" that the agent hasn't seen yet. It goes in front of the next prompt.
+    public var pendingSummary: String?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

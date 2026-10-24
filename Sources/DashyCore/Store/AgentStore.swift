@@ -332,16 +332,25 @@ public final class AgentStore {
     /// Rewind an agent at a transcript entry (see `AgentSession.rewind`), resuming it first if it isn't
     /// running. Returns the user text that was cut, for the composer.
     public func rewind(_ s: AgentSession, at entryId: String) async throws -> String? {
-        var target = entryId
-        if s.status == .notStarted || s.status == .stopped, let ref = s.entries.first(where: { $0.id == entryId }) {
-            await start(s, initialPrompt: nil, effort: nil)
-            // The replay gave every entry a new id.
-            let same = s.entries.filter { $0.kind == ref.kind && $0.text == ref.text }
-            guard let match = same.first(where: { $0.messageId != nil && $0.messageId == ref.messageId }) ?? same.first
-            else { throw ACPError(code: ACPError.invalidParams, message: "Message not found after resuming") }
-            target = match.id
-        }
-        return try await s.rewind(at: target)
+        try await s.rewind(at: startedEntry(s, entryId))
+    }
+
+    /// Replace everything after an agent message with a summary the agent writes (see
+    /// `AgentSession.summarize`), resuming the agent first if it isn't running.
+    public func summarize(_ s: AgentSession, from entryId: String) async throws {
+        try await s.summarize(from: startedEntry(s, entryId))
+    }
+
+    /// The transcript entry to act on, after resuming the agent if it isn't running. The replay gives every
+    /// entry a new id, so the entry is found again by its message id and text.
+    private func startedEntry(_ s: AgentSession, _ entryId: String) async throws -> String {
+        guard s.status == .notStarted || s.status == .stopped, let ref = s.entries.first(where: { $0.id == entryId })
+        else { return entryId }
+        await start(s, initialPrompt: nil, effort: nil)
+        let same = s.entries.filter { $0.kind == ref.kind && $0.text == ref.text }
+        guard let match = same.first(where: { $0.messageId != nil && $0.messageId == ref.messageId }) ?? same.first
+        else { throw ACPError(code: ACPError.invalidParams, message: "Message not found after resuming") }
+        return match.id
     }
 
     public func ensureStarted(_ s: AgentSession) {

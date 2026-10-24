@@ -85,6 +85,10 @@ public final class AgentSession: Identifiable {
     /// Bumped whenever the runtime changes, so prompts from a dead runtime don't touch state.
     @ObservationIgnored private var runtimeGeneration = 0
     @ObservationIgnored private var isRewinding = false
+    /// Callers of `summarize(from:)` waiting for the running turn to end.
+    @ObservationIgnored private var idleWaiters: [CheckedContinuation<StopReason, Never>] = []
+    /// True while "Summarize from here" is writing or applying a summary.
+    public private(set) var isSummarizing = false
     @ObservationIgnored private var continuations: [String: CheckedContinuation<PendingResolution, Never>] = [:]
 
     /// Called before each prompt is sent (store records VCS snapshots).
@@ -266,6 +270,7 @@ public final class AgentSession: Identifiable {
                     throw error
                 }
                 isReplaying = false
+                splitSummaryMessages()
                 apply(configOptions: r.configOptions, modes: r.modes)
                 rt.register(self)
             } else {
@@ -294,6 +299,14 @@ public final class AgentSession: Identifiable {
         runtime = nil
         status = .stopped
         inFlightPrompts = 0
+        settleIdleWaiters(.cancelled)
+    }
+
+    /// Wake whoever waits for the turn to end (a turn that was cut short counts as cancelled).
+    private func settleIdleWaiters(_ stop: StopReason) {
+        let waiters = idleWaiters
+        idleWaiters = []
+        for w in waiters { w.resume(returning: stop) }
     }
 
     private func unregisterAll(from rt: AgentRuntime) {
@@ -314,6 +327,7 @@ public final class AgentSession: Identifiable {
         }
         status = wasActive && giveUp ? .failed(message) : .stopped
         inFlightPrompts = 0
+        settleIdleWaiters(.cancelled)
         turnStartedAt = nil
         cancelPending()
         for c in children { c.status = .failed("Parent disconnected") }
@@ -338,6 +352,8 @@ public final class AgentSession: Identifiable {
     public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil) {
         guard let rt = runtime, let sid = record.sessionId else { return }
         lastError = nil
+        let summary = record.pendingSummary
+        let prompt = takePromptBlocks(blocks)
         // Typing a reply while a question is open answers it by declining, then sends the message.
         for p in pending {
             switch p.kind {
@@ -366,10 +382,15 @@ public final class AgentSession: Identifiable {
             await cancelling?.value
             let stop: StopReason
             do {
-                stop = try await rt.client.prompt(sessionId: sid, blocks)
+                stop = try await rt.client.prompt(sessionId: sid, prompt)
             } catch {
                 // A prompt that died with its runtime was already accounted for by disconnected()/stop().
                 guard generation == self.runtimeGeneration else { return }
+                // The summary didn't get there, so it still waits for the next prompt.
+                if let summary, self.record.pendingSummary == nil {
+                    self.record.pendingSummary = summary
+                    self.onRecordChange?(self)
+                }
                 let msg = self.describe(error)
                 self.lastError = msg
                 self.entries.append(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
@@ -378,6 +399,13 @@ public final class AgentSession: Identifiable {
             guard generation == self.runtimeGeneration else { return }
             self.finishPrompt(stop, turn: thisTurn)
         }
+    }
+
+    /// The blocks to send: a summary the agent hasn't seen yet goes first, in a block of its own. It is used once.
+    func takePromptBlocks(_ blocks: [ContentBlock]) -> [ContentBlock] {
+        guard let summary = record.pendingSummary else { return blocks }
+        record.pendingSummary = nil
+        return [.text(ConversationSummary.block(for: summary))] + blocks
     }
 
     private func finishPrompt(_ stop: StopReason, turn: Int) {
@@ -389,6 +417,7 @@ public final class AgentSession: Identifiable {
             entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
             // Nothing can answer a request once its turn is over.
             cancelPending()
+            settleIdleWaiters(stop)
         }
         record.lastActivityAt = Date()
         if let c = usage?.cost?.amount { record.cost = c }
@@ -489,6 +518,64 @@ public final class AgentSession: Identifiable {
         record.lastActivityAt = Date()
         onRecordChange?(self)
         return entry.kind == .user ? entry.text : nil
+    }
+
+    // MARK: Summarize from here
+
+    /// Whether the messages after this agent message can be replaced by a summary right now.
+    public func canSummarize(from entryId: String) -> Bool {
+        guard !isSummarizing, !isRewinding, canRewind(at: entryId),
+              let i = entries.firstIndex(where: { $0.id == entryId }),
+              entries[i].kind == .agent, entries[i].messageId != nil
+        else { return false }
+        return entries[(i + 1)...].contains { $0.kind == .user || $0.kind == .agent }
+    }
+
+    /// Ask the agent, in this session, for a summary of everything after one of its messages, then cut that
+    /// part out of the conversation (like `rewind`) and show the summary in its place. Nothing more is sent
+    /// now: the summary goes to the agent in front of the next prompt (see `takePromptBlocks`). Files stay as
+    /// they are.
+    public func summarize(from entryId: String) async throws {
+        guard canSummarize(from: entryId), let i = entries.firstIndex(where: { $0.id == entryId }) else {
+            throw ACPError(code: ACPError.invalidParams, message: "Can't summarize from here right now")
+        }
+        let anchor = entries[i]
+        let userMessages = entries[(i + 1)...].filter { $0.kind == .user }.map(\.text)
+        isSummarizing = true
+        defer { isSummarizing = false }
+        let request = ConversationSummary.request(anchor: anchor.text, firstUserMessage: userMessages.first,
+                                                  userMessageCount: userMessages.count)
+        send(blocks: [.text(request)], display: "Summarize the conversation since the message above")
+        // The prompt task only starts once this suspends, so the waiter is in place before the turn can end.
+        let stop = await withCheckedContinuation { idleWaiters.append($0) }
+        let reply = entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard stop == .endTurn, !reply.isEmpty else {
+            throw ACPError(code: ACPError.internalError, message: "The summary didn't finish, so nothing was changed")
+        }
+        // The summary request and its reply are cut with everything else after the anchor.
+        try await rewind(at: entryId)
+        let body = ConversationSummary.body(summary: reply, userMessages: userMessages)
+        entries.append(TranscriptEntry(kind: .summary, text: body, turn: turn))
+        record.pendingSummary = body
+        record.lastActivityAt = Date()
+        onRecordChange?(self)
+    }
+
+    /// A user message read back from the session log that starts with a summary block becomes a summary entry
+    /// followed by the user's own message.
+    func splitSummaryMessages() {
+        guard entries.contains(where: { $0.kind == .user && $0.text.hasPrefix(ConversationSummary.opening) }) else { return }
+        var out: [TranscriptEntry] = []
+        for e in entries {
+            guard e.kind == .user, let parts = ConversationSummary.split(e.text) else { out.append(e); continue }
+            out.append(TranscriptEntry(kind: .summary, text: parts.summary, date: e.date, turn: e.turn))
+            if !parts.rest.isEmpty {
+                var user = e
+                user.text = parts.rest
+                out.append(user)
+            }
+        }
+        entries = out
     }
 
     // MARK: Config
@@ -697,6 +784,7 @@ public final class AgentSession: Identifiable {
         isReplaying = true
         for u in p.updates { handle(u) }
         isReplaying = false
+        splitSummaryMessages()
         // A preview isn't activity: keep ordering by when the agent actually last did something.
         record.lastActivityAt = p.lastActivity.map { max($0, lastActivity) } ?? lastActivity
         // Tools that never got a result in the log aren't running now.

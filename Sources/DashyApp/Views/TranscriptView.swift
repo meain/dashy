@@ -74,6 +74,7 @@ struct EntryView: View {
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
     @ViewState private var armed = false
+    @ViewState private var summarizeArmed = false
 
     var body: some View {
         switch entry.kind {
@@ -94,7 +95,12 @@ struct EntryView: View {
             VStack(alignment: .leading, spacing: 4) {
                 MarkdownText(text: entry.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if entry.messageId != nil { rewindButton(label: "Resume from here", icon: "arrow.uturn.backward") }
+                if entry.messageId != nil {
+                    HStack(spacing: 10) {
+                        rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
+                        summarizeButton
+                    }
+                }
             }
             .onHover { hovering = $0 }
         case .thought:
@@ -114,6 +120,8 @@ struct EntryView: View {
                 .foregroundStyle(severity == "error" ? Palette.error : .secondary)
         case .compaction:
             Label(entry.text, systemImage: "rectangle.compress.vertical").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+        case .summary:
+            SummaryBlock(agent: agent, entry: entry)
         case .error:
             Label(entry.text, systemImage: "exclamationmark.triangle.fill")
                 .font(Typo.ui(size: 12.5)).foregroundStyle(Palette.error).textSelection(.enabled)
@@ -138,6 +146,7 @@ struct EntryView: View {
                     model.rewind(agent, at: entry.id)
                 } else {
                     armed = true
+                    summarizeArmed = false
                 }
             } label: {
                 Label(armed ? "Drop \(later) later message\(later == 1 ? "" : "s")? Click again" : label, systemImage: icon)
@@ -151,6 +160,34 @@ struct EntryView: View {
         }
     }
 
+    /// Hover action that replaces everything after this message with a summary the agent writes. Like Resume,
+    /// its row is always laid out, and it asks for a second click because the cut can't be undone.
+    @ViewBuilder private var summarizeButton: some View {
+        if agent.canSummarize(from: entry.id) {
+            let shown = hovering || summarizeArmed
+            let later = agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
+            Button {
+                if summarizeArmed {
+                    summarizeArmed = false
+                    model.summarize(agent, from: entry.id)
+                } else {
+                    summarizeArmed = true
+                    armed = false
+                }
+            } label: {
+                Label(summarizeArmed ? "Replace \(later) later message\(later == 1 ? "" : "s") with a summary? Click again"
+                                     : "Summarize from here",
+                      systemImage: "text.alignleft")
+            }
+            .buttonStyle(.dashyBorderless)
+            .controlSize(.small)
+            .foregroundStyle(summarizeArmed ? Palette.error : .secondary)
+            .help("The agent writes a summary of everything after this message. Those messages are replaced by it, and it goes to the agent with your next message. The agent keeps your files as they are.")
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+        }
+    }
+
     private func turnEndLabel(_ s: StopReason) -> String {
         switch s {
         case .endTurn: return "turn \(entry.turn) done"
@@ -159,6 +196,47 @@ struct EntryView: View {
         case .maxTurnRequests: return "stopped: too many requests"
         case .refusal: return "refused"
         }
+    }
+}
+
+// MARK: - Summary
+
+/// The summary that replaced a part of the conversation (see `ConversationSummary`). It stays on screen after it
+/// has been sent; until then it says it will go with the next message.
+struct SummaryBlock: View {
+    let agent: AgentSession
+    let entry: TranscriptEntry
+    @ViewState private var expanded = false
+
+    private var waiting: Bool {
+        agent.record.pendingSummary != nil && agent.entries.last { $0.kind == .summary }?.id == entry.id
+    }
+
+    private var isLong: Bool { entry.text.count > 600 || entry.text.split(separator: "\n").count > 8 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Label("Summary of earlier work", systemImage: "text.alignleft")
+                    .font(Typo.ui(size: 12, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(waiting ? "Goes to the agent with your next message" : "Sent to the agent")
+                    .font(Typo.ui(size: 11))
+                    .foregroundStyle(waiting ? Palette.need : Color.secondary)
+            }
+            MarkdownText(text: entry.text)
+                .frame(maxWidth: .infinity, maxHeight: isLong && !expanded ? 150 : nil, alignment: .topLeading)
+                .clipped()
+            if isLong {
+                Button(expanded ? "Show less" : "Show all") { expanded = !expanded }
+                    .buttonStyle(.dashyBorderless)
+                    .controlSize(.small)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
     }
 }
 

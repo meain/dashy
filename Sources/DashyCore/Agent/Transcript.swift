@@ -8,6 +8,8 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
         case tool(String) // toolCallId
         case notice(severity: String)
         case compaction
+        /// A summary that replaced the messages after an agent message (see `ConversationSummary`). Display only.
+        case summary
         case turnEnd(StopReason)
         case error
     }
