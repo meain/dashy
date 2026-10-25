@@ -5,14 +5,6 @@ struct TranscriptView: View {
     let agent: AgentSession
     /// Tighter padding for Overview's right pane.
     var compact = false
-    /// How many of the latest entries are shown. Switching agents is mostly to read the last message, so
-    /// only the tail is laid out at first; "Show earlier" grows it.
-    @ViewState private var shown = TranscriptView.page
-
-    /// About the last turn or two. Laid out eagerly, so keep it small: 40 rows took twice as long to switch to as 12.
-    static let page = 12
-    /// "Show earlier" adds this many.
-    static let more = 40
 
     var body: some View {
         // A resumed session replays its whole history. Showing it as it streams in leaves you scrolling
@@ -25,16 +17,10 @@ struct TranscriptView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                // Not lazy: with only the tail shown it's cheap, and exact heights let the bottom anchor land on
-                // the last message straight away instead of scrolling while estimated rows get measured.
+                // Not lazy: exact heights let the bottom anchor land on the last message straight away
+                // instead of scrolling while estimated rows get measured.
                 VStack(alignment: .leading, spacing: 12) {
-                    let hidden = max(0, agent.entries.count - shown)
-                    if hidden > 0 {
-                        Button("Show \(min(hidden, Self.more)) earlier · \(hidden) hidden") { shown += Self.more }
-                            .buttonStyle(.dashyBorderless).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                    }
-                    ForEach(agent.entries.suffix(shown)) { e in
+                    ForEach(agent.entries) { e in
                         EntryView(agent: agent, entry: e)
                     }
                     if agent.isWorking && agent.pending.isEmpty {
