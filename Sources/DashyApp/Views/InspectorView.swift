@@ -13,6 +13,8 @@ struct InspectorView: View {
                 let overlaps = model.store.overlaps(for: agent)
                 if !overlaps.isEmpty { overlapBox(overlaps) }
                 if !agent.children.isEmpty { subagents }
+                let background = agent.backgroundTasks
+                if !background.isEmpty { backgroundSection(background) }
                 session
             }
             .padding(16)
@@ -98,11 +100,31 @@ struct InspectorView: View {
                             if let n = c.subagentName { Text(n).font(Typo.ui(size: 11)).foregroundStyle(.secondary) }
                         }
                         Spacer(minLength: 0)
+                        Pill(text: c.subagentStatus.label, style: c.subagentStatus == .running ? .accent : .plain)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("View thread")
+            }
+        }
+    }
+
+    private func backgroundSection(_ tasks: [BackgroundItem]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionHeader("Running in background", trailing: "\(tasks.count)")
+            ForEach(tasks) { t in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t.title).font(Typo.ui(size: 12.5)).lineLimit(2)
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text("\(t.kind.label) · \(Format.duration(ctx.date.timeIntervalSince(t.startedAt)))")
+                                .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
             }
         }
     }
@@ -152,7 +174,9 @@ struct SubagentSheet: View {
                     }
                 }
                 Spacer()
-                if let s = agent.subagentState { Pill(text: s) }
+                if agent.subagentState != nil {
+                    Pill(text: agent.subagentStatus.label, style: agent.subagentStatus == .running ? .accent : .plain)
+                }
                 Button("Done") { model.viewedSubagent = nil }
                     .keyboardShortcut(.cancelAction)
             }

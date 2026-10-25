@@ -65,13 +65,20 @@ struct AgentPane: View {
                 Text("·")
                 Menu {
                     ForEach(agent.children) { c in
-                        Button(c.subagentLabel) { model.viewedSubagent = c }
+                        Button("\(c.subagentLabel) (\(c.subagentStatus.label))") { model.viewedSubagent = c }
                     }
                 } label: {
-                    Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")")
+                    let running = agent.runningSubagents.count
+                    Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")"
+                        + (running > 0 ? " (\(running) running)" : " (done)"))
                 }
                 .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 .help("View a subagent's thread")
+            }
+            let background = agent.backgroundTasks
+            if !background.isEmpty {
+                Text("· ⟳ \(background.count) in background").foregroundStyle(Palette.work)
+                    .help(background.map { "\($0.kind.label): \($0.title)" }.joined(separator: "\n"))
             }
             let overlaps = model.store.overlaps(for: agent)
             if !overlaps.isEmpty {
