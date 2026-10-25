@@ -38,6 +38,7 @@ final class ReviewState {
     var fileFilter = ""
     var selectedRepoFile: String?
     var fileLines: [[CodeSpan]]?   // nil for binary or unreadable files
+    var fileText: String?          // the same file as plain text, for rendering markdown and HTML
 
     // Comment composition
     var selection: LineSelection?
@@ -118,7 +119,7 @@ final class ReviewState {
             repoFiles = []
         }
         loading = false
-        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileLines = nil }
+        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileLines = nil; fileText = nil }
         else { await loadFileText() }
     }
 
@@ -152,7 +153,8 @@ final class ReviewState {
             return String(data: data, encoding: .utf8)
         }.value
         guard path == selectedRepoFile else { return }
-        guard let text else { fileLines = nil; return }
+        guard let text else { fileLines = nil; fileText = nil; return }
+        fileText = text
         fileLines = CodeHighlighter.plain(text) // shown at once; colours follow
         let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let coloured = await CodeHighlighter.shared.lines(text, path: path, dark: dark)

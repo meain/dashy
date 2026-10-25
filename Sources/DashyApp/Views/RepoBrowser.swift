@@ -1,5 +1,6 @@
 import DashyCore
 import SwiftUI
+import WebKit
 
 /// One visible line of the file tree.
 private struct TreeRow: Identifiable {
@@ -91,50 +92,50 @@ struct RepoFileList: View {
     }
 }
 
+/// How the Files tab shows a file.
+private enum FileKind {
+    case image, markdown, html, text
+
+    init(path: String) {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tif", "tiff", "svg", "ico": self = .image
+        case "md", "markdown", "mdx": self = .markdown
+        case "html", "htm", "xhtml": self = .html
+        default: self = .text
+        }
+    }
+
+    var canRender: Bool { self == .markdown || self == .html }
+}
+
 /// Read-only view of the selected file's current contents.
 struct RepoFileViewer: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
+    @ViewState private var showSource = false
 
     var body: some View {
         if let path = state.selectedRepoFile {
+            let kind = FileKind(path: path)
+            let full = (state.repoRoot as NSString).appendingPathComponent(path)
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     Text(path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     Spacer()
+                    if kind.canRender {
+                        SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
+                    }
                     Button("Copy path") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString((state.repoRoot as NSString).appendingPathComponent(path), forType: .string)
+                        NSPasteboard.general.setString(full, forType: .string)
                     }
                     .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-                    Button("Open in editor") { model.openInEditor((state.repoRoot as NSString).appendingPathComponent(path)) }
+                    Button("Open in editor") { model.openInEditor(full) }
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 Divider()
-                if let lines = state.fileLines {
-                    GeometryReader { geo in
-                        ScrollView([.vertical, .horizontal]) {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                                    HStack(alignment: .top, spacing: 12) {
-                                        Text("\(i + 1)").foregroundStyle(.tertiary).frame(width: 44, alignment: .trailing)
-                                        // One row per line: a wrapping Text in a two-axis ScrollView is squeezed to its narrowest width.
-                                        codeText(line).lineLimit(1).fixedSize()
-                                    }
-                                    .font(Typo.mono(size: 11.5))
-                                    .padding(.vertical, 0.5)
-                                }
-                            }
-                            .textSelection(.enabled)
-                            .padding(.vertical, 8).padding(.trailing, 18)
-                            .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
-                        }
-                    }
-                } else {
-                    Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                content(kind: kind, full: full)
             }
         } else {
             VStack(spacing: 8) {
@@ -143,5 +144,116 @@ struct RepoFileViewer: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    @ViewBuilder
+    private func content(kind: FileKind, full: String) -> some View {
+        if kind == .image {
+            ImageFileView(path: full)
+        } else if let text = state.fileText, kind.canRender, !showSource {
+            if kind == .markdown {
+                ScrollView {
+                    MarkdownText(text: text)
+                        .frame(maxWidth: 760, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(18)
+                }
+            } else {
+                HTMLFileView(path: full, root: state.repoRoot, text: text)
+            }
+        } else if let lines = state.fileLines {
+            GeometryReader { geo in
+                ScrollView([.vertical, .horizontal]) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("\(i + 1)").foregroundStyle(.tertiary).frame(width: 44, alignment: .trailing)
+                                // One row per line: a wrapping Text in a two-axis ScrollView is squeezed to its narrowest width.
+                                codeText(line).lineLimit(1).fixedSize()
+                            }
+                            .font(Typo.mono(size: 11.5))
+                            .padding(.vertical, 0.5)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .padding(.vertical, 8).padding(.trailing, 18)
+                    .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
+                }
+            }
+        } else {
+            Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// An image file, scaled down to fit and never up.
+private struct ImageFileView: View {
+    let path: String
+    @ViewState private var image: NSImage?
+    @ViewState private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                VStack(spacing: 8) {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+                    Text("\(Int(image.size.width)) × \(Int(image.size.height))")
+                        .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
+                .padding(18)
+            } else {
+                Text(failed ? "Can't read this image" : "Loading…").foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: path) {
+            image = nil; failed = false
+            let p = path
+            let loaded = await Task.detached { NSImage(contentsOfFile: p) }.value
+            if loaded == nil { failed = true } else { image = loaded }
+        }
+    }
+}
+
+/// An HTML file in a web view with scripts off. Relative images and styles load from the repo; links open in the browser.
+private struct HTMLFileView: NSViewRepresentable {
+    let path: String
+    let root: String
+    let text: String
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var loaded = ""
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if action.navigationType == .linkActivated, let url = action.request.url {
+                NSWorkspace.shared.open(url)
+                decisionHandler(.cancel)
+            } else {
+                decisionHandler(.allow)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let prefs = WKWebpagePreferences()
+        prefs.allowsContentJavaScript = false
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences = prefs
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        let key = path + "\n" + text
+        guard context.coordinator.loaded != key else { return }
+        context.coordinator.loaded = key
+        // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
+        view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))
     }
 }
