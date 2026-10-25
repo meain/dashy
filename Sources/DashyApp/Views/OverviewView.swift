@@ -812,7 +812,7 @@ struct OverviewCard: View {
     }
 
     private func line(for t: ToolCallState) -> String {
-        if let c = t.command { return "▸ \(c)" }
+        if let c = t.commandLabel { return "▸ \(c)" }
         let s = t.diffStats
         let path = t.paths.first.map { Format.relative($0, to: agent.record.cwd) }
         if s.added + s.removed > 0, let path {

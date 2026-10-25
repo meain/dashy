@@ -128,6 +128,16 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
         return nil
     }
 
+    /// The agent's own one-line summary of a Bash command, when it gave one.
+    public var commandDescription: String? {
+        guard command != nil, let d = rawInput?["description"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !d.isEmpty else { return nil }
+        return d
+    }
+
+    /// Short label for a command: its description if present, else the command itself.
+    public var commandLabel: String? { commandDescription ?? command }
+
     public var isRunning: Bool { status == .pending || status == .inProgress }
 
     /// Paths touched by this tool call (diff paths + locations).

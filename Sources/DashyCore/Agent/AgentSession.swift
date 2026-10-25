@@ -184,7 +184,7 @@ public final class AgentSession: Identifiable {
         if case .failed(let msg) = status { return msg }
         if let e = lastError { return e }
         if status == .connecting { return "Starting…" }
-        if let t = runningTool { return t.command.map { "Running \($0)" } ?? t.title }
+        if let t = runningTool { return t.commandLabel.map { "Running \($0)" } ?? t.title }
         if isWorking {
             if let last = entries.last, last.kind == .thought { return "Thinking…" }
             return "Working…"

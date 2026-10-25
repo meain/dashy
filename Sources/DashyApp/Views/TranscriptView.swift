@@ -312,6 +312,10 @@ struct ToolCallView: View {
     }
 
     @ViewBuilder private var details: some View {
+        if tool.commandDescription != nil, let c = tool.command {
+            Text(c).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        }
         if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
                 DiffHunksView(hunks: fd.hunks, maxLines: 60)
@@ -354,7 +358,7 @@ struct ToolCallView: View {
     }
 
     private var subject: String {
-        if let c = tool.command { return c }
+        if let c = tool.commandLabel { return c }
         if let p = tool.paths.first { return Format.relative(p, to: agent.record.cwd) }
         return tool.title
     }
