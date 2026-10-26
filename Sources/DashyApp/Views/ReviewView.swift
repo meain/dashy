@@ -516,6 +516,7 @@ struct DiffPane: View {
 struct CommentComposer: View {
     @Bindable var state: ReviewState
     let change: Commit?
+    var inset: CGFloat = 96
     @FocusState private var focused: Bool
     @Environment(AppModel.self) private var model
 
@@ -550,7 +551,7 @@ struct CommentComposer: View {
         .padding(10)
         .background(Color.accentColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.3)))
-        .padding(.leading, 96).padding(.trailing, 18).padding(.vertical, 6)
+        .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 6)
         .onAppear { focused = true }
     }
 }
@@ -558,6 +559,7 @@ struct CommentComposer: View {
 struct CommentThread: View {
     @Bindable var state: ReviewState
     let comment: ReviewComment
+    var inset: CGFloat = 96
     @ViewState private var expanded = false
     @ViewState private var replying = false
     @ViewState private var replyText = ""
@@ -582,7 +584,7 @@ struct CommentThread: View {
                 full
             }
         }
-        .padding(.leading, 96).padding(.trailing, 18).padding(.vertical, 4)
+        .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 4)
     }
 
     private var full: some View {

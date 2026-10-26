@@ -113,6 +113,7 @@ struct RepoFileViewer: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
+    @ViewState private var revealToken = 0
 
     var body: some View {
         if let path = state.selectedRepoFile {
@@ -127,6 +128,13 @@ struct RepoFileViewer: View {
                     }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
+                    }
+                    if state.editText != nil, !kind.canRender || showSource {
+                        Button { state.beginFileComment() } label: {
+                            HStack(spacing: 4) { Text("Comment"); Kbd("⌘⌥M") }
+                        }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        .keyboardShortcut("m", modifiers: [.command, .option])
                     }
                     if state.isDirtyEdit {
                         Button("Revert") { state.revertEdit() }
@@ -145,8 +153,15 @@ struct RepoFileViewer: View {
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 Divider()
-                content(kind: kind, full: full)
+                HStack(spacing: 0) {
+                    content(kind: kind, full: full)
+                    if kind != .image, !state.fileComments.isEmpty || state.selection?.path == path {
+                        Divider()
+                        commentRail(path: path)
+                    }
+                }
             }
+            .onDisappear { state.selection = nil }
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "folder").font(Typo.ui(size: 30)).foregroundStyle(.tertiary)
@@ -154,6 +169,45 @@ struct RepoFileViewer: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// Threads for the file, beside the editor; the composer opens on top for a new comment.
+    private func commentRail(path: String) -> some View {
+        let comments = state.fileComments
+        let open = comments.filter(\.isOpen).count
+        let drafts = state.drafts.count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                SectionHeader("\(open) open comment\(open == 1 ? "" : "s")")
+                Spacer()
+                if drafts > 0 {
+                    Button("Send \(drafts) draft\(drafts == 1 ? "" : "s")") { state.sendDrafts() }
+                        .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if state.selection?.path == path {
+                        CommentComposer(state: state, change: nil, inset: 10)
+                    }
+                    ForEach(comments) { c in
+                        Button {
+                            revealToken += 1
+                            state.reveal = (c.anchor.startLine, c.anchor.endLine, revealToken)
+                        } label: {
+                            Text("Go to \(c.anchor.lineLabel)").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain).padding(.horizontal, 10).padding(.top, 6)
+                        CommentThread(state: state, comment: c, inset: 10)
+                    }
+                }
+                .padding(.bottom, 10)
+            }
+        }
+        .frame(width: 300)
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
     }
 
     @ViewBuilder
@@ -172,7 +226,10 @@ struct RepoFileViewer: View {
                 HTMLFileView(path: full, root: state.repoRoot, text: text)
             }
         } else if state.editText != nil {
-            FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "")
+            FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "",
+                       marked: Set(state.fileComments.filter(\.isOpen).flatMap { $0.anchor.startLine...max($0.anchor.startLine, $0.anchor.endLine) }),
+                       reveal: state.reveal,
+                       onSelect: { state.caretLines = $0 })
                 .id(state.selectedRepoFile)
         } else {
             Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
@@ -186,18 +243,69 @@ struct RepoFileViewer: View {
 private struct FileEditor: NSViewRepresentable {
     @Binding var text: String
     let path: String
+    /// Lines with open comments, marked with a dot in the gutter.
+    var marked: Set<Int> = []
+    var reveal: (start: Int, end: Int, token: Int)?
+    /// The first and last line of the selection, on every caret move.
+    var onSelect: ((start: Int, end: Int)) -> Void = { _ in }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: FileEditor
         weak var textView: NSTextView?
+        weak var ruler: LineNumberRuler?
+        var lastRevealToken: Int?
         private var pending: Task<Void, Never>?
         init(_ p: FileEditor) { parent = p }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             parent.text = tv.string
+            ruler?.needsDisplay = true
             rehighlight(delay: 0.25)
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView else { return }
+            let s = tv.string as NSString
+            let r = tv.selectedRange()
+            // A selection that ends right after a newline doesn't include the next line.
+            let last = r.length > 0 ? r.location + r.length - 1 : r.location
+            parent.onSelect((Self.line(at: r.location, in: s), Self.line(at: last, in: s)))
+        }
+
+        /// 1-based line number of a character offset.
+        static func line(at offset: Int, in s: NSString) -> Int {
+            var n = 1
+            var i = 0
+            while i < min(offset, s.length) {
+                let r = s.range(of: "\n", range: NSRange(location: i, length: min(offset, s.length) - i))
+                if r.location == NSNotFound { break }
+                n += 1
+                i = r.location + 1
+            }
+            return n
+        }
+
+        /// Selects whole lines `start...end` and scrolls to them.
+        func reveal(start: Int, end: Int) {
+            guard let tv = textView else { return }
+            let s = tv.string as NSString
+            var loc = 0
+            for _ in 1..<max(start, 1) {
+                let r = s.range(of: "\n", range: NSRange(location: loc, length: s.length - loc))
+                if r.location == NSNotFound { return }
+                loc = r.location + 1
+            }
+            var endLoc = loc
+            for _ in start...max(start, end) {
+                let r = s.range(of: "\n", range: NSRange(location: endLoc, length: s.length - endLoc))
+                endLoc = r.location == NSNotFound ? s.length : r.location + 1
+            }
+            let range = NSRange(location: loc, length: max(0, endLoc - loc))
+            tv.setSelectedRange(range)
+            tv.scrollRangeToVisible(range)
+            tv.window?.makeFirstResponder(tv)
         }
 
         func rehighlight(delay: Double = 0) {
@@ -248,16 +356,86 @@ private struct FileEditor: NSViewRepresentable {
         tv.textColor = .textColor
         tv.string = text
         scroll.documentView = tv
+        let ruler = LineNumberRuler(scrollView: scroll, textView: tv)
+        scroll.verticalRulerView = ruler
+        scroll.hasVerticalRuler = true
+        scroll.rulersVisible = true
         context.coordinator.textView = tv
+        context.coordinator.ruler = ruler
         context.coordinator.rehighlight()
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.parent = self
-        guard let tv = scroll.documentView as? NSTextView, tv.string != text else { return }
-        tv.string = text   // reverted or reloaded from outside
-        context.coordinator.rehighlight()
+        let c = context.coordinator
+        c.parent = self
+        if let ruler = c.ruler, ruler.marked != marked { ruler.marked = marked }
+        guard let tv = scroll.documentView as? NSTextView else { return }
+        if tv.string != text {
+            tv.string = text   // reverted or reloaded from outside
+            c.ruler?.needsDisplay = true
+            c.rehighlight()
+        }
+        if let reveal, reveal.token != c.lastRevealToken {
+            c.lastRevealToken = reveal.token
+            c.reveal(start: reveal.start, end: reveal.end)
+        }
+    }
+}
+
+/// Line numbers in a gutter beside the text view, with a dot on lines that carry an open comment.
+private final class LineNumberRuler: NSRulerView {
+    var marked: Set<Int> = [] { didSet { needsDisplay = true } }
+
+    init(scrollView: NSScrollView, textView: NSTextView) {
+        super.init(scrollView: scrollView, orientation: .verticalRuler)
+        clientView = textView
+        ruleThickness = 50
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+    }
+
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func redraw() { needsDisplay = true }
+
+    override func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let tv = clientView as? NSTextView, let lm = tv.layoutManager, let tc = tv.textContainer,
+              let visible = scrollView?.contentView.bounds else { return }
+        let attrs: [NSAttributedString.Key: Any] = [.font: FontSettings.shared.nsMono(size: 10.5), .foregroundColor: NSColor.tertiaryLabelColor]
+        let s = tv.string as NSString
+        let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var number = LineNumberRuler.lineNumber(at: chars.location, in: s)
+        var idx = s.lineRange(for: NSRange(location: min(chars.location, s.length), length: 0)).location
+
+        func draw(_ n: Int, fragment: NSRect) {
+            let y = convert(NSPoint(x: 0, y: fragment.minY + tv.textContainerOrigin.y), from: tv).y
+            let label = "\(n)" as NSString
+            let size = label.size(withAttributes: attrs)
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 8, y: y + (fragment.height - size.height) / 2), withAttributes: attrs)
+            if marked.contains(n) {
+                NSColor.controlAccentColor.setFill()
+                NSBezierPath(ovalIn: NSRect(x: 6, y: y + fragment.height / 2 - 3, width: 6, height: 6)).fill()
+            }
+        }
+
+        while idx < s.length, idx <= NSMaxRange(chars) {
+            let line = s.lineRange(for: NSRange(location: idx, length: 0))
+            let glyph = lm.glyphIndexForCharacter(at: line.location)
+            draw(number, fragment: lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil))
+            number += 1
+            idx = NSMaxRange(line)
+        }
+        // The empty line after a final newline, or an empty file.
+        if idx >= s.length, s.length == 0 || s.hasSuffix("\n") {
+            let extra = lm.extraLineFragmentRect
+            if extra.height > 0 { draw(number, fragment: extra) }
+        }
+    }
+
+    private static func lineNumber(at offset: Int, in s: NSString) -> Int {
+        FileEditor.Coordinator.line(at: offset, in: s)
     }
 }
 

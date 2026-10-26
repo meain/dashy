@@ -40,6 +40,10 @@ final class ReviewState {
     var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
     var editText: String?          // the editor's buffer; differs from fileText while there are unsaved edits
     var saveError: String?
+    /// The editor's selected lines, kept for the Comment button; the editor writes it on every caret move, so it isn't observed.
+    @ObservationIgnored var caretLines = (start: 1, end: 1)
+    /// Asks the editor to select and scroll to these lines; `token` makes repeated requests distinct.
+    var reveal: (start: Int, end: Int, token: Int)?
 
     // Comment composition
     var selection: LineSelection?
@@ -142,8 +146,25 @@ final class ReviewState {
 
     func selectRepoFile(_ path: String) {
         selectedRepoFile = path
-        editText = nil; saveError = nil
+        editText = nil; saveError = nil; selection = nil; reveal = nil
+        caretLines = (1, 1)
         Task { await loadFileText() }
+    }
+
+    /// Comments on the selected file (working-copy anchors, the same ones the Changes tab shows).
+    var fileComments: [ReviewComment] {
+        guard let path = selectedRepoFile else { return [] }
+        return comments(path: path, change: nil).sorted { $0.anchor.startLine < $1.anchor.startLine }
+    }
+
+    /// Opens the composer on the editor's selected lines (the caret's line when nothing is selected).
+    func beginFileComment() {
+        guard let path = selectedRepoFile, let text = editText else { return }
+        let lines = text.components(separatedBy: "\n")
+        let start = min(max(caretLines.start, 1), lines.count)
+        let end = min(max(caretLines.end, start), lines.count)
+        selection = LineSelection(path: path, start: start, end: end, oldSide: false, quoted: Array(lines[(start - 1)..<end]))
+        draftText = ""
     }
 
     var isDirtyEdit: Bool { editText != nil && editText != fileText }
