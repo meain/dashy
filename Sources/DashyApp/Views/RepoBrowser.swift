@@ -125,19 +125,15 @@ struct RepoFileViewer: View {
                     if let err = state.saveError {
                         Text(err).font(Typo.ui(size: 12)).foregroundStyle(.red).lineLimit(1)
                     }
-                    if kind.canRender && state.editText == nil {
+                    if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
                     }
-                    if state.editText != nil {
-                        Button("Cancel") { state.editText = nil; state.saveError = nil }
+                    if state.isDirtyEdit {
+                        Button("Revert") { state.revertEdit() }
                             .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                         Button("Save") { Task { await state.saveEdit() } }
                             .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
                             .keyboardShortcut("s", modifiers: .command)
-                            .disabled(!state.isDirtyEdit)
-                    } else if kind != .image && state.fileText != nil {
-                        Button("Edit") { state.saveError = nil; state.editText = state.fileText }
-                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                     }
                     Button("Copy path") {
                         NSPasteboard.general.clearContents()
@@ -164,9 +160,7 @@ struct RepoFileViewer: View {
     private func content(kind: FileKind, full: String) -> some View {
         if kind == .image {
             ImageFileView(path: full)
-        } else if state.editText != nil {
-            FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }))
-        } else if let text = state.fileText, kind.canRender, !showSource {
+        } else if let text = state.editText, kind.canRender, !showSource {
             if kind == .markdown {
                 ScrollView {
                     MarkdownText(text: text)
@@ -177,25 +171,9 @@ struct RepoFileViewer: View {
             } else {
                 HTMLFileView(path: full, root: state.repoRoot, text: text)
             }
-        } else if let lines = state.fileLines {
-            GeometryReader { geo in
-                ScrollView([.vertical, .horizontal]) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text("\(i + 1)").foregroundStyle(.tertiary).frame(width: 44, alignment: .trailing)
-                                // One row per line: a wrapping Text in a two-axis ScrollView is squeezed to its narrowest width.
-                                codeText(line).lineLimit(1).fixedSize()
-                            }
-                            .font(Typo.mono(size: 11.5))
-                            .padding(.vertical, 0.5)
-                        }
-                    }
-                    .textSelection(.enabled)
-                    .padding(.vertical, 8).padding(.trailing, 18)
-                    .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
-                }
-            }
+        } else if state.editText != nil {
+            FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "")
+                .id(state.selectedRepoFile)
         } else {
             Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -203,16 +181,43 @@ struct RepoFileViewer: View {
     }
 }
 
-/// Plain monospaced text editor for the Files tab: no wrapping, no smart substitutions, undo built in.
+/// Monospaced, syntax-coloured text editor for the Files tab: no wrapping, no smart substitutions, undo built in.
+/// Colours are re-applied shortly after each edit; they are attributes only, so the text is never touched.
 private struct FileEditor: NSViewRepresentable {
     @Binding var text: String
+    let path: String
 
+    @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: FileEditor
+        weak var textView: NSTextView?
+        private var pending: Task<Void, Never>?
         init(_ p: FileEditor) { parent = p }
+
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             parent.text = tv.string
+            rehighlight(delay: 0.25)
+        }
+
+        func rehighlight(delay: Double = 0) {
+            pending?.cancel()
+            let path = parent.path
+            pending = Task { [weak self] in
+                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                guard !Task.isCancelled, let tv = self?.textView else { return }
+                let snapshot = tv.string
+                let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let runs = await CodeHighlighter.shared.colors(snapshot, path: path, dark: dark)
+                // Edited again while highlighting: the next pass will colour the newer text.
+                guard !Task.isCancelled, tv.string == snapshot, let storage = tv.textStorage else { return }
+                storage.beginEditing()
+                storage.addAttribute(.foregroundColor, value: NSColor.textColor, range: NSRange(location: 0, length: storage.length))
+                for run in runs where run.rgb.count == 3 {
+                    storage.addAttribute(.foregroundColor, value: NSColor(srgbRed: run.rgb[0], green: run.rgb[1], blue: run.rgb[2], alpha: 1), range: run.range)
+                }
+                storage.endEditing()
+            }
         }
     }
 
@@ -240,16 +245,19 @@ private struct FileEditor: NSViewRepresentable {
         tv.textContainer?.widthTracksTextView = false
         tv.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.delegate = context.coordinator
+        tv.textColor = .textColor
         tv.string = text
         scroll.documentView = tv
-        DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        context.coordinator.textView = tv
+        context.coordinator.rehighlight()
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let tv = scroll.documentView as? NSTextView, tv.string != text else { return }
-        tv.string = text
+        tv.string = text   // reverted or reloaded from outside
+        context.coordinator.rehighlight()
     }
 }
 

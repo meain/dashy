@@ -37,9 +37,8 @@ final class ReviewState {
     var collapsedDirs: Set<String> = []
     var fileFilter = ""
     var selectedRepoFile: String?
-    var fileLines: [[CodeSpan]]?   // nil for binary or unreadable files
-    var fileText: String?          // the same file as plain text, for rendering markdown and HTML
-    var editText: String?          // non-nil while the Files tab is editing the selected file
+    var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
+    var editText: String?          // the editor's buffer; differs from fileText while there are unsaved edits
     var saveError: String?
 
     // Comment composition
@@ -121,7 +120,7 @@ final class ReviewState {
             repoFiles = []
         }
         loading = false
-        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileLines = nil; fileText = nil }
+        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileText = nil; editText = nil }
         else { await loadFileText() }
     }
 
@@ -158,11 +157,11 @@ final class ReviewState {
         }.value
         guard path == selectedRepoFile else { return }
         saveError = failure
-        if failure == nil {
-            editText = nil
-            await loadFileText()
-        }
+        if failure == nil { fileText = text }
     }
+
+    /// Drops unsaved edits.
+    func revertEdit() { editText = fileText; saveError = nil }
 
     /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary.
     func loadFileText() async {
@@ -173,12 +172,10 @@ final class ReviewState {
             return String(data: data, encoding: .utf8)
         }.value
         guard path == selectedRepoFile else { return }
-        guard let text else { fileLines = nil; fileText = nil; return }
+        guard let text else { fileText = nil; editText = nil; return }
+        // A refresh must not overwrite unsaved edits.
+        if !isDirtyEdit { editText = text }
         fileText = text
-        fileLines = CodeHighlighter.plain(text) // shown at once; colours follow
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let coloured = await CodeHighlighter.shared.lines(text, path: path, dark: dark)
-        if path == selectedRepoFile { fileLines = coloured }
     }
 
     /// Fallback for non-repos: rebuild a diff from the agent's own edit tool calls.

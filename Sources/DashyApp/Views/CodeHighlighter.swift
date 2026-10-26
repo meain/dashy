@@ -8,6 +8,12 @@ struct CodeSpan: Sendable {
     var rgb: [Double]?
 }
 
+/// A coloured stretch of a file, as a UTF-16 range.
+struct ColorRun: Sendable {
+    var range: NSRange
+    var rgb: [Double]
+}
+
 /// Syntax colours for the Files tab, from Highlightr (highlight.js). The instance holds a JavaScript context, so it
 /// lives in one actor and only plain spans leave it.
 actor CodeHighlighter {
@@ -33,6 +39,20 @@ actor CodeHighlighter {
             }
         }
         return lines
+    }
+
+    /// Colours as UTF-16 ranges of `text` itself (tabs untouched), for the editor. Empty when there is nothing to colour.
+    func colors(_ text: String, path: String, dark: Bool) -> [ColorRun] {
+        guard text.utf8.count <= Self.sizeLimit, let hl = highlightr, let lang = Self.language(for: path) else { return [] }
+        hl.setTheme(to: dark ? "atom-one-dark" : "xcode")
+        guard let styled = hl.highlight(text, as: lang, fastRender: true), styled.length == (text as NSString).length else { return [] }
+        var runs: [ColorRun] = []
+        styled.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: styled.length)) { value, range, _ in
+            if let c = (value as? NSColor)?.usingColorSpace(.sRGB) {
+                runs.append(ColorRun(range: range, rgb: [Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)]))
+            }
+        }
+        return runs
     }
 
     nonisolated static func plain(_ text: String) -> [[CodeSpan]] {
