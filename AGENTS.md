@@ -41,9 +41,11 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - [docs/agents/architecture.md](docs/agents/architecture.md): the code map and the UI state model (selection, expanded view, drafts).
 - [docs/design/design.md](docs/design/design.md): product design and decisions. [docs/plan.md](docs/plan.md): the original milestones and what each test pass fixed.
 
-## Notes for later
+## Vaults
 
-- Research and ideas to revisit go in the agent notes directory (`/Users/me/dev/src/aidb`, see its `AGENTS.md`), not in this repo. For example, `research/2026-10-26-claude-you-should-know-plugin.md` covers how Claude Code's "You should know" side agent works and how to rebuild it in Dashy with a forked ACP session.
+- **Vault for agent notes:** `/Users/me/dev/src/aidb` (aka aidb, see its `AGENTS.md`). Agent research, memory and notes to keep go here, not in this repo.
+- **Vault for human notes:** `/Users/me/.local/share/sbdb` (sbdb), the user's own Obsidian notes, backlog and journal. Use the `/vault` skill; don't put agent research there.
+- Example: `research/2026-10-26-claude-you-should-know-plugin.md` covers how Claude Code's "You should know" side agent works and how to rebuild it in Dashy with a forked ACP session.
 
 ## Known gaps
 
