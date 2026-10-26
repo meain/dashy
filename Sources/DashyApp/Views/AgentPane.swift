@@ -56,8 +56,9 @@ struct AgentPane: View {
 
     /// Subagents (a menu of their threads) and background shells and tool calls (a popover with what runs).
     @ViewBuilder private var workLine: some View {
-        let shells = agent.backgroundTasks.filter { $0.kind != .subagent }
-        if !agent.children.isEmpty || !shells.isEmpty {
+        // A resuming session replays its history, and subagents and shells come and go meanwhile: wait for the end.
+        let shells = agent.isReplaying ? [] : agent.backgroundTasks.filter { $0.kind != .subagent }
+        if !agent.isReplaying, !agent.children.isEmpty || !shells.isEmpty {
             HStack(spacing: 10) {
                 if !agent.children.isEmpty {
                     Menu {

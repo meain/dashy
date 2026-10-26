@@ -40,7 +40,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.shared = self
     }
 
+    /// ⌘W belongs to archiving, so the menu's own Close item gives it up. SwiftUI rebuilds menus, so this runs
+    /// on every app update; it only walks a few dozen items.
+    private func freeCommandW() {
+        func walk(_ menu: NSMenu) {
+            for item in menu.items {
+                if item.action == #selector(NSWindow.performClose(_:)), item.keyEquivalent == "w" { item.keyEquivalent = "" }
+                if let sub = item.submenu { walk(sub) }
+            }
+        }
+        if let m = NSApp.mainMenu { walk(m) }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NotificationCenter.default.addObserver(forName: NSApplication.didUpdateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.freeCommandW() }
+        }
         KeyRouter.shared.install()
         FontSettings.shared.loadFamilies()
         notifier.start()
@@ -123,8 +138,12 @@ struct DashyCommands: Commands {
         CommandMenu("Agents") {
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
-            Button("Archive Agent") { model.archiveActive() }
-            Button("Undo Archive") { model.undoLastArchive() }
+            // The system's Close ⌘W is stripped from the menu (AppDelegate.freeCommandW); sheets, Settings and
+            // pop-out terminals still close with it.
+            Button("Archive Agent") {
+                if KeyRouter.keyWindowClosesWithCommandW { NSApp.keyWindow?.performClose(nil) } else { model.archiveActive() }
+            }.keyboardShortcut("w")
+            Button("Undo Archive") { model.undoLastArchive() }.keyboardShortcut("w", modifiers: [.command, .shift])
             Button("Next Card") { model.stepCard(1) }.keyboardShortcut("]")
             Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
             Button("Focus Message Box") { model.overviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")

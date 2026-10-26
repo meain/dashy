@@ -40,7 +40,7 @@ final class KeyRouter {
     /// ⌘W (false) and ⇧⌘W (true).
     var archive: ((_ undo: Bool) -> Void)?
 
-    private static var keyWindowClosesWithCommandW: Bool {
+    static var keyWindowClosesWithCommandW: Bool {
         guard let w = NSApp.keyWindow else { return true }
         let id = w.identifier?.rawValue.lowercased() ?? ""
         return w.isSheet || id.contains("terminal") || id.contains("settings") || w.attachedSheet != nil
