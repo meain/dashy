@@ -123,10 +123,8 @@ struct DashyCommands: Commands {
         CommandMenu("Agents") {
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
-            // ⌘A and ⇧⌘A are handled by KeyRouter (only outside text inputs, so Select All still works there),
-            // so these menu items carry no key equivalent of their own.
-            Button("Archive Agent  (⌘A)") { model.archiveActive() }
-            Button("Undo Archive  (⇧⌘A)") { model.undoLastArchive() }
+            Button("Archive Agent") { model.archiveActive() }
+            Button("Undo Archive") { model.undoLastArchive() }
             Button("Next Card") { model.stepCard(1) }.keyboardShortcut("]")
             Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
             Button("Focus Message Box") { model.overviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")

@@ -12,9 +12,6 @@ final class KeyRouter {
     /// Esc outside text inputs (leaves the full-window agent view). Returns whether it handled it.
     private var escape: (() -> Bool)?
 
-    /// ⌘A (false) and ⇧⌘A (true).
-    var archive: ((_ undo: Bool) -> Void)?
-
     func setEscape(_ handler: @escaping () -> Bool) { escape = handler }
     private var letters: [Character: (owner: UUID, handler: () -> Void)] = [:]
     private var monitor: Any?
@@ -27,9 +24,9 @@ final class KeyRouter {
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             let isEscape = e.keyCode == 53
             let handled = MainActor.assumeIsolated {
-                // ⌘A archives and ⇧⌘A undoes it, but only where ⌘A isn't Select All: no text input, no sheet.
-                if chars?.lowercased() == "a", e.modifierFlags.intersection([.command, .control, .option]) == .command,
-                   !KeyRouter.textInputFocused || KeyRouter.focusedTextIsEmpty, NSApp.keyWindow?.isSheet != true, let h = self.archive {
+                // ⌘W archives and ⇧⌘W undoes it. Taken here, ahead of the menu, so the window isn't closed;
+                // sheets, Settings and pop-out terminals keep ⌘W as their close.
+                if chars?.lowercased() == "w", mods == .command, let h = self.archive, !KeyRouter.keyWindowClosesWithCommandW {
                     h(e.modifierFlags.contains(.shift))
                     return true
                 }
@@ -40,11 +37,13 @@ final class KeyRouter {
         }
     }
 
-    /// A text field has focus but nothing in it, so Select All has nothing to do. The Overview's message
-    /// boxes grab focus when a card is clicked, which would otherwise swallow ⌘A.
-    static var focusedTextIsEmpty: Bool {
-        guard let t = NSApp.keyWindow?.firstResponder as? NSText else { return false }
-        return t.string.isEmpty
+    /// ⌘W (false) and ⇧⌘W (true).
+    var archive: ((_ undo: Bool) -> Void)?
+
+    private static var keyWindowClosesWithCommandW: Bool {
+        guard let w = NSApp.keyWindow else { return true }
+        let id = w.identifier?.rawValue.lowercased() ?? ""
+        return w.isSheet || id.contains("terminal") || id.contains("settings") || w.attachedSheet != nil
     }
 
     static var textInputFocused: Bool {

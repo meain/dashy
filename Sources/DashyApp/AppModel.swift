@@ -352,13 +352,13 @@ final class AppModel {
         return a?.isSubagent == true ? nil : a
     }
 
-    /// ⌘A. An agent that is mid-turn asks first.
+    /// Archive menu item. An agent that is mid-turn asks first.
     func archiveActive() {
         guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
         if a.isWorking { confirmArchive = a.id } else { archive(a, removeWorkspace: false) }
     }
 
-    /// The working agent ⌘A is waiting to confirm for.
+    /// The working agent the menu item is waiting to confirm for.
     var confirmArchive: UUID?
 
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
@@ -417,10 +417,10 @@ final class AppModel {
 
     /// The pointer is on the undo toast.
     var undoHovering = false
-    /// Archived this session, newest last; ⇧⌘A brings them back one at a time.
+    /// Archived this session, newest last; Undo Archive brings them back one at a time.
     private var archivedStack: [UUID] = []
 
-    /// ⇧⌘A: restore the agent archived last (and still archived).
+    /// Undo Archive: restore the agent archived last (and still archived).
     func undoLastArchive() {
         while let id = archivedStack.popLast() {
             guard store.archived.contains(where: { $0.id == id }) else { continue }

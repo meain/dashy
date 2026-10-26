@@ -93,7 +93,7 @@ struct RootView: View {
             }
             Button("Cancel", role: .cancel) { model.confirmArchive = nil }
         } message: {
-            Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘A brings it back.")
+            Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘W brings it back.")
         }
         .sheet(isPresented: $model.showShortcuts) {
             ShortcutsSheet().environment(model).dashyControls()
