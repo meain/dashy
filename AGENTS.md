@@ -43,7 +43,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 
 ## Notes for later
 
-- Research and ideas to revisit go in aidb (`/Users/me/dev/src/aidb`, see its `AGENTS.md`), not in this repo. For example, `research/2026-10-26-claude-you-should-know-plugin.md` covers how Claude Code's "You should know" side agent works and how to rebuild it in Dashy with a forked ACP session.
+- Research and ideas to revisit go in the agent notes directory (`/Users/me/dev/src/aidb`, see its `AGENTS.md`), not in this repo. For example, `research/2026-10-26-claude-you-should-know-plugin.md` covers how Claude Code's "You should know" side agent works and how to rebuild it in Dashy with a forked ACP session.
 
 ## Known gaps
 
