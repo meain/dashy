@@ -64,7 +64,6 @@ struct RootView: View {
                     Text("Archived \(u.title)" + (model.store.archived.first { $0.id == u.id }?.isBookmarked == true ? " · it stays under Bookmarks" : ""))
                         .font(Typo.ui(size: 12.5)).lineLimit(1)
                     Button("Undo") { model.undoLastArchive() }.buttonStyle(.dashy).controlSize(.small)
-                    Kbd("⇧⌘A")
                 }
                 .onHover { model.undoHovering = $0 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
