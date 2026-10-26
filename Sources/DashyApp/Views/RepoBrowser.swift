@@ -122,8 +122,22 @@ struct RepoFileViewer: View {
                 HStack(spacing: 8) {
                     Text(path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     Spacer()
-                    if kind.canRender {
+                    if let err = state.saveError {
+                        Text(err).font(Typo.ui(size: 12)).foregroundStyle(.red).lineLimit(1)
+                    }
+                    if kind.canRender && state.editText == nil {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
+                    }
+                    if state.editText != nil {
+                        Button("Cancel") { state.editText = nil; state.saveError = nil }
+                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        Button("Save") { Task { await state.saveEdit() } }
+                            .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
+                            .keyboardShortcut("s", modifiers: .command)
+                            .disabled(!state.isDirtyEdit)
+                    } else if kind != .image && state.fileText != nil {
+                        Button("Edit") { state.saveError = nil; state.editText = state.fileText }
+                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                     }
                     Button("Copy path") {
                         NSPasteboard.general.clearContents()
@@ -150,6 +164,8 @@ struct RepoFileViewer: View {
     private func content(kind: FileKind, full: String) -> some View {
         if kind == .image {
             ImageFileView(path: full)
+        } else if state.editText != nil {
+            FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }))
         } else if let text = state.fileText, kind.canRender, !showSource {
             if kind == .markdown {
                 ScrollView {
@@ -184,6 +200,56 @@ struct RepoFileViewer: View {
             Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// Plain monospaced text editor for the Files tab: no wrapping, no smart substitutions, undo built in.
+private struct FileEditor: NSViewRepresentable {
+    @Binding var text: String
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: FileEditor
+        init(_ p: FileEditor) { parent = p }
+        func textDidChange(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView else { return }
+            parent.text = tv.string
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        let tv = NSTextView()
+        tv.isRichText = false
+        tv.allowsUndo = true
+        tv.font = FontSettings.shared.nsMono(size: 11.5)
+        tv.drawsBackground = false
+        tv.textContainerInset = NSSize(width: 12, height: 8)
+        tv.isAutomaticQuoteSubstitutionEnabled = false
+        tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isAutomaticTextReplacementEnabled = false
+        tv.isAutomaticSpellingCorrectionEnabled = false
+        tv.isContinuousSpellCheckingEnabled = false
+        tv.isVerticallyResizable = true
+        tv.isHorizontallyResizable = true
+        tv.autoresizingMask = [.width, .height]
+        tv.textContainer?.widthTracksTextView = false
+        tv.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        tv.delegate = context.coordinator
+        tv.string = text
+        scroll.documentView = tv
+        DispatchQueue.main.async { tv.window?.makeFirstResponder(tv) }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = scroll.documentView as? NSTextView, tv.string != text else { return }
+        tv.string = text
     }
 }
 

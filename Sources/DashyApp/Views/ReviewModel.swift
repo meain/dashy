@@ -39,6 +39,8 @@ final class ReviewState {
     var selectedRepoFile: String?
     var fileLines: [[CodeSpan]]?   // nil for binary or unreadable files
     var fileText: String?          // the same file as plain text, for rendering markdown and HTML
+    var editText: String?          // non-nil while the Files tab is editing the selected file
+    var saveError: String?
 
     // Comment composition
     var selection: LineSelection?
@@ -141,7 +143,25 @@ final class ReviewState {
 
     func selectRepoFile(_ path: String) {
         selectedRepoFile = path
+        editText = nil; saveError = nil
         Task { await loadFileText() }
+    }
+
+    var isDirtyEdit: Bool { editText != nil && editText != fileText }
+
+    /// Writes the edited text to the selected file, then reloads it from disk.
+    func saveEdit() async {
+        guard let path = selectedRepoFile, let text = editText else { return }
+        let full = (repoRoot as NSString).appendingPathComponent(path)
+        let failure = await Task.detached { () -> String? in
+            do { try text.write(toFile: full, atomically: false, encoding: .utf8); return nil } catch { return "\(error.localizedDescription)" }
+        }.value
+        guard path == selectedRepoFile else { return }
+        saveError = failure
+        if failure == nil {
+            editText = nil
+            await loadFileText()
+        }
     }
 
     /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary.
