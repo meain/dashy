@@ -7,9 +7,10 @@ struct ShortcutsSheet: View {
     private let groups: [(String, [(String, String)])] = [
         ("Agents", [
             ("⌘N", "New agent"),
-            ("⌘W", "Archive the agent on screen"),
-            ("⇧⌘W", "Undo archive (repeat for earlier ones)"),
+            ("⌘A", "Archive the agent on screen"),
+            ("⇧⌘A", "Undo archive (repeat for earlier ones)"),
             ("⌘1–⌘9", "Go to the nth card"),
+            ("⌘[  ⌘]", "Previous and next card"),
             ("⌥⌘←  ⌥⌘→", "Back and forward through agents you visited"),
             ("⌘J", "Next agent needing you"),
             ("⌘K", "Filter agents"),
@@ -30,7 +31,7 @@ struct ShortcutsSheet: View {
             ("⌘.", "Cancel the turn"),
             ("⌘D", "Review changes"),
             ("⌃`", "Terminal"),
-            ("⌘[  Esc", "Back to Overview"),
+            ("Esc", "Back to Overview"),
         ]),
     ]
 

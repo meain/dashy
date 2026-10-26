@@ -164,6 +164,14 @@ final class AppModel {
         }
     }
 
+    /// ⌘[ and ⌘]: the previous or next card.
+    func stepCard(_ delta: Int) {
+        let ids = navigableIds
+        guard !ids.isEmpty else { return }
+        guard let i = ids.firstIndex(where: { $0 == store.selectedId }) else { go(to: ids[0]); return }
+        go(to: ids[max(0, min(ids.count - 1, i + delta))])
+    }
+
     /// ⇧⌘1–⇧⌘4: switch Overview tab.
     func showTab(_ mode: OverviewMode) {
         collapse()
@@ -344,13 +352,13 @@ final class AppModel {
         return a?.isSubagent == true ? nil : a
     }
 
-    /// ⌘W. An agent that is mid-turn asks first.
+    /// ⌘A. An agent that is mid-turn asks first.
     func archiveActive() {
         guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
         if a.isWorking { confirmArchive = a.id } else { archive(a, removeWorkspace: false) }
     }
 
-    /// The working agent ⌘W is waiting to confirm for.
+    /// The working agent ⌘A is waiting to confirm for.
     var confirmArchive: UUID?
 
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
@@ -409,10 +417,10 @@ final class AppModel {
 
     /// The pointer is on the undo toast.
     var undoHovering = false
-    /// Archived this session, newest last; ⇧⌘W brings them back one at a time.
+    /// Archived this session, newest last; ⇧⌘A brings them back one at a time.
     private var archivedStack: [UUID] = []
 
-    /// ⇧⌘W: restore the agent archived last (and still archived).
+    /// ⇧⌘A: restore the agent archived last (and still archived).
     func undoLastArchive() {
         while let id = archivedStack.popLast() {
             guard store.archived.contains(where: { $0.id == id }) else { continue }

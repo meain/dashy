@@ -38,6 +38,9 @@ struct RootView: View {
         .onAppear {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model
+            KeyRouter.shared.archive = { [weak app] undo in
+                if undo { app?.undoLastArchive() } else { app?.archiveActive() }
+            }
             KeyRouter.shared.setEscape { [weak app] in
                 guard let app, app.expandedId != nil else { return false }
                 if app.reviewOpen { app.reviewOpen = false } else { app.collapse() }
@@ -61,7 +64,7 @@ struct RootView: View {
                     Text("Archived \(u.title)" + (model.store.archived.first { $0.id == u.id }?.isBookmarked == true ? " · it stays under Bookmarks" : ""))
                         .font(Typo.ui(size: 12.5)).lineLimit(1)
                     Button("Undo") { model.undoLastArchive() }.buttonStyle(.dashy).controlSize(.small)
-                    Kbd("⇧⌘W")
+                    Kbd("⇧⌘A")
                 }
                 .onHover { model.undoHovering = $0 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
@@ -91,7 +94,7 @@ struct RootView: View {
             }
             Button("Cancel", role: .cancel) { model.confirmArchive = nil }
         } message: {
-            Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘W brings it back.")
+            Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘A brings it back.")
         }
         .sheet(isPresented: $model.showShortcuts) {
             ShortcutsSheet().environment(model).dashyControls()
@@ -113,8 +116,7 @@ struct NavLeading: View {
                 }
             }
             .buttonStyle(.dashyBorderless)
-            .keyboardShortcut("[", modifiers: .command)
-            .help("Back to Overview (⌘[ or esc)")
+            .help("Back to Overview (esc)")
         } else {
             Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
         }

@@ -12,6 +12,9 @@ final class KeyRouter {
     /// Esc outside text inputs (leaves the full-window agent view). Returns whether it handled it.
     private var escape: (() -> Bool)?
 
+    /// ⌘A (false) and ⇧⌘A (true).
+    var archive: ((_ undo: Bool) -> Void)?
+
     func setEscape(_ handler: @escaping () -> Bool) { escape = handler }
     private var letters: [Character: (owner: UUID, handler: () -> Void)] = [:]
     private var monitor: Any?
@@ -24,6 +27,12 @@ final class KeyRouter {
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             let isEscape = e.keyCode == 53
             let handled = MainActor.assumeIsolated {
+                // ⌘A archives and ⇧⌘A undoes it, but only where ⌘A isn't Select All: no text input, no sheet.
+                if chars?.lowercased() == "a", e.modifierFlags.intersection([.command, .control, .option]) == .command,
+                   !KeyRouter.textInputFocused, NSApp.keyWindow?.isSheet != true, let h = self.archive {
+                    h(e.modifierFlags.contains(.shift))
+                    return true
+                }
                 if isEscape { return mods.isEmpty && !KeyRouter.textInputFocused && (self.escape?() ?? false) }
                 return self.handle(chars: chars, mods: mods)
             }

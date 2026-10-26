@@ -46,8 +46,7 @@ struct ReviewTopBar: View {
                     }
                 }
                 .buttonStyle(.dashyBorderless)
-                .keyboardShortcut("[", modifiers: .command)
-                .help("Back to Overview (⌘[ or esc)")
+                .help("Back to Overview (esc)")
                 .padding(.leading, 5)
                 Spacer(minLength: 8)
                 if needs > 0 {

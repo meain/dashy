@@ -106,21 +106,9 @@ struct DashyCommands: Commands {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
 
-    private static func closesWithCommandW(_ w: NSWindow) -> Bool {
-        let id = w.identifier?.rawValue.lowercased() ?? ""
-        return id.contains("terminal") || id.contains("settings")
-    }
-
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
-        }
-        // ⌘W archives the agent on screen. Settings, pop-out terminals and sheets still close with it.
-        CommandGroup(replacing: .saveItem) {
-            Button("Archive Agent") {
-                if let w = NSApp.keyWindow, w.isSheet || Self.closesWithCommandW(w) { w.performClose(nil) } else { model.archiveActive() }
-            }.keyboardShortcut("w")
-            Button("Undo Archive") { model.undoLastArchive() }.keyboardShortcut("w", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.showShortcuts = true }.keyboardShortcut("/")
@@ -135,6 +123,12 @@ struct DashyCommands: Commands {
         CommandMenu("Agents") {
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
+            // ⌘A and ⇧⌘A are handled by KeyRouter (only outside text inputs, so Select All still works there),
+            // so these menu items carry no key equivalent of their own.
+            Button("Archive Agent  (⌘A)") { model.archiveActive() }
+            Button("Undo Archive  (⇧⌘A)") { model.undoLastArchive() }
+            Button("Next Card") { model.stepCard(1) }.keyboardShortcut("]")
+            Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
             Button("Focus Message Box") { model.overviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
             Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
             Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
