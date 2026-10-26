@@ -29,7 +29,7 @@ final class KeyRouter {
             let handled = MainActor.assumeIsolated {
                 // ⌘A archives and ⇧⌘A undoes it, but only where ⌘A isn't Select All: no text input, no sheet.
                 if chars?.lowercased() == "a", e.modifierFlags.intersection([.command, .control, .option]) == .command,
-                   !KeyRouter.textInputFocused, NSApp.keyWindow?.isSheet != true, let h = self.archive {
+                   !KeyRouter.textInputFocused || KeyRouter.focusedTextIsEmpty, NSApp.keyWindow?.isSheet != true, let h = self.archive {
                     h(e.modifierFlags.contains(.shift))
                     return true
                 }
@@ -38,6 +38,13 @@ final class KeyRouter {
             }
             return handled ? nil : e
         }
+    }
+
+    /// A text field has focus but nothing in it, so Select All has nothing to do. The Overview's message
+    /// boxes grab focus when a card is clicked, which would otherwise swallow ⌘A.
+    static var focusedTextIsEmpty: Bool {
+        guard let t = NSApp.keyWindow?.firstResponder as? NSText else { return false }
+        return t.string.isEmpty
     }
 
     static var textInputFocused: Bool {
