@@ -5,6 +5,54 @@ struct TranscriptView: View {
     let agent: AgentSession
     /// Tighter padding for Overview's right pane.
     var compact = false
+    @Environment(AppModel.self) private var model
+    @ViewState private var finding = false
+    @ViewState private var query = ""
+    @ViewState private var matchIndex = 0
+    @FocusState private var findFocused: Bool
+
+    /// Messages containing the query, in order.
+    private var matches: [String] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard finding, !q.isEmpty else { return [] }
+        return agent.entries.filter { e in
+            switch e.kind {
+            case .user, .agent, .thought, .notice, .summary: return e.text.localizedCaseInsensitiveContains(q)
+            default: return false
+            }
+        }.map(\.id)
+    }
+
+    private func step(_ delta: Int, _ ids: [String], _ proxy: ScrollViewProxy) {
+        guard !ids.isEmpty else { return }
+        matchIndex = (matchIndex + delta + ids.count) % ids.count
+        withAnimation { proxy.scrollTo(ids[matchIndex], anchor: .center) }
+    }
+
+    private func findBar(_ ids: [String], _ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            TextField("Find in chat", text: $query).textFieldStyle(.plain)
+                .focused($findFocused)
+                .onChange(of: query) { _, _ in matchIndex = -1; step(1, matches, proxy) }
+                .onKeyPress(.return, phases: .down) { press in
+                    step(press.modifiers.contains(.shift) ? -1 : 1, ids, proxy)
+                    return .handled
+                }
+                .onKeyPress(.escape) { finding = false; return .handled }
+            if !query.isEmpty {
+                Text(ids.isEmpty ? "No matches" : "\(matchIndex + 1) of \(ids.count)")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Button { step(-1, ids, proxy) } label: { Image(systemName: "chevron.up") }.buttonStyle(.dashyBorderless)
+            Button { step(1, ids, proxy) } label: { Image(systemName: "chevron.down") }.buttonStyle(.dashyBorderless)
+            Button { finding = false } label: { Image(systemName: "xmark") }.buttonStyle(.dashyBorderless)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
+        .padding(.horizontal, 14).padding(.top, 8)
+    }
 
     var body: some View {
         // A resumed session replays its whole history. Showing it as it streams in leaves you scrolling
@@ -16,12 +64,21 @@ struct TranscriptView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let ids = matches
+            ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
                 // instead of scrolling while estimated rows get measured.
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(agent.entries) { e in
                         EntryView(agent: agent, entry: e)
+                            .id(e.id)
+                            .background {
+                                if let i = ids.firstIndex(of: e.id) {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(i == matchIndex ? 0.22 : 0.09))
+                                        .padding(.horizontal, -6).padding(.vertical, -3)
+                                }
+                            }
                     }
                     if agent.isWorking && agent.pending.isEmpty {
                         WorkingIndicator(agent: agent)
@@ -33,6 +90,14 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
+            .onChange(of: model.findToken) { _, _ in
+                // Only the chat on screen answers; a sheet's transcript would otherwise open one too.
+                guard model.isShowing(agent) else { return }
+                finding = true
+                findFocused = true
+            }
+            }
         }
     }
 }

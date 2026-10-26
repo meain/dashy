@@ -1,0 +1,60 @@
+import SwiftUI
+
+/// Every keyboard shortcut, opened with ? in the grid or ⌘/.
+struct ShortcutsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private let groups: [(String, [(String, String)])] = [
+        ("Agents", [
+            ("⌘N", "New agent"),
+            ("⌘W", "Archive the agent on screen"),
+            ("⇧⌘W", "Undo archive (repeat for earlier ones)"),
+            ("⌘1–⌘9", "Go to the nth card"),
+            ("⌥⌘←  ⌥⌘→", "Back and forward through agents you visited"),
+            ("⌘J", "Next agent needing you"),
+            ("⌘K", "Filter agents"),
+            ("⇧⌘1–⇧⌘4", "Agents, Schedules, Bookmarks, Archived"),
+        ]),
+        ("Grid", [
+            ("← → ↑ ↓", "Move the highlight"),
+            ("Return", "Allow a request, or open the message box"),
+            ("Delete", "Reject a request"),
+            ("Space", "Open full window"),
+            ("1–9", "Answer a question"),
+            ("?", "This list"),
+        ]),
+        ("Chat", [
+            ("⌘L", "Focus the message box"),
+            ("⌘F", "Find in the chat (Return and ⇧Return step through)"),
+            ("⇧⌘C", "Copy the last reply"),
+            ("⌘.", "Cancel the turn"),
+            ("⌘D", "Review changes"),
+            ("⌃`", "Terminal"),
+            ("⌘[  Esc", "Back to Overview"),
+        ]),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Keyboard shortcuts").font(Typo.ui(size: 15, weight: .semibold))
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ForEach(groups, id: \.0) { title, rows in
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionHeader(title)
+                    ForEach(rows, id: \.0) { keys, what in
+                        HStack(spacing: 10) {
+                            Kbd(keys).frame(width: 120, alignment: .leading)
+                            Text(what).font(Typo.ui(size: 12.5))
+                            Spacer()
+                        }
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+}

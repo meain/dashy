@@ -61,7 +61,9 @@ struct RootView: View {
                     Text("Archived \(u.title)" + (model.store.archived.first { $0.id == u.id }?.isBookmarked == true ? " · it stays under Bookmarks" : ""))
                         .font(Typo.ui(size: 12.5)).lineLimit(1)
                     Button("Undo") { model.undoLastArchive() }.buttonStyle(.dashy).controlSize(.small)
+                    Kbd("⇧⌘W")
                 }
+                .onHover { model.undoHovering = $0 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
@@ -78,6 +80,21 @@ struct RootView: View {
             Button("OK") { model.store.lastError = nil }
         } message: {
             Text(model.store.lastError ?? "")
+        }
+        .alert("Archive a working agent?", isPresented: Binding(
+            get: { model.confirmArchive != nil },
+            set: { if !$0 { model.confirmArchive = nil } })
+        ) {
+            Button("Archive") {
+                if let a = model.store.agent(model.confirmArchive) { model.archive(a, removeWorkspace: false) }
+                model.confirmArchive = nil
+            }
+            Button("Cancel", role: .cancel) { model.confirmArchive = nil }
+        } message: {
+            Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘W brings it back.")
+        }
+        .sheet(isPresented: $model.showShortcuts) {
+            ShortcutsSheet().environment(model).dashyControls()
         }
     }
 }

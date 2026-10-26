@@ -6,6 +6,7 @@ import SwiftUI
 struct AgentPane: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
+    @ViewState private var showBackground = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,8 +44,48 @@ struct AgentPane: View {
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
     }
 
-    /// The inspector's essentials, on one line.
+    /// The inspector's essentials, plus a second line when subagents or background shells are around.
     private var stats: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            statsLine
+            workLine
+        }
+        .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+        .padding(.horizontal, 14).padding(.bottom, 8)
+    }
+
+    /// Subagents (a menu of their threads) and background shells and tool calls (a popover with what runs).
+    @ViewBuilder private var workLine: some View {
+        let shells = agent.backgroundTasks.filter { $0.kind != .subagent }
+        if !agent.children.isEmpty || !shells.isEmpty {
+            HStack(spacing: 10) {
+                if !agent.children.isEmpty {
+                    Menu {
+                        ForEach(agent.children) { c in
+                            Button("\(c.subagentLabel) (\(c.subagentStatus.label))") { model.viewedSubagent = c }
+                        }
+                    } label: {
+                        let running = agent.runningSubagents.count
+                        Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")"
+                            + (running > 0 ? " (\(running) running)" : " (done)"))
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    .help("View a subagent's thread")
+                }
+                if !shells.isEmpty {
+                    Button { showBackground = true } label: {
+                        Text("⟳ \(shells.count) running in background").foregroundStyle(Palette.work)
+                    }
+                    .buttonStyle(.plain)
+                    .help("See what is running")
+                    .popover(isPresented: $showBackground, arrowEdge: .bottom) { BackgroundPopover(agent: agent) }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var statsLine: some View {
         HStack(spacing: 8) {
             Text(agent.record.isolation == .sameDirectory ? agent.record.projectName : agent.record.directoryName)
                 .lineLimit(1).truncationMode(.middle)
@@ -61,25 +102,6 @@ struct AgentPane: View {
                 Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)
             }
             if agent.cost > 0 { Text("· \(Format.cost(agent.cost))") }
-            if !agent.children.isEmpty {
-                Text("·")
-                Menu {
-                    ForEach(agent.children) { c in
-                        Button("\(c.subagentLabel) (\(c.subagentStatus.label))") { model.viewedSubagent = c }
-                    }
-                } label: {
-                    let running = agent.runningSubagents.count
-                    Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")"
-                        + (running > 0 ? " (\(running) running)" : " (done)"))
-                }
-                .menuStyle(.button).buttonStyle(.plain).fixedSize()
-                .help("View a subagent's thread")
-            }
-            let background = agent.backgroundTasks
-            if !background.isEmpty {
-                Text("· ⟳ \(background.count) in background").foregroundStyle(Palette.work)
-                    .help(background.map { "\($0.kind.label): \($0.title)" }.joined(separator: "\n"))
-            }
             let overlaps = model.store.overlaps(for: agent)
             if !overlaps.isEmpty {
                 Label("\(overlaps.count) overlap", systemImage: "exclamationmark.triangle.fill")
@@ -88,7 +110,32 @@ struct AgentPane: View {
             }
             Spacer(minLength: 0)
         }
-        .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-        .padding(.horizontal, 14).padding(.bottom, 8)
+    }
+}
+
+/// What is running in the background right now: the command of each shell, how long, and its id.
+struct BackgroundPopover: View {
+    let agent: AgentSession
+
+    var body: some View {
+        let items = agent.backgroundTasks.filter { $0.kind != .subagent }
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader("Running in background", trailing: "\(items.count)")
+            if items.isEmpty {
+                Text("Nothing is running any more.").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            }
+            ForEach(items) { t in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(t.title).font(Typo.mono(size: 11.5)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text("\(t.kind.label) · \(Format.duration(ctx.date.timeIntervalSince(t.startedAt)))" + (t.detail.map { " · \($0)" } ?? ""))
+                            .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
     }
 }

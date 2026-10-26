@@ -120,10 +120,61 @@ final class AppModel {
     /// Selecting doesn't start an agent; a stopped one shows its session-log preview
     /// until you send a message or press Resume.
     func select(_ id: UUID?) {
-        if id != store.selectedId { Perf.mark("select") }
+        if id != store.selectedId {
+            Perf.mark("select")
+            if !navigating, let old = store.selectedId, id != nil {
+                navBack.append(old)
+                if navBack.count > 50 { navBack.removeFirst() }
+                navForward = []
+            }
+        }
         store.selectedId = id
         guard let a = store.agent(id) else { return }
         a.markRead()
+    }
+
+    /// Agents visited before and after the current one (⌥⌘← and ⌥⌘→), like a browser's history.
+    private var navBack: [UUID] = []
+    private var navForward: [UUID] = []
+    private var navigating = false
+    /// What Overview lists right now, in order (filters and sort applied). Kept by OverviewView.
+    var visibleAgentIds: [UUID] = []
+
+    /// The agents ⌘1–⌘9 and archiving's "next card" work on: Overview's list, or all agents when a full-window view hides it.
+    private var navigableIds: [UUID] {
+        expandedId == nil && !visibleAgentIds.isEmpty ? visibleAgentIds : store.ordered.map(\.id)
+    }
+
+    private func go(to id: UUID) {
+        select(id)
+        if expandedId != nil { expandedId = id }
+    }
+
+    func goBack() { step(&navBack, pushingTo: &navForward) }
+    func goForward() { step(&navForward, pushingTo: &navBack) }
+
+    private func step(_ from: inout [UUID], pushingTo other: inout [UUID]) {
+        while let id = from.popLast() {
+            guard store.agents.contains(where: { $0.id == id }) else { continue }
+            if let cur = store.selectedId { other.append(cur) }
+            navigating = true
+            go(to: id)
+            navigating = false
+            return
+        }
+    }
+
+    /// ⇧⌘1–⇧⌘4: switch Overview tab.
+    func showTab(_ mode: OverviewMode) {
+        collapse()
+        overviewMode = mode
+    }
+
+    /// ⌘1–⌘9: the nth card.
+    func jump(toCard n: Int) {
+        let ids = navigableIds
+        guard n >= 1, n <= ids.count else { return }
+        go(to: ids[n - 1])
     }
 
     /// Show an agent in the right pane (or the full-window view if one is open) and put the cursor in its composer.
@@ -287,8 +338,32 @@ final class AppModel {
         }
     }
 
+    /// The agent that is on screen: full-window, else the highlighted card.
+    var activeAgent: AgentSession? {
+        let a = expanded ?? selected
+        return a?.isSubagent == true ? nil : a
+    }
+
+    /// ⌘W. An agent that is mid-turn asks first.
+    func archiveActive() {
+        guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
+        if a.isWorking { confirmArchive = a.id } else { archive(a, removeWorkspace: false) }
+    }
+
+    /// The working agent ⌘W is waiting to confirm for.
+    var confirmArchive: UUID?
+
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
         Perf.mark("archive")
+        // Highlight the neighbouring card, as shown, so several agents can be archived in a row.
+        if store.selectedId == a.id {
+            let ids = navigableIds
+            if let i = ids.firstIndex(of: a.id) {
+                let rest = ids.filter { $0 != a.id }
+                store.selectedId = rest.isEmpty ? nil : rest[min(i, rest.count - 1)]
+                if let n = store.agent(store.selectedId) { n.markRead() }
+            }
+        }
         TerminalManager.shared.closeAll(for: a.id)
         terminalOpen.remove(a.id)
         drafts[a.id] = nil
@@ -321,19 +396,46 @@ final class AppModel {
 
     private func showUndoArchive(id: UUID, title: String) {
         undoArchive = (id, title)
+        archivedStack.append(id)
+        if archivedStack.count > 20 { archivedStack.removeFirst() }
         undoArchiveTask?.cancel()
         undoArchiveTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(8))
+            // The toast stays while the pointer is on it.
+            while !Task.isCancelled, self?.undoHovering == true { try? await Task.sleep(for: .seconds(1)) }
             if !Task.isCancelled { self?.undoArchive = nil }
         }
     }
 
+    /// The pointer is on the undo toast.
+    var undoHovering = false
+    /// Archived this session, newest last; ⇧⌘W brings them back one at a time.
+    private var archivedStack: [UUID] = []
+
+    /// ⇧⌘W: restore the agent archived last (and still archived).
     func undoLastArchive() {
-        guard let u = undoArchive else { return }
-        undoArchiveTask?.cancel()
-        undoArchive = nil
-        store.unarchive(u.id)
-        if let a = store.agents.first(where: { $0.id == u.id }) { store.selectedId = a.id }
+        while let id = archivedStack.popLast() {
+            guard store.archived.contains(where: { $0.id == id }) else { continue }
+            undoArchiveTask?.cancel()
+            undoArchive = nil
+            store.unarchive(id)
+            if let a = store.agents.first(where: { $0.id == id }) { select(a.id) }
+            return
+        }
+    }
+
+    // MARK: Find, copy, shortcuts
+
+    /// Bump to open the transcript search bar (⌘F).
+    var findToken = 0
+    var showShortcuts = false
+
+    /// ⇧⌘C: copy the agent's last reply.
+    func copyLastReply() {
+        guard let a = activeAgent, let e = a.entries.last(where: { if case .agent = $0.kind { return true } else { return false } }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(e.text, forType: .string)
+        showNotice("Copied the last reply")
     }
 
     // MARK: External actions

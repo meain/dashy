@@ -77,7 +77,7 @@ struct OverviewView: View {
                     if model.overviewMode != .archived {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
                         ForEach(agents) { a in
-                            OverviewCard(agent: a, selected: current?.id == a.id && focused)
+                            OverviewCard(agent: a, selected: current?.id == a.id, active: focused)
                                 .id(a.id)
                                 // One handler for both: alongside a count-2 gesture, SwiftUI holds every single
                                 // click back until the double-click interval has passed.
@@ -132,9 +132,13 @@ struct OverviewView: View {
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
                 // A project picked in one tab may not exist in the next (e.g. none archived there).
-                .onChange(of: model.overviewMode) { _, _ in
+                .onChange(of: model.overviewMode) { _, mode in
                     if let p = project, !projectOptions.contains(p) { project = nil }
+                    // Also reached by ⇧⌘1–4, not only by the pills.
+                    paneAgent = false
+                    if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
                 }
+                .onChange(of: agents.map(\.id), initial: true) { _, ids in model.visibleAgentIds = ids }
             }
             .overlay {
                 if model.overviewMode == .agents, agents.isEmpty {
@@ -190,6 +194,11 @@ struct OverviewView: View {
         .onKeyPress(.space) {
             guard gridKeysActive else { return .ignored }
             if let a = current { model.expand(a) }
+            return .handled
+        }
+        .onKeyPress("?") {
+            guard gridKeysActive else { return .ignored }
+            model.showShortcuts = true
             return .handled
         }
         .onKeyPress(characters: .decimalDigits) { press in
@@ -341,7 +350,12 @@ struct OverviewView: View {
     }
 
     private func answer(allow: Bool) {
-        guard let a = current, let (owner, req) = a.allPending.first else { return }
+        guard let a = current else { return }
+        // Nothing waiting on you: Return just opens the message box.
+        guard let (owner, req) = a.allPending.first else {
+            if allow { model.focus(a) }
+            return
+        }
         switch req.kind {
         case .permission(let r):
             if allow {
@@ -615,7 +629,9 @@ struct CardComposer: View {
 
 struct OverviewCard: View {
     let agent: AgentSession
+    /// The card the right pane shows: always ringed, brighter while the grid has keyboard focus.
     var selected = false
+    var active = true
     @Environment(AppModel.self) private var model
     @ViewState private var hovering = false
     @ViewState private var composerFocused = false
@@ -678,7 +694,7 @@ struct OverviewCard: View {
     }
 
     private var border: Color {
-        if selected { return .accentColor }
+        if selected { return active ? .accentColor : Color.accentColor.opacity(0.55) }
         return agent.state == .needsYou ? Palette.need : Palette.line
     }
 

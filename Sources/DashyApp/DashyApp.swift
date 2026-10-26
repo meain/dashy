@@ -106,9 +106,24 @@ struct DashyCommands: Commands {
     let model: AppModel
     @Environment(\.openWindow) private var openWindow
 
+    private static func closesWithCommandW(_ w: NSWindow) -> Bool {
+        let id = w.identifier?.rawValue.lowercased() ?? ""
+        return id.contains("terminal") || id.contains("settings")
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
+        }
+        // ⌘W archives the agent on screen. Settings, pop-out terminals and sheets still close with it.
+        CommandGroup(replacing: .saveItem) {
+            Button("Archive Agent") {
+                if let w = NSApp.keyWindow, w.isSheet || Self.closesWithCommandW(w) { w.performClose(nil) } else { model.archiveActive() }
+            }.keyboardShortcut("w")
+            Button("Undo Archive") { model.undoLastArchive() }.keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+        CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { model.showShortcuts = true }.keyboardShortcut("/")
         }
         CommandGroup(after: .toolbar) {
             // "=" so plain ⌘= (the ⌘+ key without shift) works on US layouts.
@@ -120,6 +135,24 @@ struct DashyCommands: Commands {
         CommandMenu("Agents") {
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
+            Button("Focus Message Box") { model.overviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
+            Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
+            Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Previous Agent") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            Button("Next Agent in History") { model.goForward() }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            Menu("Go to Agent") {
+                ForEach(1...9, id: \.self) { n in
+                    Button("Agent \(n)") { model.jump(toCard: n) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                        .disabled(model.showNewAgent)
+                }
+            }
+            Menu("Show") {
+                Button("Agents") { model.showTab(.agents) }.keyboardShortcut("1", modifiers: [.command, .shift])
+                Button("Schedules") { model.showTab(.schedules) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Bookmarks") { model.showTab(.bookmarks) }.keyboardShortcut("3", modifiers: [.command, .shift])
+                Button("Archived") { model.showTab(.archived) }.keyboardShortcut("4", modifiers: [.command, .shift])
+            }
             Button("Open Full Window") { if let a = model.selected { model.expand(a) } }.keyboardShortcut(.return, modifiers: [.command, .shift, .option])
             Button("Back to Overview") { model.collapse() }.disabled(model.expandedId == nil)
             Divider()
