@@ -84,3 +84,48 @@ public struct ScheduleDraft: Equatable, Sendable {
         return parsed.next(after: now)
     }
 }
+
+// MARK: Typed form
+
+extension ScheduleDraft {
+    /// What the repeat chips put in the typed field. Once is empty (no schedule).
+    public static func defaultSpec(_ kind: Repeat, time: String = "09:00") -> String {
+        switch kind {
+        case .once: return ""
+        case .hourly: return "hourly"
+        case .daily: return "daily \(time)"
+        case .weekdays: return "weekdays \(time)"
+        case .custom: return "every 30m"
+        }
+    }
+
+    /// Tidies what was typed: case, spacing, and a loose time (`9`, `9:5`, `6pm`, `6 pm`) after `daily` or `weekdays` as `HH:mm`.
+    public static func normalize(typed: String) -> String {
+        var words = typed.lowercased().split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard let first = words.first, first == "daily" || first == "weekdays" else { return words.joined(separator: " ") }
+        if words.count == 3, words[2] == "am" || words[2] == "pm" { words = [first, words[1] + words[2]] }
+        if words.count == 2, let t = clockText(words[1]) { words[1] = t }
+        return words.joined(separator: " ")
+    }
+
+    private static func clockText(_ s: String) -> String? {
+        var body = s
+        var pm: Bool?
+        if body.hasSuffix("am") { pm = false; body.removeLast(2) } else if body.hasSuffix("pm") { pm = true; body.removeLast(2) }
+        let parts = body.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count <= 2, var h = Int(parts[0]) else { return nil }
+        let m = parts.count == 2 ? Int(parts[1]) : 0
+        guard let m else { return nil }
+        if let pm {
+            guard (1...12).contains(h) else { return nil }
+            if pm, h < 12 { h += 12 } else if !pm, h == 12 { h = 0 }
+        }
+        guard (0..<24).contains(h), (0..<60).contains(m) else { return nil }
+        return String(format: "%02d:%02d", h, m)
+    }
+
+    /// Rebuilds the choices from the typed text, keeping the missed-run choice.
+    public mutating func apply(typed: String) {
+        self = ScheduleDraft(spec: Self.normalize(typed: typed), catchUp: catchUp)
+    }
+}
