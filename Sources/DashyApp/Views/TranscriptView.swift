@@ -10,6 +10,9 @@ struct TranscriptView: View {
     @ViewState private var query = ""
     @ViewState private var matchIndex = 0
     @FocusState private var findFocused: Bool
+    /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
+    @ViewState private var windowSize = TranscriptView.pageSize
+    private static let pageSize = 120
 
     /// Messages containing the query, in order.
     private var matches: [String] {
@@ -26,7 +29,15 @@ struct TranscriptView: View {
     private func step(_ delta: Int, _ ids: [String], _ proxy: ScrollViewProxy) {
         guard !ids.isEmpty else { return }
         matchIndex = (matchIndex + delta + ids.count) % ids.count
-        withAnimation { proxy.scrollTo(ids[matchIndex], anchor: .center) }
+        let id = ids[matchIndex]
+        let entries = agent.entries
+        if let i = entries.firstIndex(where: { $0.id == id }), entries.count - i > windowSize {
+            // The match is above the window: show it, then scroll once it has been laid out.
+            windowSize = entries.count - i + 10
+            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+        } else {
+            withAnimation { proxy.scrollTo(id, anchor: .center) }
+        }
     }
 
     private func findBar(_ ids: [String], _ proxy: ScrollViewProxy) -> some View {
@@ -65,16 +76,28 @@ struct TranscriptView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let ids = matches
+            let matchPos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
+            let all = agent.entries
+            let hidden = max(0, all.count - windowSize)
             ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
                 // instead of scrolling while estimated rows get measured.
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(agent.entries) { e in
+                    if hidden > 0 {
+                        Button("Show \(min(hidden, Self.pageSize)) earlier of \(hidden) hidden entries") {
+                            windowSize += Self.pageSize
+                        }
+                        .buttonStyle(.dashyBorderless)
+                        .controlSize(.small)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                    }
+                    ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
                         EntryView(agent: agent, entry: e)
                             .id(e.id)
                             .background {
-                                if let i = ids.firstIndex(of: e.id) {
+                                if let i = matchPos[e.id] {
                                     RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(i == matchIndex ? 0.22 : 0.09))
                                         .padding(.horizontal, -6).padding(.vertical, -3)
                                 }
@@ -185,14 +208,19 @@ struct EntryView: View {
         }
     }
 
+    /// Messages after this one. O(n), so only read it when a button is armed or clicked, never per row per render.
+    private var laterMessages: Int {
+        agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
+    }
+
     /// Hover action that cuts the conversation here. Asks for a second click when it would drop later messages.
     /// Its row is always laid out (just invisible), so hovering never moves the message.
     @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
         if agent.canRewind(at: entry.id) {
             let shown = hovering || armed
-            let later = agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
+            let later = armed ? laterMessages : 0
             Button {
-                if armed || later == 0 {
+                if armed || laterMessages == 0 {
                     armed = false
                     model.rewind(agent, at: entry.id)
                 } else {
@@ -216,7 +244,7 @@ struct EntryView: View {
     @ViewBuilder private var summarizeButton: some View {
         if agent.canSummarize(from: entry.id) {
             let shown = hovering || summarizeArmed
-            let later = agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
+            let later = summarizeArmed ? laterMessages : 0
             Button {
                 if summarizeArmed {
                     summarizeArmed = false
