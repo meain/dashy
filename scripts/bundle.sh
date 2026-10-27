@@ -5,6 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 config="${1:-debug}"
 version="${VERSION:-0.1.0}"
+# `make debug-app` bundles a separate "Dashy Debug" app (own bundle id, own data) that can run next to the primary.
+name="${APP_NAME:-Dashy}"
+bundle_id="${BUNDLE_ID:-dev.meain.dashy}"
 
 # The default swiftbuild backend fails with only CommandLineTools installed; use native.
 build=(swift build --build-system native -c "$config")
@@ -12,7 +15,7 @@ build=(swift build --build-system native -c "$config")
 "${build[@]}" --product dashy-cli
 bin="$("${build[@]}" --show-bin-path)/dashy"
 
-app="build/Dashy.app"
+app="build/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/dashy"
@@ -24,9 +27,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleIdentifier</key><string>dev.meain.dashy</string>
-  <key>CFBundleName</key><string>Dashy</string>
-  <key>CFBundleDisplayName</key><string>Dashy</string>
+  <key>CFBundleIdentifier</key><string>${bundle_id}</string>
+  <key>CFBundleName</key><string>${name}</string>
+  <key>CFBundleDisplayName</key><string>${name}</string>
   <key>CFBundleExecutable</key><string>dashy</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>

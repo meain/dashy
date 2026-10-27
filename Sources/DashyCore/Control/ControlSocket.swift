@@ -9,7 +9,8 @@ public extension DashyPaths {
     /// `DASHY_CONTROL_SOCKET` overrides it (tests, a second instance).
     static var controlSocket: String {
         if let p = ProcessInfo.processInfo.environment["DASHY_CONTROL_SOCKET"], !p.isEmpty { return p }
-        return appSupport.appendingPathComponent("control.sock").path
+        // A debug instance gets its own socket so it doesn't take over the primary's.
+        return appSupport.appendingPathComponent(isDebugInstance ? "control-debug.sock" : "control.sock").path
     }
 }
 

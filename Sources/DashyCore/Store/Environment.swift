@@ -72,6 +72,12 @@ public enum DashyPaths {
         return dir
     }
 
+    /// A second instance (`make debug-open`): `DASHY_DEBUG=1`, or the "Dashy Debug" bundle (id ends in `.debug`).
+    /// It runs on the same data as the primary and only looks different.
+    public static var isDebugInstance: Bool {
+        ProcessInfo.processInfo.environment["DASHY_DEBUG"] == "1" || (Bundle.main.bundleIdentifier ?? "").hasSuffix(".debug")
+    }
+
     public static var logs: URL {
         let base = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("Logs/dashy", isDirectory: true)

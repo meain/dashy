@@ -5,11 +5,12 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus summary question plan newagent newagent-message review history files terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
-.PHONY: help build cli app debug-app link restart open quit test snapshot snapshots e2e adapter clean
+.PHONY: help build cli app debug-app debug-open link restart open quit test snapshot snapshots e2e adapter clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
 	@echo "make app          release build/Dashy.app"
+	@echo "make debug-open   build and start a separate Dashy Debug next to the running one"
 	@echo "make restart      release bundle, quit the running Dashy, open the new one"
 	@echo "make link         build the bundle, link it into /Applications and dashy, dashy-cli into ~/.local/bin"
 	@echo "make test         unit tests (swift-testing via CommandLineTools)"
@@ -28,8 +29,18 @@ cli:
 app:
 	./scripts/bundle.sh release
 
+# A debug-config "Dashy Debug" app: own bundle id and a faintly warm window, same data as the primary.
 debug-app:
-	./scripts/bundle.sh debug
+	APP_NAME="Dashy Debug" BUNDLE_ID=dev.meain.dashy.debug ./scripts/bundle.sh debug
+
+# Build it and start it detached, next to the running Dashy (never quits anything).
+debug-open: debug-app
+	@(nohup "build/Dashy Debug.app/Contents/MacOS/dashy" >/dev/null 2>&1 &)
+	@sleep 2
+	@pid=$$(pgrep -f 'Dashy Debug.app/Contents/MacOS/dashy' | head -1); \
+	  [ -n "$$pid" ] || { echo "Dashy Debug did not start"; exit 1; }; \
+	  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $$pid) to true"; \
+	  echo "Dashy Debug running (pid $$pid)"
 
 quit:
 	-osascript -e 'quit app "Dashy"' >/dev/null 2>&1

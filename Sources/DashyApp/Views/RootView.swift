@@ -1,6 +1,17 @@
 import DashyCore
 import SwiftUI
 
+/// A quiet label on the debug instance, so it isn't mistaken for the primary one.
+struct DebugPill: View {
+    var body: some View {
+        Text("debug")
+            .font(Typo.mono(size: 9.5))
+            .foregroundStyle(Color.orange.opacity(0.75))
+            .padding(10)
+            .allowsHitTesting(false)
+    }
+}
+
 /// One screen: Overview. Double-clicking a card opens that agent full-window until you go back.
 struct RootView: View {
     @Environment(AppModel.self) private var model
@@ -21,6 +32,7 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottomLeading) { if DashyPaths.isDebugInstance { DebugPill() } }
         .dashyControls()
         .mainToolbars()
         // Overview and Review draw their own header (and traffic lights); the chat view keeps the system toolbar.
@@ -278,6 +290,13 @@ struct HiddenWindowTitle: NSViewRepresentable {
     private static func apply(_ w: NSWindow?, toolbarVisible: Bool) {
         guard let w else { return }
         w.titleVisibility = .hidden
+        // The debug instance gets a faintly warm window background, so it can be told apart from the primary one.
+        if DashyPaths.isDebugInstance {
+            w.backgroundColor = NSColor(name: nil) { a in
+                a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                    ? NSColor(red: 0.17, green: 0.15, blue: 0.12, alpha: 1) : NSColor(red: 0.97, green: 0.94, blue: 0.89, alpha: 1)
+            }
+        }
         w.titlebarAppearsTransparent = true
         w.styleMask.insert(.fullSizeContentView)
         // The traffic lights must stay visible even when the toolbar is hidden.
