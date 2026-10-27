@@ -33,7 +33,7 @@ The default model is haiku and prompts are tiny (cents). Use scratch dirs under 
 
 ## Live app
 
-- **Restart:** `make restart` builds the release bundle, quits the running app and reopens it. The user expects this after app changes. When working from inside Dashy, don't use it; start the new build detached first and quit the old pid after (see the rule in AGENTS.md).
+- **Trying a build:** `make app` then `make open` opens it (the user does this). From inside Dashy, use `make debug-open`, which starts a separate Dashy Debug on the same data and quits nothing (see AGENTS.md).
 - **Is it running?** `pgrep -fl 'Dashy.app/Contents/MacOS/dashy'`.
 - **Window title:** `osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "dashy")'`.
 - **Crashes:** `log show --last 2m --predicate 'process == "dashy"' --style compact`.

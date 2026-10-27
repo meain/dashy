@@ -5,13 +5,13 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus summary question plan newagent newagent-message review history files terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
-.PHONY: help build cli app debug-app debug-open link restart open quit test snapshot snapshots e2e adapter clean
+.PHONY: help build cli app debug-app debug-open link open test snapshot snapshots e2e adapter clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
 	@echo "make app          release build/Dashy.app"
 	@echo "make debug-open   build and start a separate Dashy Debug next to the running one"
-	@echo "make restart      release bundle, quit the running Dashy, open the new one"
+	@echo "make open         open build/Dashy.app (run make app first)"
 	@echo "make link         build the bundle, link it into /Applications and dashy, dashy-cli into ~/.local/bin"
 	@echo "make test         unit tests (swift-testing via CommandLineTools)"
 	@echo "make snapshot SCENE=overview   render one scene to $(SHOTS)/<scene>.png"
@@ -42,19 +42,11 @@ debug-open: debug-app
 	  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $$pid) to true"; \
 	  echo "Dashy Debug running (pid $$pid)"
 
-quit:
-	-osascript -e 'quit app "Dashy"' >/dev/null 2>&1
-	@sleep 1
-
 open:
 	open build/Dashy.app
 
-restart: app quit open
-	@sleep 2
-	@pgrep -fl 'Dashy.app/Contents/MacOS/dashy' || (echo "Dashy did not start"; exit 1)
-
 # Link the release bundle into /Applications and the CLI/app binaries into ~/.local/bin (like monica).
-# The links point into build/Dashy.app, so `make app` / `make restart` update what they run.
+# The links point into build/Dashy.app, so `make app` updates what they run.
 link: app
 	ln -sfn "$(CURDIR)/build/Dashy.app" /Applications/Dashy.app
 	mkdir -p $(HOME)/.local/bin
