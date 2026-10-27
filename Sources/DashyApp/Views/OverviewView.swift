@@ -814,9 +814,12 @@ struct OverviewCard: View {
     private var lastMessage: String? { lastText(.agent) }
     private var lastSent: String? { lastText(.user) }
 
+    /// Only the start of the text: the card shows a few lines, and a streaming reply would otherwise be
+    /// re-parsed as markdown in full on every chunk.
     private func lastText(_ kind: TranscriptEntry.Kind) -> String? {
-        let t = agent.entries.last { $0.kind == kind && !$0.text.isEmpty }?.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return t?.isEmpty == false ? t : nil
+        guard let text = agent.entries.last(where: { $0.kind == kind && !$0.text.isEmpty })?.text else { return nil }
+        let t = String(text.prefix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
     }
 
     /// The last message you sent and the agent's last reply; a zero line count hides that half.
