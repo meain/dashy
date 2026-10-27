@@ -946,26 +946,18 @@ struct HeaderCapsule: View {
     }
 }
 
-/// Shows while Dashy is holding the Mac awake for working agents; click to turn that off.
+/// Shows while Dashy is holding the Mac awake for working agents. Just a label: turning it off is in Settings → Power.
 struct AwakePill: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
         if let awake = AppDelegate.shared?.awake, awake.isHolding {
-            Button {
-                model.store.settings.keepAwakeWhileWorking = false
-                awake.update()
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "moon.fill").font(Typo.ui(size: 10))
-                    Text("awake · \(awake.working)")
-                }
-                .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
-                .padding(.horizontal, 8).padding(.vertical, 2.5)
-                .background(Palette.work.opacity(0.12), in: Capsule())
+            HStack(spacing: 4) {
+                Image(systemName: "moon.fill").font(Typo.ui(size: 10))
+                Text("awake · \(awake.working)")
             }
-            .buttonStyle(.plain)
-            .help("Dashy is keeping the Mac awake while agents work. Click to turn this off.")
+            .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
+            .padding(.horizontal, 8).padding(.vertical, 2.5)
+            .background(Palette.work.opacity(0.12), in: Capsule())
+            .help("Dashy is keeping the Mac awake while agents work. Change this in Settings → Power.")
         }
     }
 }

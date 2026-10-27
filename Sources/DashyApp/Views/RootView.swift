@@ -172,20 +172,14 @@ struct MainToolbar: ToolbarContent {
                 .help("Jump to the next agent waiting on you")
             }
             if let awake = AppDelegate.shared?.awake, awake.isHolding {
-                Button {
-                    model.store.settings.keepAwakeWhileWorking = false
-                    awake.update()
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "moon.fill").font(Typo.ui(size: 10))
-                        Text("awake · \(awake.working) working")
-                    }
-                    .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
-                    .padding(.horizontal, 8).padding(.vertical, 2.5)
-                    .background(Palette.work.opacity(0.12), in: Capsule())
+                HStack(spacing: 4) {
+                    Image(systemName: "moon.fill").font(Typo.ui(size: 10))
+                    Text("awake · \(awake.working) working")
                 }
-                .buttonStyle(.plain)
-                .help("Dashy is keeping the Mac awake while agents work. Click to turn this off.")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
+                .padding(.horizontal, 8).padding(.vertical, 2.5)
+                .background(Palette.work.opacity(0.12), in: Capsule())
+                .help("Dashy is keeping the Mac awake while agents work. Change this in Settings → Power.")
             }
             Text("\(model.store.totalAgentCount) agents")
                 .help(model.store.archived.isEmpty ? "" : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
