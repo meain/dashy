@@ -24,6 +24,7 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
 - `fs` read/write, `terminal`.
 - `elicitation.form` (**required**: without it the adapter disables AskUserQuestion).
 - `session.notices`, `session.compaction`, `session.configOptions.boolean`, `subagents`.
+- `_meta.jetbrains.air = {version: 1, capabilities: ["asyncTasks"]}`: the adapter then reports background shells, workflows and monitors as tasks (below) and lets us stop them.
 - `_meta.terminal_output: true`. Bash output then arrives on tool calls as `_meta.terminal_output.data` plus `_meta.terminal_exit.exit_code`. The adapter runs Bash itself and never calls `terminal/create`.
 
 ## Sessions and config
@@ -47,6 +48,12 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
 - **Adapter extras:**
   - `usage_update {used, size, cost{amount,currency}}`. The cost is **cumulative for the session**.
   - `subagent_update {sessionId: <child>, title, description, state:{state, stopReason}}`, sent on the parent's session. The child's own traffic then arrives on the child's sessionId. Unknown ids become children of the root agent.
+
+  - `async_task_spawned {asyncTaskId, name, taskType: shell|workflow|monitor|task, description, canStop, toolCallId}`, then `async_task_progress` (changed fields) and `async_task_state_update {asyncTaskId, state: running|paused|completed|failed|stopped, summary}`. `AgentSession.asyncTasks` holds them; once one was seen, `backgroundTasks` uses them instead of guessing shells from the transcript (`sawAsyncTasks`).
+- **Stopping background work:**
+  - A task: request `_session/async_task/stop {sessionId, asyncTaskId}` → `{stopped}` (`ACPClient.stopAsyncTask`). The matching `async_task_state_update` follows.
+  - A subagent: `session/cancel` with the **child's** sessionId cancels only that subagent (`AgentSession.cancel()` on the child).
+  - `AgentSession.stopBackground(_:)` and `stopAllBackground()` pick the right one; verified with `dashy-cli session "…" --stop-background`.
 
 ## Requests the agent makes
 

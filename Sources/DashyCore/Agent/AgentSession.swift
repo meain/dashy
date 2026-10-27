@@ -7,6 +7,8 @@ public enum AgentState: Int, Sendable, Comparable, CaseIterable {
     case working
     case connecting
     case unread
+    /// The agent itself is idle, but a shell or subagent it started is still running.
+    case background
     case idle
 
     public static func < (a: AgentState, b: AgentState) -> Bool { a.rawValue < b.rawValue }
@@ -18,6 +20,7 @@ public enum AgentState: Int, Sendable, Comparable, CaseIterable {
         case .working: return "Working"
         case .connecting: return "Starting"
         case .unread: return "Done"
+        case .background: return "Background"
         case .idle: return "Idle"
         }
     }
@@ -43,6 +46,10 @@ public final class AgentSession: Identifiable {
     public var subagentName: String?
     public var subagentTask: String?
     public var subagentState: String?
+    /// Background shells, workflows and monitors the adapter reports (see `AsyncTask`), oldest first.
+    public internal(set) var asyncTasks: [AsyncTask] = []
+    /// Once any task was reported, shells come from `asyncTasks` instead of being guessed from the transcript.
+    public private(set) var sawAsyncTasks = false
 
     // Transcript
     public private(set) var entries: [TranscriptEntry] = []
@@ -141,6 +148,7 @@ public final class AgentSession: Identifiable {
         if lastError != nil { return .error }
         if let s = lastStopReason, s == .refusal || s == .maxTokens { return .error }
         if unread { return .unread }
+        if !isSubagent, hasBackgroundWork { return .background }
         return .idle
     }
 
@@ -301,6 +309,9 @@ public final class AgentSession: Identifiable {
         runtime = nil
         status = .stopped
         inFlightPrompts = 0
+        // Shells die with the adapter; a resumed session reports its own.
+        asyncTasks = []
+        sawAsyncTasks = false
         settleIdleWaiters(.cancelled)
     }
 
@@ -738,6 +749,32 @@ public final class AgentSession: Identifiable {
             if let title, !title.isEmpty { c.subagentName = title; c.record.title = title }
             if let description, !description.isEmpty { c.subagentTask = description }
             if let state { c.subagentState = state }
+        case .asyncTaskSpawned(let id, let name, let taskType, let description, let canStop, let toolCallId):
+            guard !id.isEmpty else { return }
+            sawAsyncTasks = true
+            if let i = asyncTasks.firstIndex(where: { $0.id == id }) {
+                if let name { asyncTasks[i].name = name }
+                if let description { asyncTasks[i].description = description }
+                if let taskType { asyncTasks[i].taskType = taskType }
+                asyncTasks[i].canStop = canStop
+                asyncTasks[i].toolCallId = toolCallId ?? asyncTasks[i].toolCallId
+            } else {
+                asyncTasks.append(AsyncTask(id: id, name: name, taskType: taskType ?? "task", description: description,
+                                            canStop: canStop, toolCallId: toolCallId))
+            }
+        case .asyncTaskProgress(let id, let name, let description):
+            guard let i = asyncTasks.firstIndex(where: { $0.id == id }) else { return }
+            if let name { asyncTasks[i].name = name }
+            if let description { asyncTasks[i].description = description }
+        case .asyncTaskState(let id, let state, let summary):
+            guard !id.isEmpty else { return }
+            sawAsyncTasks = true
+            if !asyncTasks.contains(where: { $0.id == id }) { asyncTasks.append(AsyncTask(id: id, name: nil, taskType: "task", description: nil, canStop: false, toolCallId: nil)) }
+            if let i = asyncTasks.firstIndex(where: { $0.id == id }) {
+                asyncTasks[i].state = state
+                asyncTasks[i].summary = summary
+                if !asyncTasks[i].isLive { asyncTasks[i].stopping = false }
+            }
         case .unknown:
             break
         }
@@ -804,6 +841,8 @@ public final class AgentSession: Identifiable {
         tools = [:]
         toolOrder = []
         plan = []
+        asyncTasks = []
+        sawAsyncTasks = false
         isPreview = false
     }
 

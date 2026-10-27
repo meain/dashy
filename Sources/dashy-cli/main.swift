@@ -20,6 +20,7 @@ struct Options {
     var permission = "allow"
     var answer = "first"
     var trace = false
+    var stopBackground = false
 }
 
 func parse() -> Options {
@@ -37,6 +38,7 @@ func parse() -> Options {
         case "--permission": o.permission = next()
         case "--answer": o.answer = next()
         case "--trace": o.trace = true
+        case "--stop-background": o.stopBackground = true
         default: o.positional.append(a)
         }
         i += 1
@@ -195,6 +197,17 @@ func runSession(_ o: Options) async -> Int32 {
     while !done && Date() < deadline { try? await Task.sleep(for: .milliseconds(100)) }
     if !done { out("timeout state=\(s.state.label)"); s.stop(); return 1 }
     out("state: \(s.state.label) unread=\(s.unread) title=\(s.title)")
+    if o.stopBackground {
+        // After the turn: the agent should show as background, then stopping must clear it.
+        let seen = Date().addingTimeInterval(15)
+        while s.backgroundTasks.isEmpty && Date() < seen { try? await Task.sleep(for: .milliseconds(200)) }
+        for t in s.backgroundTasks { out("background: \(t.kind.label) stoppable=\(t.canStop) \(t.title)") }
+        out("state-with-background: \(s.state.label)")
+        s.stopAllBackground()
+        let cleared = Date().addingTimeInterval(15)
+        while !s.backgroundTasks.isEmpty && Date() < cleared { try? await Task.sleep(for: .milliseconds(200)) }
+        out("background-after-stop: \(s.backgroundTasks.count) state=\(s.state.label)")
+    }
     for e in s.entries {
         switch e.kind {
         case .tool(let id):

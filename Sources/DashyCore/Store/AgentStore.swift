@@ -186,7 +186,7 @@ public final class AgentStore {
         switch s {
         case .needsYou, .error: return .needsYou
         case .working, .connecting: return .working
-        case .unread, .idle: return .idle
+        case .unread, .background, .idle: return .idle
         }
     }
 

@@ -276,7 +276,7 @@ final class AppModel {
     func menuSection(_ a: AgentSession) -> MenuSection {
         switch a.state {
         case .needsYou, .error: return .needsYou
-        case .working, .connecting: return .working
+        case .working, .connecting, .background: return .working
         case .unread: return .finished
         case .idle: return Date().timeIntervalSince(a.record.lastActivityAt) > Self.quietAfter ? .quiet : .idle
         }

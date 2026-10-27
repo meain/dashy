@@ -118,6 +118,7 @@ public final class ControlHandler {
         case .working: return "working"
         case .connecting: return "starting"
         case .unread: return "done"
+        case .background: return "background"
         case .idle: return "idle"
         }
     }

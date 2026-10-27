@@ -106,13 +106,24 @@ struct InspectorView: View {
                 }
                 .buttonStyle(.plain)
                 .help("View thread")
+                .contextMenu {
+                    if c.subagentStatus == .running { Button("Stop subagent") { _ = c.cancel() } }
+                }
             }
         }
     }
 
     private func backgroundSection(_ tasks: [BackgroundItem]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeader("Running in background", trailing: "\(tasks.count)")
+            HStack {
+                SectionHeader("Running in background", trailing: "\(tasks.count)")
+                if tasks.filter({ $0.canStop && !$0.stopping }).count > 1 {
+                    Button { agent.stopAllBackground() } label: {
+                        Text("Stop all").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             ForEach(tasks) { t in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     ProgressView().controlSize(.mini)
@@ -124,6 +135,7 @@ struct InspectorView: View {
                         }
                     }
                     Spacer(minLength: 0)
+                    StopBackgroundButton(agent: agent, item: t)
                 }
             }
         }

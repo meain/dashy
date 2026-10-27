@@ -21,6 +21,8 @@ enum Palette {
     static let subtle = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
     static let line = Color(nsColor: .separatorColor)
     static let changeId = Color(red: 0.69, green: 0.31, blue: 0.84)
+    /// Idle itself, but a shell or subagent is still running: teal, apart from working green and done purple.
+    static let background = Color(red: 0.10, green: 0.58, blue: 0.66)
     static let accentSoft = Color.accentColor.opacity(0.1)
 }
 
@@ -30,6 +32,7 @@ extension AgentState {
         case .needsYou: return Palette.need
         case .working, .connecting: return Palette.work
         case .unread: return Palette.done
+        case .background: return Palette.background
         case .idle: return Palette.idle
         case .error: return Palette.error
         }
@@ -49,7 +52,7 @@ struct StateDot: View {
             .frame(width: size, height: size)
             .background(
                 Circle()
-                    .fill(state.color.opacity(state == .needsYou || state == .working ? 0.22 : 0))
+                    .fill(state.color.opacity(state == .needsYou || state == .working ? 0.22 : (state == .background ? 0.18 : 0)))
                     .frame(width: size + 6, height: size + 6)
                     .scaleEffect(state == .working && pulse ? (context == nil ? 1.25 : 1.1) : 1)
             )

@@ -645,7 +645,7 @@ struct CardComposer: View {
         switch agent.state {
         case .working:
             return [Reply(label: "Stop", destructive: true) { agent.cancel() }, say(.keepGoing), say(.summarizeWorking)]
-        case .unread, .idle:
+        case .unread, .background, .idle:
             // Suggestions from the on-device model take the first two slots; Commit stays.
             let suggested = agent.suggestedReplies.prefix(2).map { text in
                 Reply(label: text) { model.store.send(text, to: agent, interrupt: false) }

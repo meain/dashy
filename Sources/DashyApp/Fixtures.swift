@@ -175,8 +175,11 @@ enum Fixtures {
         var r = AgentRecord(title: "Emacs: fix eglot hook", cwd: "\(home)/.dotfiles", projectPath: "\(home)/.dotfiles")
         r.lastActivityAt = Date().addingTimeInterval(-7200)
         r.cost = 0.31
+        // Idle itself, with a watcher still running in the background (the teal dot).
+        let watcher = SessionUpdate(json: ["sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "Watch ERT tests",
+                                           "taskType": "shell", "description": "Run ERT on every save", "canStop": true])
         let s = AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
-                                                           text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server.")],
+                                                           text("agent_message_chunk", "The hook now only runs for buffers with an active eglot server."), watcher],
                                      prompts: ["Fix the eglot hook so it doesn't run in non-LSP buffers."])
         return s
     }

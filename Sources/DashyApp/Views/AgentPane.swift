@@ -65,6 +65,12 @@ struct AgentPane: View {
                         ForEach(agent.children) { c in
                             Button("\(c.subagentLabel) (\(c.subagentStatus.label))") { model.viewedSubagent = c }
                         }
+                        if !agent.runningSubagents.isEmpty {
+                            Divider()
+                            ForEach(agent.runningSubagents) { c in
+                                Button("Stop \(c.subagentLabel)") { _ = c.cancel() }
+                            }
+                        }
                     } label: {
                         let running = agent.runningSubagents.count
                         Text("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")"
@@ -121,22 +127,53 @@ struct BackgroundPopover: View {
     var body: some View {
         let items = agent.backgroundTasks.filter { $0.kind != .subagent }
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader("Running in background", trailing: "\(items.count)")
+            HStack {
+                SectionHeader("Running in background", trailing: "\(items.count)")
+                if items.filter({ $0.canStop && !$0.stopping }).count > 1 {
+                    Button { agent.stopAllBackground() } label: {
+                        Text("Stop all").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             if items.isEmpty {
                 Text("Nothing is running any more.").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
             }
             ForEach(items) { t in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(t.title).font(Typo.mono(size: 11.5)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text("\(t.kind.label) · \(Format.duration(ctx.date.timeIntervalSince(t.startedAt)))" + (t.detail.map { " · \($0)" } ?? ""))
-                            .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(t.title).font(Typo.mono(size: 11.5)).textSelection(.enabled).lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text("\(t.kind.label) · \(Format.duration(ctx.date.timeIntervalSince(t.startedAt)))" + (t.detail.map { " · \($0)" } ?? ""))
+                                .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                        }
                     }
+                    StopBackgroundButton(agent: agent, item: t)
                 }
             }
         }
         .padding(14)
         .frame(width: 380)
+    }
+}
+
+/// Stops one background shell, task or subagent. Nothing for items the adapter can't stop (a tool call left open).
+struct StopBackgroundButton: View {
+    let agent: AgentSession
+    let item: BackgroundItem
+
+    var body: some View {
+        if item.stopping {
+            Text("stopping…").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+        } else if item.canStop {
+            Button { agent.stopBackground(item) } label: {
+                Text("Stop").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.error.opacity(0.4)))
+            }
+            .buttonStyle(.plain)
+            .help(item.kind == .subagent ? "Cancel this subagent" : "Stop this background task")
+        }
     }
 }

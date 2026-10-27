@@ -20,15 +20,36 @@ public enum SubagentStatus: Sendable, Equatable {
     }
 }
 
+/// A background shell, workflow or monitor, as the adapter reports it (`async_task_*` updates).
+public struct AsyncTask: Identifiable, Sendable, Hashable {
+    public var id: String
+    public var name: String?
+    /// "shell", "workflow", "monitor" or "task".
+    public var taskType: String
+    public var description: String?
+    public var canStop: Bool
+    public var toolCallId: String?
+    /// running, paused, completed, failed or stopped.
+    public var state = "running"
+    public var summary: String?
+    /// A stop request is out and the adapter hasn't confirmed yet.
+    public var stopping = false
+    public var startedAt = Date()
+
+    public var isLive: Bool { state == "running" || state == "paused" }
+    public var title: String { [description, name].compactMap { $0 }.first { !$0.isEmpty } ?? "Background task" }
+}
+
 /// Something still going on that the current turn isn't waiting for: a subagent, a shell started with
 /// `run_in_background`, or a tool call left open.
 public struct BackgroundItem: Identifiable, Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
-        case subagent, shell, tool
+        case subagent, shell, task, tool
         public var label: String {
             switch self {
             case .subagent: return "subagent"
             case .shell: return "shell"
+            case .task: return "task"
             case .tool: return "tool call"
             }
         }
@@ -38,12 +59,23 @@ public struct BackgroundItem: Identifiable, Sendable, Hashable {
     public var title: String
     public var detail: String?
     public var startedAt: Date
+    /// What stopping it means: the adapter's task id (and the session that owns it, nil for this one), or a subagent.
+    public var asyncTaskId: String?
+    public var ownerId: UUID?
+    public var subagentId: UUID?
+    public var stopping = false
+    public var canStop: Bool { subagentId != nil || asyncTaskId != nil }
 }
 
 extension AgentSession {
     public var subagentStatus: SubagentStatus { SubagentStatus(state: subagentState) }
 
     public var runningSubagents: [AgentSession] { children.filter { $0.subagentStatus == .running } }
+
+    /// Cheap check for the state dot: a subagent or an adapter-reported task is still running.
+    public var hasBackgroundWork: Bool {
+        asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.asyncTasks.contains { $0.isLive } }
+    }
 
     /// Background work for this agent, oldest first. Shell completion is inferred: the adapter only
     /// reports the spawn, so a shell counts as finished once it reports an exit code, or a later
@@ -73,14 +105,23 @@ extension AgentSession {
                                           detail: nil, startedAt: t.startedAt))
             }
         }
-        for sid in shellOrder where !finished.contains(sid) {
+        // The adapter's own task list is the truth once it sends one; the transcript guess is for older adapters.
+        for sid in shellOrder where !finished.contains(sid) && !sawAsyncTasks {
             guard let t = shells[sid] else { continue }
             out.append(BackgroundItem(id: "shell:\(sid)", kind: .shell, title: t.commandLabel ?? t.title,
                                       detail: sid, startedAt: t.startedAt))
         }
+        for (owner, t) in ([(nil, asyncTasks)] + children.map { ($0.id as UUID?, $0.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } })
+        where t.isLive {
+            // The command itself reads better than the adapter's one-line description.
+            let command = t.toolCallId.flatMap { tools[$0]?.commandLabel }
+            out.append(BackgroundItem(id: "task:\(t.id)", kind: t.taskType == "shell" ? .shell : .task, title: command ?? t.title,
+                                      detail: t.taskType == "shell" ? t.id : "\(t.taskType) · \(t.id)", startedAt: t.startedAt,
+                                      asyncTaskId: t.canStop ? t.id : nil, ownerId: owner, stopping: t.stopping))
+        }
         for c in runningSubagents {
             out.append(BackgroundItem(id: "agent:\(c.id.uuidString)", kind: .subagent, title: c.subagentLabel,
-                                      detail: c.subagentName, startedAt: c.record.createdAt))
+                                      detail: c.subagentName, startedAt: c.record.createdAt, subagentId: c.id))
         }
         return out.sorted { $0.startedAt < $1.startedAt }
     }
@@ -105,5 +146,40 @@ extension AgentSession {
         let text = (t.textContent + (t.terminalOutput ?? "")).lowercased()
         return text.contains("<status>completed") || text.contains("<status>failed") || text.contains("<status>killed")
             || t.exitCode != nil
+    }
+}
+
+// MARK: Stopping
+
+extension AgentSession {
+    /// Stops one background item: cancels a subagent, or asks the adapter to stop a task. The item leaves the list
+    /// when the adapter reports the new state.
+    public func stopBackground(_ item: BackgroundItem) {
+        if let sid = item.subagentId {
+            _ = children.first { $0.id == sid }?.cancel()
+        } else if let tid = item.asyncTaskId {
+            let owner = item.ownerId.flatMap { id in children.first { $0.id == id } } ?? self
+            owner.stopAsyncTask(tid)
+        }
+    }
+
+    public func stopAllBackground() {
+        for item in backgroundTasks where item.canStop && !item.stopping { stopBackground(item) }
+    }
+
+    func stopAsyncTask(_ taskId: String) {
+        guard let rt = runtime, let sid = record.sessionId, let i = asyncTasks.firstIndex(where: { $0.id == taskId }) else { return }
+        asyncTasks[i].stopping = true
+        Task { [weak self] in
+            do {
+                if try await rt.client.stopAsyncTask(sessionId: sid, taskId: taskId) == false { self?.stopRefused(taskId) }
+            } catch {
+                self?.stopRefused(taskId)
+            }
+        }
+    }
+
+    private func stopRefused(_ taskId: String) {
+        if let i = asyncTasks.firstIndex(where: { $0.id == taskId }) { asyncTasks[i].stopping = false }
     }
 }

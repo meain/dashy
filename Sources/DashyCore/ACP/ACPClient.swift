@@ -21,7 +21,8 @@ public protocol ACPClientDelegate: AnyObject, Sendable {
 /// (`_meta.terminal_output` / `terminal_exit`); it runs commands itself rather than via terminal/*.
 public enum ClientCapabilities {
     public static let all: JSONValue = [
-        "_meta": ["terminal_output": true],
+        // `jetbrains.air.capabilities: ["asyncTasks"]` makes the adapter report background shells as tasks we can stop.
+        "_meta": ["terminal_output": true, "jetbrains": ["air": ["version": 1, "capabilities": ["asyncTasks"]]]],
         "fs": ["readTextFile": true, "writeTextFile": true],
         "terminal": true,
         "elicitation": ["form": [:]],
@@ -90,6 +91,13 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
 
     public func cancel(sessionId: String) async {
         try? await connection.notify(ACPMethod.sessionCancel, ["sessionId": .string(sessionId)])
+    }
+
+    /// Stops one background task (a shell, workflow or monitor). Returns whether the adapter stopped it.
+    public func stopAsyncTask(sessionId: String, taskId: String) async throws -> Bool {
+        let r = try await connection.request(ACPMethod.asyncTaskStop,
+                                             ["sessionId": .string(sessionId), "asyncTaskId": .string(taskId)])
+        return r["stopped"]?.boolValue ?? false
     }
 
     public func setConfigOption(sessionId: String, configId: String, value: JSONValue) async throws -> [SessionConfigOption] {
