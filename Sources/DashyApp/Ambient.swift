@@ -65,7 +65,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func updateBadge() {
         let pending = model.store.allPending
         let n = pending.count
-        NSApp.dockTile.badgeLabel = n > 0 ? "\(n)" : nil
+        let label = n > 0 ? "\(n)" : nil
+        if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
         // Answered in the app (or cancelled): take the notification down.
         let live = Set(pending.map(\.1.id))
         let stale = posted.subtracting(live)
