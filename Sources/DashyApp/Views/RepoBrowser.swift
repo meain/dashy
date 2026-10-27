@@ -231,6 +231,7 @@ struct RepoFileViewer: View {
                        reveal: state.reveal,
                        onSelect: { state.caretLines = $0 })
                 .id(state.selectedRepoFile)
+                .clipped()
         } else {
             Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -363,6 +364,14 @@ private struct FileEditor: NSViewRepresentable {
         context.coordinator.textView = tv
         context.coordinator.ruler = ruler
         context.coordinator.rehighlight()
+        // The ruler is laid out after the first pass and leaves the clip view scrolled right by its width, hiding the first characters.
+        scroll.wantsLayer = true
+        scroll.layer?.masksToBounds = true
+        DispatchQueue.main.async { [weak scroll] in
+            guard let clip = scroll?.contentView else { return }
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
+            scroll?.reflectScrolledClipView(clip)
+        }
         return scroll
     }
 
