@@ -177,6 +177,8 @@ struct ComposerTextView: NSViewRepresentable {
     /// Returns true when it handled the key (a turn was cancelled).
     var onEscape: () -> Bool
     var onFocusChange: (Bool) -> Void = { _ in }
+    /// Take focus as soon as the view is in a window (for a composer that appears when a step changes).
+    var autofocus = false
     var fontSize: CGFloat = 13
     /// Plain ↩ inserts a newline and only ⌘↩ submits (for multi-line prompts that start something).
     var returnInsertsNewline = false
@@ -201,6 +203,7 @@ struct ComposerTextView: NSViewRepresentable {
         tv.autoresizingMask = [.width]
         tv.delegate = context.coordinator
         tv.coordinator = context.coordinator
+        tv.autofocus = autofocus
         tv.onFocusChange = { f in context.coordinator.parent.onFocusChange(f) }
         scroll.documentView = tv
         context.coordinator.textView = tv
@@ -254,6 +257,19 @@ final class SubmitTextView: NSTextView {
     var placeholder = ""
 
     var onFocusChange: ((Bool) -> Void)?
+    var autofocus = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard autofocus, window != nil else { return }
+        // SwiftUI may still be handing focus around as the previous step goes away, so check again shortly after.
+        for delay in [0.0, 0.12] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, let w = self.window, w.firstResponder !== self else { return }
+                w.makeFirstResponder(self)
+            }
+        }
+    }
 
     override func paste(_ sender: Any?) {
         if coordinator?.parent.onPaste(.general) == true { return }

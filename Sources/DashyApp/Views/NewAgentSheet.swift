@@ -223,7 +223,7 @@ struct NewAgentSheet: View {
                                      SlashMenu.handle(key, matches: slashMatches, index: $slashIndex) { prompt = "/\($0.name) " }
                                  },
                                  onEscape: { false },
-                                 fontSize: 15, returnInsertsNewline: true)
+                                 autofocus: true, fontSize: 15, returnInsertsNewline: true)
                     .frame(height: min(160 * FontSettings.shared.scale, max(80 * FontSettings.shared.scale, promptHeight)))
                 HStack(spacing: 8) {
                     Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
@@ -465,6 +465,7 @@ struct NewAgentSheet: View {
 
     private func pickProject(_ p: String) {
         if p != project { setProject(p) }
+        queryFocused = false
         step = .message
         focusToken += 1
     }
