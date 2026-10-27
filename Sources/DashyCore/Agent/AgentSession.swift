@@ -335,6 +335,7 @@ public final class AgentSession: Identifiable {
     func hostLost(wasActive: Bool, detail: String?, giveUp: Bool) {
         guard status != .stopped else { return }
         let message = "Adapter exited" + (detail.map { ": \($0)" } ?? "")
+        flushChunks()
         if wasActive {
             entries.append(TranscriptEntry(kind: .error, text: "\(message). The running turn was interrupted.", turn: turn))
         }
@@ -374,6 +375,7 @@ public final class AgentSession: Identifiable {
             default: break
             }
         }
+        flushChunks()
         turn += 1
         let thisTurn = turn
         onTurnStart?(self, thisTurn)
@@ -422,6 +424,7 @@ public final class AgentSession: Identifiable {
     }
 
     private func finishPrompt(_ stop: StopReason, turn: Int) {
+        flushChunks()
         inFlightPrompts = max(0, inFlightPrompts - 1)
         lastStopReason = stop
         if inFlightPrompts == 0 {
@@ -683,7 +686,44 @@ public final class AgentSession: Identifiable {
 
     // MARK: Updates
 
+    /// Streamed text waiting to reach the transcript. Every chunk invalidates the cards, the pane and the
+    /// list, so live chunks are applied in batches (about ten a second) instead of one by one.
+    private var chunkBuffer: [(kind: TranscriptEntry.Kind, text: String, messageId: String?)] = []
+    private var chunkFlush: Task<Void, Never>?
+
+    func flushChunks() {
+        chunkFlush?.cancel()
+        chunkFlush = nil
+        guard !chunkBuffer.isEmpty else { return }
+        let batch = chunkBuffer
+        chunkBuffer = []
+        for c in batch { appendChunk(c.kind, c.text, messageId: c.messageId) }
+        record.lastActivityAt = Date()
+    }
+
+    private func bufferChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {
+        chunkBuffer.append((kind, text, messageId))
+        guard chunkFlush == nil else { return }
+        chunkFlush = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            self?.flushChunks()
+        }
+    }
+
     func handle(_ update: SessionUpdate) {
+        if !isReplaying {
+            switch update {
+            case .agentMessageChunk(let b, let mid):
+                bufferChunk(.agent, b.text ?? "", messageId: mid)
+                return
+            case .agentThoughtChunk(let b, let mid):
+                bufferChunk(.thought, b.text ?? "", messageId: mid)
+                return
+            default: break
+            }
+        }
+        flushChunks()
         record.lastActivityAt = Date()
         switch update {
         case .userMessageChunk(let b, let mid):
@@ -837,6 +877,9 @@ public final class AgentSession: Identifiable {
     }
 
     private func resetTranscript() {
+        chunkFlush?.cancel()
+        chunkFlush = nil
+        chunkBuffer = []
         entries = []
         tools = [:]
         toolOrder = []
@@ -859,6 +902,7 @@ public final class AgentSession: Identifiable {
             s.entries.append(TranscriptEntry(kind: .user, text: p, turn: s.turn))
         }
         for u in updates { s.handle(u) }
+        s.flushChunks()
         s.record.lastActivityAt = record.lastActivityAt
         if working { s.inFlightPrompts = 1; s.turnStartedAt = Date().addingTimeInterval(-192) }
         s.unread = unread
