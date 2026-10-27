@@ -33,6 +33,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Use Apple's on-device model for card summaries, suggested replies and workspace names (nil = on when available).
     public var onDeviceAI: Bool?
     public var aiEnabled: Bool { onDeviceAI ?? true }
+    /// Use the on-device model to suggest the quick-reply pills on cards (nil = off).
+    public var onDeviceReplies: Bool?
+    public var aiRepliesEnabled: Bool { onDeviceReplies ?? false }
     public init() { notifications = true }
 }
 

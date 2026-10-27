@@ -76,6 +76,8 @@ public final class AgentSession: Identifiable {
     public private(set) var suggestedReplies: [String] = []
     /// Set by the store; the on-device model is only used while it returns true.
     @ObservationIgnored public var aiEnabled: () -> Bool = { false }
+    /// Set by the store; suggested reply pills are only generated while it returns true.
+    @ObservationIgnored public var aiRepliesEnabled: () -> Bool = { false }
     /// The summary and replies being written for the turn that just ended; notifications wait for it.
     @ObservationIgnored public private(set) var summaryTask: Task<Void, Never>?
 
@@ -434,9 +436,11 @@ public final class AgentSession: Identifiable {
               !reply.isEmpty else { return }
         let prompt = entries.last { $0.kind == .user }?.text
         let thisTurn = turn
+        let wantReplies = aiRepliesEnabled()
         summaryTask = Task { [weak self] in
             async let outcome = Summarizer.outcome(prompt: prompt, reply: reply)
-            async let replies = Summarizer.replies(to: reply, excluding: ChipPrompt.allCases.map(\.label) + ["Stop"])
+            async let replies: [String] = wantReplies
+                ? Summarizer.replies(to: reply, excluding: ChipPrompt.allCases.map(\.label) + ["Stop"]) : []
             let (o, r) = await (outcome, replies)
             guard let self, !Task.isCancelled, self.turn == thisTurn else { return }
             self.turnSummary = o

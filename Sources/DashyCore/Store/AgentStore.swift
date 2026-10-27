@@ -465,6 +465,7 @@ public final class AgentStore {
     private func wire(_ s: AgentSession) {
         s.onRecordChange = { [weak self] _ in self?.save() }
         s.aiEnabled = { [weak self] in self?.settings.aiEnabled ?? false }
+        s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
         s.onPending = { [weak self] session, p in self?.onPending?(session, p) }
         s.onTurnEnd = { [weak self] session, stop in
             self?.save()
