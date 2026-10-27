@@ -691,6 +691,13 @@ public final class AgentSession: Identifiable {
     private var chunkBuffer: [(kind: TranscriptEntry.Kind, text: String, messageId: String?)] = []
     private var chunkFlush: Task<Void, Never>?
 
+    /// `record` is one observed value, so every write re-evaluates each view that reads any of its fields
+    /// (sorting, filters, cards). Updates arrive many times a second; second precision is plenty.
+    private func touchActivity() {
+        let now = Date()
+        if now.timeIntervalSince(record.lastActivityAt) >= 1 { record.lastActivityAt = now }
+    }
+
     func flushChunks() {
         chunkFlush?.cancel()
         chunkFlush = nil
@@ -698,7 +705,7 @@ public final class AgentSession: Identifiable {
         let batch = chunkBuffer
         chunkBuffer = []
         for c in batch { appendChunk(c.kind, c.text, messageId: c.messageId) }
-        record.lastActivityAt = Date()
+        touchActivity()
     }
 
     private func bufferChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {
@@ -724,7 +731,7 @@ public final class AgentSession: Identifiable {
             }
         }
         flushChunks()
-        record.lastActivityAt = Date()
+        touchActivity()
         switch update {
         case .userMessageChunk(let b, let mid):
             // Only replays (session/load) echo user messages; live prompts are added locally.
