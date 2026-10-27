@@ -437,6 +437,8 @@ final class AppModel {
     /// Bump to open the transcript search bar (⌘F).
     var findToken = 0
     var showShortcuts = false
+    /// The agent whose tag is being edited.
+    var taggingId: UUID?
 
     /// ⇧⌘C: copy the agent's last reply.
     func copyLastReply() {

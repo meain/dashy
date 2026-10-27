@@ -674,6 +674,8 @@ struct OverviewCard: View {
                 }
                 .padding(.top, -4)
 
+                if let tag = agent.record.tag { TagChip(tag: tag).padding(.top, -2) }
+
                 middle.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)

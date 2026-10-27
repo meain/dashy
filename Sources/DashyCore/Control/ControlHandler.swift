@@ -45,6 +45,15 @@ public final class ControlHandler {
             let r = try resolveArchived(args)
             store.setBookmarked(r.id, on)
             return ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived", "bookmarked": .bool(on)]
+        case "tag":
+            let text = args["tag"]?.stringValue
+            if let s = try? resolve(args) {
+                store.setTag(s.id, text)
+                return summary(s)
+            }
+            let r = try resolveArchived(args)
+            store.setTag(r.id, text)
+            return ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived", "tag": .string(text ?? "")]
         case "delete":
             let r = try resolveArchived(args)
             if r.isBookmarked { throw ControlError("\"\(r.title)\" is bookmarked. Remove the bookmark first: bookmark --off") }
@@ -129,6 +138,7 @@ public final class ControlHandler {
             "bookmarked": .bool(s.record.isBookmarked),
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
+        if let t = s.record.tag { o["tag"] = .string(t) }
         if let m = s.record.model { o["model"] = .string(m) }
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let t = s.lastAgentSnippet { o["lastMessage"] = .string(t) }

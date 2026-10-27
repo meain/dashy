@@ -44,6 +44,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var scheduleId: UUID?
     /// Kept for coming back to. A bookmark survives archiving, so a chat can be closed and still found.
     public var bookmarked: Bool?
+    /// A free-form label shown on the card; its colour comes from a hash of the text.
+    public var tag: String?
     /// A summary from "Summarize from here" that the agent hasn't seen yet. It goes in front of the next prompt.
     public var pendingSummary: String?
 

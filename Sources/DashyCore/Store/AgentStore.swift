@@ -711,6 +711,20 @@ extension AgentStore {
         save()
     }
 
+    /// Tag an agent, active or archived. Empty text removes the tag.
+    public func setTag(_ id: UUID, _ text: String?) {
+        let t = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = (t?.isEmpty ?? true) ? nil : t
+        if let s = agents.first(where: { $0.id == id }) {
+            s.record.tag = tag
+        } else if let i = archived.firstIndex(where: { $0.id == id }) {
+            archived[i].tag = tag
+        } else {
+            return
+        }
+        save()
+    }
+
     /// Bookmarked agents that are still open, and bookmarked ones that were archived.
     public var bookmarkedActive: [AgentSession] { agents.filter { $0.record.isBookmarked && !$0.isSubagent } }
     public var bookmarkedArchived: [AgentRecord] { archived.filter(\.isBookmarked) }

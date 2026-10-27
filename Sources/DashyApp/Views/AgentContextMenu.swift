@@ -18,6 +18,7 @@ struct AgentContextMenu: View {
         if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork") { model.fork(agent) } }
         if !agent.isSubagent {
             Button(agent.record.isBookmarked ? "Remove Bookmark" : "Bookmark") { model.store.setBookmarked(agent.id, !agent.record.isBookmarked) }
+            Button(agent.record.tag == nil ? "Add Tag…" : "Edit Tag…") { model.taggingId = agent.id }
         }
         Divider()
         Button("Archive") { model.archive(agent, removeWorkspace: false) }
