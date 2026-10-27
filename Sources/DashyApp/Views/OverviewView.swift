@@ -658,6 +658,18 @@ struct CardComposer: View {
     }
 }
 
+/// "· 3m ago", ticking on its own so the rest of the card isn't re-evaluated every few seconds.
+struct AgoLabel: View {
+    let date: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { ctx in
+            Text("· " + Format.ago(date, now: ctx.date))
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1).fixedSize().layoutPriority(1)
+        }
+    }
+}
+
 struct OverviewCard: View {
     let agent: AgentSession
     /// The card the right pane shows: always ringed, brighter while the grid has keyboard focus.
@@ -676,7 +688,7 @@ struct OverviewCard: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 5)) { ctx in
+        Group {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     StateDot(state: agent.state, context: agent.usage?.fraction)
@@ -689,8 +701,7 @@ struct OverviewCard: View {
                 HStack(spacing: 6) {
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
-                    Text("· " + Format.ago(agent.record.lastActivityAt, now: ctx.date))
-                        .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1).fixedSize().layoutPriority(1)
+                    AgoLabel(date: agent.record.lastActivityAt)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Text(Format.cost(agent.cost))

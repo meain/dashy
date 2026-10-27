@@ -477,22 +477,26 @@ struct OptionalShortcut: ViewModifier {
 /// A `FlowSeparator` is drawn only between two items on the same row, never at a row's start or end.
 struct FlowRow: Layout {
     var spacing: CGFloat = 6
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    /// The ideal size of each item, measured once per layout pass instead of in both sizing and placing.
+    func makeCache(subviews: Subviews) -> [CGSize] {
+        subviews.map { $0[FlowSeparator.Key.self] ? FlowSeparator.size : $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
         let width = proposal.width ?? 400
-        let frames = arrange(width: width, subviews: subviews)
+        let frames = arrange(width: width, sizes: cache, subviews: subviews)
         return CGSize(width: width, height: frames.compactMap { $0?.maxY }.max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (s, f) in zip(subviews, arrange(width: bounds.width, subviews: subviews)) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
+        for (s, f) in zip(subviews, arrange(width: bounds.width, sizes: cache, subviews: subviews)) {
             // A hidden separator gets a zero proposal; it takes whatever it's offered, so it vanishes.
             let f = f ?? .zero
             s.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: ProposedViewSize(f.size))
         }
     }
 
-    private func arrange(width: CGFloat, subviews: Subviews) -> [CGRect?] {
-        let sizes = subviews.map { $0[FlowSeparator.Key.self] ? FlowSeparator.size : $0.sizeThatFits(.unspecified) }
+    private func arrange(width: CGFloat, sizes: [CGSize], subviews: Subviews) -> [CGRect?] {
         var frames = [CGRect?](repeating: nil, count: subviews.count)
         var row: [Int] = [], x: CGFloat = 0, y: CGFloat = 0
         func endRow() {
