@@ -11,7 +11,7 @@ help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
 	@echo "make app          release build/Dashy.app"
 	@echo "make debug-open   build and start a separate Dashy Debug next to the running one"
-	@echo "make open         open build/Dashy.app (run make app first)"
+	@echo "make open         build and open build/Dashy.app"
 	@echo "make link         build the bundle, link it into /Applications and dashy, dashy-cli into ~/.local/bin"
 	@echo "make test         unit tests (swift-testing via CommandLineTools)"
 	@echo "make snapshot SCENE=overview   render one scene to $(SHOTS)/<scene>.png"
@@ -42,7 +42,7 @@ debug-open: debug-app
 	  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $$pid) to true"; \
 	  echo "Dashy Debug running (pid $$pid)"
 
-open:
+open: app
 	open build/Dashy.app
 
 # Link the release bundle into /Applications and the CLI/app binaries into ~/.local/bin (like monica).
