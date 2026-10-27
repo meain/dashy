@@ -44,7 +44,6 @@ struct StateDot: View {
     var size: CGFloat = 8
     /// Fraction of the context window used. When set, a ring around the dot shows it (orange from 70%).
     var context: Double?
-    @ViewState private var pulse = false
 
     var body: some View {
         let dot = Circle()
@@ -54,12 +53,9 @@ struct StateDot: View {
                 Circle()
                     .fill(state.color.opacity(state == .needsYou || state == .working ? 0.22 : (state == .background ? 0.18 : 0)))
                     .frame(width: size + 6, height: size + 6)
-                    .scaleEffect(state == .working && pulse ? (context == nil ? 1.25 : 1.1) : 1)
+                    // A static halo: a repeatForever pulse keeps SwiftUI rendering every frame, per dot.
+                    .scaleEffect(state == .working ? (context == nil ? 1.15 : 1.05) : 1)
             )
-            .onAppear {
-                guard state == .working else { return }
-                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { pulse = true }
-            }
             .accessibilityLabel(state.label)
         if let context {
             ZStack {
