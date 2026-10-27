@@ -5,6 +5,7 @@ struct OverviewView: View {
     @Environment(AppModel.self) private var model
     @ViewState private var stateFilter: AgentStore.Group?
     @ViewState private var project: String?
+    @ViewState private var tagFilter: String?
     /// Lives on AppModel so ⌘J and newly created agents can move it.
     private var cursor: UUID? {
         get { model.overviewCursor }
@@ -20,6 +21,7 @@ struct OverviewView: View {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
         return model.store.archived
             .filter { project == nil || $0.projectPath == project }
+            .filter { tagFilter == nil || $0.tag == tagFilter }
             .filter { model.overviewMode != .bookmarks || $0.isBookmarked }
             .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.projectName.lowercased().contains(q) }
             .sorted { ($0.archivedAt ?? $0.lastActivityAt) > ($1.archivedAt ?? $1.lastActivityAt) }
@@ -35,12 +37,14 @@ struct OverviewView: View {
         switch model.overviewMode {
         case .archived: return []
         case .bookmarks:
-            return model.store.bookmarkedActive.filter { (project == nil || $0.record.projectPath == project) && model.matchesFilter($0) }
+            return model.store.bookmarkedActive.filter {
+                (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
+            }
         case .schedules: return []
         case .agents:
             return model.store.sorted(model.store.ordered, by: sort).filter { a in
                 let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
-                return inFilter && (project == nil || a.record.projectPath == project) && model.matchesFilter(a)
+                return inFilter && (project == nil || a.record.projectPath == project) && (tagFilter == nil || a.record.tag == tagFilter) && model.matchesFilter(a)
             }
         }
     }
@@ -123,6 +127,7 @@ struct OverviewView: View {
                     guard let id else { return }
                     if !agents.contains(where: { $0.id == id }) {
                         project = nil
+                        tagFilter = nil
                         stateFilter = nil
                         setMode(.agents)
                     }
@@ -134,6 +139,7 @@ struct OverviewView: View {
                 // A project picked in one tab may not exist in the next (e.g. none archived there).
                 .onChange(of: model.overviewMode) { _, mode in
                     if let p = project, !projectOptions.contains(p) { project = nil }
+                    if let t = tagFilter, !tagOptions.contains(t) { tagFilter = nil }
                     // Also reached by ⇧⌘1–4, not only by the pills.
                     paneAgent = false
                     if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
@@ -275,6 +281,19 @@ struct OverviewView: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
+            if mode != .schedules, !tagOptions.isEmpty || tagFilter != nil {
+                Menu {
+                    Button("Any tag") { tagFilter = nil }
+                    ForEach(tagOptions, id: \.self) { t in
+                        Button { tagFilter = t } label: {
+                            Label(t, systemImage: tagFilter == t ? "checkmark" : "tag")
+                        }
+                    }
+                } label: {
+                    pillLabel(tagFilter ?? "Tag", icon: "tag", on: tagFilter != nil, chevron: true)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            }
             if mode == .agents {
                 Menu {
                     ForEach(AgentStore.Sort.allCases) { s in
@@ -300,6 +319,18 @@ struct OverviewView: View {
         default: paths = model.store.agents.map(\.record.projectPath)
         }
         return Array(Set(paths)).sorted()
+    }
+
+    /// The tags the open tab can be filtered to: only those in use there.
+    private var tagOptions: [String] {
+        let tags: [String?]
+        switch model.overviewMode {
+        case .archived: tags = model.store.archived.map(\.tag)
+        case .schedules: tags = []
+        case .bookmarks: tags = model.store.bookmarkedActive.map(\.record.tag) + model.store.archived.filter(\.isBookmarked).map(\.tag)
+        default: tags = model.store.agents.map(\.record.tag)
+        }
+        return Array(Set(tags.compactMap { $0 })).sorted()
     }
 
     private static func icon(for g: AgentStore.Group) -> String {
