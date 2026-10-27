@@ -273,6 +273,8 @@ struct NewAgentSheet: View {
             .padding(.horizontal, 18).padding(.vertical, 10)
         }
         .frame(width: 640)
+        // The text view starts out with the current token, so bumping it before the step exists focuses nothing.
+        .onAppear { DispatchQueue.main.async { focusToken += 1 } }
     }
 
     private var placeholder: String {
