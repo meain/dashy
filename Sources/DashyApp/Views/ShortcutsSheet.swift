@@ -16,6 +16,14 @@ struct ShortcutsSheet: View {
             ("⌘K", "Filter agents"),
             ("⇧⌘1–⇧⌘4", "Agents, Schedules, Bookmarks, Archived"),
         ]),
+        ("New agent", [
+            ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),
+            ("⌘P  Esc", "Message step: back to the project list"),
+            ("⌘↩  ⇧⌘↩", "Start (or create the schedule), plan for later"),
+            ("⌥I  ⌥M  ⌥O  ⌥E", "Cycle isolation, mode, model, effort (⌘1–4 sets mode)"),
+            ("⌥R  ⌥A", "Past chats, attach files"),
+            ("⌥S  ⌥1–4  ⌥C", "Schedule it, pick the repeat, catch up if missed"),
+        ]),
         ("Grid", [
             ("← → ↑ ↓", "Move the highlight"),
             ("Return", "Allow a request, or open the message box"),

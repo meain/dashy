@@ -26,7 +26,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion, HeaderTrafficLights drawn by us on Overview); the system toolbar and lights show only in the expanded view
   Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, the hover CardComposer (state-based quick replies + QuickReply) on cards, ArchivedCard, pane resize handle
   Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
-  Views/NewAgentSheet.swift Two-column new-agent sheet: Agent and Schedule sections on the left, resume list on the right
+  Views/NewAgentSheet.swift Two-step keyboard-driven new-agent sheet: a project picker (`ProjectIndex` ranks recents + a ~/dev scan), then the message with setting tokens, ⌥-key cycling, a ⌥R past-chats panel and a ⌥S "When" strip (typed spec via `ScheduleDraft.apply(typed:)`, catch-up). A local key monitor maps keys to `KeyAction`s
   AwakeKeeper.swift         IOKit assertion that stops idle sleep while agents work (Settings → Power)
   Views/AgentPane.swift     right pane = compact Focus
   Views/FocusView.swift     full-window agent view (+ InspectorView), StatusBanner, PendingStack

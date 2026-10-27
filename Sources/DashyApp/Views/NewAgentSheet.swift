@@ -30,8 +30,28 @@ struct SessionPreviewBox: View {
 }
 
 struct NewAgentSheet: View {
+    enum Step { case project, message }
+
+    /// What a key pressed while the sheet is up means. Decided by `classify`, run from `perform`.
+    enum KeyAction: Equatable {
+        case up, down, enter, escape, back, chooseFolder
+        case jump(Int), mode(Int), repeatKind(Int)
+        case isolation, model, effort, resume, schedule, catchUp, attach
+    }
+
+    struct KeyEvent: Equatable {
+        let id: Int
+        let action: KeyAction
+    }
+
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var queryFocused: Bool
+    @FocusState private var whenFocused: Bool
+    @ViewState private var step: Step = .project
+    @ViewState private var query = ""
+    @ViewState private var cursor = 0
+    @ViewState private var scanned: [String] = []
     @ViewState private var prompt = ""
     @ViewState private var project: String?
     @ViewState private var isolation: Isolation = .sameDirectory
@@ -42,29 +62,143 @@ struct NewAgentSheet: View {
     @ViewState private var sessions: [SessionInfo] = []
     @ViewState private var loadingSessions = false
     @ViewState private var resume: SessionInfo?
+    @ViewState private var resumeOpen = false
+    @ViewState private var resumeCursor = 0
     @ViewState private var starting = false
     @ViewState private var listTask: Task<Void, Never>?
     @ViewState private var sessionsError: String?
     @ViewState private var resumePreview: [(role: String, text: String)]?
+    @ViewState private var scheduling = false
+    @ViewState private var whenText = ""
     @ViewState private var draft = ScheduleDraft()
-    @ViewState private var scheduleName = ""
     @ViewState private var attachments: [Attachment] = []
     @ViewState private var promptHeight: CGFloat = 70
     @ViewState private var focusToken = 0
     @ViewState private var isDropTargeted = false
     @ViewState private var slashIndex = 0
     @ViewState private var skills: [AvailableCommand] = []
+    @ViewState private var keyMonitor: Any?
+    @ViewState private var keyEvent: KeyEvent?
+    @ViewState private var keyCount = 0
+
+    init(startAtMessage: Bool = false) {
+        _step = ViewState(initialValue: startAtMessage ? .message : .project)
+    }
 
     private var slashMatches: [AvailableCommand] { SlashMenu.matches(prompt, in: skills) }
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
     static let efforts = ["default", "low", "medium", "high", "xhigh", "max"]
+    /// The repeat choices behind ⌥1–⌥4.
+    static let repeats: [ScheduleDraft.Repeat] = [.hourly, .daily, .weekdays, .custom]
 
     var body: some View {
+        Group {
+            switch step {
+            case .project: projectStep
+            case .message: messageStep
+            }
+        }
+        .onAppear {
+            let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
+            if let initial { setProject(initial) }
+            if model.newAgentRepeats { turnScheduleOn(); model.newAgentRepeats = false }
+            scanProjects()
+            installKeys()
+            if step == .project { DispatchQueue.main.async { queryFocused = true } } else { focusToken += 1 }
+        }
+        .onDisappear {
+            listTask?.cancel()
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
+        .onChange(of: keyEvent) { _, e in if let e { perform(e.action) } }
+        .onChange(of: prompt) { _, _ in slashIndex = 0 }
+        .onChange(of: query) { _, _ in cursor = 0 }
+        .onChange(of: whenText) { _, t in draft.apply(typed: t) }
+    }
+
+    // MARK: Step 1: project
+
+    /// The prefilled project first, so a bare ↩ keeps it.
+    private var entries: [ProjectEntry] {
+        var recents = model.store.recentProjects
+        if let project { recents.removeAll { $0 == project }; recents.insert(project, at: 0) }
+        return ProjectIndex.rank(query: query, recents: recents, scanned: scanned)
+    }
+
+    private var projectStep: some View {
+        let rows = entries
+        let sel = rows.isEmpty ? 0 : min(cursor, rows.count - 1)
+        return VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text("Project").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                TextField("", text: $query, prompt: Text("Type to filter, or a path"))
+                    .textFieldStyle(.plain).font(Typo.ui(size: 15)).focused($queryFocused)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            Divider()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, e in
+                            if query.isEmpty, i == 0 || rows[i - 1].isRecent != e.isRecent {
+                                sectionLabel(e.isRecent ? "Recent" : "All in ~/dev")
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 3)
+                            }
+                            projectRow(e, index: i, selected: i == sel)
+                        }
+                        if rows.isEmpty {
+                            Text("No match. Type a full path, or ⌘O to browse.")
+                                .font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(18)
+                        }
+                    }
+                }
+                .frame(height: 330)
+                .onChange(of: cursor) { _, _ in if let id = rows[safe: sel]?.id { proxy.scrollTo(id) } }
+            }
+            Divider()
+            HStack(spacing: 12) {
+                hint("↑↓", "move"); hint("↩", "select"); hint("⌘1–9", "jump"); hint("⌘O", "browse")
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 10)
+        }
+        .frame(width: 540)
+    }
+
+    private func projectRow(_ e: ProjectEntry, index i: Int, selected: Bool) -> some View {
+        Button { pickProject(e.path) } label: {
+            HStack(spacing: 10) {
+                Text(i < 9 ? "\(i + 1)" : "").font(Typo.mono(size: 10)).foregroundStyle(selected ? Color.white : .secondary)
+                    .frame(width: 17, height: 17)
+                    .background(selected ? Color.accentColor : Palette.subtle, in: RoundedRectangle(cornerRadius: 4))
+                    .opacity(i < 9 ? 1 : 0)
+                Text(e.name).font(Typo.ui(size: 13, weight: selected ? .medium : .regular)).lineLimit(1)
+                Spacer()
+                Text(Format.tildify((e.path as NSString).deletingLastPathComponent)).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 5)
+            .background(selected ? Color.accentColor.opacity(0.12) : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(e.id)
+    }
+
+    // MARK: Step 2: message
+
+    private var messageStep: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
-            VStack(spacing: 0) {
+            FlowRow {
+                tokenRow
+            }
+            .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 4)
+
+            if resumeOpen { resumePanel.padding(.horizontal, 18).padding(.bottom, 6) }
+
             VStack(alignment: .leading, spacing: 8) {
                 if !slashMatches.isEmpty {
                     SlashMenu(commands: slashMatches, selected: slashIndex) { prompt = "/\($0.name) " }
@@ -73,7 +207,7 @@ struct NewAgentSheet: View {
                     AttachmentStrip(attachments: attachments) { a in attachments.removeAll { $0.id == a.id } }
                 }
                 ComposerTextView(text: $prompt, height: $promptHeight,
-                                 placeholder: resume == nil ? "What should this agent do?" : "Optional message to send when it resumes…",
+                                 placeholder: placeholder,
                                  focusToken: focusToken,
                                  onPaste: { pb in
                                      let found = pb.attachments()
@@ -90,195 +224,212 @@ struct NewAgentSheet: View {
                                  },
                                  onEscape: { false },
                                  fontSize: 15, returnInsertsNewline: true)
-                    .frame(height: min(140 * FontSettings.shared.scale, max(70 * FontSettings.shared.scale, promptHeight)))
+                    .frame(height: min(160 * FontSettings.shared.scale, max(80 * FontSettings.shared.scale, promptHeight)))
                 HStack(spacing: 8) {
                     Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
                         .buttonStyle(.dashyBorderless)
                         .help("Attach images or files (or paste / drop them)")
                     if !attachments.isEmpty {
-                        Text("Sent with Start agent; not kept by Plan for later or schedules")
-                            .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        Text(repeating ? "Schedules can't carry attachments" : "Sent with Start agent; not kept by Plan for later")
+                            .font(Typo.ui(size: 11)).foregroundStyle(repeating ? Palette.error : Color.secondary.opacity(0.7))
                     }
                     Spacer()
                 }
             }
-            .padding(.horizontal, 18).padding(.vertical, 14)
+            .padding(.horizontal, 18).padding(.vertical, 10)
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2).padding(4).opacity(isDropTargeted ? 1 : 0))
             .dropDestination(for: URL.self) { urls, _ in
                 attachments += urls.compactMap(Attachment.from(url:))
                 return !urls.isEmpty
             } isTargeted: { isDropTargeted = $0 }
 
-            Divider()
+            if repeating { whenStrip }
 
-            sectionLabel("Agent").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.top, 10)
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
-                GridRow {
-                    label("Project")
-                    FlowRow {
-                        ForEach(projects, id: \.self) { p in
-                            chip(Format.tildify(p), on: project == p) { setProject(p) }
-                        }
-                        chip("Choose…", on: false) { chooseFolder() }
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                FlowRow(spacing: 12) { footerHints }
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    if !repeating {
+                        Button("Plan for later") { start(planOnly: true) }
+                            .buttonStyle(.dashy)
+                            .keyboardShortcut(.return, modifiers: [.command, .shift])
+                            .disabled(!canPlan)
                     }
-                }
-                GridRow {
-                    label("Isolation")
-                    HStack(spacing: 6) {
-                        ForEach(Isolation.allCases) { iso in
-                            chip(iso.label, on: isolation == iso, disabled: !available(iso)) { isolation = iso }
-                        }
-                    }
-                }
-                GridRow {
-                    label("Mode")
-                    HStack(spacing: 6) {
-                        ForEach(Array(Self.modes.enumerated()), id: \.offset) { i, m in
-                            chip(m.1, on: mode == m.0) { mode = m.0 }
-                                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
-                        }
-                    }
-                }
-                GridRow {
-                    label("Model")
-                    HStack(spacing: 6) {
-                        ForEach(Self.models, id: \.0) { m in chip(m.1, on: modelId == m.0) { modelId = m.0 } }
-                        Menu {
-                            ForEach(Self.efforts, id: \.self) { e in Button(e) { effort = e } }
-                        } label: {
-                            Text("effort: \(effort) ▾").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-                        }
-                        .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    if repeating {
+                        Button("Create schedule") { createSchedule() }
+                            .buttonStyle(.dashyProminent)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(!canSchedule)
+                    } else {
+                        Button(resume == nil ? "Start agent" : "Resume agent") { start() }
+                            .buttonStyle(.dashyProminent)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(!canStart)
                     }
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 10)
+        }
+        .frame(width: 640)
+    }
 
-            scheduleSection
+    private var placeholder: String {
+        if resume != nil { return "Optional message to send when it resumes…" }
+        return repeating ? "What should it do each time it runs?" : "What should this agent do?"
+    }
+
+    @ViewBuilder private var tokenRow: some View {
+        token((project.map { ($0 as NSString).lastPathComponent } ?? "Choose project"), key: "⌘P", accent: true) { goBack() }
+            .help(project.map(Format.tildify) ?? "")
+        token(isolation.label, key: "⌥I") { cycleIsolation() }
+        token(Self.modes.first { $0.0 == mode }?.1 ?? mode, key: "⌥M") { cycleMode() }
+        token(modelLabel, key: "⌥O") { cycleModel() }
+        if resume != nil {
+            token("Resuming: \(resume?.title ?? "chat")", key: "⌥R", accent: true) { resume = nil }
+        } else if scheduling {
+            token("⏰ \(draft.spec ?? "…") · \(draft.catchUp ? "catch up" : "skip if missed")", key: "⌥S", accent: true) { toggleSchedule() }
+        } else {
+            token("Run now", key: "⌥S") { toggleSchedule() }
+        }
+    }
+
+    private var modelLabel: String {
+        let name = Self.models.first { $0.0 == modelId }?.1 ?? modelId
+        return effort == "default" ? name : "\(name) · \(effort)"
+    }
+
+    private func token(_ text: String, key: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(text).font(Typo.ui(size: 12, weight: accent ? .medium : .regular)).lineLimit(1)
+                Text(key).font(Typo.mono(size: 9.5)).foregroundStyle(.tertiary)
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .foregroundStyle(accent ? Color.accentColor : .primary)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(accent ? Color.accentColor.opacity(0.1) : Palette.subtle, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+    }
 
-            Rectangle().fill(Palette.line).frame(width: 1)
+    @ViewBuilder private var footerHints: some View {
+        if repeating {
+            hint("⌥1–4", "repeat"); hint("⌥C", "catch up"); hint("⌥S", "run now"); hint("⌘↩", "create")
+        } else {
+            hint("⌘P", "project"); hint("⌥I", "isolation"); hint("⌥M", "mode"); hint("⌥O", "model")
+            hint("⌥E", "effort"); hint("⌥R", "resume"); hint("⌥S", "schedule"); hint("⌥A", "attach")
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    SectionHeader("Past chats")
-                    if loadingSessions { ProgressView().controlSize(.mini) }
+    // MARK: Schedule strip
+
+    private var whenStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                sectionLabel("When")
+                Rectangle().fill(Palette.line).frame(height: 1)
+            }
+            HStack(spacing: 6) {
+                ForEach(Array(Self.repeats.enumerated()), id: \.offset) { i, k in
+                    ChoiceChip(text: "\(i + 1) \(k.rawValue)", on: draft.repeatKind == k) { setRepeat(k) }
                 }
-                .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
-                if sessions.isEmpty && !loadingSessions {
-                    Text(project == nil ? "Pick a project to see its sessions" : (sessionsError ?? "No earlier sessions"))
-                        .font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 18).padding(.vertical, 6)
+                Text("⌥1–4").font(Typo.mono(size: 10)).foregroundStyle(.tertiary)
+            }
+            HStack(spacing: 8) {
+                TextField("", text: $whenText, prompt: Text("weekdays 09:00, every 30m, or a cron expression"))
+                    .textFieldStyle(.plain).font(Typo.mono(size: 12)).focused($whenFocused)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(whenFocused ? Color.accentColor : Palette.line))
+                    .onSubmit { focusToken += 1 }
+                if let p = whenProblem {
+                    Text(p).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error).lineLimit(1)
+                } else if let n = draft.nextRun() {
+                    Text("Next run \(n.formatted(date: .abbreviated, time: .shortened))").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work).lineLimit(1)
                 }
+            }
+            HStack(spacing: 6) {
+                Text("If missed").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                ChoiceChip(text: "Skip", on: !draft.catchUp) { draft.catchUp = false }
+                ChoiceChip(text: "Catch up", on: draft.catchUp) { draft.catchUp = true }
+                Text("⌥C").font(Typo.mono(size: 10)).foregroundStyle(.tertiary)
+            }
+            Text(draft.catchUp ? "Missed runs become one run when Dashy next opens, however late."
+                               : "Wait for the next run. Dashy still starts it if it opens within 5 minutes.")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 18).padding(.bottom, 10)
+    }
+
+    private var whenProblem: String? {
+        if whenText.trimmingCharacters(in: .whitespaces).isEmpty { return "Type when it should run" }
+        return draft.problem
+    }
+
+    // MARK: Past chats
+
+    private var resumePanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeader("Past chats")
+                if loadingSessions { ProgressView().controlSize(.mini) }
+                Spacer()
+                hint("↑↓", "move"); hint("↩", "pick"); hint("esc", "close")
+            }
+            .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+            if sessions.isEmpty && !loadingSessions {
+                Text(sessionsError ?? "No earlier sessions").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(.horizontal, 10).padding(.vertical, 6)
+            }
+            ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        ForEach(sessions.prefix(30)) { s in
-                            Button { resume = resume?.id == s.id ? nil : s } label: {
+                        ForEach(Array(sessions.prefix(30).enumerated()), id: \.element.id) { i, s in
+                            let active = i == min(resumeCursor, max(0, sessions.count - 1))
+                            Button { pickSession(s) } label: {
                                 HStack(spacing: 10) {
-                                    Circle().fill(Palette.idle).frame(width: 7, height: 7)
+                                    Circle().fill(resume?.id == s.id ? Color.accentColor : Palette.idle).frame(width: 7, height: 7)
                                     Text(s.title ?? s.sessionId).lineLimit(1)
                                     Spacer()
                                     Text(s.updatedDate.map { Format.ago($0) + " ago" } ?? "").foregroundStyle(.tertiary)
                                 }
                                 .font(Typo.ui(size: 12.5))
-                                .padding(.horizontal, 18).padding(.vertical, 6)
-                                .background(resume?.id == s.id ? Color.accentColor.opacity(0.12) : .clear)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(active ? Color.accentColor.opacity(0.12) : .clear)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .id(s.id)
                         }
                     }
                 }
-                .frame(maxHeight: .infinity)
-                if resume != nil {
-                    SessionPreviewBox(lines: resumePreview)
-                        .padding(.horizontal, 18).padding(.top, 6)
-                }
+                .frame(maxHeight: 170)
+                .onChange(of: resumeCursor) { _, i in if let s = sessions[safe: i] { proxy.scrollTo(s.id) } }
             }
-            .padding(.bottom, 6)
-            .frame(width: 320)
-            .opacity(draft.repeatKind == .once ? 1 : 0.45)
-            .allowsHitTesting(draft.repeatKind == .once)
-            .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
+            if resume != nil {
+                SessionPreviewBox(lines: resumePreview).padding(8)
             }
-            .frame(height: 520)
-
-            Divider()
-            HStack(spacing: 8) {
-                Text("⌘1–4 mode").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                if !repeating {
-                    Button("Plan for later") { start(planOnly: true) }
-                        .buttonStyle(.dashy)
-                        .keyboardShortcut(.return, modifiers: [.command, .shift])
-                        .disabled(!canPlan)
-                }
-                if repeating {
-                    Button("Create schedule") { createSchedule() }
-                        .buttonStyle(.dashyProminent)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(!canSchedule)
-                } else {
-                    Button(resume == nil ? "Start agent" : "Resume agent") { start() }
-                        .buttonStyle(.dashyProminent)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(!canStart)
-                }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 10)
         }
-        .frame(width: 940)
-        .onAppear {
-            let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
-            if let initial { setProject(initial) }
-            if model.newAgentRepeats { draft.repeatKind = .weekdays; model.newAgentRepeats = false }
-            focusToken += 1
-        }
-        .onDisappear { listTask?.cancel() }
-        .onChange(of: prompt) { _, _ in slashIndex = 0 }
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+        .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
     }
+
+    // MARK: Pieces
 
     private func sectionLabel(_ s: String) -> some View {
         Text(s.uppercased()).font(Typo.ui(size: 10.5, weight: .semibold)).kerning(0.4).foregroundStyle(.secondary)
     }
 
-    /// The Schedule section: a switch in its header; off means a one-off run now.
-    private var scheduleSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                sectionLabel("Schedule")
-                Rectangle().fill(Palette.line).frame(height: 1)
-                if draft.repeatKind == .once {
-                    Text(resume == nil ? "runs once, now" : "not for a resumed session").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                }
-                SwitchControl(isOn: Binding(get: { draft.repeatKind != .once },
-                                            set: { on in
-                                                if on { resume = nil; draft.repeatKind = .weekdays } else { draft.repeatKind = .once }
-                                            }))
-                    .opacity(resume == nil ? 1 : 0.4).allowsHitTesting(resume == nil)
-            }
-            if draft.repeatKind != .once {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
-                    GridRow {
-                        label("Name")
-                        FieldBox(prompt: defaultScheduleName, text: $scheduleName)
-                    }
-                    GridRow {
-                        label("Repeat")
-                        ScheduleFields(draft: $draft, allowOnce: false)
-                    }
-                }
-            }
+    private func hint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key).font(Typo.mono(size: 10)).foregroundStyle(.secondary)
+                .padding(.horizontal, 4).padding(.vertical, 1)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.line))
+            Text(label).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 18).padding(.vertical, 10)
     }
 
-    private var projects: [String] {
-        var p = model.store.recentProjects
-        if let project, !p.contains(project) { p.insert(project, at: 0) }
-        return Array(p.prefix(6))
-    }
+    // MARK: State
 
     private var canStart: Bool {
         guard project != nil, !starting else { return false }
@@ -290,7 +441,7 @@ struct NewAgentSheet: View {
         canStart && resume == nil && attachments.isEmpty
     }
 
-    private var repeating: Bool { draft.repeatKind != .once && resume == nil }
+    private var repeating: Bool { scheduling && resume == nil }
 
     private var defaultScheduleName: String {
         let w = prompt.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).prefix(4).joined(separator: "-").lowercased()
@@ -298,9 +449,198 @@ struct NewAgentSheet: View {
     }
 
     private var canSchedule: Bool {
-        project != nil && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.spec != nil && draft.problem == nil
+        project != nil && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && whenProblem == nil && draft.spec != nil
             && attachments.isEmpty
     }
+
+    private func available(_ iso: Isolation) -> Bool {
+        switch iso {
+        case .sameDirectory: return true
+        case .jjWorkspace: return vcs == .jj
+        case .gitWorktree: return vcs == .git
+        }
+    }
+
+    private func pickProject(_ p: String) {
+        if p != project { setProject(p) }
+        step = .message
+        focusToken += 1
+    }
+
+    private func goBack() {
+        resumeOpen = false
+        query = ""
+        step = .project
+        DispatchQueue.main.async { queryFocused = true }
+    }
+
+    private func setProject(_ p: String) {
+        project = p
+        resume = nil
+        resumeOpen = false
+        skills = SkillScanner.commands(project: p)
+        let settings = model.store.settings
+        let kind = VCSDetector.detect(p)?.kind
+        vcs = kind
+        // Always start from the Settings defaults; past choices are never remembered.
+        let iso = settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
+        isolation = available(iso) ? iso : .sameDirectory
+        mode = settings.defaultMode ?? "acceptEdits"
+        modelId = settings.defaultModel ?? "default"
+        effort = settings.defaultEffort ?? "default"
+        loadSessions(p)
+    }
+
+    private func scanProjects() {
+        Task.detached(priority: .userInitiated) {
+            let found = ProjectIndex.scan()
+            await MainActor.run { scanned = found }
+        }
+    }
+
+    // MARK: Keys
+
+    /// Keys that mean something to the sheet. Pure, so the routing is easy to follow: nil lets the key through.
+    static func classify(keyCode: UInt16, flags: NSEvent.ModifierFlags, chars: String, step: Step, resumeOpen: Bool, queryEmpty: Bool, scheduling: Bool) -> KeyAction? {
+        let mods = flags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        let key = chars.lowercased()
+        let digit = key.first?.wholeNumberValue
+        if mods.isEmpty {
+            let list = (step == .project) || resumeOpen
+            switch keyCode {
+            case 126 where list: return .up
+            case 125 where list: return .down
+            case 36 where list, 76 where list: return .enter
+            case 53:
+                if step == .project { return queryEmpty ? nil : .escape }
+                return resumeOpen ? .escape : .back
+            default: return nil
+            }
+        }
+        if mods == .command {
+            switch step {
+            case .project:
+                if let digit, (1...9).contains(digit) { return .jump(digit) }
+                if key == "o" { return .chooseFolder }
+            case .message:
+                if key == "p" { return .back }
+                if let digit, (1...4).contains(digit) { return .mode(digit) }
+            }
+            return nil
+        }
+        if mods == .option, step == .message {
+            switch key {
+            case "i": return .isolation
+            case "m": return .mode(0)
+            case "o": return .model
+            case "e": return .effort
+            case "r": return .resume
+            case "s": return .schedule
+            case "c": return scheduling ? .catchUp : nil
+            case "a": return .attach
+            default:
+                if scheduling, let digit, (1...4).contains(digit) { return .repeatKind(digit) }
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func installKeys() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let code = e.keyCode, flags = e.modifierFlags, chars = e.charactersIgnoringModifiers ?? ""
+            let passThrough = MainActor.assumeIsolated { () -> Bool in
+                guard let action = Self.classify(keyCode: code, flags: flags, chars: chars, step: step, resumeOpen: resumeOpen, queryEmpty: query.isEmpty, scheduling: repeating)
+                else { return true }
+                keyCount += 1
+                keyEvent = KeyEvent(id: keyCount, action: action)
+                return false
+            }
+            return passThrough ? e : nil
+        }
+    }
+
+    private func perform(_ action: KeyAction) {
+        switch action {
+        case .up: move(-1)
+        case .down: move(1)
+        case .enter:
+            if step == .project {
+                let rows = entries
+                if let e = rows[safe: min(cursor, rows.count - 1)] { pickProject(e.path) }
+            } else if let s = sessions[safe: resumeCursor] {
+                pickSession(s)
+            }
+        case .escape:
+            if step == .project { query = "" } else { resumeOpen = false; focusToken += 1 }
+        case .back: goBack()
+        case .chooseFolder: chooseFolder()
+        case .jump(let n): if let e = entries[safe: n - 1] { pickProject(e.path) }
+        case .mode(let n):
+            if n == 0 { cycleMode() } else if let m = Self.modes[safe: n - 1] { mode = m.0 }
+        case .isolation: cycleIsolation()
+        case .model: cycleModel()
+        case .effort: effort = next(Self.efforts, after: effort)
+        case .resume: toggleResume()
+        case .schedule: toggleSchedule()
+        case .catchUp: draft.catchUp.toggle()
+        case .repeatKind(let n): if let k = Self.repeats[safe: n - 1] { setRepeat(k) }
+        case .attach: pickFiles()
+        }
+    }
+
+    private func move(_ d: Int) {
+        if step == .project {
+            let n = entries.count
+            if n > 0 { cursor = max(0, min(n - 1, min(cursor, n - 1) + d)) }
+        } else {
+            let n = min(sessions.count, 30)
+            if n > 0 { resumeCursor = max(0, min(n - 1, resumeCursor + d)) }
+        }
+    }
+
+    private func next<T: Equatable>(_ items: [T], after cur: T) -> T {
+        items[((items.firstIndex(of: cur) ?? -1) + 1) % items.count]
+    }
+
+    private func cycleIsolation() { isolation = next(Isolation.allCases.filter(available), after: isolation) }
+    private func cycleMode() { mode = next(Self.modes.map(\.0), after: mode) }
+    private func cycleModel() { modelId = next(Self.models.map(\.0), after: modelId) }
+
+    private func toggleResume() {
+        resumeOpen.toggle()
+        if resumeOpen { resumeCursor = resume.flatMap { r in sessions.firstIndex { $0.id == r.id } } ?? 0 } else { focusToken += 1 }
+    }
+
+    private func pickSession(_ s: SessionInfo) {
+        resume = resume?.id == s.id ? nil : s
+        if resume != nil { scheduling = false }
+        resumeOpen = false
+        focusToken += 1
+    }
+
+    private func toggleSchedule() {
+        if scheduling { scheduling = false; focusToken += 1 } else { turnScheduleOn() }
+    }
+
+    private func turnScheduleOn() {
+        resume = nil
+        resumeOpen = false
+        scheduling = true
+        whenText = ScheduleDraft.defaultSpec(.weekdays)
+        draft.apply(typed: whenText)
+        DispatchQueue.main.async { whenFocused = true }
+    }
+
+    private func setRepeat(_ k: ScheduleDraft.Repeat) {
+        let keepTime = draft.clock != nil ? draft.time : "09:00"
+        whenText = ScheduleDraft.defaultSpec(k, time: keepTime)
+        draft.apply(typed: whenText)
+        whenFocused = true
+    }
+
+    // MARK: Actions
 
     private func pickFiles() {
         let panel = NSOpenPanel()
@@ -313,8 +653,7 @@ struct NewAgentSheet: View {
 
     private func createSchedule() {
         guard let project, canSchedule, let spec = draft.spec else { return }
-        let typed = scheduleName.trimmingCharacters(in: .whitespaces)
-        var name = typed.isEmpty ? defaultScheduleName : typed
+        var name = defaultScheduleName
         let taken = Set(model.store.schedules.map { $0.name.lowercased() })
         var n = 2
         let base = name
@@ -328,47 +667,6 @@ struct NewAgentSheet: View {
         model.showNotice("Scheduled \(name) · next run \(when). Find it under the Schedules filter.")
         model.overviewMode = .schedules
         model.selectedScheduleId = s.id
-    }
-
-    private func available(_ iso: Isolation) -> Bool {
-        switch iso {
-        case .sameDirectory: return true
-        case .jjWorkspace: return vcs == .jj
-        case .gitWorktree: return vcs == .git
-        }
-    }
-
-    private func label(_ s: String) -> some View {
-        Text(s).font(Typo.ui(size: 12)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-    }
-
-    private func chip(_ text: String, on: Bool, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(Typo.ui(size: 12, weight: on ? .medium : .regular))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .foregroundStyle(on ? Color.accentColor : (disabled ? Color.secondary.opacity(0.5) : .primary))
-                .background(on ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Palette.line))
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-    }
-
-    private func setProject(_ p: String) {
-        project = p
-        resume = nil
-        skills = SkillScanner.commands(project: p)
-        let settings = model.store.settings
-        let kind = VCSDetector.detect(p)?.kind
-        vcs = kind
-        // Always start from the Settings defaults; past choices are never remembered.
-        let iso = settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
-        isolation = available(iso) ? iso : .sameDirectory
-        mode = settings.defaultMode ?? "acceptEdits"
-        modelId = settings.defaultModel ?? "default"
-        effort = settings.defaultEffort ?? "default"
-        loadSessions(p)
     }
 
     private func loadSessions(_ p: String) {
@@ -407,8 +705,8 @@ struct NewAgentSheet: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/dev")
-        if panel.runModal() == .OK, let url = panel.url { setProject(url.path) }
+        panel.directoryURL = URL(fileURLWithPath: ProjectIndex.defaultRoot)
+        if panel.runModal() == .OK, let url = panel.url { pickProject(url.path) }
     }
 
     private func start(planOnly: Bool = false) {
@@ -429,4 +727,8 @@ struct NewAgentSheet: View {
             if let a = await model.store.create(req) { model.overviewCursor = a.id }
         }
     }
+}
+
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
