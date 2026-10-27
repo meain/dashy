@@ -24,7 +24,7 @@ final class MenuBarController {
 
     init(model: AppModel) {
         self.model = model
-        host = NSHostingView(rootView: AnyView(MenuBarContent().environment(model)))
+        host = NSHostingView(rootView: AnyView(EmptyView()))
         panel = PickerPanel(contentRect: NSRect(x: 0, y: 0, width: 372, height: 300),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.level = .popUpMenu
@@ -82,6 +82,7 @@ final class MenuBarController {
     func open() {
         guard !panel.isVisible else { return }
         model.resetMenu()
+        host.rootView = content
         resize()
         panel.makeKeyAndOrderFront(nil)
         trackSize()
@@ -92,7 +93,11 @@ final class MenuBarController {
     func close() {
         guard panel.isVisible else { return }
         panel.orderOut(nil)
+        // A hidden hosting view still re-evaluates its body on every agent update.
+        host.rootView = AnyView(EmptyView())
     }
+
+    private var content: AnyView { AnyView(MenuBarContent().environment(model)) }
 
     /// Fit the panel to its content, hanging from the menu bar under the icon (or the mouse if the icon is hidden).
     private func resize() {
