@@ -30,9 +30,14 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var notificationSound: String?
     /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
     public var chipPrompts: [String: String]?
-    /// Use Apple's on-device model for card summaries, suggested replies and workspace names (nil = on when available).
+    /// Old all-in-one switch; still honored for summaries and workspace names until they're set on their own.
     public var onDeviceAI: Bool?
-    public var aiEnabled: Bool { onDeviceAI ?? true }
+    /// Use Apple's on-device model for the one-line card summaries (nil = on when available).
+    public var onDeviceSummaries: Bool?
+    public var aiSummariesEnabled: Bool { onDeviceSummaries ?? onDeviceAI ?? true }
+    /// Use the on-device model to name workspaces (nil = on when available).
+    public var onDeviceNames: Bool?
+    public var aiNamesEnabled: Bool { onDeviceNames ?? onDeviceAI ?? true }
     /// Use the on-device model to suggest the quick-reply pills on cards (nil = off).
     public var onDeviceReplies: Bool?
     public var aiRepliesEnabled: Bool { onDeviceReplies ?? false }

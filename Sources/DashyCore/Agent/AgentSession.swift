@@ -75,7 +75,7 @@ public final class AgentSession: Identifiable {
     /// Short replies the on-device model suggests after a turn ends.
     public private(set) var suggestedReplies: [String] = []
     /// Set by the store; the on-device model is only used while it returns true.
-    @ObservationIgnored public var aiEnabled: () -> Bool = { false }
+    @ObservationIgnored public var aiSummariesEnabled: () -> Bool = { false }
     /// Set by the store; suggested reply pills are only generated while it returns true.
     @ObservationIgnored public var aiRepliesEnabled: () -> Bool = { false }
     /// The summary and replies being written for the turn that just ended; notifications wait for it.
@@ -431,14 +431,15 @@ public final class AgentSession: Identifiable {
     /// Ask the on-device model for a one-line outcome and a few reply suggestions. Both stay empty when it's
     /// unavailable or too slow, and the card falls back to the reply text.
     private func summarizeTurn() {
-        guard !isSubagent, aiEnabled(), Summarizer.isAvailable,
+        let wantSummary = aiSummariesEnabled()
+        let wantReplies = aiRepliesEnabled()
+        guard !isSubagent, wantSummary || wantReplies, Summarizer.isAvailable,
               let reply = entries.last(where: { $0.kind == .agent })?.text.trimmingCharacters(in: .whitespacesAndNewlines),
               !reply.isEmpty else { return }
         let prompt = entries.last { $0.kind == .user }?.text
         let thisTurn = turn
-        let wantReplies = aiRepliesEnabled()
         summaryTask = Task { [weak self] in
-            async let outcome = Summarizer.outcome(prompt: prompt, reply: reply)
+            async let outcome: String? = wantSummary ? Summarizer.outcome(prompt: prompt, reply: reply) : nil
             async let replies: [String] = wantReplies
                 ? Summarizer.replies(to: reply, excluding: ChipPrompt.allCases.map(\.label) + ["Stop"]) : []
             let (o, r) = await (outcome, replies)

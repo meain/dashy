@@ -298,11 +298,12 @@ struct SettingsView: View {
                 }
             }
             Section("On-device AI") {
-                Toggle("Summaries and workspace names", isOn: Binding(get: { store.settings.aiEnabled },
-                                                                   set: { store.settings.onDeviceAI = $0 }))
+                Toggle("One-line summaries on cards", isOn: Binding(get: { store.settings.aiSummariesEnabled },
+                                                                    set: { store.settings.onDeviceSummaries = $0 }))
                 Toggle("Suggested quick reply pills", isOn: Binding(get: { store.settings.aiRepliesEnabled },
                                                                     set: { store.settings.onDeviceReplies = $0 }))
-                    .disabled(!store.settings.aiEnabled)
+                Toggle("Workspace names", isOn: Binding(get: { store.settings.aiNamesEnabled },
+                                                        set: { store.settings.onDeviceNames = $0 }))
                 Text(Summarizer.isAvailable
                      ? "Written by Apple's on-device model; nothing leaves your Mac."
                      : "Needs macOS 26 or later with Apple Intelligence turned on. Until then cards show the agent's reply as is.")
