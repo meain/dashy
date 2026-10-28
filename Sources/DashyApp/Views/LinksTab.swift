@@ -131,36 +131,46 @@ struct LinksTab: View {
         let url = item.url
         let meta = store.linkMeta[url]
         let title = shownTitle(item)
-        let looked = resolvedTitle(item)?.looked ?? false
         let loading = store.isLookingUp(url) && title == nil
         let fresh = agent.linkLatestTurn > 0 && item.lastTurn == agent.linkLatestTurn
-        return HStack(spacing: 8) {
+        let state = stateIcon(url, meta: meta)
+        let note = loading ? "fetching title…" : (meta?.failed == true && title == nil ? "title unavailable" : nil)
+        return HStack(spacing: 9) {
             ZStack {
                 if loading { ProgressView().controlSize(.mini) }
-                else if fresh { Circle().fill(Color.accentColor).frame(width: 6, height: 6) }
-                else { Image(systemName: store.pinnedLinks.contains(url) ? "pin.fill" : "link").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
+                else { Image(systemName: state.symbol).font(Typo.ui(size: 12)).foregroundStyle(state.color) }
             }
-            .frame(width: 14)
+            .frame(width: 15)
+            .help(state.help)
             VStack(alignment: .leading, spacing: 2) {
+                // The title gets the whole width; the URL and the stats share the line below.
                 if let title {
                     Text(title).font(Typo.ui(size: 12.5)).lineLimit(2)
                 } else {
                     // No title yet: the short label guessed from the URL, plainer.
                     Text(LinkClassifier.label(url)).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                // The title gets the full width; what's only context sits on a second line.
-                HStack(spacing: 6) {
-                    if store.settings.showsLinkStatus, let status = meta?.status, meta?.failed == false {
-                        Pill(text: status, style: Self.statusStyle(status))
+                HStack(spacing: 10) {
+                    Text(note ?? display(url))
+                        .font(Typo.ui(size: 10.5)).foregroundStyle(note == "title unavailable" ? Palette.need : Color.secondary.opacity(0.7))
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if store.pinnedLinks.contains(url) {
+                        Image(systemName: "pin.fill").font(Typo.ui(size: 9)).foregroundStyle(.tertiary).help("Pinned")
                     }
-                    if looked, let source = meta?.source { Pill(text: source, style: .mono) }
-                    Text(Format.ago(item.lastDate) + (item.count > 1 ? " · ×\(item.count)" : ""))
-                        .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).layoutPriority(1)
-                    Text(display(url) + (loading ? " · fetching title…" : (meta?.failed == true && title == nil ? " · title unavailable" : "")))
-                        .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        if item.count > 1 { Text("×\(item.count)").foregroundStyle(.secondary) }
+                        Text(Format.ago(item.lastDate))
+                    }
+                    .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).layoutPriority(1)
+                    .help("Mentioned \(item.count) time\(item.count == 1 ? "" : "s") · last \(Format.agoPhrase(item.lastDate))")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .overlay(alignment: .leading) {
+            // Marks links that came up in the latest turn.
+            if fresh { RoundedRectangle(cornerRadius: 1).fill(Color.accentColor).frame(width: 2).padding(.vertical, 4).offset(x: -8) }
         }
         .overlay(alignment: .topTrailing) {
             // Floats over the row instead of taking width from the title.
@@ -191,12 +201,29 @@ struct LinksTab: View {
         }
     }
 
-    private static func statusStyle(_ status: String) -> Pill.Style {
-        switch status.lowercased() {
-        case "merged", "done", "closed", "resolved": .done
-        case "in progress", "in review": .need
-        case "open": .accent
-        default: .plain
+    /// The glyph in front of a link: its state when a lookup found one (shape by kind, color by state), else a plain link.
+    private func stateIcon(_ url: String, meta: LinkMeta?) -> (symbol: String, color: Color, help: String) {
+        let plain = (symbol: "link", color: Color.secondary.opacity(0.6), help: "")
+        guard model.store.settings.showsLinkStatus, let meta, !meta.failed, let status = meta.status else { return plain }
+        let help = "\(status) · via \(meta.source)"
+        let state = status.lowercased()
+        switch LinkLookup.kind(of: url, jiraSite: model.store.settings.jiraSite ?? "") {
+        case .githubPull:
+            switch state {
+            case "merged": return ("arrow.triangle.merge", Palette.done, help)
+            case "closed": return ("xmark.circle", Palette.error, help)
+            default: return ("arrow.triangle.pull", Palette.work, help)
+            }
+        case .githubIssue:
+            return state == "closed" ? ("checkmark.circle", Palette.done, help) : ("smallcircle.filled.circle", Palette.work, help)
+        case .jira:
+            switch state {
+            case "done", "closed", "resolved": return ("checkmark.circle", Palette.done, help)
+            case "to do", "backlog", "open", "new": return ("circle.dashed", Color.secondary, help)
+            default: return ("circle.lefthalf.filled", Palette.need, help)
+            }
+        case .web:
+            return plain
         }
     }
 
