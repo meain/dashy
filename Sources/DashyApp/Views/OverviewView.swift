@@ -860,7 +860,9 @@ struct OverviewCard: View {
                 Text(agent.activityLine).foregroundStyle(.primary).lineLimit(1)
             }
             if !pending, let out = agent.runningTool?.terminalOutput {
-                Text(out.split(separator: "\n").suffix(3).joined(separator: "\n")).lineLimit(3).foregroundStyle(.secondary)
+                // Split only the end of the output: it can be megabytes and grows on every update.
+                let end = out.utf8.count > 2000 ? String(decoding: out.utf8.suffix(2000), as: UTF8.self) : out
+                Text(end.split(separator: "\n").suffix(3).joined(separator: "\n")).lineLimit(3).foregroundStyle(.secondary)
             }
         }
         .font(Typo.ui(size: 11.5, design: .monospaced))

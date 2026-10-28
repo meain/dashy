@@ -462,17 +462,42 @@ struct ToolCallView: View {
 
 struct OutputBlock: View {
     let text: String
+    /// Long output shows its end. A running command's output grows on every update, so this works in
+    /// bytes (`utf8.count` is O(1); `count` walks every character) and lays out at most this much.
+    static let maxBytes = 16_000
+    /// Lines that fill the 240pt viewport; counting stops there.
+    private static let maxLines = 15
+
     var body: some View {
+        let shown = Self.tail(text)
         ScrollView {
-            Text(text.count > 20000 ? "…" + text.suffix(20000) : text)
+            Text(shown)
                 .font(Typo.ui(size: 11.5, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
         }
         // An explicit height (not fixedSize) — fixedSize on wrapping content loops AppKit's constraint pass.
-        .frame(height: min(240, CGFloat(text.split(separator: "\n", omittingEmptySubsequences: false).count) * 15 + 18))
+        .frame(height: min(240, CGFloat(Self.lineCount(shown)) * 15 + 18))
         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// The last `maxBytes` of `text`, starting at a line.
+    static func tail(_ text: String) -> String {
+        let u = text.utf8
+        guard u.count > maxBytes else { return text }
+        var start = u.index(u.endIndex, offsetBy: -maxBytes)
+        if let nl = u[start...].firstIndex(of: UInt8(ascii: "\n")) { start = u.index(after: nl) }
+        return "…\n" + String(decoding: u[start...], as: UTF8.self)
+    }
+
+    private static func lineCount(_ s: String) -> Int {
+        var n = 1
+        for b in s.utf8 where b == UInt8(ascii: "\n") {
+            n += 1
+            if n > maxLines { break }
+        }
+        return n
     }
 }
 
