@@ -81,15 +81,15 @@ public struct ScannedLink: Sendable, Hashable {
 }
 
 public enum LinkScanner {
-    private static let urlRegex = try! NSRegularExpression(pattern: #"https?://[^\s<>"'`\])}]+"#)
+    private static let urlRegex = try! NSRegularExpression(pattern: #"(?:https?|file)://[^\s<>"'`\])}]+"#)
     /// `[title](url)`. The title can't span lines or contain `]`.
-    private static let inlineRegex = try! NSRegularExpression(pattern: #"\[([^\]\n]{1,200})\]\((https?://[^\s<>"'`)\]]+)"#)
+    private static let inlineRegex = try! NSRegularExpression(pattern: #"\[([^\]\n]{1,200})\]\(((?:https?|file)://[^\s<>"'`)\]]+)"#)
     /// `[title]: url` on its own line (a markdown reference definition).
-    private static let referenceRegex = try! NSRegularExpression(pattern: #"(?m)^[ ]{0,3}\[([^\]\n]{1,200})\]:\s*<?(https?://[^\s<>"'`)\]]+)"#)
+    private static let referenceRegex = try! NSRegularExpression(pattern: #"(?m)^[ ]{0,3}\[([^\]\n]{1,200})\]:\s*<?((?:https?|file)://[^\s<>"'`)\]]+)"#)
 
     /// Every http(s) URL in `text`, in order, with trailing punctuation and unbalanced `)` trimmed.
     public static func urls(in text: String) -> [String] {
-        guard text.contains("http") else { return [] }
+        guard text.contains("http") || text.contains("file://") else { return [] }
         let ns = text as NSString
         return urlRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
             guard let s = trimmed(ns.substring(with: m.range)) else { return nil }
@@ -126,7 +126,7 @@ public enum LinkScanner {
         var t = raw.trimmingCharacters(in: .whitespaces)
         for marker in ["`", "**", "__"] { t = t.replacingOccurrences(of: marker, with: "") }
         t = t.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, !t.hasPrefix("http://"), !t.hasPrefix("https://") else { return nil }
+        guard !t.isEmpty, !t.hasPrefix("http://"), !t.hasPrefix("https://"), !t.hasPrefix("file://") else { return nil }
         return t
     }
 }

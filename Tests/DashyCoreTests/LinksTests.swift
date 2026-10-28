@@ -8,6 +8,14 @@ import Testing
         #expect(LinkScanner.urls(in: t) == ["https://github.com/a/b/pull/12", "https://acme.atlassian.net/browse/DP-42", "https://x.io/a"])
     }
 
+    @Test func scansFileUrls() {
+        let t = "Wrote file:///tmp/report.html and [the plan](file:///tmp/plan.md)."
+        let links = LinkScanner.links(in: t)
+        #expect(links.map(\.url) == ["file:///tmp/report.html", "file:///tmp/plan.md"])
+        #expect(links[1].title == "the plan")
+        #expect(LinkClassifier.label("file:///tmp/report.html") == "report.html")
+    }
+
     @Test func groupsFollowRuleOrderAndKeepAppearanceOrder() {
         let urls = ["https://github.com/a/b/pull/1", "https://acme.atlassian.net/browse/DP-1", "https://x.io", "https://github.com/a/b/pull/2",
                     "https://acme.atlassian.net/wiki/spaces/X/pages/1/Title"]

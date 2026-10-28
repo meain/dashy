@@ -17,14 +17,16 @@ struct MarkdownText: View {
             ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { _, b in
                 switch b {
                 case .paragraph(let p):
-                    Text(MarkdownText.inline(p))
+                    let a = MarkdownText.inline(p)
+                    Text(a)
                         .font(Typo.ui(size: 13))
                         .lineSpacing(2)
-                        .textSelection(.enabled)
+                        .selectable(!MarkdownText.hasLink(a))
                 case .heading(let level, let h):
-                    Text(MarkdownText.inline(h))
+                    let a = MarkdownText.inline(h)
+                    Text(a)
                         .font(Typo.ui(size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold))
-                        .textSelection(.enabled)
+                        .selectable(!MarkdownText.hasLink(a))
                 case .code(_, let body):
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(body)
@@ -59,9 +61,10 @@ struct MarkdownText: View {
     }
 
     private func cell(_ s: String, bold: Bool) -> some View {
-        Text(MarkdownText.inline(s))
+        let a = MarkdownText.inline(s)
+        return Text(a)
             .font(Typo.ui(size: 12.5, weight: bold ? .semibold : .regular))
-            .textSelection(.enabled)
+            .selectable(!MarkdownText.hasLink(a))
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -90,6 +93,12 @@ struct MarkdownText: View {
             autolink(&a)
             return a
         }
+    }
+
+    /// Selectable text shows the I-beam over links and swallows the pointing hand, so text with links
+    /// stays unselectable and gets the link cursor.
+    static func hasLink(_ a: AttributedString) -> Bool {
+        a.runs.contains { $0.link != nil }
     }
 
     private static let urlDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -248,5 +257,11 @@ enum MarkdownCache {
             currentBytes += key.utf8.count
             return v
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder func selectable(_ on: Bool) -> some View {
+        if on { textSelection(.enabled) } else { textSelection(.disabled) }
     }
 }
