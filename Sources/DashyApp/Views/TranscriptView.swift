@@ -97,7 +97,9 @@ struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
-                        EntryView(agent: agent, entry: e, canRewind: canRewind, canSummarize: summarizable.contains(e.id))
+                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { agent.tools[$0] },
+                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id))
+                            .equatable()
                             .id(e.id)
                             .background {
                                 if let i = matchPos[e.id] {
@@ -144,12 +146,21 @@ struct WorkingIndicator: View {
     }
 }
 
-struct EntryView: View {
+/// One transcript row. Equatable on its inputs, so a streamed chunk or a tool update re-renders only the
+/// row it touched; the tool is passed in because reading `agent.tools` here made every tool row observe
+/// every tool.
+struct EntryView: View, Equatable {
     let agent: AgentSession
     let entry: TranscriptEntry
+    var tool: ToolCallState?
     /// From the transcript, computed once per render (see `summarizableEntryIds`).
     var canRewind = false
     var canSummarize = false
+
+    nonisolated static func == (a: EntryView, b: EntryView) -> Bool {
+        a.agent === b.agent && a.entry == b.entry && a.tool == b.tool
+            && a.canRewind == b.canRewind && a.canSummarize == b.canSummarize
+    }
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
@@ -192,8 +203,8 @@ struct EntryView: View {
                       systemImage: "brain")
                     .font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
-        case .tool(let id):
-            if let t = agent.tools[id] { ToolCallView(agent: agent, tool: t) }
+        case .tool:
+            if let t = tool { ToolCallView(agent: agent, tool: t) }
         case .notice(let severity):
             Label(entry.text, systemImage: severity == "error" ? "xmark.octagon" : severity == "warning" ? "exclamationmark.triangle" : "info.circle")
                 .font(Typo.ui(size: 12))
