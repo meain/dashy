@@ -55,6 +55,7 @@ struct MarkdownText: View {
                 }
             }
         }
+        .environment(\.openURL, OpenURLAction { MarkdownText.open($0) })
     }
 
     private func cell(_ s: String, bold: Bool) -> some View {
@@ -84,9 +85,40 @@ struct MarkdownText: View {
 
     static func inline(_ s: String) -> AttributedString {
         MarkdownCache.inline.value(s) {
-            (try? AttributedString(markdown: $0, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            var a = (try? AttributedString(markdown: $0, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
                 ?? AttributedString($0)
+            autolink(&a)
+            return a
         }
+    }
+
+    private static let urlDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    /// Bare URLs in the text aren't links after markdown parsing, so mark them.
+    private static func autolink(_ a: inout AttributedString) {
+        let plain = String(a.characters)
+        guard plain.contains("://") || plain.contains("mailto:"), let det = urlDetector else { return }
+        let ns = plain as NSString
+        for m in det.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
+            guard let url = m.url, let sr = Range(m.range, in: plain),
+                  let lo = AttributedString.Index(sr.lowerBound, within: a),
+                  let hi = AttributedString.Index(sr.upperBound, within: a),
+                  a[lo..<hi].link == nil else { continue }
+            a[lo..<hi].link = url
+        }
+    }
+
+    /// Web links go to the default browser and absolute paths to their default app. Anything else
+    /// (relative paths, odd schemes) is dropped instead of being handed to the system, which does nothing.
+    static func open(_ url: URL) -> OpenURLAction.Result {
+        if let scheme = url.scheme?.lowercased() {
+            guard ["http", "https", "mailto", "file"].contains(scheme) else { return .discarded }
+            NSWorkspace.shared.open(url)
+            return .handled
+        }
+        guard url.path.hasPrefix("/") else { return .discarded }
+        NSWorkspace.shared.open(URL(fileURLWithPath: url.path))
+        return .handled
     }
 
     /// Only the text up to the last blank line is cached: while a reply streams, that part stays the same
