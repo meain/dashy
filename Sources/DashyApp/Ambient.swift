@@ -248,6 +248,10 @@ struct AppearanceSection: View {
                 Divider()
                 ForEach(monoFamilies, id: \.self) { Text($0).tag($0) }
             }
+            .disabled(fs.monoFollowsUI)
+            Toggle("Use the interface font for code and terminals too", isOn: Binding(get: { fs.monoFollowsUI },
+                                                                                      set: { model.setFonts(follow: $0) }))
+                .toggleStyle(DashyCheckboxStyle())
             HStack {
                 Text("Text size")
                 Slider(value: Binding(get: { fs.scale }, set: { model.setFonts(scale: ($0 * 20).rounded() / 20) }),

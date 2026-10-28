@@ -11,6 +11,9 @@ final class FontSettings {
 
     var uiFamily: String?
     var monoFamily: String?
+    /// Code and terminals use the interface font instead of their own.
+    var monoFollowsUI = false
+    var effectiveMonoFamily: String? { monoFollowsUI ? uiFamily : monoFamily }
     var scale: Double = 1
 
     static let scaleRange: ClosedRange<Double> = 0.8...1.5
@@ -18,6 +21,7 @@ final class FontSettings {
     func load(_ s: AppSettings) {
         uiFamily = s.uiFontFamily
         monoFamily = s.monoFontFamily
+        monoFollowsUI = s.monoFollowsUIFont ?? false
         scale = min(Self.scaleRange.upperBound, max(Self.scaleRange.lowerBound, s.fontScale ?? 1))
     }
 
@@ -62,7 +66,7 @@ final class FontSettings {
 
     func nsMono(size: CGFloat) -> NSFont {
         let s = size * scale
-        if let f = monoFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: 5, size: s) { return font }
+        if let f = effectiveMonoFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: 5, size: s) { return font }
         return .monospacedSystemFont(ofSize: s, weight: .regular)
     }
 
@@ -81,7 +85,7 @@ enum Typo {
         let s = size * fs.scale
         var font: Font
         if design == .monospaced {
-            if let m = fs.monoFamily { font = .custom(m, fixedSize: s) } else { font = .system(size: s, design: .monospaced) }
+            if let m = fs.effectiveMonoFamily { font = .custom(m, fixedSize: s) } else { font = .system(size: s, design: .monospaced) }
         } else if let u = fs.uiFamily {
             font = .custom(u, fixedSize: s)
         } else {

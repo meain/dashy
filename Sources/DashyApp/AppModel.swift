@@ -343,8 +343,9 @@ final class AppModel {
 
     // MARK: Fonts
 
-    func setFonts(ui: String?? = .none, mono: String?? = .none, scale: Double? = nil) {
+    func setFonts(ui: String?? = .none, mono: String?? = .none, follow: Bool? = nil, scale: Double? = nil) {
         let fs = FontSettings.shared
+        if let follow { fs.monoFollowsUI = follow; store.settings.monoFollowsUIFont = follow }
         if case .some(let u) = ui { fs.uiFamily = u; store.settings.uiFontFamily = u }
         if case .some(let m) = mono { fs.monoFamily = m; store.settings.monoFontFamily = m }
         if let scale {
