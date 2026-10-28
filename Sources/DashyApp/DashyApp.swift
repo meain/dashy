@@ -192,6 +192,9 @@ struct DashyCommands: Commands {
             Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {
                 if let a = model.selected { model.store.setBookmarked(a.id, !a.record.isBookmarked) }
             }.keyboardShortcut("b", modifiers: [.command, .shift])
+            Button(model.selected?.record.isPinned == true ? "Unpin Agent" : "Pin Agent") {
+                if let a = model.selected { model.store.setPinned(a.id, !a.record.isPinned) }
+            }.keyboardShortcut("p", modifiers: [.command, .shift])
             Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
             Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }
             Button("Open in Terminal App") { if let a = model.selected { model.openInTerminalApp(a) } }

@@ -15,6 +15,7 @@ struct ShortcutsSheet: View {
             ("⌘J", "Next agent needing you"),
             ("⌘K", "Filter agents"),
             ("⇧⌘1–⇧⌘4", "Agents, Schedules, Bookmarks, Archived"),
+            ("⇧⌘P", "Pin or unpin the selected agent"),
         ]),
         ("New agent", [
             ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),

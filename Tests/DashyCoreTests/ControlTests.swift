@@ -156,6 +156,28 @@ private func tempSocket() -> String { "/tmp/dashy-ctl-\(UUID().uuidString.prefix
     }
 }
 
+@Suite(.serialized) @MainActor struct PinTests {
+    @Test func pinPersistsAndArchivingUnpins() async throws {
+        let url = URL(fileURLWithPath: "/tmp/dashy-pin-\(UUID().uuidString.prefix(6)).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = AgentStore(persistence: Persistence(url: url))
+        let a = AgentSession(record: AgentRecord(title: "Long run", cwd: "/tmp/x", projectPath: "/tmp/x"))
+        let b = AgentSession(record: AgentRecord(title: "Other", cwd: "/tmp/x", projectPath: "/tmp/x"))
+        store.load(fixtures: [a, b])
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("pin", ["agent": "Long run"])
+        #expect(r["pinned"]?.boolValue == true && a.record.isPinned && !b.record.isPinned)
+        store.save(immediately: true)
+        let again = AgentStore(persistence: Persistence(url: url))
+        again.restore()
+        #expect(again.agents.filter { $0.record.isPinned }.map(\.title) == ["Long run"])
+        await store.archive(a, removeWorkspace: false)
+        #expect(store.archived.first?.isPinned == false)
+        store.unarchive(a.id)
+        #expect(store.agents.last?.record.isPinned == false)
+    }
+}
+
 @Suite(.serialized) @MainActor struct ArchiveOrderTests {
     @Test func archivingStampsTheTimeAndRestoringClearsIt() async {
         let (store, sessions) = makeStore(["First", "Second"])

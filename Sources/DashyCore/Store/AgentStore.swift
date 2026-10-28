@@ -569,6 +569,7 @@ public final class AgentStore {
         var r = s.record
         r.archived = true
         r.archivedAt = Date()
+        r.pinned = nil
         let index = agents.firstIndex { $0.id == s.id }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
@@ -761,6 +762,13 @@ extension AgentStore {
         } else {
             return
         }
+        save()
+    }
+
+    /// Pin or unpin an open agent. Pinned agents keep their manual order, whatever the sort.
+    public func setPinned(_ id: UUID, _ on: Bool) {
+        guard let s = agents.first(where: { $0.id == id }), !s.isSubagent, s.record.isPinned != on else { return }
+        s.record.pinned = on ? true : nil
         save()
     }
 

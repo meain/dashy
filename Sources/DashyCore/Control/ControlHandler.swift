@@ -45,6 +45,11 @@ public final class ControlHandler {
             let r = try resolveArchived(args)
             store.setBookmarked(r.id, on)
             return ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived", "bookmarked": .bool(on)]
+        case "pin":
+            let s = try resolve(args)
+            if s.isSubagent { throw ControlError("Subagents can't be pinned") }
+            store.setPinned(s.id, args["on"]?.boolValue ?? true)
+            return summary(s)
         case "tag":
             let text = args["tag"]?.stringValue
             if let s = try? resolve(args) {
@@ -137,6 +142,7 @@ public final class ControlHandler {
             "cost": .double(s.cost),
             "pending": .int(s.allPending.count),
             "bookmarked": .bool(s.record.isBookmarked),
+            "pinned": .bool(s.record.isPinned),
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let t = s.record.tag { o["tag"] = .string(t) }

@@ -16,6 +16,7 @@ struct OverviewView: View {
     @ViewState private var paneAgent = false
     /// The card just clicked, so moving the highlight to it doesn't scroll the grid.
     @ViewState private var tappedId: UUID?
+    @ViewState private var pinnedCollapsed = false
 
     private var archivedRecords: [AgentRecord] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -34,19 +35,89 @@ struct OverviewView: View {
     /// What the grid lists. Runs started by a schedule are ordinary agents, so they show here like any other;
     /// the Schedules view lists only the schedules (a schedule's runs are in its pane).
     private var agents: [AgentSession] {
+        let l = listing
+        return (pinnedCollapsed ? [] : l.pinned) + l.rest
+    }
+
+    /// Pinned agents (agents mode only) keep the manual order whatever the sort; the rest follow the sort.
+    private var listing: (pinned: [AgentSession], rest: [AgentSession]) {
         switch model.overviewMode {
-        case .archived: return []
+        case .archived, .schedules: return ([], [])
         case .bookmarks:
-            return model.store.bookmarkedActive.filter {
+            return ([], model.store.bookmarkedActive.filter {
                 (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
-            }
-        case .schedules: return []
+            })
         case .agents:
-            return model.store.sorted(model.store.ordered, by: sort).filter { a in
+            func shown(_ a: AgentSession) -> Bool {
                 let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
                 return inFilter && (project == nil || a.record.projectPath == project) && (tagFilter == nil || a.record.tag == tagFilter) && model.matchesFilter(a)
             }
+            let all = model.store.ordered
+            return (all.filter { $0.record.isPinned && shown($0) },
+                    model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown))
         }
+    }
+
+    private func card(_ a: AgentSession, current: AgentSession?) -> some View {
+        OverviewCard(agent: a, selected: current?.id == a.id, active: focused)
+            .id(a.id)
+            // One handler for both: alongside a count-2 gesture, SwiftUI holds every single
+            // click back until the double-click interval has passed.
+            .onTapGesture {
+                if cursor != a.id { tappedId = a.id }
+                cursor = a.id; paneAgent = true; focused = true
+                if Self.isDoubleClick { model.expand(a) }
+            }
+            .contextMenu {
+                if sort == .manual || a.record.isPinned {
+                    Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first { $0.record.isPinned == a.record.isPinned }?.id) }
+                    Button("Move to end") { model.store.moveAgent(a.id, before: nil) }
+                    Divider()
+                }
+                AgentContextMenu(agent: a)
+            }
+            .draggable(a.id.uuidString)
+            .dropDestination(for: String.self) { items, _ in
+                guard sort == .manual || a.record.isPinned, let id = items.first.flatMap(UUID.init(uuidString:)),
+                      model.store.agent(id)?.record.isPinned == a.record.isPinned else { return false }
+                model.store.moveAgent(id, before: a.id)
+                return true
+            }
+    }
+
+    private func pinnedSection(pinned: [AgentSession], current: AgentSession?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { pinnedCollapsed.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: pinnedCollapsed ? "chevron.right" : "chevron.down").font(Typo.ui(size: 9, weight: .semibold))
+                    SectionHeader("Pinned", trailing: "\(pinned.count)")
+                }
+            }
+            .buttonStyle(.plain)
+            if pinnedCollapsed {
+                // One line: a dot per agent, so a pinned run that needs you is still visible.
+                HStack(spacing: 8) {
+                    ForEach(pinned) { a in
+                        Button { pinnedCollapsed = false; cursor = a.id; paneAgent = true } label: {
+                            HStack(spacing: 5) {
+                                StateDot(state: a.state, context: nil)
+                                Text(a.title).font(Typo.ui(size: 11.5)).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                    ForEach(pinned) { a in card(a, current: current) }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Palette.need.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.need.opacity(0.25)))
+        .padding(.bottom, 16)
     }
 
     private var schedules: [Schedule] {
@@ -68,7 +139,8 @@ struct OverviewView: View {
     var body: some View {
         // Filter and sort once per render: reading the properties per card made every selection
         // re-sort the whole list once for each card.
-        let agents = self.agents
+        let listed = self.listing
+        let agents = (pinnedCollapsed ? [] : listed.pinned) + listed.rest
         let current = Self.current(in: agents, cursor: cursor)
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
@@ -79,32 +151,12 @@ struct OverviewView: View {
                 ScrollView {
                     if model.overviewMode == .schedules { scheduleSection }
                     if model.overviewMode != .archived {
+                    if !listed.pinned.isEmpty {
+                        pinnedSection(pinned: listed.pinned, current: current)
+                        SectionHeader("Agents", trailing: "\(listed.rest.count)").padding(.bottom, 8)
+                    }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
-                        ForEach(agents) { a in
-                            OverviewCard(agent: a, selected: current?.id == a.id, active: focused)
-                                .id(a.id)
-                                // One handler for both: alongside a count-2 gesture, SwiftUI holds every single
-                                // click back until the double-click interval has passed.
-                                .onTapGesture {
-                                    if cursor != a.id { tappedId = a.id }
-                                    cursor = a.id; paneAgent = true; focused = true
-                                    if Self.isDoubleClick { model.expand(a) }
-                                }
-                                .contextMenu {
-                                    if sort == .manual {
-                                        Button("Move to front") { model.store.moveAgent(a.id, before: model.store.ordered.first?.id) }
-                                        Button("Move to end") { model.store.moveAgent(a.id, before: nil) }
-                                        Divider()
-                                    }
-                                    AgentContextMenu(agent: a)
-                                }
-                                .draggable(a.id.uuidString)
-                                .dropDestination(for: String.self) { items, _ in
-                                    guard sort == .manual, let id = items.first.flatMap(UUID.init(uuidString:)) else { return false }
-                                    model.store.moveAgent(id, before: a.id)
-                                    return true
-                                }
-                        }
+                        ForEach(listed.rest) { a in card(a, current: current) }
                     }
                     .padding(.bottom, 20)
                     .background(GeometryReader { g in
@@ -373,8 +425,22 @@ struct OverviewView: View {
         switch key {
         case .leftArrow: j = i - 1
         case .rightArrow: j = i + 1
-        case .upArrow: j = i - cols
-        case .downArrow: j = i + cols
+        case .upArrow, .downArrow:
+            // Pinned and the rest are separate grids, so rows are counted inside each one.
+            let p = pinnedCollapsed ? 0 : listing.pinned.count
+            let up = key == .upArrow
+            if i < p {
+                let k = i + (up ? -cols : cols)
+                j = k < 0 ? i : (k >= p ? p + min(i % cols, max(0, agents.count - p - 1)) : k)
+            } else {
+                let k = i - p + (up ? -cols : cols)
+                if k < 0, p > 0 {
+                    let col = (i - p) % cols
+                    j = min(p - 1, (p - 1) / cols * cols + col)
+                } else {
+                    j = p + k
+                }
+            }
         default: break
         }
         cursor = agents[max(0, min(agents.count - 1, j))].id
@@ -694,7 +760,9 @@ struct OverviewCard: View {
                     StateDot(state: agent.state, context: agent.usage?.fraction)
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
+                    if agent.record.isPinned { RunTime(since: agent.record.createdAt) }
                     BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true)
+                    PinButton(id: agent.id, on: agent.record.isPinned, show: hovering || agent.record.isPinned)
                     Spacer(minLength: 4)
                     actions
                 }
@@ -974,6 +1042,42 @@ struct AwakePill: View {
 }
 
 /// A star that bookmarks a chat. A bookmark survives archiving, so a chat can be closed and still found.
+/// Pins an open agent to the top of Overview. Faint outline on hover, solid when pinned.
+struct PinButton: View {
+    let id: UUID
+    var on: Bool
+    var show: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if show {
+            Button { model.store.setPinned(id, !on) } label: {
+                Image(systemName: on ? "pin.fill" : "pin")
+                    .font(Typo.ui(size: 11, weight: .medium))
+                    .foregroundStyle(on ? Palette.need : Color.secondary.opacity(0.6))
+            }
+            .buttonStyle(.plain)
+            .help(on ? "Pinned. Click to unpin." : "Pin to the top")
+        }
+    }
+}
+
+/// How long an agent has been around, for the long runs that get pinned: "6h 12m".
+struct RunTime: View {
+    let since: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let m = max(0, Int(ctx.date.timeIntervalSince(since) / 60))
+            Text(m >= 1440 ? "\(m / 1440)d \(m % 1440 / 60)h" : m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m")
+                .font(Typo.mono(size: 10.5)).foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .background(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.3)))
+                .lineLimit(1).fixedSize()
+        }
+    }
+}
+
 struct BookmarkStar: View {
     let id: UUID
     var on: Bool

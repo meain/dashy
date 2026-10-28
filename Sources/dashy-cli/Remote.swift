@@ -19,7 +19,8 @@ dashy-cli — control the running Dashy app
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
   remote [pair]                           phone remote: status, or a fresh pairing code and link
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
-  tag AGENT ["text"]                      label shown on the card, coloured by its hash; no text removes it
+  pin AGENT [--off]                       show it in the Pinned section at the top of Overview
+  tag AGENT ["text"]                    label shown on the card, coloured by its hash; no text removes it
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
@@ -117,6 +118,7 @@ private func printPending(_ r: JSONValue?) {
 private func printAgent(_ a: JSONValue) {
     out("\(short(a["id"]?.stringValue))  \(a["state"]?.stringValue ?? "")  \(a["title"]?.stringValue ?? "")")
     if a["bookmarked"]?.boolValue == true { out("bookmarked") }
+    if a["pinned"]?.boolValue == true { out("pinned") }
     if let t = a["tag"]?.stringValue { out("tag: \(t)") }
     out("project: \(a["project"]?.stringValue ?? "")  cwd: \(a["cwd"]?.stringValue ?? "")")
     out("model: \(a["model"]?.stringValue ?? "-")  mode: \(a["mode"]?.stringValue ?? "-")  turn: \(a["turn"]?.intValue ?? 0)  cost: \(money(a["cost"]))")
@@ -146,7 +148,7 @@ private func printWait(_ r: JSONValue) -> Int32 {
 
 func runRemote(_ argv: [String]) async -> Int32? {
     guard let cmd = argv.first else { return nil }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "tag", "schedule", "remote", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "pin", "tag", "schedule", "remote", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -230,6 +232,10 @@ func runRemote(_ argv: [String]) async -> Int32? {
             guard let ref = agentRef() else { return usage("bookmark AGENT [--off]") }
             let r = try await ControlClient.call("bookmark", ["agent": .string(ref), "on": .bool(!a.has("off"))])
             if json { printJSON(r) } else { out("\(a.has("off") ? "removed bookmark from" : "bookmarked") \(r["title"]?.stringValue ?? "")") }
+        case "pin":
+            guard let ref = agentRef() else { return usage("pin AGENT [--off]") }
+            let r = try await ControlClient.call("pin", ["agent": .string(ref), "on": .bool(!a.has("off"))])
+            if json { printJSON(r) } else { out("\(a.has("off") ? "unpinned" : "pinned") \(r["title"]?.stringValue ?? "")") }
         case "tag":
             guard (1...2).contains(a.positional.count) else { return usage("tag AGENT [\"text\"]   (no text removes the tag)") }
             let text = a.positional.count == 2 ? a.positional[1] : ""

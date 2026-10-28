@@ -50,5 +50,6 @@ A second server inside the app serves the Android app and a web client over a We
 ## Bookmarks and archive order
 
 - **Bookmark:** `AgentRecord.bookmarked` marks a chat to come back to. It survives archiving, so you can bookmark, archive, and still find it. The star is next to every card title (outline until bookmarked), in the pane header, the context menu and Agents → Bookmark Agent (⇧⌘B). The "★ Bookmarks" pill (a mode, like Archived) lists open bookmarks and, below them, archived ones. An archived bookmark can't be deleted until the bookmark is removed.
+- **Pin:** `AgentRecord.pinned` lists an open agent in a Pinned section above the grid in the Agents tab (full cards, collapsible, with a run-time badge). Pinned cards keep the manual order whatever the sort, and the State/Project/Tag/search filters still apply. Archiving unpins. Pin from the title icon, the context menu or Agents → Pin Agent (⇧⌘P); `dashy-cli pin AGENT [--off]`, and `pinned` in `show` and the JSON list.
 - **CLI:** `dashy-cli bookmark AGENT [--off]` (works on archived agents too), `agents --bookmarked`. `show` and the JSON list include `bookmarked`.
 - **Archive order:** archiving stamps `archivedAt`, and the Archived and Bookmarks lists sort newest-archived first. Older archives without a stamp fall back to their last activity.

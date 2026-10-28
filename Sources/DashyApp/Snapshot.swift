@@ -82,6 +82,9 @@ enum SnapshotRunner {
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks
+        case "pinned":
+            for a in model.store.agents.prefix(2) { model.store.setPinned(a.id, true) }
+            model.store.agents.first?.record.createdAt = Date().addingTimeInterval(-6 * 3600 - 12 * 60)
         case "narrow":
             // Too narrow for one row of filter pills: they wrap, and separators never start or end a row.
             size = NSSize(width: 1000, height: 640)
