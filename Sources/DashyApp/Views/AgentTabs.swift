@@ -120,9 +120,10 @@ struct BackgroundTab: View {
     @ViewState private var follow = true
 
     var body: some View {
-        let processes = agent.backgroundProcesses
+        // Newest first, so the one you most likely want is on top without scrolling.
+        let processes = Array(agent.backgroundProcesses.reversed())
         let selected = processes.first { $0.id == model.openProcess[agent.id] }
-            ?? processes.last { $0.isLive } ?? processes.last
+            ?? processes.first { $0.isLive } ?? processes.first
         VStack(spacing: 0) {
             table(processes, selected: selected)
             Divider()
