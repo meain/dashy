@@ -17,16 +17,9 @@ struct MarkdownText: View {
             ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { _, b in
                 switch b {
                 case .paragraph(let p):
-                    let a = MarkdownText.inline(p)
-                    Text(a)
-                        .font(Typo.ui(size: 13))
-                        .lineSpacing(2)
-                        .selectable(!MarkdownText.hasLink(a))
+                    rich(p, size: 13, lineSpacing: 2)
                 case .heading(let level, let h):
-                    let a = MarkdownText.inline(h)
-                    Text(a)
-                        .font(Typo.ui(size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold))
-                        .selectable(!MarkdownText.hasLink(a))
+                    rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold)
                 case .code(_, let body):
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(body)
@@ -60,11 +53,18 @@ struct MarkdownText: View {
         .environment(\.openURL, OpenURLAction { MarkdownText.open($0) })
     }
 
-    private func cell(_ s: String, bold: Bool) -> some View {
+    /// Text with links is drawn by AppKit (link cursor, clicks); the rest stays SwiftUI.
+    @ViewBuilder private func rich(_ s: String, size: CGFloat, weight: Font.Weight? = nil, lineSpacing: CGFloat = 0) -> some View {
         let a = MarkdownText.inline(s)
-        return Text(a)
-            .font(Typo.ui(size: 12.5, weight: bold ? .semibold : .regular))
-            .selectable(!MarkdownText.hasLink(a))
+        if MarkdownText.hasLink(a) {
+            LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing)
+        } else {
+            Text(a).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
+        }
+    }
+
+    private func cell(_ s: String, bold: Bool) -> some View {
+        rich(s, size: 12.5, weight: bold ? .semibold : nil)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -95,8 +95,6 @@ struct MarkdownText: View {
         }
     }
 
-    /// Selectable text shows the I-beam over links and swallows the pointing hand, so text with links
-    /// stays unselectable and gets the link cursor.
     static func hasLink(_ a: AttributedString) -> Bool {
         a.runs.contains { $0.link != nil }
     }
@@ -119,15 +117,17 @@ struct MarkdownText: View {
 
     /// Web links go to the default browser and absolute paths to their default app. Anything else
     /// (relative paths, odd schemes) is dropped instead of being handed to the system, which does nothing.
-    static func open(_ url: URL) -> OpenURLAction.Result {
+    static func open(_ url: URL) -> OpenURLAction.Result { launch(url) ? .handled : .discarded }
+
+    static func launch(_ url: URL) -> Bool {
         if let scheme = url.scheme?.lowercased() {
-            guard ["http", "https", "mailto", "file"].contains(scheme) else { return .discarded }
+            guard ["http", "https", "mailto", "file"].contains(scheme) else { return false }
             NSWorkspace.shared.open(url)
-            return .handled
+            return true
         }
-        guard url.path.hasPrefix("/") else { return .discarded }
+        guard url.path.hasPrefix("/") else { return false }
         NSWorkspace.shared.open(URL(fileURLWithPath: url.path))
-        return .handled
+        return true
     }
 
     /// Only the text up to the last blank line is cached: while a reply streams, that part stays the same
@@ -260,8 +260,69 @@ enum MarkdownCache {
     }
 }
 
-private extension View {
-    @ViewBuilder func selectable(_ on: Bool) -> some View {
-        if on { textSelection(.enabled) } else { textSelection(.disabled) }
+/// Text with links, drawn by AppKit so it gets the pointing-hand cursor over links, click handling and selection.
+/// SwiftUI's `Text` can't show the link cursor while selection is on.
+private struct LinkText: NSViewRepresentable {
+    let text: AttributedString
+    let size: CGFloat
+    var weight: NSFont.Weight = .regular
+    var lineSpacing: CGFloat = 0
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+            let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+            guard let url else { return false }
+            return MarkdownText.launch(url)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSTextView {
+        let tv = NSTextView(frame: .zero)
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.drawsBackground = false
+        tv.textContainerInset = .zero
+        tv.textContainer?.lineFragmentPadding = 0
+        tv.textContainer?.widthTracksTextView = false
+        tv.isVerticallyResizable = false
+        tv.isHorizontallyResizable = false
+        tv.delegate = context.coordinator
+        tv.linkTextAttributes = [.foregroundColor: NSColor.controlAccentColor, .cursor: NSCursor.pointingHand]
+        return tv
+    }
+
+    func updateNSView(_ tv: NSTextView, context: Context) {
+        tv.textStorage?.setAttributedString(build())
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
+        let width = max(20, proposal.width ?? 400)
+        guard let container = tv.textContainer, let lm = tv.layoutManager else { return nil }
+        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        lm.ensureLayout(for: container)
+        return CGSize(width: width, height: ceil(lm.usedRect(for: container).height))
+    }
+
+    private func build() -> NSAttributedString {
+        let out = NSMutableAttributedString()
+        let para = NSMutableParagraphStyle()
+        para.lineSpacing = lineSpacing
+        let fs = FontSettings.shared
+        for run in text.runs {
+            let s = String(text[run.range].characters)
+            let intent = run.inlinePresentationIntent ?? []
+            var font: NSFont = intent.contains(.code) ? fs.nsMono(size: size - 0.5) : fs.nsUI(size: size)
+            var traits: NSFontTraitMask = []
+            if intent.contains(.stronglyEmphasized) || weight >= .semibold { traits.insert(.boldFontMask) }
+            if intent.contains(.emphasized) { traits.insert(.italicFontMask) }
+            if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
+            var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link { attrs[.link] = link }
+            out.append(NSAttributedString(string: s, attributes: attrs))
+        }
+        return out
     }
 }
