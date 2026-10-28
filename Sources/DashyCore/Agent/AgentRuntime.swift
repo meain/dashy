@@ -188,8 +188,31 @@ final class RuntimeBridge: ACPClientDelegate, @unchecked Sendable {
         Task { @MainActor [weak self] in self?.runtime?.terminalChanged(s, sessionId: sid) }
     }
 
+    /// Updates waiting for the main actor, oldest first (guarded by `lock`).
+    private var queuedUpdates: [SessionNotification] = []
+
+    /// Queue the update and return, instead of waiting for the main actor per message: with many agents
+    /// streaming (or a session replaying its history) that was one main-actor hop per message, and the
+    /// connection stalled on each. One drain job applies everything queued so far.
+    ///
+    /// Order still holds: a drain job is enqueued on the main actor no later than the update it applies,
+    /// so it runs before anything the connection resumes on the main actor afterwards (the prompt
+    /// response that ends a turn, a permission request for a tool call just announced).
     func sessionUpdate(_ n: SessionNotification) async {
-        await MainActor.run { runtime?.update(n) }
+        let first = lock.withLock { () -> Bool in
+            queuedUpdates.append(n)
+            return queuedUpdates.count == 1
+        }
+        guard first else { return }
+        Task { @MainActor [weak self] in self?.drainUpdates() }
+    }
+
+    @MainActor private func drainUpdates() {
+        let batch = lock.withLock { () -> [SessionNotification] in
+            defer { queuedUpdates = [] }
+            return queuedUpdates
+        }
+        for n in batch { runtime?.update(n) }
     }
 
     func requestPermission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
