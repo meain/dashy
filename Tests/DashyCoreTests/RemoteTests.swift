@@ -187,7 +187,13 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await c2.call("delete", ["agent": .string(id)]) }
         await #expect(throws: ControlError.self) { _ = try await c2.call("start", ["project": "/etc", "prompt": "x"]) }
 
-        _ = try await c2.call("approve", ["agent": .string(id)])
+        // A request id that doesn't exist must not fall back to answering the first pending one.
+        await #expect(throws: ControlError.self) { _ = try await c2.call("approve", ["agent": .string(id), "request": "deadbeef-0000-0000"]) }
+        await #expect(throws: ControlError.self) { _ = try await c2.call("deny", ["agent": .string(id), "request": "x"]) }
+        #expect(sessions[0].allPending.count == 1)
+
+        let rid = try #require(fixing?["pendingRequests"]?[0]?["id"]?.stringValue)
+        _ = try await c2.call("approve", ["agent": .string(id), "request": .string(rid)])
         #expect(sessions[0].allPending.isEmpty)
         var cleared = false
         for _ in 0..<10 {

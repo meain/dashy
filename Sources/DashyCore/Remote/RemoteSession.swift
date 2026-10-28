@@ -210,8 +210,15 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             var a: [String: JSONValue] = ["agent": .string(s.id.uuidString)]
             // The request this answers: the one asked for, else the first, the same choice ControlHandler makes.
-            let wanted = args["request"]?.stringValue
-            guard let (_, pending) = wanted.flatMap({ id in s.allPending.first { $0.1.id.hasPrefix(id) } }) ?? s.allPending.first else {
+            // A request id that no longer exists must fail: falling back to "the first one" would answer a
+            // request the user never saw (a stale card, a double tap).
+            let pending: PendingRequest
+            if let wanted = args["request"]?.stringValue, !wanted.isEmpty {
+                guard wanted.count >= 8, let found = s.allPending.first(where: { $0.1.id.hasPrefix(wanted) }) else { throw ControlError("That request is gone") }
+                pending = found.1
+            } else if let first = s.allPending.first {
+                pending = first.1
+            } else {
                 throw ControlError("\(name(s)) has nothing pending")
             }
             a["request"] = .string(pending.id)
@@ -356,7 +363,12 @@ final class RemoteSession {
             try await host.store.summarize(s, from: entry)
             return [:]
         case "schedule.add", "schedule.edit", "schedule.rm", "schedule.runs":
-            if let p = args["project"]?.stringValue, !host.projectPaths().contains(p) { throw ControlError("Pick a project from the list") }
+            // The project must come from the list, or be the one the schedule already has (older schedules may
+            // point somewhere the list no longer shows).
+            if let p = args["project"]?.stringValue, !host.projectPaths().contains(p) {
+                let same = cmd == "schedule.edit" && (try? host.handler.resolveSchedule(args))?.projectPath == p
+                if !same { throw ControlError("Pick a project from the list") }
+            }
             try Self.checkMode(args["mode"]?.stringValue)
             let what = ["project", "when", "mode", "isolation"].compactMap { k in args[k]?.stringValue.map { "\(k)=\($0)" } }.joined(separator: " ")
             host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "") \(what) prompt: \(args["prompt"]?.stringValue?.prefix(80) ?? "")")
