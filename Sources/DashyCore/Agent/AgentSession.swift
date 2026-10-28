@@ -894,7 +894,7 @@ public final class AgentSession: Identifiable {
             if let title, !title.isEmpty { c.subagentName = title; c.record.title = title }
             if let description, !description.isEmpty { c.subagentTask = description }
             if let state { c.subagentState = state }
-        case .asyncTaskSpawned(let id, let name, let taskType, let description, let canStop, let toolCallId):
+        case .asyncTaskSpawned(let id, let name, let taskType, let description, let canStop, let toolCallId, let outputFilePath):
             guard !id.isEmpty else { return }
             sawAsyncTasks = true
             if let i = asyncTasks.firstIndex(where: { $0.id == id }) {
@@ -903,19 +903,25 @@ public final class AgentSession: Identifiable {
                 if let taskType { asyncTasks[i].taskType = taskType }
                 asyncTasks[i].canStop = canStop
                 asyncTasks[i].toolCallId = toolCallId ?? asyncTasks[i].toolCallId
+                asyncTasks[i].outputFilePath = outputFilePath ?? asyncTasks[i].outputFilePath
             } else {
-                asyncTasks.append(AsyncTask(id: id, name: name, taskType: taskType ?? "task", description: description,
-                                            canStop: canStop, toolCallId: toolCallId))
+                var t = AsyncTask(id: id, name: name, taskType: taskType ?? "task", description: description,
+                                  canStop: canStop, toolCallId: toolCallId)
+                t.outputFilePath = outputFilePath
+                asyncTasks.append(t)
             }
-        case .asyncTaskProgress(let id, let name, let description):
+        case .asyncTaskProgress(let id, let name, let description, let outputFilePath):
             guard let i = asyncTasks.firstIndex(where: { $0.id == id }) else { return }
             if let name { asyncTasks[i].name = name }
             if let description { asyncTasks[i].description = description }
-        case .asyncTaskState(let id, let state, let summary):
+            if let outputFilePath { asyncTasks[i].outputFilePath = outputFilePath }
+        case .asyncTaskState(let id, let state, let summary, let outputFilePath):
             guard !id.isEmpty else { return }
             sawAsyncTasks = true
             if !asyncTasks.contains(where: { $0.id == id }) { asyncTasks.append(AsyncTask(id: id, name: nil, taskType: "task", description: nil, canStop: false, toolCallId: nil)) }
             if let i = asyncTasks.firstIndex(where: { $0.id == id }) {
+                if let outputFilePath { asyncTasks[i].outputFilePath = outputFilePath }
+                if asyncTasks[i].isLive, !(state == "running" || state == "paused") { asyncTasks[i].endedAt = Date() }
                 asyncTasks[i].state = state
                 asyncTasks[i].summary = summary
                 if !asyncTasks[i].isLive { asyncTasks[i].stopping = false }

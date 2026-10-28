@@ -456,9 +456,9 @@ public enum SessionUpdate: Sendable {
     case subagentState(sessionId: String, state: String)
     case subagentUpdate(sessionId: String, title: String?, description: String?, state: String?, stopReason: String?)
     /// Background shells, workflows and monitors, reported when we advertise the `asyncTasks` capability.
-    case asyncTaskSpawned(id: String, name: String?, taskType: String?, description: String?, canStop: Bool, toolCallId: String?)
-    case asyncTaskProgress(id: String, name: String?, description: String?)
-    case asyncTaskState(id: String, state: String, summary: String?)
+    case asyncTaskSpawned(id: String, name: String?, taskType: String?, description: String?, canStop: Bool, toolCallId: String?, outputFilePath: String?)
+    case asyncTaskProgress(id: String, name: String?, description: String?, outputFilePath: String?)
+    case asyncTaskState(id: String, state: String, summary: String?, outputFilePath: String?)
     case unknown(kind: String, JSONValue)
 
     public init(json v: JSONValue) {
@@ -508,13 +508,14 @@ public enum SessionUpdate: Sendable {
         case "async_task_spawned":
             self = .asyncTaskSpawned(id: v["asyncTaskId"]?.stringValue ?? "", name: v["name"]?.stringValue,
                                      taskType: v["taskType"]?.stringValue, description: v["description"]?.stringValue,
-                                     canStop: v["canStop"]?.boolValue ?? false, toolCallId: v["toolCallId"]?.stringValue)
+                                     canStop: v["canStop"]?.boolValue ?? false, toolCallId: v["toolCallId"]?.stringValue,
+                                     outputFilePath: v["outputFilePath"]?.stringValue)
         case "async_task_progress":
             self = .asyncTaskProgress(id: v["asyncTaskId"]?.stringValue ?? "", name: v["name"]?.stringValue,
-                                      description: v["description"]?.stringValue)
+                                      description: v["description"]?.stringValue, outputFilePath: v["outputFilePath"]?.stringValue)
         case "async_task_state_update":
             self = .asyncTaskState(id: v["asyncTaskId"]?.stringValue ?? "", state: v["state"]?.stringValue ?? "",
-                                   summary: v["summary"]?.stringValue)
+                                   summary: v["summary"]?.stringValue, outputFilePath: v["outputFilePath"]?.stringValue)
         default:
             self = .unknown(kind: kind, v)
         }

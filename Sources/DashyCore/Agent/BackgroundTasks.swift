@@ -35,6 +35,10 @@ public struct AsyncTask: Identifiable, Sendable, Hashable {
     /// A stop request is out and the adapter hasn't confirmed yet.
     public var stopping = false
     public var startedAt = Date()
+    /// When it stopped running, once the adapter said so.
+    public var endedAt: Date?
+    /// Where Claude Code writes the task's stdout and stderr, as the adapter reports it. Nil for older adapters.
+    public var outputFilePath: String?
 
     public var isLive: Bool { state == "running" || state == "paused" }
     public var title: String { [description, name].compactMap { $0 }.first { !$0.isEmpty } ?? "Background task" }
@@ -146,6 +150,63 @@ extension AgentSession {
         let text = (t.textContent + (t.terminalOutput ?? "")).lowercased()
         return text.contains("<status>completed") || text.contains("<status>failed") || text.contains("<status>killed")
             || t.exitCode != nil
+    }
+}
+
+/// A background shell, monitor or workflow for the Background tab: running or finished, with where its output is.
+public struct BackgroundProcess: Identifiable, Sendable, Hashable {
+    public var id: String
+    /// The subagent that started it, nil for this agent.
+    public var ownerId: UUID?
+    public var title: String
+    public var taskType: String
+    public var state: String
+    public var canStop: Bool
+    public var stopping: Bool
+    public var startedAt: Date
+    public var endedAt: Date?
+    public var outputFilePath: String?
+    public var summary: String?
+
+    public var isLive: Bool { state == "running" || state == "paused" }
+    public var stateLabel: String {
+        if stopping { return "stopping…" }
+        switch state {
+        case "completed": return "exited"
+        case "failed": return "failed"
+        case "stopped": return "stopped"
+        default: return state
+        }
+    }
+    public func duration(at now: Date = Date()) -> TimeInterval { (isLive ? now : endedAt ?? now).timeIntervalSince(startedAt) }
+}
+
+extension AgentSession {
+    /// Every background process this agent (and its subagents) started, oldest first, finished ones included
+    /// so their output stays readable. Older adapters report no tasks: then it is the shells guessed from
+    /// the transcript, which have no output file.
+    public var backgroundProcesses: [BackgroundProcess] {
+        var out: [BackgroundProcess] = []
+        for (owner, t) in ([(nil, asyncTasks)] + children.map { ($0.id as UUID?, $0.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } }) {
+            let command = t.toolCallId.flatMap { tools[$0]?.commandLabel }
+            out.append(BackgroundProcess(id: t.id, ownerId: owner, title: command ?? t.title, taskType: t.taskType, state: t.state,
+                                         canStop: t.canStop, stopping: t.stopping, startedAt: t.startedAt, endedAt: t.endedAt,
+                                         outputFilePath: t.outputFilePath, summary: t.summary))
+        }
+        if !sawAsyncTasks {
+            for item in backgroundTasks where item.kind != .subagent && item.asyncTaskId == nil {
+                out.append(BackgroundProcess(id: item.id, ownerId: nil, title: item.title, taskType: item.kind.label, state: "running",
+                                             canStop: false, stopping: false, startedAt: item.startedAt, endedAt: nil,
+                                             outputFilePath: nil, summary: nil))
+            }
+        }
+        return out.sorted { $0.startedAt < $1.startedAt }
+    }
+
+    public func stopProcess(_ p: BackgroundProcess) {
+        guard p.isLive, p.canStop, !p.stopping else { return }
+        let owner = p.ownerId.flatMap { id in children.first { $0.id == id } } ?? self
+        owner.stopAsyncTask(p.id)
     }
 }
 
