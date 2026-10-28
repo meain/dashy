@@ -43,8 +43,8 @@ public struct LinkGroup: Identifiable, Sendable, Hashable {
 public enum LinkClassifier {
     public static let otherName = "Other"
 
-    /// Groups `urls` (already in order of appearance): groups follow the rule order, links inside a group
-    /// keep their order of appearance, and whatever no rule matches goes to a trailing "Other" group.
+    /// Groups `urls` (already in the order to show): groups follow the rule order, links inside a group
+    /// keep the order given, and whatever no rule matches goes to a trailing "Other" group.
     public static func group(_ urls: [String], rules: [LinkRule]) -> [LinkGroup] {
         let compiled = rules.map { ($0.name, $0.regex) }
         var buckets: [String: [String]] = [:]
@@ -97,7 +97,7 @@ public enum LinkScanner {
         }
     }
 
-    /// Like `urls(in:)`, with each link's markdown title. The first title given for a URL wins; a title that
+    /// Like `urls(in:)`, with each link's markdown title. The first title given for a URL wins within a message; a title that
     /// is just the URL again is not a title.
     public static func links(in text: String) -> [ScannedLink] {
         let urls = urls(in: text)
@@ -131,21 +131,37 @@ public enum LinkScanner {
     }
 }
 
+/// One link as the Links tab shows it: once, placed by its last mention, titled by the latest mention that had a title.
+public struct LinkItem: Sendable, Hashable, Identifiable {
+    public var url: String
+    public var title: String?
+    /// When, and in which turn, the link was last mentioned.
+    public var lastDate: Date
+    public var lastTurn: Int
+    public var count: Int
+    public var id: String { url }
+}
+
 /// Finds the links in a transcript as it grows, rescanning only entries whose text changed.
 public struct LinkIndex: Sendable {
     private var perEntry: [String: (length: Int, links: [ScannedLink])] = [:]
-    public private(set) var urls: [String] = []
-    /// Markdown titles by URL: the first one given anywhere in the transcript.
-    public private(set) var titles: [String: String] = [:]
+    /// Every link once, newest mention first.
+    public private(set) var items: [LinkItem] = []
+    /// The turn of the newest user or agent message.
+    public private(set) var latestTurn = 0
+    public var urls: [String] { items.map(\.url) }
+    /// Markdown titles by URL: the latest one given anywhere in the transcript.
+    public var titles: [String: String] { items.reduce(into: [:]) { if let t = $1.title { $0[$1.url] = t } } }
 
     public init() {}
 
     /// Returns true when the list of links, or any title, changed.
     @discardableResult
     public mutating func update(_ entries: [TranscriptEntry]) -> Bool {
-        var seen = Set<String>()
-        var all: [String] = []
-        var allTitles: [String: String] = [:]
+        var found: [String: LinkItem] = [:]
+        var lastSeen: [String: Int] = [:]
+        var position = 0
+        var turn = 0
         var live = Set<String>()
         for e in entries {
             switch e.kind {
@@ -153,18 +169,26 @@ public struct LinkIndex: Sendable {
             default: continue
             }
             live.insert(e.id)
+            turn = e.turn
             if perEntry[e.id]?.length != e.text.utf8.count {
                 perEntry[e.id] = (e.text.utf8.count, LinkScanner.links(in: e.text))
             }
             for l in perEntry[e.id]!.links {
-                if seen.insert(l.url).inserted { all.append(l.url) }
-                if let t = l.title, allTitles[l.url] == nil { allTitles[l.url] = t }
+                position += 1
+                lastSeen[l.url] = position
+                var item = found[l.url] ?? LinkItem(url: l.url, title: nil, lastDate: e.date, lastTurn: e.turn, count: 0)
+                item.count += 1
+                item.lastDate = e.date
+                item.lastTurn = e.turn
+                if let t = l.title { item.title = t }
+                found[l.url] = item
             }
         }
         if perEntry.count != live.count { perEntry = perEntry.filter { live.contains($0.key) } }
-        guard all != urls || allTitles != titles else { return false }
-        urls = all
-        titles = allTitles
+        let next = found.values.sorted { lastSeen[$0.url]! > lastSeen[$1.url]! }
+        guard next != items || turn != latestTurn else { return false }
+        items = next
+        latestTurn = turn
         return true
     }
 }

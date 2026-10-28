@@ -38,15 +38,28 @@ import Testing
         #expect(title("https://docs.io/runbook") == .some("runbook"))
     }
 
-    @Test func indexKeepsTheFirstTitleAndFillsGaps() {
+    @Test func indexKeepsTheLatestTitleAndFillsGaps() {
         var idx = LinkIndex()
         let e = [TranscriptEntry(id: "1", kind: .agent, text: "see https://a.io/x"),
-                 TranscriptEntry(id: "2", kind: .agent, text: "again [First](https://a.io/x) and [Second](https://a.io/x)")]
+                 TranscriptEntry(id: "2", kind: .agent, text: "again [First](https://a.io/x)"),
+                 TranscriptEntry(id: "3", kind: .agent, text: "and [Second](https://a.io/x)"),
+                 TranscriptEntry(id: "4", kind: .agent, text: "bare https://a.io/x once more")]
         idx.update(e)
         #expect(idx.urls == ["https://a.io/x"])
-        #expect(idx.titles == ["https://a.io/x": "First"])
-        #expect(LinkClassifier.title("https://a.io/x", titles: idx.titles) == "First")
+        #expect(idx.titles == ["https://a.io/x": "Second"])
+        #expect(idx.items[0].count == 4)
+        #expect(LinkClassifier.title("https://a.io/x", titles: idx.titles) == "Second")
         #expect(LinkClassifier.title("https://github.com/a/b/pull/12", titles: idx.titles) == "b#12")
+    }
+
+    @Test func indexOrdersByLastMention() {
+        var idx = LinkIndex()
+        let e = [TranscriptEntry(id: "1", kind: .agent, text: "https://a.io/x https://b.io/y", turn: 1),
+                 TranscriptEntry(id: "2", kind: .user, text: "https://c.io/z https://a.io/x", turn: 2)]
+        idx.update(e)
+        #expect(idx.urls == ["https://a.io/x", "https://c.io/z", "https://b.io/y"])
+        #expect(idx.latestTurn == 2)
+        #expect(idx.items.map(\.lastTurn) == [2, 2, 1])
     }
 
     @Test func indexRescansOnlyChangedEntriesAndDedupes() {
@@ -59,6 +72,6 @@ import Testing
         e.append(TranscriptEntry(id: "2", kind: .user, text: "https://a.io/x https://b.io/y"))
         let third = idx.update(e)
         #expect(third)
-        #expect(idx.urls == ["https://a.io/x", "https://b.io/y"])
+        #expect(idx.urls == ["https://b.io/y", "https://a.io/x"])
     }
 }

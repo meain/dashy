@@ -248,10 +248,14 @@ public final class AgentSession: Identifiable {
         public var thinking = false
     }
 
-    /// Every link in the user's and the agent's messages, in order of appearance (rescanned with `cardText`).
+    /// Every link in the user's and the agent's messages, newest mention first (rescanned with `cardText`).
     public private(set) var links: [String] = []
     /// Titles the transcript gave some links in markdown (`[title](url)`), by URL.
     public private(set) var linkTitles: [String: String] = [:]
+    /// The same links with when they were last mentioned and how often.
+    public private(set) var linkItems: [LinkItem] = []
+    /// The turn of the newest message, to tell which links came up in it.
+    public private(set) var linkLatestTurn = 0
     @ObservationIgnored private var linkIndex = LinkIndex()
     @ObservationIgnored private var cardTextAt = Date.distantPast
     @ObservationIgnored private var cardTextTask: Task<Void, Never>?
@@ -282,6 +286,8 @@ public final class AgentSession: Identifiable {
         if linkIndex.update(entries) {
             links = linkIndex.urls
             linkTitles = linkIndex.titles
+            linkItems = linkIndex.items
+            linkLatestTurn = linkIndex.latestTurn
         }
     }
 
