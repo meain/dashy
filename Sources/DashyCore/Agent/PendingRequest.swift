@@ -41,12 +41,16 @@ public struct PendingRequest: Identifiable, Sendable {
         }
     }
 
-    /// Plan-mode exit arrives as a permission whose options switch the mode.
+    /// Plan-mode exit arrives as a permission whose options switch the mode. An AIR client
+    /// (we send `_meta.jetbrains.air`) gets no `kind` or `toolName`, so the `exit-plan-*`
+    /// option ids and the `plan` input are checked too.
     public var isPlanApproval: Bool {
         guard case .permission(let r) = kind else { return false }
         if r.toolCall.kind == .switchMode { return true }
         let name = r.toolCall._meta?["claudeCode"]?["toolName"]?.stringValue ?? ""
-        return name == "ExitPlanMode"
+        if name == "ExitPlanMode" { return true }
+        if r.options.contains(where: { $0.optionId.hasPrefix("exit-plan-") }) { return true }
+        return r.toolCall.rawInput?["plan"] != nil
     }
 }
 

@@ -245,3 +245,23 @@ struct FakeAgent {
     #expect(try await t.waitForExit(id2).exitCode == 3)
     #expect(try await t.output(id2).output == "hi\n")
 }
+
+// MARK: - Plan approval detection
+
+@Test func planApprovalSurvivesAIRShape() {
+    // An AIR client gets no kind, name or _meta on the tool call; the option ids and plan input remain.
+    let air = PendingRequest(kind: .permission(RequestPermissionRequest(
+        sessionId: "s", toolCall: ToolCallFields(toolCallId: "p", rawInput: ["plan": "## Plan"]), options: [
+            PermissionOption(optionId: "exit-plan-auto", name: "Yes, and use auto mode", kind: .allowAlways),
+            PermissionOption(optionId: "exit-plan-default", name: "Yes, and manually approve edits", kind: .allowOnce),
+            PermissionOption(optionId: "reject", name: "No, keep planning", kind: .rejectOnce),
+        ])), toolCallId: "p")
+    #expect(air.isPlanApproval)
+
+    let bash = PendingRequest(kind: .permission(RequestPermissionRequest(
+        sessionId: "s", toolCall: ToolCallFields(toolCallId: "b", kind: .execute, rawInput: ["command": "ls"]), options: [
+            PermissionOption(optionId: "allow-once", name: "Yes", kind: .allowOnce),
+            PermissionOption(optionId: "reject", name: "No", kind: .rejectOnce),
+        ])), toolCallId: "b")
+    #expect(!bash.isPlanApproval)
+}

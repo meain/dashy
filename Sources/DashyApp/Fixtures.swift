@@ -117,15 +117,15 @@ enum Fixtures {
         let s = AgentSession.fixture(record: r, updates: [config(mode: "plan"), usage(62_000, 0.62),
                                                           text("agent_message_chunk", "I've looked at the cluster metrics for the last 30 days.")],
                                      prompts: ["Plan how we can downsize the prod ADX cluster SKU safely."], working: true)
-        var f = ToolCallFields(toolCallId: "p1", title: "Ready to code?", kind: .switchMode,
+        // The shape an AIR client gets: no kind or _meta, only the adapter's option ids and the plan input.
+        let f = ToolCallFields(toolCallId: "p1", title: "Ready to code?",
                                rawInput: ["plan": "## Plan\n- Downsize prod ADX from **E16** to **E8**\n- Move 3 tables to cold cache\n- Add a rollback gate on ingestion latency"])
-        f._meta = ["claudeCode": ["toolName": "ExitPlanMode"]]
         s.addFixturePending(.permission(RequestPermissionRequest(sessionId: "s", toolCall: f, options: [
-            PermissionOption(optionId: "a", name: "Yes, and auto-accept edits", kind: .allowAlways),
-            PermissionOption(optionId: "a2", name: "Yes, and clear context and auto-accept edits", kind: .allowAlways),
-            PermissionOption(optionId: "a3", name: "Yes, and bypass permissions", kind: .allowAlways),
-            PermissionOption(optionId: "b", name: "Yes, and manually approve edits", kind: .allowOnce),
-            PermissionOption(optionId: "c", name: "No, keep planning", kind: .rejectOnce),
+            PermissionOption(optionId: "exit-plan-auto", name: "Yes, and use auto mode", kind: .allowAlways),
+            PermissionOption(optionId: "exit-plan-clear-auto", name: "Yes, clear context and use auto mode", kind: .allowAlways),
+            PermissionOption(optionId: "exit-plan-bypass", name: "Yes, and bypass permissions", kind: .allowAlways),
+            PermissionOption(optionId: "exit-plan-default", name: "Yes, and manually approve edits", kind: .allowOnce),
+            PermissionOption(optionId: "reject", name: "No, keep planning", kind: .rejectOnce),
         ])), toolCallId: "p1")
         return s
     }
