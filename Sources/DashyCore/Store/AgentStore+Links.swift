@@ -18,7 +18,8 @@ extension AgentStore {
     public func lookUpLinks(_ items: [LinkItem], force: Bool = false) {
         guard let config = linkLookupConfig else { return }
         for item in items where !linkInflight.contains(item.url) && !linkQueue.contains(item.url) {
-            guard LinkLookup.wantsLookup(item.url, hasTitle: item.title != nil, config: config) else { continue }
+            let strongTitle = item.title.map { !LinkLookup.isWeakTitle($0, url: item.url) } ?? false
+            guard LinkLookup.wantsLookup(item.url, hasTitle: strongTitle, config: config) else { continue }
             if !force, let meta = linkMeta[item.url] {
                 let fresh = Date().timeIntervalSince(meta.fetchedAt) < Self.linkMetaTTL
                 // A page title doesn't change; PR and ticket states do.

@@ -36,3 +36,14 @@ import Testing
         #expect(LinkLookup.parseTitle(html: "<p>no title</p>") == nil)
     }
 }
+
+@Suite struct WeakTitleTests {
+    @Test func labelsAndBareWordsAreWeak() {
+        let pr = "https://github.com/a/b/pull/1410"
+        #expect(LinkLookup.isWeakTitle("b#1410", url: pr))
+        #expect(LinkLookup.isWeakTitle("#1410", url: pr))
+        #expect(LinkLookup.isWeakTitle("PR", url: pr))
+        #expect(LinkLookup.isWeakTitle("this pr", url: pr))
+        #expect(!LinkLookup.isWeakTitle("Fix org anchoring race", url: pr))
+    }
+}

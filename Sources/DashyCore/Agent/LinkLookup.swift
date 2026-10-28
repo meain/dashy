@@ -59,6 +59,14 @@ public enum LinkLookup {
         return .web
     }
 
+    /// A transcript title that says little: the link's own label, a bare number or key, or a word like "here".
+    public static func isWeakTitle(_ title: String, url: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        if t.caseInsensitiveCompare(LinkClassifier.label(url)) == .orderedSame { return true }
+        if t.count <= 24, !t.contains(where: \.isWhitespace) { return true }
+        return ["pull request", "pr", "issue", "ticket", "link", "this pr", "this issue", "here"].contains(t.lowercased())
+    }
+
     /// Whether a transcript title makes a lookup unnecessary: only PRs and tickets still want one, for their state.
     public static func wantsLookup(_ url: String, hasTitle: Bool, config: LinkLookupConfig) -> Bool {
         switch kind(of: url, jiraSite: config.jiraSite) {

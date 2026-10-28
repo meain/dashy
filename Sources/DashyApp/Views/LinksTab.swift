@@ -63,12 +63,19 @@ struct LinksTab: View {
         }
     }
 
-    /// The title the transcript gave, else the one a lookup found.
-    private func shownTitle(_ item: LinkItem) -> String? {
-        if let t = item.title { return t }
-        guard let meta = model.store.linkMeta[item.url], !meta.failed else { return nil }
-        return meta.title
+    /// The title to show and whether a lookup supplied it. `gh` and `jira` know the real title, so they beat the
+    /// transcript's; a fetched page title only replaces a weak one ("#1410", "here").
+    private func resolvedTitle(_ item: LinkItem) -> (title: String, looked: Bool)? {
+        let meta = model.store.linkMeta[item.url]
+        let found = meta.flatMap { $0.failed ? nil : $0.title }
+        if let t = item.title {
+            if let found, meta?.source != "web" || LinkLookup.isWeakTitle(t, url: item.url) { return (found, true) }
+            return (t, false)
+        }
+        return found.map { ($0, true) }
     }
+
+    private func shownTitle(_ item: LinkItem) -> String? { resolvedTitle(item)?.title }
 
     // MARK: Toolbar
 
@@ -124,7 +131,7 @@ struct LinksTab: View {
         let url = item.url
         let meta = store.linkMeta[url]
         let title = shownTitle(item)
-        let looked = item.title == nil && title != nil
+        let looked = resolvedTitle(item)?.looked ?? false
         let loading = store.isLookingUp(url) && title == nil
         let fresh = agent.linkLatestTurn > 0 && item.lastTurn == agent.linkLatestTurn
         return HStack(spacing: 8) {
