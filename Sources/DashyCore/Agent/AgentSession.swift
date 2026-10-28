@@ -125,6 +125,17 @@ public final class AgentSession: Identifiable {
     public init(record: AgentRecord) {
         id = record.id
         self.record = record
+        scheduleId = record.scheduleId
+    }
+
+    /// `record.scheduleId`, readable without observing `record`. A schedule's runs are found by filtering
+    /// every agent by it, and reading `record` for that re-rendered each schedule card whenever any
+    /// agent's record changed. It never changes after the run starts; set it with `setScheduleId`.
+    @ObservationIgnored public private(set) var scheduleId: UUID?
+
+    public func setScheduleId(_ id: UUID?) {
+        scheduleId = id
+        record.scheduleId = id
     }
 
     init(subagentOf parent: AgentSession, sessionId: String, name: String?, task: String?) {

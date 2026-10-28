@@ -64,7 +64,7 @@ extension AgentStore {
         guard let j = schedules.firstIndex(where: { $0.id == id }) else { return s }
         schedules[j].lastRunAt = now
         if let s {
-            s.record.scheduleId = id
+            s.setScheduleId(id)
             schedules[j].lastAgentId = s.id
             schedules[j].lastResult = "started"
             schedules[j].log(.started, at: now, agent: s.id)
@@ -93,7 +93,7 @@ extension AgentStore {
     /// Every agent a schedule has started that Dashy still has (active or archived), newest first.
     /// Deleting an archived agent removes it from this history.
     public func runs(of scheduleId: UUID) -> [ScheduleRun] {
-        let live = agents.filter { $0.record.scheduleId == scheduleId }.map {
+        let live = agents.filter { $0.scheduleId == scheduleId }.map {
             ScheduleRun(id: $0.id, title: $0.title, state: ControlHandler.stateName($0), startedAt: $0.record.createdAt,
                         cost: $0.cost, archived: false)
         }

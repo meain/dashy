@@ -45,7 +45,7 @@ enum SnapshotRunner {
             let runs = Array(model.store.agents.prefix(3))
             for (i, a) in runs.enumerated() {
                 let when = Date().addingTimeInterval(-Double(runs.count - i) * 86400)
-                a.record.scheduleId = triage.id
+                a.setScheduleId(triage.id)
                 a.record.title = "morning-triage · " + when.formatted(.dateTime.month(.abbreviated).day().hour().minute())
                 a.record.createdAt = when
                 triage.log(.started, at: when, agent: a.id)
