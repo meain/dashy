@@ -1,0 +1,185 @@
+package dev.meain.dashy
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
+
+/** Lenient JSON for the dashy-remote/1 protocol: unknown keys ignored, nulls become defaults. */
+val ProtoJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
+    isLenient = true
+    explicitNulls = false
+}
+
+/** Ids may arrive as strings or numbers; keep them as strings. */
+object LString : KSerializer<String> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LString", PrimitiveKind.STRING)
+    override fun deserialize(decoder: Decoder): String {
+        val el = (decoder as? JsonDecoder)?.decodeJsonElement() ?: return decoder.decodeString()
+        return if (el is JsonNull) "" else (el as? JsonPrimitive)?.contentOrNull ?: ""
+    }
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+}
+
+@Serializable data class Option(@Serializable(LString::class) val id: String = "", val name: String = "", val kind: String = "")
+
+@Serializable data class Question(val question: String = "", val options: List<String> = emptyList())
+
+@Serializable
+data class Request(
+    @Serializable(LString::class) val id: String = "",
+    val kind: String = "permission",
+    val summary: String = "",
+    val plan: Boolean = false,
+    val options: List<Option> = emptyList(),
+    val command: String? = null,
+    val detail: String? = null,
+    val questions: List<Question> = emptyList(),
+    val url: String? = null,
+)
+
+@Serializable
+data class AgentCard(
+    @Serializable(LString::class) val id: String = "",
+    val title: String = "",
+    val state: String = "idle",
+    val project: String = "",
+    val cwd: String = "",
+    val turn: Int = 0,
+    val cost: Double = 0.0,
+    val pending: Int = 0,
+    val bookmarked: Boolean = false,
+    val updated: String = "",
+    val tag: String? = null,
+    val model: String? = null,
+    val mode: String? = null,
+    val lastMessage: String? = null,
+    val error: String? = null,
+    val schedule: String? = null,
+    val activity: String = "",
+    val context: Double = 0.0,
+    val pendingRequests: List<Request> = emptyList(),
+)
+
+@Serializable data class DiffLine(val t: String = " ", val text: String = "")
+
+@Serializable
+data class Diff(
+    val path: String = "",
+    val added: Int = 0,
+    val removed: Int = 0,
+    val lines: List<DiffLine> = emptyList(),
+)
+
+@Serializable
+data class Tool(
+    @Serializable(LString::class) val id: String = "",
+    val title: String = "",
+    val kind: String = "",
+    val status: String = "",
+    val command: String? = null,
+    val description: String? = null,
+    val paths: List<String> = emptyList(),
+    val exitCode: Int? = null,
+    val output: String? = null,
+    val diffs: List<Diff> = emptyList(),
+)
+
+@Serializable
+data class Entry(
+    val i: Int = 0,
+    @Serializable(LString::class) val id: String = "",
+    val kind: String = "agent",
+    val text: String = "",
+    val turn: Int = 0,
+    val date: String = "",
+    val tool: Tool? = null,
+)
+
+@Serializable data class PlanItem(val content: String = "", val status: String = "")
+
+@Serializable
+data class Background(
+    @Serializable(LString::class) val id: String = "",
+    val title: String = "",
+    val state: String = "",
+    val canStop: Boolean = false,
+)
+
+@Serializable
+data class Subagent(
+    @Serializable(LString::class) val id: String = "",
+    val label: String = "",
+    val state: String = "",
+)
+
+@Serializable
+data class Meta(
+    val state: String = "",
+    val title: String = "",
+    val activity: String = "",
+    val context: Double = 0.0,
+    val cost: Double = 0.0,
+    val mode: String? = null,
+    val model: String? = null,
+    val plan: List<PlanItem> = emptyList(),
+    val background: List<Background> = emptyList(),
+    val subagents: List<Subagent> = emptyList(),
+    val changedFiles: List<String> = emptyList(),
+    val pendingRequests: List<Request> = emptyList(),
+)
+
+@Serializable
+data class OpenResult(
+    val agent: AgentCard? = null,
+    val entries: List<Entry> = emptyList(),
+    val total: Int = 0,
+    val hasMore: Boolean = false,
+    val meta: Meta = Meta(),
+)
+
+@Serializable
+data class HistoryResult(val entries: List<Entry> = emptyList(), val hasMore: Boolean = false)
+
+@Serializable
+data class ThreadEvent(
+    @Serializable(LString::class) val agent: String = "",
+    val entries: List<Entry> = emptyList(),
+    val total: Int = 0,
+    val reset: Boolean = false,
+    val meta: Meta? = null,
+)
+
+@Serializable data class Project(val path: String = "", val name: String = "")
+
+@Serializable data class ProjectList(val projects: List<Project> = emptyList())
+
+@Serializable data class AgentList(val agents: List<AgentCard> = emptyList())
+
+@Serializable data class AgentResult(val agent: AgentCard? = null)
+
+@Serializable data class ImagePayload(val mime: String, val data: String)
+
+inline fun <reified T> JsonElement.decode(): T = ProtoJson.decodeFromJsonElement(this)
+
+fun parseAgents(obj: JsonObject): List<AgentCard> = obj.decode<AgentList>().agents
+
+/** Risky shell commands get press-and-hold approval. */
+val RiskyRegex = Regex("""\brm\b|sudo|\bdd\b|mkfs|curl[^|]*\|\s*(sh|bash)|git\s+push\s+.*(--force|-f\b)|chmod\s+-R|>\s*/dev/""")
+
+fun isRisky(command: String?): Boolean = command != null && RiskyRegex.containsMatchIn(command)
+
+val ACTIVE_STATES = setOf("working", "starting", "background")
