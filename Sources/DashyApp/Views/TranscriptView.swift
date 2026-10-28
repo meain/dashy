@@ -530,15 +530,16 @@ struct DiffLineRow: View {
                 Text(line.newLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
             }
             Text(sign).frame(width: 18)
+            // Selectable text is heavier to lay out; only the code needs it, not the numbers and sign.
             Text(line.text.isEmpty ? " " : line.text)
                 .foregroundStyle(.primary)
+                .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typo.ui(size: 11.5, design: .monospaced))
         .foregroundStyle(.tertiary)
         .padding(.vertical, 0.5)
         .background(background)
-        .textSelection(.enabled)
     }
 
     private var sign: String {
