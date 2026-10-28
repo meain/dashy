@@ -38,6 +38,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - [docs/agents/acp.md](docs/agents/acp.md): adapter install and env, the capabilities we send, sessions and config options, the update and request shapes (permissions, AskUserQuestion, subagents, Bash output).
 - [docs/agents/sessions-and-vcs.md](docs/agents/sessions-and-vcs.md): Claude Code session-log previews, `state.json`, jj/git behaviour, workspaces and the async `Shell`.
 - [docs/agents/remote-control.md](docs/agents/remote-control.md): the control socket, `dashy-cli` remote commands (agents, new, send, wait, fork, delete), and scheduled agents.
+- [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md): the phone remote (`DashyCore/Remote/`, Settings → Remote, the Android app in `android/`): the wire protocol, commands, events and security rules. [docs/agents/remote-tailscale.md](docs/agents/remote-tailscale.md): using it away from home over Tailscale.
 - [docs/agents/testing-and-debugging.md](docs/agents/testing-and-debugging.md): unit tests, snapshot scenes, `dashy-cli` commands, debugging the live app, and sub-agent test passes.
 - [docs/agents/architecture.md](docs/agents/architecture.md): the code map and the UI state model (selection, expanded view, drafts).
 - [docs/design/design.md](docs/design/design.md): product design and decisions. [docs/plan.md](docs/plan.md): the original milestones and what each test pass fixed.

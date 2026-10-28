@@ -43,6 +43,10 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 
 `AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake · N" pill in the list header shows while it holds; it is only a label, and the setting is turned off in Settings → Power. This stops idle sleep only: closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
 
+## Phone remote
+
+A second server inside the app serves the Android app and a web client over a WebSocket (Settings → Remote, `dashy-cli remote pair`). It runs a small allowlist of the commands above plus review, repo browsing and file editing. See [remote-protocol.md](remote-protocol.md) for the protocol and security rules, and [remote-tailscale.md](remote-tailscale.md) for using it away from home.
+
 ## Bookmarks and archive order
 
 - **Bookmark:** `AgentRecord.bookmarked` marks a chat to come back to. It survives archiving, so you can bookmark, archive, and still find it. The star is next to every card title (outline until bookmarked), in the pane header, the context menu and Agents → Bookmark Agent (⇧⌘B). The "★ Bookmarks" pill (a mode, like Archived) lists open bookmarks and, below them, archived ones. An archived bookmark can't be deleted until the bookmark is removed.
