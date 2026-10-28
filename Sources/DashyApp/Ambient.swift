@@ -276,6 +276,51 @@ struct AppearanceSection: View {
     }
 }
 
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case appearance, agents, ai, links, notifications, system
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .appearance: "Appearance"
+        case .agents: "Agents"
+        case .ai: "Replies & AI"
+        case .links: "Links"
+        case .notifications: "Notifications"
+        case .system: "System"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .appearance: "textformat"
+        case .agents: "cpu"
+        case .ai: "sparkles"
+        case .links: "link"
+        case .notifications: "bell"
+        case .system: "gearshape"
+        }
+    }
+
+    /// Words the sidebar search matches besides the title.
+    var keywords: String {
+        switch self {
+        case .appearance: "font text size scale code terminal"
+        case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder"
+        case .ai: "quick reply chips prompts on-device summaries names apple intelligence"
+        case .links: "rules groups regex title lookup gh github jira cli status chips fetch hide"
+        case .notifications: "notify sound alert"
+        case .system: "menu bar hotkey shortcut keep awake power sleep"
+        }
+    }
+
+    static func matching(_ query: String) -> [SettingsPage] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return allCases }
+        return allCases.filter { ($0.title + " " + $0.keywords).lowercased().contains(q) }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -297,10 +342,67 @@ struct SettingsView: View {
         model.store.settings.linkRules = rules
     }
 
+    @ViewState private var page: SettingsPage = .appearance
+    @ViewState private var query = ""
+
     var body: some View {
-        @Bindable var store = model.store
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(Palette.line).frame(width: 1)
+            pageContent
+        }
+        .frame(width: 760, height: 560)
+    }
+
+    private var sidebar: some View {
+        let pages = SettingsPage.matching(query)
+        return VStack(alignment: .leading, spacing: 2) {
+            TextField("Search settings", text: $query)
+                .textFieldStyle(.plain)
+                .font(Typo.ui(size: 12))
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                .onSubmit { if let first = pages.first { page = first } }
+                .padding(.bottom, 6)
+            ForEach(pages) { p in
+                HStack(spacing: 7) {
+                    Image(systemName: p.icon).font(Typo.ui(size: 11)).frame(width: 14)
+                    Text(p.title).font(Typo.ui(size: 12.5))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .foregroundStyle(page == p ? Color.white : Color.primary)
+                .background(RoundedRectangle(cornerRadius: 6).fill(page == p ? Color.accentColor : Color.clear))
+                .contentShape(Rectangle())
+                .onTapGesture { page = p }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: 170)
+    }
+
+    @ViewBuilder private var pageContent: some View {
+        switch page {
+        case .appearance: appearancePage
+        case .agents: agentsPage
+        case .ai: aiPage
+        case .links: linksPage
+        case .notifications: notificationsPage
+        case .system: systemPage
+        }
+    }
+
+    @ViewBuilder private var appearancePage: some View {
         Form {
             AppearanceSection()
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var agentsPage: some View {
+        @Bindable var store = model.store
+        Form {
             Section("Agent") {
                 pathField("Adapter (claude-agent-acp)", text: Binding(get: { store.settings.adapterPath ?? "" },
                                                                       set: { store.settings.adapterPath = $0.isEmpty ? nil : $0 }),
@@ -325,6 +427,21 @@ struct SettingsView: View {
                     ForEach(Isolation.allCases) { Text($0.label).tag($0) }
                 }
             }
+            Section("Workspaces") {
+                TextField("Folder for new jj workspaces / git worktrees",
+                          text: Binding(get: { store.settings.workspacesRoot ?? "" },
+                                        set: { store.settings.workspacesRoot = $0.isEmpty ? nil : $0 }),
+                          prompt: Text("next to the repository"))
+                Text("A workspace for repo `~/dev/acme/api` named `fix` goes to `<folder>/acme/api-fix`, or `~/dev/acme/api-fix` when empty.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var aiPage: some View {
+        @Bindable var store = model.store
+        Form {
             Section("On-device AI") {
                 Toggle("One-line summaries on cards", isOn: Binding(get: { store.settings.aiSummariesEnabled },
                                                                     set: { store.settings.onDeviceSummaries = $0 }))
@@ -355,7 +472,14 @@ struct SettingsView: View {
                         .controlSize(.small).disabled(store.settings.chipPrompts == nil)
                 }
             }
-            Section("Links") {
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var linksPage: some View {
+        @Bindable var store = model.store
+        Form {
+            Section("Groups") {
                 let rules = store.settings.effectiveLinkRules
                 ForEach(rules) { rule in
                     HStack(spacing: 6) {
@@ -380,14 +504,13 @@ struct SettingsView: View {
                 }
                 .controlSize(.small)
             }
-            Section("Workspaces") {
-                TextField("Folder for new jj workspaces / git worktrees",
-                          text: Binding(get: { store.settings.workspacesRoot ?? "" },
-                                        set: { store.settings.workspacesRoot = $0.isEmpty ? nil : $0 }),
-                          prompt: Text("next to the repository"))
-                Text("A workspace for repo `~/dev/acme/api` named `fix` goes to `<folder>/acme/api-fix`, or `~/dev/acme/api-fix` when empty.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var systemPage: some View {
+        @Bindable var store = model.store
+        Form {
             Section("Menu bar") {
                 let bar = AppDelegate.shared.menuBar!
                 HotKeyRecorder(keyCode: bar.hotKeyCode, modifiers: bar.hotKeyModifiers) { bar.setHotKey(code: $0, modifiers: $1) }
@@ -405,6 +528,13 @@ struct SettingsView: View {
                 Text("Stops sleep from inactivity. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ViewBuilder private var notificationsPage: some View {
+        @Bindable var store = model.store
+        Form {
             Section("Notifications") {
                 Toggle("Notify when an agent needs me or finishes", isOn: $store.settings.notifications)
                 let sound = store.settings.notificationSound ?? ""
@@ -433,7 +563,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 580, height: 680)
     }
 
     private func chooseSound() {
