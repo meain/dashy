@@ -21,8 +21,8 @@ enum Palette {
     static let subtle = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
     static let line = Color(nsColor: .separatorColor)
     static let changeId = Color(red: 0.69, green: 0.31, blue: 0.84)
-    /// Idle itself, but a shell or subagent is still running: teal, apart from working green and done purple.
-    static let background = Color(red: 0.10, green: 0.58, blue: 0.66)
+    /// Idle itself, but a shell or subagent is still running: blue, apart from working green and done purple.
+    static let background = Color(red: 0.16, green: 0.45, blue: 0.95)
     static let accentSoft = Color.accentColor.opacity(0.1)
 }
 
