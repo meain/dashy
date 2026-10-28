@@ -767,15 +767,16 @@ public final class AgentSession: Identifiable {
             availableCommands = c
         case .currentMode(let m):
             currentModeId = m
-            record.mode = m
+            // `record` is one observed value: skip same-value writes so Overview doesn't re-sort.
+            if record.mode != m { record.mode = m }
         case .configOptions(let c):
             if !c.isEmpty { configOptions = c }
             currentModeId = modeOption?.currentString ?? currentModeId
         case .sessionInfo(let title, _):
-            if let title, !title.isEmpty, !isSubagent { record.title = title; onRecordChange?(self) }
+            if let title, !title.isEmpty, !isSubagent, record.title != title { record.title = title; onRecordChange?(self) }
         case .usage(let u):
             usage = u
-            if let c = u.cost?.amount { record.cost = c }
+            if let c = u.cost?.amount, record.cost != c { record.cost = c }
         case .notice(let severity, let title, let description):
             entries.append(TranscriptEntry(kind: .notice(severity: severity),
                                            text: [title, description].compactMap { $0 }.joined(separator: " — "), turn: turn))
