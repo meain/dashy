@@ -27,6 +27,20 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
 }
 
 @MainActor
+@Test func cardTextIsThrottled() async throws {
+    let s = AgentSession.fixture(record: rec(), updates: [chunk("agent_message_chunk", "Hello", "m1")], prompts: ["hi"])
+    #expect(s.cardText.user == "hi")
+    #expect(s.cardText.agent == "Hello")
+    s.handle(chunk("agent_message_chunk", " world", "m1"))
+    s.flushChunks()
+    #expect(s.entries.last?.text == "Hello world")
+    #expect(s.cardText.agent == "Hello")
+    // Other main-actor tests run alongside, so allow for a late wake-up.
+    for _ in 0..<50 where s.cardText.agent != "Hello world" { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(s.cardText.agent == "Hello world")
+}
+
+@MainActor
 @Test func toolCallsMergeAndTrackFiles() {
     let s = AgentSession.fixture(record: rec(), updates: [
         .toolCall(ToolCallFields(toolCallId: "t1", title: "Edit", kind: .edit, status: .pending)),

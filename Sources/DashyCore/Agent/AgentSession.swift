@@ -52,7 +52,18 @@ public final class AgentSession: Identifiable {
     public private(set) var sawAsyncTasks = false
 
     // Transcript
-    public private(set) var entries: [TranscriptEntry] = []
+    /// The observed storage behind `entries`. `didSet` doesn't run for the in-place edits the
+    /// `@Observable` macro's `_modify` makes (`entries[i].text += …`), so `entries` wraps it instead.
+    private var transcript: [TranscriptEntry] = []
+    public private(set) var entries: [TranscriptEntry] {
+        get { transcript }
+        set { transcript = newValue; scheduleCardText() }
+        _modify { yield &transcript; scheduleCardText() }
+    }
+    /// What compact views (Overview cards) show of the transcript, refreshed at most twice a second.
+    /// Cards read this instead of `entries`, so a streaming agent doesn't re-render (and re-parse the
+    /// markdown of) its card on every chunk.
+    public private(set) var cardText = CardText()
     public private(set) var tools: [String: ToolCallState] = [:]
     public private(set) var plan: [PlanEntry] = []
     public private(set) var usage: UsageInfo?
@@ -69,7 +80,9 @@ public final class AgentSession: Identifiable {
     public private(set) var lastStopReason: StopReason?
     public var unread = false
     public private(set) var status: ConnectionStatus = .notStarted
-    public private(set) var isReplaying = false
+    public private(set) var isReplaying = false {
+        didSet { if oldValue, !isReplaying { refreshCardText() } }
+    }
     /// Error from the last prompt (cleared on the next send).
     public private(set) var lastError: String?
     /// Last time each path was read or edited, for overlap warnings.
@@ -210,15 +223,46 @@ public final class AgentSession: Identifiable {
         if let e = lastError { return e }
         if status == .connecting { return "Starting…" }
         if let t = runningTool { return t.commandLabel.map { "Running \($0)" } ?? t.title }
-        if isWorking {
-            if let last = entries.last, last.kind == .thought { return "Thinking…" }
-            return "Working…"
+        // From `cardText`, not `entries`: cards show this line, and reading entries re-renders them per chunk.
+        if isWorking { return cardText.thinking ? "Thinking…" : "Working…" }
+        let line = cardText.agent?.split(separator: "\n").first.map(String.init) ?? ""
+        return line.isEmpty ? "Waiting for your next prompt" : line
+    }
+
+    public struct CardText: Equatable, Sendable {
+        /// The start (1500 characters) of the latest prompt and reply.
+        public var user: String?
+        public var agent: String?
+        /// The last entry is a thought.
+        public var thinking = false
+    }
+
+    @ObservationIgnored private var cardTextAt = Date.distantPast
+    @ObservationIgnored private var cardTextTask: Task<Void, Never>?
+
+    private func scheduleCardText() {
+        guard cardTextTask == nil else { return }
+        let wait = 0.5 - Date().timeIntervalSince(cardTextAt)
+        if wait <= 0 { refreshCardText(); return }
+        cardTextTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled else { return }
+            self?.refreshCardText()
         }
-        if let last = entries.last(where: { $0.kind == .agent }) {
-            let line = last.text.split(separator: "\n").first.map(String.init) ?? ""
-            return line.isEmpty ? "Waiting for your next prompt" : line
+    }
+
+    /// Recompute `cardText` now (tests, and the end of a replay).
+    public func refreshCardText() {
+        cardTextTask?.cancel()
+        cardTextTask = nil
+        cardTextAt = Date()
+        func start(_ kind: TranscriptEntry.Kind) -> String? {
+            guard let text = entries.last(where: { $0.kind == kind && !$0.text.isEmpty })?.text else { return nil }
+            let t = String(text.prefix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
         }
-        return "Waiting for your next prompt"
+        let next = CardText(user: start(.user), agent: start(.agent), thinking: entries.last?.kind == .thought)
+        if next != cardText { cardText = next }
     }
 
     /// The latest user prompt, flattened to one line for compact lists.
@@ -929,6 +973,7 @@ public final class AgentSession: Identifiable {
         }
         for u in updates { s.handle(u) }
         s.flushChunks()
+        s.refreshCardText()
         s.record.lastActivityAt = record.lastActivityAt
         if working { s.inFlightPrompts = 1; s.turnStartedAt = Date().addingTimeInterval(-192) }
         s.unread = unread

@@ -822,16 +822,10 @@ struct OverviewCard: View {
         .help(help)
     }
 
-    private var lastMessage: String? { lastText(.agent) }
-    private var lastSent: String? { lastText(.user) }
-
-    /// Only the start of the text: the card shows a few lines, and a streaming reply would otherwise be
-    /// re-parsed as markdown in full on every chunk.
-    private func lastText(_ kind: TranscriptEntry.Kind) -> String? {
-        guard let text = agent.entries.last(where: { $0.kind == kind && !$0.text.isEmpty })?.text else { return nil }
-        let t = String(text.prefix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return t.isEmpty ? nil : t
-    }
+    /// `cardText` is throttled and holds only the start of each message, so a streaming reply isn't
+    /// re-parsed as markdown (or the card re-rendered) on every chunk.
+    private var lastMessage: String? { agent.cardText.agent }
+    private var lastSent: String? { agent.cardText.user }
 
     /// The last message you sent and the agent's last reply; a zero line count hides that half.
     @ViewBuilder private func exchange(userLines: Int, agentLines: Int) -> some View {
