@@ -549,7 +549,21 @@ public final class AgentSession: Identifiable {
 
     /// Whether the transcript can be cut at this entry right now.
     public func canRewind(at entryId: String) -> Bool {
-        status == .ready && !isWorking && !isSubagent && entries.contains { $0.id == entryId }
+        canRewindNow && entries.contains { $0.id == entryId }
+    }
+
+    /// `canRewind(at:)` for an entry known to be in the transcript (a row on screen), without the scan.
+    public var canRewindNow: Bool { status == .ready && !isWorking && !isSubagent }
+
+    /// Every entry `canSummarize(from:)` accepts, in one pass. Asking per row made each transcript
+    /// render O(n²).
+    public func summarizableEntryIds() -> Set<String> {
+        guard !isSummarizing, !isRewinding, canRewindNow,
+              let lastTalk = entries.lastIndex(where: { $0.kind == .user || $0.kind == .agent })
+        else { return [] }
+        var ids = Set<String>()
+        for e in entries[..<lastTalk] where e.kind == .agent && e.messageId != nil { ids.insert(e.id) }
+        return ids
     }
 
     /// Cut the conversation back to `entryId`: before it when it's a user message (the text comes back),

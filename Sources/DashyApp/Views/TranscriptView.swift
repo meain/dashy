@@ -79,6 +79,9 @@ struct TranscriptView: View {
             let matchPos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
             let all = agent.entries
             let hidden = max(0, all.count - windowSize)
+            // Once per render, not per row: each per-row check scanned the whole transcript.
+            let canRewind = agent.canRewindNow
+            let summarizable = agent.summarizableEntryIds()
             ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
@@ -94,7 +97,7 @@ struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
-                        EntryView(agent: agent, entry: e)
+                        EntryView(agent: agent, entry: e, canRewind: canRewind, canSummarize: summarizable.contains(e.id))
                             .id(e.id)
                             .background {
                                 if let i = matchPos[e.id] {
@@ -144,6 +147,9 @@ struct WorkingIndicator: View {
 struct EntryView: View {
     let agent: AgentSession
     let entry: TranscriptEntry
+    /// From the transcript, computed once per render (see `summarizableEntryIds`).
+    var canRewind = false
+    var canSummarize = false
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
@@ -216,7 +222,7 @@ struct EntryView: View {
     /// Hover action that cuts the conversation here. Asks for a second click when it would drop later messages.
     /// Its row is always laid out (just invisible), so hovering never moves the message.
     @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
-        if agent.canRewind(at: entry.id) {
+        if canRewind {
             let shown = hovering || armed
             let later = armed ? laterMessages : 0
             Button {
@@ -242,7 +248,7 @@ struct EntryView: View {
     /// Hover action that replaces everything after this message with a summary the agent writes. Like Resume,
     /// its row is always laid out, and it asks for a second click because the cut can't be undone.
     @ViewBuilder private var summarizeButton: some View {
-        if agent.canSummarize(from: entry.id) {
+        if canSummarize {
             let shown = hovering || summarizeArmed
             let later = summarizeArmed ? laterMessages : 0
             Button {

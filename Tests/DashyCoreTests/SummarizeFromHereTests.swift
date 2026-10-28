@@ -75,6 +75,7 @@ import Testing
     // Nothing follows the last message, and a user message can't anchor.
     #expect(!s.canSummarize(from: s.entries[3].id))
     #expect(!s.canSummarize(from: s.entries[0].id))
+    #expect(s.summarizableEntryIds() == [s.entries[1].id])
 
     // The anchor needs a message id to fork at.
     let noId = AgentSession.fixture(record: rec(), updates: [
@@ -82,6 +83,7 @@ import Testing
     ], prompts: ["hi"])
     #expect(noId.entries[1].messageId == nil)
     #expect(!noId.canSummarize(from: noId.entries[1].id))
+    #expect(noId.summarizableEntryIds().isEmpty)
 }
 
 @MainActor
@@ -90,6 +92,7 @@ import Testing
         chunk("agent_message_chunk", "one", "m1"), chunk("agent_message_chunk", "two", "m2"),
     ], prompts: ["hi"], working: true)
     #expect(!s.canSummarize(from: s.entries[1].id))
+    #expect(s.summarizableEntryIds().isEmpty)
 }
 
 @MainActor
