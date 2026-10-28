@@ -1,7 +1,11 @@
+import CryptoKit
 import Foundation
 
-/// Where a comment points. Paths are relative to the repo root.
+/// Where a comment points. Paths are relative to `repoRoot`.
 public struct CommentAnchor: Codable, Sendable, Hashable {
+    /// The repository the path is relative to. Nil on comments made before reviews covered several repos:
+    /// those belong to the agent's own directory.
+    public var repoRoot: String?
     public var path: String
     public var startLine: Int
     public var endLine: Int
@@ -16,8 +20,9 @@ public struct CommentAnchor: Codable, Sendable, Hashable {
     public var quoted: [String]
 
     public init(path: String, startLine: Int, endLine: Int, onOldSide: Bool = false, change: String? = nil,
-                commitId: String? = nil, changeSubject: String? = nil, quoted: [String])
+                commitId: String? = nil, changeSubject: String? = nil, quoted: [String], repoRoot: String? = nil)
     {
+        self.repoRoot = repoRoot
         self.path = path
         self.startLine = startLine
         self.endLine = endLine
@@ -78,14 +83,53 @@ public struct ReviewComment: Codable, Sendable, Hashable, Identifiable {
 /// "I reviewed this commit at this version."
 public struct ReviewMark: Codable, Sendable, Hashable {
     public var agentId: UUID
+    /// Nil on marks made before reviews covered several repos: the agent's own directory.
+    public var repoRoot: String?
     public var change: String
     public var commitId: String
     public var date: Date
-    public init(agentId: UUID, change: String, commitId: String, date: Date = Date()) {
+    public init(agentId: UUID, change: String, commitId: String, date: Date = Date(), repoRoot: String? = nil) {
         self.agentId = agentId
+        self.repoRoot = repoRoot
         self.change = change
         self.commitId = commitId
         self.date = date
+    }
+}
+
+/// "I reviewed this file in this commit." `fingerprint` hashes the file's diff, so it covers both the new content
+/// and the base it was compared against: a mark goes stale when either moves.
+public struct FileMark: Codable, Sendable, Hashable {
+    public var agentId: UUID
+    public var repoRoot: String
+    /// The commit the diff belongs to (jj change id / git sha); `FileMark.workingCopy` for uncommitted changes.
+    public var change: String
+    /// The commit id when reviewed, so a rewritten commit can show an interdiff for just this file (jj).
+    public var commitId: String?
+    public var path: String
+    public var fingerprint: String
+    public var date: Date
+
+    public static let workingCopy = "@"
+
+    public init(agentId: UUID, repoRoot: String, change: String, commitId: String?, path: String, fingerprint: String, date: Date = Date()) {
+        self.agentId = agentId
+        self.repoRoot = repoRoot
+        self.change = change
+        self.commitId = commitId
+        self.path = path
+        self.fingerprint = fingerprint
+        self.date = date
+    }
+
+    /// Stable hash of a file's diff (hunk headers and lines, not the commit it came from).
+    public static func fingerprint(_ f: FileDiff) -> String {
+        var h = SHA256()
+        h.update(data: Data("\(f.status.rawValue)|\(f.oldPath ?? "")|\(f.isBinary)\n".utf8))
+        for hunk in f.hunks {
+            for l in hunk.lines { h.update(data: Data("\(l.kind)|\(l.oldLine ?? -1)|\(l.newLine ?? -1)|\(l.text)\n".utf8)) }
+        }
+        return h.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -98,8 +142,11 @@ public enum ReviewPrompt {
             : "Please address these \(comments.count) review comments:")
         for (i, c) in comments.enumerated() {
             var head = "\(i + 1). "
+            let repo = c.anchor.repoRoot
+            if repo != nil || c.anchor.change != nil { head += "In " }
+            if let repo { head += repo + (c.anchor.change != nil ? ", " : ": ") }
             if let change = c.anchor.change {
-                head += "In commit \(change)"
+                head += "commit \(change)"
                 if let s = c.anchor.changeSubject, !s.isEmpty { head += " \"\(s)\"" }
                 head += ", "
             }
@@ -119,7 +166,9 @@ public enum ReviewPrompt {
             }
             parts.append(block)
         }
-        parts.append("Paths are relative to the repository root.")
+        parts.append(comments.contains { $0.anchor.repoRoot != nil }
+            ? "Paths are relative to the repository named in each comment."
+            : "Paths are relative to the repository root.")
         if comments.contains(where: { $0.anchor.change != nil }) {
             parts.append("Where a comment names a commit, amend that commit rather than adding a new one.")
         }

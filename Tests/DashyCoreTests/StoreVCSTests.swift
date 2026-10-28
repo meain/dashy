@@ -293,8 +293,8 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     #expect(store.comments(for: s.id).first?.state == .draft)
     store.updateComment(c.id) { $0.state = .resolved; $0.resolvedAt = Date() }
     #expect(store.comments(for: s.id).first?.isOpen == false)
-    store.setReviewed(s.id, change: "abc", commitId: "111", reviewed: true)
-    #expect(store.mark(for: s.id, change: "abc")?.commitId == "111")
-    store.setReviewed(s.id, change: "abc", commitId: "111", reviewed: false)
-    #expect(store.mark(for: s.id, change: "abc") == nil)
+    store.setReviewed(s.id, repoRoot: "/tmp", change: "abc", commitId: "111", reviewed: true)
+    #expect(store.mark(for: s.id, repoRoot: "/tmp", change: "abc")?.commitId == "111")
+    store.setReviewed(s.id, repoRoot: "/tmp", change: "abc", commitId: "111", reviewed: false)
+    #expect(store.mark(for: s.id, repoRoot: "/tmp", change: "abc") == nil)
 }

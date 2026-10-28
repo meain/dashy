@@ -3,36 +3,100 @@ import DashyCore
 import Foundation
 import Observation
 
-enum ChangesBase: String, CaseIterable, Identifiable {
-    case workspace = "Workspace base", lastTurn = "Last turn", uncommitted = "Uncommitted"
-    var id: String { rawValue }
+/// One directory under review: a repository (or a plain directory) the agent worked in.
+@MainActor
+@Observable
+final class RepoReview: Identifiable {
+    nonisolated let root: String
+    let vcs: (any VCS)?
+    /// Added by hand, so it can be removed again.
+    let manual: Bool
+    /// Oldest first, so reviewing goes down the list. Includes the working copy when it has changes.
+    var commits: [Commit] = []
+    /// Diffs by `key(_:)`, loaded when a commit is shown (or in the background for the counters).
+    var diffs: [String: [FileDiff]] = [:]
+    var error: String?
+    nonisolated var id: String { root }
+    var name: String { (root as NSString).lastPathComponent }
+    /// Rebuilt from the agent's tool calls because there's no repository.
+    var isPartial: Bool { vcs == nil }
+
+    init(root: String, vcs: (any VCS)?, manual: Bool) {
+        self.root = root
+        self.vcs = vcs
+        self.manual = manual
+    }
+
+    /// The commit id changes on amend, so a rewritten commit is loaded again.
+    func key(_ c: Commit) -> String { c.id + "@" + c.commitId }
+    func files(_ c: Commit) -> [FileDiff]? { diffs[key(c)] }
 }
 
-/// State behind the review screen for one agent.
+/// One file in one commit: the unit that gets a reviewed mark and comments.
+struct ReviewEntry: Identifiable {
+    let repo: RepoReview
+    let commit: Commit
+    let file: FileDiff
+    let fingerprint: String
+    var id: String { "\(repo.root)|\(commit.id)|\(file.path)" }
+    /// The `change` of a comment or mark on this entry; the working copy has none.
+    var change: String { commit.isWorkingCopy ? FileMark.workingCopy : commit.id }
+    var commentChange: String? { commit.isWorkingCopy ? nil : commit.id }
+}
+
+struct FileRef: Hashable {
+    var repo: String
+    var path: String
+}
+
+/// A file in the tree, with every commit in scope that touches it.
+struct TreeFile: Identifiable {
+    let ref: FileRef
+    let entries: [ReviewEntry]
+    var id: FileRef { ref }
+}
+
+enum ReviewScope: Equatable {
+    case all
+    /// Commits of one repo, oldest first.
+    case commits(repo: String, ids: [String])
+}
+
+enum ReviewMarkState { case new, partial, reviewed, changed }
+
+/// State behind the review screen for one agent: every directory it touched, the commits in each,
+/// what has been reviewed, and the comments.
 @MainActor
 @Observable
 final class ReviewState {
     let agent: AgentSession
     let store: AgentStore
-    let vcs: (any VCS)?
 
-    // Changes
-    var base: ChangesBase = .workspace
-    var files: [FileDiff] = []
-    var selectedPath: String?
+    var repos: [RepoReview] = []
+    var scope: ReviewScope = .all
+    var currentFile: FileRef?
     var loading = false
     var error: String?
+    /// Single-file keyboard mode.
+    var stepper = false
+    var railCollapsed = false
+    /// Ticking a commit's last file marks the commit too.
+    var autoMarkCommit = false
+    /// "Next commit" moves into the next repo when this one is done.
+    var crossRepos = true
+    /// Entries showing only what changed since they were reviewed, and what that is.
+    var sinceReview: Set<String> = []
+    var interdiffs: [String: FileDiff] = [:]
+    /// A one-line notice (crossed into another repo, nothing left to review).
+    var notice: String?
 
-    // History
-    var revset: String
-    var commits: [Commit] = []
-    var selectedCommit: String?
-    var rangeEnd: String?
-    var commitFiles: [FileDiff] = []
-    var sinceReview = true
-    var showingInterdiff = false
+    // Directories
+    /// Detected directories the user chose to hide.
+    var hidden: Set<String> = []
+    private(set) var primaryRoot: String
 
-    // Files
+    // Files tab
+    var filesRepoRoot: String?
     var repoFiles: [String] = []
     var collapsedDirs: Set<String> = []
     var fileFilter = ""
@@ -49,65 +113,433 @@ final class ReviewState {
     var selection: LineSelection?
     var draftText = ""
 
-    /// Bumped on every load; results from an older load are dropped (fast clicks, slow jj).
+    /// Bumped on every reload; results from an older reload are dropped.
     @ObservationIgnored private var generation = 0
-
-    /// Range diffs mix several commits, so comments can't be anchored to one.
-    var canComment: Bool { rangeEnd == nil || rangeEnd == selectedCommit }
+    @ObservationIgnored private var prefetch: Task<Void, Never>?
 
     struct LineSelection: Equatable {
+        var repoRoot: String
         var path: String
+        /// The commit the lines belong to; nil for the working copy and for the Files tab.
+        var change: String?
+        var commitId: String?
+        var subject: String?
         var start: Int
         var end: Int
         var oldSide: Bool
         var quoted: [String]
     }
 
-    /// `vcs` comes from `VCSDetector.detected`, so building the state never runs `jj` on the main actor.
-    init(agent: AgentSession, store: AgentStore, vcs: (any VCS)?) {
+    init(agent: AgentSession, store: AgentStore, primaryRoot: String) {
         self.agent = agent
         self.store = store
-        self.vcs = vcs
-        revset = vcs?.defaultRevset ?? ""
+        self.primaryRoot = primaryRoot
     }
 
-    var repoRoot: String { vcs?.root ?? agent.record.cwd }
+    // MARK: Directories
+
+    /// The directories to review: where the agent works, what it edited or pointed commands at, and what was added by hand.
+    private func directories() -> [(root: String, manual: Bool)] {
+        var out: [(String, Bool)] = []
+        for d in agent.touchedDirectories where (d.isActive || d.root == primaryRoot || d.root == agent.record.cwd) && !hidden.contains(d.root) {
+            out.append((d.root, false))
+        }
+        for p in agent.record.reviewDirectories ?? [] where !out.contains(where: { $0.0 == p }) { out.append((p, true)) }
+        return out
+    }
+
+    /// Directories the agent only read from, offered when adding one.
+    var readOnlyDirectories: [TouchedDirectory] {
+        agent.touchedDirectories.filter { d in !d.isActive && !repos.contains { $0.root == d.root } }
+    }
+
+    func addDirectory(_ path: String) {
+        let root = VCSDetector.root(of: path)?.root ?? path
+        guard !repos.contains(where: { $0.root == root }) else { notice = "\(Format.tildify(root)) is already in the review"; return }
+        hidden.remove(root)
+        var dirs = agent.record.reviewDirectories ?? []
+        if !dirs.contains(root) { dirs.append(root) }
+        agent.record.reviewDirectories = dirs
+        store.save()
+        Task { await reload() }
+    }
+
+    func removeDirectory(_ r: RepoReview) {
+        if r.manual { agent.record.reviewDirectories?.removeAll { $0 == r.root }; store.save() } else { hidden.insert(r.root) }
+        if case .commits(let repo, _) = scope, repo == r.root { scope = .all }
+        Task { await reload() }
+    }
 
     // MARK: Loading
 
-    func loadChanges() async {
-        guard let vcs else {
-            files = agent.changedFiles.compactMap { cf in agentDiff(cf.path) }
-            error = "Not a jj or git repository — showing the agent's edits only."
-            return
-        }
-        loading = true
-        error = nil
+    /// Re-detect the directories and re-read each one's commits. Loaded diffs are kept unless the commit was rewritten.
+    func reload() async {
         generation += 1
         let gen = generation
+        loading = true
+        error = nil
+        var next: [RepoReview] = []
+        for d in directories() {
+            if let existing = repos.first(where: { $0.root == d.root && $0.manual == d.manual }) { next.append(existing); continue }
+            let vcs = await VCSDetector.detected(d.root)
+            next.append(RepoReview(root: d.root, vcs: vcs, manual: d.manual))
+        }
+        guard gen == generation else { return }
+        repos = next
+        if let primary = repos.first(where: { $0.root == primaryRoot }) ?? repos.first { primaryRoot = primary.root }
+        store.adoptLegacyReview(of: agent.id, repoRoot: primaryRoot)
+        for r in repos {
+            await loadCommits(r)
+            guard gen == generation else { return }
+        }
+        if filesRepoRoot == nil || !repos.contains(where: { $0.root == filesRepoRoot }) { filesRepoRoot = primaryRoot }
+        if case .commits(let repo, let ids) = scope {
+            let live = repos.first { $0.root == repo }?.commits.map(\.id) ?? []
+            let kept = ids.filter(live.contains)
+            scope = kept.isEmpty ? .all : .commits(repo: repo, ids: kept)
+        }
+        await ensureScopeLoaded()
+        guard gen == generation else { return }
+        loading = false
+        prefetchAll()
+    }
+
+    private func loadCommits(_ r: RepoReview) async {
+        guard let vcs = r.vcs else {
+            let tools = toolDiffs(under: r.root)
+            r.commits = tools.isEmpty ? [] : [Commit(id: "tool-edits", commitId: "tool-edits-\(tools.count)",
+                                                    shortId: "edits", subject: "Edits from tool calls (partial)",
+                                                    author: "", date: agent.record.lastActivityAt, parents: [])]
+            r.diffs = r.commits.isEmpty ? [:] : [r.key(r.commits[0]): tools]
+            return
+        }
         do {
-            let b: DiffBase
-            switch base {
-            case .workspace: b = .workspaceBase
-            case .uncommitted: b = .uncommitted
-            case .lastTurn:
-                if let snap = agent.record.turnSnapshots[agent.turn] ?? agent.record.turnSnapshots.max(by: { $0.key < $1.key })?.value {
-                    b = .lastTurn(snap)
-                } else {
-                    b = .uncommitted
-                    error = "No snapshot for the last turn yet — showing uncommitted changes."
+            let log = try await vcs.log(revset: nil)
+            r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }
+            r.error = nil
+            // Forget diffs of commits that no longer exist in this form.
+            let live = Set(r.commits.map { r.key($0) })
+            r.diffs = r.diffs.filter { live.contains($0.key) }
+        } catch {
+            r.error = "\(error)"
+            r.commits = []
+        }
+    }
+
+    /// Fallback for directories without a repository: rebuild diffs from the agent's own edit tool calls.
+    private func toolDiffs(under root: String) -> [FileDiff] {
+        let all = agent.orderedTools.filter { $0.status != .failed }.flatMap(\.diffs).filter { $0.path.hasPrefix(root + "/") }
+        var order: [String] = []
+        var byPath: [String: [(path: String, oldText: String?, newText: String)]] = [:]
+        for d in all {
+            if byPath[d.path] == nil { order.append(d.path) }
+            byPath[d.path, default: []].append(d)
+        }
+        return order.compactMap { p in
+            guard let first = byPath[p]?.first, let last = byPath[p]?.last else { return nil }
+            return FileDiff.fromTexts(path: String(p.dropFirst(root.count + 1)), old: first.oldText, new: last.newText)
+        }
+    }
+
+    func load(_ r: RepoReview, _ c: Commit) async {
+        guard let vcs = r.vcs, r.files(c) == nil else { return }
+        do {
+            let files = try await vcs.diff(.commit(c.id))
+            r.diffs[r.key(c)] = files
+        } catch {
+            r.error = "\(error)"
+        }
+    }
+
+    func ensureScopeLoaded() async {
+        for (r, c) in selectedCommits where r.files(c) == nil { await load(r, c) }
+        if treeFile(currentFile) == nil { currentFile = tree.first?.files.first?.ref }
+    }
+
+    /// Loads every commit in the background so the counters in the rail are real.
+    private func prefetchAll() {
+        prefetch?.cancel()
+        let gen = generation
+        prefetch = Task { [weak self] in
+            guard let self else { return }
+            for r in repos {
+                for c in r.commits.reversed() where r.files(c) == nil {
+                    if Task.isCancelled || gen != generation { return }
+                    await load(r, c)
                 }
             }
-            let result = try await vcs.diff(b)
-            guard gen == generation else { return }
-            files = result
-            if selectedPath == nil || !files.contains(where: { $0.path == selectedPath }) { selectedPath = files.first?.path }
-        } catch {
-            guard gen == generation else { return }
-            self.error = "\(error)"
-            files = []
         }
-        loading = false
+    }
+
+    // MARK: Scope
+
+    var selectedCommits: [(RepoReview, Commit)] {
+        switch scope {
+        case .all: return repos.flatMap { r in r.commits.map { (r, $0) } }
+        case .commits(let repo, let ids):
+            guard let r = repos.first(where: { $0.root == repo }) else { return [] }
+            return r.commits.filter { ids.contains($0.id) }.map { (r, $0) }
+        }
+    }
+
+    func entries(_ r: RepoReview, _ c: Commit) -> [ReviewEntry] {
+        (r.files(c) ?? []).map { ReviewEntry(repo: r, commit: c, file: $0, fingerprint: FileMark.fingerprint($0)) }
+    }
+
+    /// Files of the scope grouped by repo, each with the commits that touch it.
+    var tree: [(repo: RepoReview, files: [TreeFile])] {
+        var out: [(repo: RepoReview, files: [TreeFile])] = []
+        for r in repos {
+            var order: [String] = []
+            var byPath: [String: [ReviewEntry]] = [:]
+            for (rr, c) in selectedCommits where rr.root == r.root {
+                for e in entries(rr, c) {
+                    if byPath[e.file.path] == nil { order.append(e.file.path) }
+                    byPath[e.file.path, default: []].append(e)
+                }
+            }
+            if !order.isEmpty { out.append((r, order.map { TreeFile(ref: FileRef(repo: r.root, path: $0), entries: byPath[$0]!) })) }
+        }
+        return out
+    }
+
+    var flatFiles: [TreeFile] { tree.flatMap(\.files) }
+    func treeFile(_ ref: FileRef?) -> TreeFile? { ref.flatMap { r in flatFiles.first { $0.ref == r } } }
+    var currentTreeFile: TreeFile? { treeFile(currentFile) }
+
+    func selectAll() {
+        scope = .all
+        stay()
+    }
+
+    func selectCommit(_ r: RepoReview, _ c: Commit, extend: Bool = false) {
+        if extend, case .commits(let repo, let ids) = scope, repo == r.root, let anchor = ids.first.flatMap({ id in r.commits.firstIndex { $0.id == id } }),
+           let to = r.commits.firstIndex(where: { $0.id == c.id })
+        {
+            scope = .commits(repo: r.root, ids: r.commits[min(anchor, to)...max(anchor, to)].map(\.id))
+        } else {
+            scope = .commits(repo: r.root, ids: [c.id])
+        }
+        stay()
+    }
+
+    /// The segmented control: one commit, two (shift-click for more), or everything.
+    func setMode(range: Bool) {
+        guard case .commits(let repo, let ids) = scope, let r = repos.first(where: { $0.root == repo }),
+              let last = ids.last.flatMap({ id in r.commits.firstIndex { $0.id == id } })
+        else {
+            if let (r, c) = firstPending ?? repos.first.flatMap({ r in r.commits.first.map { (r, $0) } }) { selectCommit(r, c) }
+            return
+        }
+        scope = range && last > 0 ? .commits(repo: repo, ids: [r.commits[last - 1].id, r.commits[last].id])
+            : .commits(repo: repo, ids: [r.commits[last].id])
+        stay()
+    }
+
+    private func stay() {
+        selection = nil
+        Task {
+            await ensureScopeLoaded()
+            if treeFile(currentFile) == nil { currentFile = flatFiles.first?.ref }
+        }
+        currentFile = flatFiles.first?.ref
+    }
+
+    var scopeIsSingleCommit: Bool { if case .commits(_, let ids) = scope { return ids.count == 1 }; return false }
+    var scopeIsRange: Bool { if case .commits(_, let ids) = scope { return ids.count > 1 }; return false }
+
+    func isSelected(_ r: RepoReview, _ c: Commit) -> Bool {
+        if case .commits(let repo, let ids) = scope { return repo == r.root && ids.contains(c.id) }
+        return false
+    }
+
+    // MARK: Marks
+
+    func status(of entries: [ReviewEntry]) -> ReviewMarkState {
+        guard !entries.isEmpty else { return .new }
+        var fresh = 0, stale = false
+        for e in entries {
+            guard let m = store.fileMark(for: agent.id, repoRoot: e.repo.root, change: e.change, path: e.file.path) else { continue }
+            if m.fingerprint == e.fingerprint { fresh += 1 } else { stale = true }
+        }
+        if stale { return .changed }
+        return fresh == entries.count ? .reviewed : fresh > 0 ? .partial : .new
+    }
+
+    func commitState(_ r: RepoReview, _ c: Commit) -> ReviewMarkState {
+        if c.isWorkingCopy { return r.files(c) == nil ? .new : status(of: entries(r, c)) }
+        guard let m = store.mark(for: agent.id, repoRoot: r.root, change: c.id) else { return .new }
+        return m.commitId == c.commitId ? .reviewed : .changed
+    }
+
+    func fileCounts(_ r: RepoReview, _ c: Commit) -> (done: Int, total: Int)? {
+        guard r.files(c) != nil else { return nil }
+        let es = entries(r, c)
+        return (es.filter { status(of: [$0]) == .reviewed }.count, es.count)
+    }
+
+    func setFile(_ entries: [ReviewEntry], reviewed: Bool) {
+        for e in entries {
+            store.setFileReviewed(agent.id, repoRoot: e.repo.root, change: e.change, commitId: e.commit.commitId, path: e.file.path,
+                                  fingerprint: e.fingerprint, reviewed: reviewed)
+            if reviewed { sinceReview.remove(e.id) }
+        }
+        guard autoMarkCommit, reviewed else { return }
+        for e in entries where !e.commit.isWorkingCopy {
+            let all = self.entries(e.repo, e.commit)
+            if all.allSatisfy({ status(of: [$0]) == .reviewed }) {
+                store.setReviewed(agent.id, repoRoot: e.repo.root, change: e.commit.id, commitId: e.commit.commitId, reviewed: true)
+            }
+        }
+    }
+
+    func toggleFile(_ file: TreeFile?) {
+        guard let file else { return }
+        setFile(file.entries, reviewed: status(of: file.entries) != .reviewed)
+    }
+
+    func toggleCurrentFile() { toggleFile(currentTreeFile) }
+
+    /// Marks the commit and every file in it reviewed, or clears both.
+    func setCommit(_ r: RepoReview, _ c: Commit, reviewed: Bool) async {
+        await load(r, c)
+        setFile(entries(r, c), reviewed: reviewed)
+        if !c.isWorkingCopy {
+            store.setReviewed(agent.id, repoRoot: r.root, change: c.id, commitId: c.commitId, reviewed: reviewed)
+        }
+        if reviewed { sinceReview = sinceReview.filter { !$0.hasPrefix("\(r.root)|\(c.id)|") } }
+    }
+
+    func toggleCommit(_ r: RepoReview, _ c: Commit) {
+        let reviewed = commitState(r, c) != .reviewed
+        Task { await setCommit(r, c, reviewed: reviewed) }
+    }
+
+    var progress: (commitsDone: Int, commits: Int, filesDone: Int, files: Int) {
+        var cd = 0, ct = 0, fd = 0, ft = 0
+        for r in repos {
+            for c in r.commits {
+                ct += 1
+                if commitState(r, c) == .reviewed { cd += 1 }
+                if let n = fileCounts(r, c) { fd += n.done; ft += n.total }
+            }
+        }
+        return (cd, ct, fd, ft)
+    }
+
+    // MARK: Navigation
+
+    private var order: [(RepoReview, Commit)] { repos.flatMap { r in r.commits.map { (r, $0) } } }
+
+    var currentCommit: (RepoReview, Commit)? {
+        guard case .commits(let repo, let ids) = scope, let r = repos.first(where: { $0.root == repo }),
+              let id = ids.last, let c = r.commits.first(where: { $0.id == id }) else { return nil }
+        return (r, c)
+    }
+
+    var firstPending: (RepoReview, Commit)? { order.first { commitState($0.0, $0.1) != .reviewed } }
+
+    private func neighbour(_ dir: Int, pendingOnly: Bool) -> (RepoReview, Commit)? {
+        let list = order
+        var i = currentCommit.flatMap { cur in list.firstIndex { $0.0.root == cur.0.root && $0.1.id == cur.1.id } } ?? (dir > 0 ? -1 : list.count)
+        while true {
+            i += dir
+            guard i >= 0, i < list.count else { return nil }
+            let x = list[i]
+            if !crossRepos, let cur = currentCommit, x.0.root != cur.0.root { continue }
+            if !pendingOnly || commitState(x.0, x.1) != .reviewed { return x }
+        }
+    }
+
+    func nextCommit(pendingOnly: Bool = true) {
+        guard let (r, c) = neighbour(1, pendingOnly: pendingOnly) else { notice = "Nothing left to review"; return }
+        if let cur = currentCommit, cur.0.root != r.root { notice = "Moved on to \(r.name)" }
+        selectCommit(r, c)
+    }
+
+    func previousCommit() {
+        if let (r, c) = neighbour(-1, pendingOnly: false) { selectCommit(r, c) }
+    }
+
+    /// Mark everything in scope reviewed and move on to the next commit that isn't.
+    func markScopeAndAdvance() {
+        let commits = selectedCommits
+        guard case .commits = scope, !commits.isEmpty else { notice = "Pick a commit first, or press n"; return }
+        Task {
+            for (r, c) in commits { await setCommit(r, c, reviewed: true) }
+            nextCommit()
+        }
+    }
+
+    func moveFile(_ dir: Int, pendingOnly: Bool = false) {
+        let list = flatFiles
+        guard !list.isEmpty else { return }
+        var i = list.firstIndex { $0.ref == currentFile } ?? (dir > 0 ? -1 : 0)
+        for _ in 0..<list.count {
+            i = (i + dir + list.count) % list.count
+            if !pendingOnly || status(of: list[i].entries) != .reviewed {
+                currentFile = list[i].ref
+                selection = nil
+                return
+            }
+        }
+        notice = "Every file in this scope is reviewed"
+    }
+
+    /// Stepper: mark this file, then show the next unreviewed one; when the scope is done go to the next commit.
+    func markAndStep() {
+        guard let f = currentTreeFile else { return }
+        setFile(f.entries, reviewed: true)
+        if flatFiles.contains(where: { status(of: $0.entries) != .reviewed }) { moveFile(1, pendingOnly: true) }
+        else if case .commits = scope { nextCommit() }
+        else { notice = "Everything is reviewed" }
+    }
+
+    func jumpToChanged() {
+        for (r, c) in order where commitState(r, c) == .changed { selectCommit(r, c); return }
+        notice = "Nothing was amended since you reviewed it"
+    }
+
+    /// The turn that produced a commit: the last prompt sent before the commit's timestamp.
+    func turn(for c: Commit) -> Int? {
+        let starts = agent.entries.filter { $0.kind == .user }.map { ($0.turn, $0.date) }
+        return starts.last { $0.1 <= c.date.addingTimeInterval(1) }?.0
+    }
+
+    // MARK: Since review
+
+    /// What changed in this file since it was reviewed (jj only: git has no record of earlier versions of a commit).
+    func canShowSinceReview(_ e: ReviewEntry) -> Bool {
+        guard e.repo.vcs?.kind == .jj, !e.commit.isWorkingCopy,
+              let m = store.fileMark(for: agent.id, repoRoot: e.repo.root, change: e.change, path: e.file.path),
+              m.fingerprint != e.fingerprint, let was = m.commitId, was != e.commit.commitId else { return false }
+        return true
+    }
+
+    func toggleSinceReview(_ e: ReviewEntry) {
+        if sinceReview.contains(e.id) { sinceReview.remove(e.id); return }
+        guard let vcs = e.repo.vcs, let was = store.fileMark(for: agent.id, repoRoot: e.repo.root, change: e.change, path: e.file.path)?.commitId else { return }
+        Task {
+            do {
+                let diffs = try await vcs.interdiff(from: was, to: e.commit.id)
+                interdiffs[e.id] = diffs.first { $0.path == e.file.path } ?? FileDiff(path: e.file.path, status: .modified, hunks: [])
+                sinceReview.insert(e.id)
+            } catch {
+                self.error = "\(error)"
+            }
+        }
+    }
+
+    // MARK: Files tab
+
+    var filesRepo: RepoReview? { repos.first { $0.root == filesRepoRoot } ?? repos.first }
+    var vcs: (any VCS)? { filesRepo?.vcs }
+    var repoRoot: String { filesRepo?.root ?? agent.record.cwd }
+
+    func setFilesRepo(_ r: RepoReview) {
+        filesRepoRoot = r.root
+        selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil
+        Task { await loadFiles() }
     }
 
     func loadFiles() async {
@@ -152,10 +584,10 @@ final class ReviewState {
         Task { await loadFileText() }
     }
 
-    /// Comments on the selected file (working-copy anchors, the same ones the Changes tab shows).
+    /// Comments on the selected file (working-copy anchors, the same ones the diff shows for the working copy).
     var fileComments: [ReviewComment] {
         guard let path = selectedRepoFile else { return [] }
-        return comments(path: path, change: nil).sorted { $0.anchor.startLine < $1.anchor.startLine }
+        return comments(repo: repoRoot, path: path, change: nil).sorted { $0.anchor.startLine < $1.anchor.startLine }
     }
 
     /// Opens the composer on the editor's selected lines (the caret's line when nothing is selected).
@@ -164,7 +596,8 @@ final class ReviewState {
         let lines = text.components(separatedBy: "\n")
         let start = min(max(caretLines.start, 1), lines.count)
         let end = min(max(caretLines.end, start), lines.count)
-        selection = LineSelection(path: path, start: start, end: end, oldSide: false, quoted: Array(lines[(start - 1)..<end]))
+        selection = LineSelection(repoRoot: repoRoot, path: path, change: nil, commitId: nil, subject: nil, start: start, end: end,
+                                  oldSide: false, quoted: Array(lines[(start - 1)..<end]))
         draftText = ""
     }
 
@@ -200,114 +633,37 @@ final class ReviewState {
         fileText = text
     }
 
-    /// Fallback for non-repos: rebuild a diff from the agent's own edit tool calls.
-    private func agentDiff(_ path: String) -> FileDiff? {
-        let diffs = agent.orderedTools.flatMap(\.diffs).filter { $0.path == path }
-        guard let first = diffs.first, let last = diffs.last else { return nil }
-        return FileDiff.fromTexts(path: Format.relative(path, to: agent.record.cwd), old: first.oldText, new: last.newText)
-    }
-
-    func loadHistory() async {
-        guard let vcs else { error = "Not a jj or git repository"; return }
-        loading = true
-        error = nil
-        generation += 1
-        let gen = generation
-        do {
-            let log = try await vcs.log(revset: revset.isEmpty ? nil : revset)
-            guard gen == generation else { return }
-            commits = log
-            if selectedCommit == nil || !commits.contains(where: { $0.id == selectedCommit }) {
-                selectedCommit = commits.first { !$0.isWorkingCopy || !$0.isEmpty }?.id ?? commits.first?.id
-                rangeEnd = nil
-            }
-            await loadCommitDiff()
-        } catch {
-            self.error = "\(error)"
-            commits = []
-        }
-        loading = false
-    }
-
-    func loadCommitDiff() async {
-        guard let vcs, let sel = selectedCommit else { commitFiles = []; return }
-        generation += 1
-        let gen = generation
-        selection = nil
-        do {
-            var interdiff = false
-            let result: [FileDiff]
-            if let end = rangeEnd, end != sel {
-                // Range: oldest..newest in log order (log is newest first).
-                let i = commits.firstIndex { $0.id == sel } ?? 0, j = commits.firstIndex { $0.id == end } ?? 0
-                let newest = commits[min(i, j)].id, oldest = commits[max(i, j)].id
-                result = try await vcs.diff(.range(from: oldest, to: newest))
-            } else if sinceReview, let c = commits.first(where: { $0.id == sel }), let mark = store.mark(for: agent.id, change: c.id),
-                      mark.commitId != c.commitId
-            {
-                result = try await vcs.interdiff(from: mark.commitId, to: c.id)
-                interdiff = true
-            } else {
-                result = try await vcs.diff(.commit(sel))
-            }
-            guard gen == generation else { return }
-            commitFiles = result
-            showingInterdiff = interdiff
-            if selectedPath == nil || !commitFiles.contains(where: { $0.path == selectedPath }) { selectedPath = commitFiles.first?.path }
-        } catch {
-            guard gen == generation else { return }
-            self.error = "\(error)"
-            commitFiles = []
-        }
-    }
-
-    // MARK: Review marks
-
-    enum MarkState { case none, reviewed, changed }
-
-    func markState(_ c: Commit) -> MarkState {
-        guard let m = store.mark(for: agent.id, change: c.id) else { return .none }
-        return m.commitId == c.commitId ? .reviewed : .changed
-    }
-
-    func toggleReviewed(_ c: Commit) {
-        let reviewed = markState(c) != .reviewed
-        store.setReviewed(agent.id, change: c.id, commitId: c.commitId, reviewed: reviewed)
-        if c.id == selectedCommit { Task { await loadCommitDiff() } }
-    }
-
-    /// `m`: toggle the commit that's selected right now (looked up at key time, so amends are seen).
-    func toggleSelectedReviewed() {
-        guard let c = commits.first(where: { $0.id == selectedCommit }), !c.isWorkingCopy else { return }
-        toggleReviewed(c)
-    }
-
-    /// The turn that produced a commit: the last prompt sent before the commit's timestamp.
-    func turn(for c: Commit) -> Int? {
-        let starts = agent.entries.filter { $0.kind == .user }.map { ($0.turn, $0.date) }
-        return starts.last { $0.1 <= c.date.addingTimeInterval(1) }?.0
-    }
-
     // MARK: Comments
 
     var comments: [ReviewComment] { store.comments(for: agent.id) }
     var drafts: [ReviewComment] { comments.filter { $0.state == .draft } }
     var openCount: Int { comments.filter(\.isOpen).count }
 
-    func comments(path: String, change: String?) -> [ReviewComment] {
-        comments.filter { $0.anchor.path == path && $0.anchor.change == change }
+    func comments(repo: String, path: String, change: String?) -> [ReviewComment] {
+        comments.filter { ($0.anchor.repoRoot ?? primaryRoot) == repo && $0.anchor.path == path && $0.anchor.change == change }
     }
 
-    func select(line: DiffLine, path: String, in file: FileDiff, extend: Bool) {
+    func openComments(_ repo: String, path: String) -> Int {
+        comments.filter { ($0.anchor.repoRoot ?? primaryRoot) == repo && $0.anchor.path == path && $0.isOpen }.count
+    }
+
+    /// The commit a comment was made on, as it is now (to spot a rewrite).
+    func commit(change: String, repoRoot: String?) -> Commit? {
+        repos.first { $0.root == (repoRoot ?? primaryRoot) }?.commits.first { $0.id == change }
+    }
+
+    func select(line: DiffLine, entry e: ReviewEntry, extend: Bool) {
         guard let n = line.newLine ?? line.oldLine else { return }
         let old = line.newLine == nil
-        if extend, var s = selection, s.path == path, s.oldSide == old {
+        if extend, var s = selection, s.repoRoot == e.repo.root, s.path == e.file.path, s.change == e.commentChange, s.oldSide == old {
             s.start = min(s.start, n)
             s.end = max(s.end, n)
-            s.quoted = quoted(file, s.start, s.end, old)
+            s.quoted = quoted(e.file, s.start, s.end, old)
             selection = s
         } else {
-            selection = LineSelection(path: path, start: n, end: n, oldSide: old, quoted: [line.text])
+            selection = LineSelection(repoRoot: e.repo.root, path: e.file.path, change: e.commentChange,
+                                      commitId: e.commit.isWorkingCopy ? nil : e.commit.commitId,
+                                      subject: e.commit.subject, start: n, end: n, oldSide: old, quoted: [line.text])
             draftText = ""
         }
     }
@@ -319,14 +675,13 @@ final class ReviewState {
         }.map(\.text)
     }
 
-    func addComment(change: Commit?, sendNow: Bool) {
+    func addComment(sendNow: Bool) {
         guard let s = selection else { return }
         let body = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        let anchor = CommentAnchor(path: s.path, startLine: s.start, endLine: s.end, onOldSide: s.oldSide,
-                                   change: change?.isWorkingCopy == true ? nil : change?.id,
-                                   commitId: change?.isWorkingCopy == true ? nil : change?.commitId,
-                                   changeSubject: change?.subject, quoted: s.quoted)
+        let anchor = CommentAnchor(path: s.path, startLine: s.start, endLine: s.end, onOldSide: s.oldSide, change: s.change,
+                                   commitId: s.commitId, changeSubject: s.change == nil ? nil : s.subject, quoted: s.quoted,
+                                   repoRoot: s.repoRoot)
         let c = ReviewComment(agentId: agent.id, anchor: anchor, body: body)
         store.addComment(c)
         if sendNow { store.sendReview([c.id], to: agent) }

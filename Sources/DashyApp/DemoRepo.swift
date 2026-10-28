@@ -46,6 +46,25 @@ enum DemoRepo {
         return dir
     }
 
+    /// A second, smaller repo for multi-repo review snapshots.
+    static func makeSecond() -> String {
+        let dir = "/tmp/dashy-demo-repo-2"
+        try? FileManager.default.removeItem(atPath: dir)
+        try? FileManager.default.createDirectory(atPath: dir + "/authn", withIntermediateDirectories: true)
+        func w(_ p: String, _ s: String) { try? s.write(toFile: dir + "/" + p, atomically: true, encoding: .utf8) }
+        func jj(_ a: [String]) { _ = try? Shell.runSync("jj", a, cwd: dir) }
+        jj(["git", "init"])
+        w("authn/token.go", "package authn\n\nfunc Issue(sub string) Token {\n\tttl := 60\n\treturn Token{Sub: sub, TTL: ttl}\n}\n")
+        jj(["describe", "-m", "base: tokens"])
+        jj(["bookmark", "create", "main", "-r", "@"])
+        jj(["new", "-m", "Make token TTL configurable"])
+        w("authn/token.go", "package authn\n\nfunc Issue(cfg Config, sub string) Token {\n\treturn Token{Sub: sub, TTL: cfg.TokenTTL}\n}\n")
+        w("authn/config.go", "package authn\n\ntype Config struct {\n\tTokenTTL int // seconds\n}\n")
+        jj(["new", "-m", "Test token TTL"])
+        w("authn/token_test.go", "package authn\n\nfunc TestIssueUsesTTL(t *testing.T) {}\n")
+        return dir
+    }
+
     static func seedComments(_ store: AgentStore, agent: AgentSession, repo: String) {
         let log = (try? Shell.runSync("jj", ["log", "--no-graph", "-r", "description(\"Switch consumers\")", "-T", "change_id.short(12) ++ \" \" ++ commit_id"], cwd: repo))?
             .trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ").map(String.init) ?? []

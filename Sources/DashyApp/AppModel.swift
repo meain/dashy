@@ -4,7 +4,7 @@ import Observation
 import SwiftUI
 
 enum ReviewTab: String, CaseIterable, Identifiable {
-    case changes = "Changes", history = "History", files = "Files"
+    case review = "Review", files = "Files"
     var id: String { rawValue }
 }
 
@@ -67,7 +67,7 @@ final class AppModel {
     var openSubagent: [UUID: UUID] = [:]
     /// The background process selected in the Background tab of an agent (an adapter task id).
     var openProcess: [UUID: String] = [:]
-    var reviewTab: ReviewTab = .changes
+    var reviewTab: ReviewTab = .review
     var terminalOpen: Set<UUID> = []
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.
     var overviewCursor: UUID? {

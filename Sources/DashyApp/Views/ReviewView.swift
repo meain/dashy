@@ -23,8 +23,8 @@ struct ReviewView: View {
         .ignoresSafeArea(.container, edges: .top)
         .task {
             guard state == nil else { return }
-            let vcs = await VCSDetector.detected(agent.record.cwd)
-            if state == nil { state = ReviewState(agent: agent, store: model.store, vcs: vcs) }
+            let cwd = agent.record.cwd
+            state = ReviewState(agent: agent, store: model.store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
         }
     }
 }
@@ -77,226 +77,285 @@ struct ReviewTopBar: View {
     }
 }
 
+private enum ScopeMode: Hashable { case commit, range, all }
+
 struct ReviewContent: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
+    @ViewState private var sending = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            HStack(spacing: 0) {
-                if model.reviewTab == .history {
-                    CommitGraph(state: state).frame(width: 330)
-                    Divider()
-                }
-                if model.reviewTab == .files {
+            if model.reviewTab == .files {
+                HStack(spacing: 0) {
                     RepoFileList(state: state).frame(width: 300)
-                } else {
-                    FileList(state: state, files: currentFiles).frame(width: model.reviewTab == .history ? 220 : 260)
-                }
-                Divider()
-                VStack(spacing: 0) {
-                    if let e = state.error {
-                        Label(e, systemImage: "exclamationmark.triangle").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Palette.subtle.opacity(0.4))
-                    }
-                    if model.reviewTab == .files {
+                    Divider()
+                    VStack(spacing: 0) {
+                        banners
                         RepoFileViewer(state: state)
-                    } else {
-                        if model.reviewTab == .history, let c = selectedCommit { CommitHeader(state: state, commit: c) }
-                        DiffPane(state: state, files: currentFiles, change: model.reviewTab == .history ? selectedCommit : nil)
-                        ReviewBar(state: state)
+                    }
+                }
+            } else if state.stepper {
+                VStack(spacing: 0) {
+                    banners
+                    StepperView(state: state)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    ReviewRail(state: state).frame(width: state.railCollapsed ? 58 : 250)
+                    Divider()
+                    FileTree(state: state).frame(width: 250)
+                    Divider()
+                    VStack(spacing: 0) {
+                        banners
+                        EntryList(state: state)
                     }
                 }
             }
+            if model.reviewTab == .review { ReviewBar(state: state, sending: $sending) }
         }
-        .task(id: model.reviewTab) { await reload() }
-        .onChange(of: state.base) { _, _ in Task { await state.loadChanges() } }
-        .onChange(of: state.agent.inFlightPrompts) { _, n in if n == 0 { Task { await reload() } } }
+        .task { await state.reload() }
+        .task(id: model.reviewTab) { if model.reviewTab == .files { await state.loadFiles() } }
+        .onChange(of: state.agent.inFlightPrompts) { _, n in if n == 0 { Task { await state.reload() } } }
+        .onChange(of: state.notice) { _, n in
+            guard n != nil else { return }
+            Task { try? await Task.sleep(for: .seconds(3)); state.notice = nil }
+        }
+        .onAppear { registerKeys() }
+        .onChange(of: model.reviewTab) { _, _ in registerKeys() }
+        .onDisappear { for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.agent.id) } }
+        .sheet(isPresented: $sending) { SendReviewSheet(state: state, close: { sending = false }, done: { model.reviewOpen = false }) }
     }
 
-    private var currentFiles: [FileDiff] { model.reviewTab == .changes ? state.files : state.commitFiles }
-    private var selectedCommit: Commit? { state.commits.first { $0.id == state.selectedCommit } }
-
-    private func reload() async {
-        switch model.reviewTab {
-        case .changes: await state.loadChanges()
-        case .history: await state.loadHistory()
-        case .files: await state.loadFiles()
+    private var banners: some View {
+        VStack(spacing: 0) {
+            if let e = state.error {
+                Banner(text: e, icon: "exclamationmark.triangle")
+            }
+            if let n = state.notice {
+                Banner(text: n, icon: "info.circle")
+            }
         }
+    }
+
+    private var mode: Binding<ScopeMode> {
+        Binding(get: { state.scope == .all ? .all : (state.scopeIsRange ? .range : .commit) },
+                set: { m in
+                    switch m {
+                    case .all: state.selectAll()
+                    case .commit: state.setMode(range: false)
+                    case .range: state.setMode(range: true)
+                    }
+                })
     }
 
     private var header: some View {
         HStack(spacing: 10) {
             Text(state.agent.title).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
             Text("›").foregroundStyle(.tertiary)
-            Text("Review").foregroundStyle(.secondary)
+            Text(model.reviewTab == .files ? "Files" : "Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.dashyBorderless)
-                .help("Reload")
+            if model.reviewTab == .review {
+                SegmentedPicker(selection: mode, options: [(.commit, "Commit"), (.range, "Range"), (.all, "All")])
+                Spacer()
+                let p = state.progress
+                Pill(text: "\(p.commitsDone) of \(p.commits) commits", style: p.commits > 0 && p.commitsDone == p.commits ? .done : .plain).fixedSize()
+                if p.files > 0 { Pill(text: "\(p.filesDone) of \(p.files) files").fixedSize() }
+                Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
+                    .buttonStyle(.dashyBorderless)
+                    .help("Review one file at a time")
+            }
+            Button { Task { await state.reload(); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.dashyBorderless).help("Reload")
             Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
             Button { model.reviewOpen = false } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
     }
+
+    // m marks the scope reviewed and moves on; r ticks the file; n/[ move between commits; j/k between files.
+    private static let keys: [Character] = ["m", "r", "n", "[", "]", "j", "k", "f", "a"]
+
+    private func registerKeys() {
+        let s = state
+        for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: s.agent.id) }
+        guard model.reviewTab == .review else { return }
+        let r = KeyRouter.shared, id = s.agent.id
+        r.setLetter("m", owner: id) { s.markScopeAndAdvance() }
+        r.setLetter("r", owner: id) { if s.stepper { s.markAndStep() } else { s.toggleCurrentFile() } }
+        r.setLetter("n", owner: id) { s.nextCommit() }
+        r.setLetter("]", owner: id) { s.nextCommit(pendingOnly: false) }
+        r.setLetter("[", owner: id) { s.previousCommit() }
+        r.setLetter("j", owner: id) { s.moveFile(1) }
+        r.setLetter("k", owner: id) { s.moveFile(-1) }
+        r.setLetter("f", owner: id) { s.stepper.toggle() }
+        r.setLetter("a", owner: id) { s.jumpToChanged() }
+    }
 }
 
-// MARK: - File list
+private struct Banner: View {
+    let text: String
+    let icon: String
+    var body: some View {
+        Label(text, systemImage: icon).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Palette.subtle.opacity(0.4))
+    }
+}
 
-struct FileList: View {
+// MARK: - Marks and repo colours
+
+struct MarkBox: View {
+    let state: ReviewMarkState
+    var size: CGFloat = 14
+
+    var body: some View {
+        let accent: Color = state == .changed ? Palette.need : Palette.work
+        ZStack {
+            RoundedRectangle(cornerRadius: 3.5).fill(fill)
+            RoundedRectangle(cornerRadius: 3.5).strokeBorder(state == .new ? Color.secondary.opacity(0.55) : accent, lineWidth: 1.3)
+            switch state {
+            case .reviewed: Image(systemName: "checkmark").font(Typo.ui(size: size * 0.6, weight: .bold)).foregroundStyle(.white)
+            case .changed: Text("!").font(Typo.ui(size: size * 0.75, weight: .bold)).foregroundStyle(accent)
+            case .partial: Rectangle().fill(accent).frame(width: size * 0.5, height: 2)
+            case .new: EmptyView()
+            }
+        }
+        .frame(width: size, height: size)
+        .contentShape(Rectangle())
+    }
+
+    private var fill: Color {
+        switch state {
+        case .reviewed: return Palette.work
+        case .changed: return Palette.needBackground
+        default: return Color(nsColor: .textBackgroundColor)
+        }
+    }
+}
+
+private let repoPalette: [Color] = [Color(red: 0.29, green: 0.34, blue: 0.47), Color(red: 0.48, green: 0.29, blue: 0.52),
+                                    Color(red: 0.25, green: 0.48, blue: 0.38), Color(red: 0.54, green: 0.38, blue: 0.13)]
+
+struct RepoTag: View {
     @Bindable var state: ReviewState
-    let files: [FileDiff]
-    @Environment(AppModel.self) private var model
+    let repo: RepoReview
+    var body: some View {
+        let i = state.repos.firstIndex { $0.root == repo.root } ?? 0
+        let c = repoPalette[i % repoPalette.count]
+        Text(repo.name).font(Typo.ui(size: 10.5, weight: .semibold)).lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .foregroundStyle(c).background(c.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+            .help(Format.tildify(repo.root))
+    }
+}
+
+// MARK: - Rail: every repo's commits
+
+struct ReviewRail: View {
+    @Bindable var state: ReviewState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                SectionHeader("\(files.count) file\(files.count == 1 ? "" : "s")",
-                              trailing: "+\(files.reduce(0) { $0 + $1.added }) −\(files.reduce(0) { $0 + $1.removed })")
+                if !state.railCollapsed { SectionHeader("Commits · oldest first") }
+                Spacer(minLength: 0)
+                Button { state.railCollapsed.toggle() } label: { Image(systemName: state.railCollapsed ? "chevron.right.2" : "chevron.left.2") }
+                    .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
             }
-            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    ForEach(files) { f in
-                        let open = state.comments.filter { $0.anchor.path == f.path && $0.isOpen }.count
-                        Button { state.selectedPath = f.path } label: {
-                            HStack(spacing: 8) {
-                                Text(f.status.rawValue).font(Typo.ui(size: 11, weight: .semibold, design: .monospaced))
-                                    .foregroundStyle(f.status == .added ? Palette.added : f.status == .deleted ? Palette.removed : Color(red: 0.72, green: 0.47, blue: 0.12))
-                                    .frame(width: 12)
-                                Text(f.path).font(Typo.ui(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                                Spacer(minLength: 4)
-                                if open > 0 { Text("\(open)").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor) }
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(state.selectedPath == f.path ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 6)
-            }
-            if model.reviewTab == .changes {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Compare against").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                    RadioList(selection: $state.base, options: ChangesBase.allCases.map { ($0, $0.rawValue) })
-                    if let vcs = state.vcs {
-                        Text("\(vcs.kind.rawValue) in \(Format.tildify(vcs.root))").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                            .lineLimit(2)
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .card()
-                .padding(10)
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Show").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                    Toggle("Only changes since my review", isOn: $state.sinceReview).font(Typo.ui(size: 12))
-                        .onChange(of: state.sinceReview) { _, _ in Task { await state.loadCommitDiff() } }
-                }
-                .padding(12)
-            }
-        }
-        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
-    }
-}
-
-// MARK: - Commit graph
-
-struct CommitGraph: View {
-    @Bindable var state: ReviewState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                TextField("revset", text: $state.revset)
-                    .textFieldStyle(.plain).font(Typo.ui(size: 11.5, design: .monospaced))
-                    .onSubmit { Task { await state.loadHistory() } }
-                Text("this agent").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 6))
-            .padding(10)
-
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(state.commits.enumerated()), id: \.element.id) { i, c in
-                        CommitRow(state: state, commit: c, first: i == 0, last: i == state.commits.count - 1)
-                    }
-                    if state.commits.isEmpty && !state.loading {
-                        Text("No commits in this revset").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(12)
+                    ForEach(state.repos) { r in
+                        HStack(spacing: 6) {
+                            RepoTag(state: state, repo: r)
+                            Spacer(minLength: 0)
+                            if !state.railCollapsed {
+                                let done = r.commits.filter { state.commitState(r, $0) == .reviewed }.count
+                                Text(r.isPartial ? "no VCS" : "\(done)/\(r.commits.count)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
+                        .contextMenu {
+                            Button("Remove from review") { state.removeDirectory(r) }
+                        }
+                        if let e = r.error, !state.railCollapsed {
+                            Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
+                        }
+                        ForEach(r.commits) { c in RailCommitRow(state: state, repo: r, commit: c) }
+                        if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
+                            Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
+                        }
                     }
                 }
                 .padding(.horizontal, 6)
             }
-            Text("Click a commit · ⇧-click for a range · m mark reviewed. Comments on jj commits follow the change through amend, squash and rebase.")
-                .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(12)
+            if !state.railCollapsed { AddDirectoryButton(state: state).padding(10) }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
     }
 }
 
-struct CommitRow: View {
+struct AddDirectoryButton: View {
     @Bindable var state: ReviewState
-    let commit: Commit
-    let first: Bool
-    let last: Bool
-
-    private var inRange: Bool {
-        guard let a = state.selectedCommit, let b = state.rangeEnd,
-              let i = state.commits.firstIndex(where: { $0.id == a }), let j = state.commits.firstIndex(where: { $0.id == b }),
-              let k = state.commits.firstIndex(where: { $0.id == commit.id }) else { return false }
-        return k >= min(i, j) && k <= max(i, j)
-    }
 
     var body: some View {
-        let selected = state.selectedCommit == commit.id || inRange
-        HStack(alignment: .top, spacing: 8) {
-            ZStack {
-                VStack(spacing: 0) {
-                    Rectangle().fill(first ? .clear : Palette.line).frame(width: 2)
-                    Rectangle().fill(last ? .clear : Palette.line).frame(width: 2)
-                }
-                node
+        Menu {
+            ForEach(state.readOnlyDirectories) { d in
+                Button("\(Format.tildify(d.root)) (read only)") { state.addDirectory(d.root) }
             }
-            .frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(commit.isWorkingCopy && commit.subject.isEmpty ? "Working copy" : (commit.subject.isEmpty ? "(no description)" : commit.subject))
-                        .font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(1)
-                        .foregroundStyle(commit.isImmutable ? .secondary : .primary)
-                    tag
-                }
-                HStack(spacing: 8) {
-                    Text(String(commit.shortId.prefix(8))).foregroundStyle(Palette.changeId).fontWeight(.semibold)
-                    if commit.isWorkingCopy { Text("@") }
-                    if let t = state.turn(for: commit), !commit.isImmutable { Text("turn \(t)") }
-                    if !commit.bookmarks.isEmpty { Text(commit.bookmarks.joined(separator: ",")) }
-                    Text(Format.ago(commit.date))
-                }
-                .font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            if !state.readOnlyDirectories.isEmpty { Divider() }
+            Button("Choose folder…") {
+                let p = NSOpenPanel()
+                p.canChooseDirectories = true
+                p.canChooseFiles = false
+                p.directoryURL = URL(fileURLWithPath: state.primaryRoot).deletingLastPathComponent()
+                if p.runModal() == .OK, let url = p.url { state.addDirectory(url.path) }
             }
-            .padding(.vertical, 7)
-            Spacer(minLength: 0)
+        } label: {
+            Label("Add directory", systemImage: "plus").font(Typo.ui(size: 12))
         }
-        .padding(.horizontal, 6)
-        .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+}
+
+struct RailCommitRow: View {
+    @Bindable var state: ReviewState
+    let repo: RepoReview
+    let commit: Commit
+
+    var body: some View {
+        let mark = state.commitState(repo, commit)
+        let selected = state.isSelected(repo, commit)
+        HStack(spacing: 7) {
+            Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
+                .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
+            if !state.railCollapsed {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
+                        .foregroundStyle(mark == .reviewed ? .secondary : .primary)
+                    HStack(spacing: 6) {
+                        if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total) files") }
+                        if let t = state.turn(for: commit) { Text("turn \(t)") }
+                    }
+                    .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 4)
+                if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
+                let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
+                if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
+            }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
-        .onTapGesture {
-            if NSEvent.modifierFlags.contains(.shift), state.selectedCommit != nil {
-                state.rangeEnd = commit.id
-            } else {
-                state.selectedCommit = commit.id
-                state.rangeEnd = nil
-            }
-            Task { await state.loadCommitDiff() }
-        }
+        .onTapGesture { state.selectCommit(repo, commit, extend: NSEvent.modifierFlags.contains(.shift)) }
+        .help(title)
         .contextMenu {
-            Button(state.markState(commit) == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleReviewed(commit) }
+            Button(mark == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleCommit(repo, commit) }
             Button("Copy Change ID") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(commit.id, forType: .string)
@@ -304,145 +363,129 @@ struct CommitRow: View {
         }
     }
 
-    @ViewBuilder private var node: some View {
-        if commit.isWorkingCopy {
-            Circle().fill(Palette.work).frame(width: 11, height: 11)
-        } else if commit.isImmutable {
-            RoundedRectangle(cornerRadius: 2).fill(Color.secondary).frame(width: 10, height: 10)
-        } else {
-            Circle().strokeBorder(Color.accentColor, lineWidth: 2)
-                .background(Circle().fill(state.selectedCommit == commit.id ? Color.accentColor : Color(nsColor: .textBackgroundColor)))
-                .frame(width: 11, height: 11)
-        }
-    }
-
-    @ViewBuilder private var tag: some View {
-        let open = state.comments.filter { $0.anchor.change == commit.id && $0.isOpen }.count
-        switch state.markState(commit) {
-        case .reviewed: Pill(text: "✓ reviewed").foregroundStyle(Palette.work)
-        case .changed: Pill(text: "changed since review", style: .need)
-        case .none: EmptyView()
-        }
-        if open > 0 { Pill(text: "\(open) open", style: .accent) }
+    private var title: String {
+        if commit.isWorkingCopy { return commit.subject.isEmpty ? "Working copy" : "Working copy: \(commit.subject)" }
+        return commit.subject.isEmpty ? "(no description)" : commit.subject
     }
 }
 
-struct CommitHeader: View {
-    @Bindable var state: ReviewState
-    let commit: Commit
-    @Environment(AppModel.self) private var model
+// MARK: - File tree for the scope
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(commit.subject.isEmpty ? (commit.isWorkingCopy ? "Working copy" : "(no description)") : commit.subject)
-                    .font(Typo.ui(size: 15, weight: .semibold))
-                Spacer()
-                if !commit.isWorkingCopy {
-                    Button {
-                        state.toggleReviewed(commit)
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(state.markState(commit) == .reviewed ? "✓ Reviewed" : "Mark reviewed")
-                            Kbd("m")
-                        }
-                    }
-                }
-            }
-            HStack(spacing: 12) {
-                Text(commit.shortId).foregroundStyle(Palette.changeId).fontWeight(.semibold)
-                Text("commit \(commit.commitId.prefix(8))")
-                if !commit.author.isEmpty { Text("by \(commit.author)") }
-                if let t = state.turn(for: commit) { Text("turn \(t)") }
-                Text(Format.ago(commit.date) == "now" ? "just now" : Format.ago(commit.date) + " ago")
-            }
-            .font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
-            if state.showingInterdiff {
-                HStack(spacing: 8) {
-                    StateDot(state: .needsYou)
-                    Text("Changed since you reviewed it. Showing only what changed since then.")
-                    Spacer()
-                    Button("Full commit") { state.sinceReview = false; Task { await state.loadCommitDiff() } }
-                        .buttonStyle(.dashyBorderless)
-                }
-                .font(Typo.ui(size: 12.5))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
-                .padding(.top, 6)
-            }
+struct FileTree: View {
+    @Bindable var state: ReviewState
+
+    private var title: String {
+        switch state.scope {
+        case .all: return "All changes"
+        case .commits(_, let ids): return ids.count > 1 ? "\(ids.count) commits" : (state.selectedCommits.first?.1.subject ?? "Commit")
         }
-        .padding(.horizontal, 18).padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Divider() }
-        .onAppear { registerKey() }
-        .onChange(of: commit.id) { _, _ in registerKey() }
-        .onDisappear { KeyRouter.shared.clearLetter("m", owner: state.agent.id) }
     }
 
-    private func registerKey() {
-        let s = state
-        KeyRouter.shared.setLetter("m", owner: state.agent.id) { s.toggleSelectedReviewed() }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(state.tree, id: \.repo.root) { group in
+                        let done = group.files.filter { state.status(of: $0.entries) == .reviewed }.count
+                        HStack(spacing: 6) {
+                            RepoTag(state: state, repo: group.repo)
+                            Spacer(minLength: 0)
+                            Text("\(done)/\(group.files.count)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 6).padding(.top, 8)
+                        ProgressBar(value: group.files.isEmpty ? 0 : Double(done) / Double(group.files.count)).padding(.horizontal, 6).padding(.bottom, 3)
+                        ForEach(group.files) { f in TreeFileRow(state: state, file: f) }
+                    }
+                    if state.tree.isEmpty {
+                        Text(state.loading ? "Loading…" : "No files in this scope").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(12)
+                    }
+                }
+                .padding(.horizontal, 6)
+            }
+            if case .commits = state.scope, !state.selectedCommits.isEmpty {
+                let reviewed = state.selectedCommits.allSatisfy { state.commitState($0.0, $0.1) == .reviewed }
+                Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
+                    HStack(spacing: 6) {
+                        Text(reviewed ? "✓ Reviewed" : "Mark \(state.scopeIsRange ? "range" : "commit") reviewed")
+                        Kbd("m")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(reviewed ? .dashy : .dashyProminent)
+                .padding(10)
+            }
+        }
+        .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
     }
 }
 
-// MARK: - Diff pane with comments
+private struct ProgressBar: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.line)
+                Capsule().fill(Palette.work).frame(width: g.size.width * min(max(value, 0), 1))
+            }
+        }
+        .frame(height: 3)
+    }
+}
 
-struct DiffPane: View {
+struct TreeFileRow: View {
     @Bindable var state: ReviewState
-    let files: [FileDiff]
-    let change: Commit?
-    @Environment(AppModel.self) private var model
-
-    private var file: FileDiff? { files.first { $0.path == state.selectedPath } ?? files.first }
+    let file: TreeFile
 
     var body: some View {
-        if let file {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(file.path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                    if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
-                    if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
-                    Spacer()
-                    Button("Open in editor") { model.openInEditor((state.repoRoot as NSString).appendingPathComponent(file.path)) }
-                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+        let mark = state.status(of: file.entries)
+        let selected = state.currentFile == file.ref
+        let open = state.openComments(file.ref.repo, path: file.ref.path)
+        HStack(spacing: 7) {
+            Button { state.toggleFile(file) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
+            let name = (file.ref.path as NSString).lastPathComponent, dir = (file.ref.path as NSString).deletingLastPathComponent
+            HStack(spacing: 5) {
+                Text(name).font(Typo.ui(size: 12, design: .monospaced)).lineLimit(1)
+                    .foregroundStyle(mark == .reviewed ? .secondary : .primary)
+                    .layoutPriority(1)
+                if !dir.isEmpty {
+                    Text(dir).font(Typo.ui(size: 10.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head)
                 }
-                .padding(.horizontal, 18).padding(.vertical, 8)
-                Divider()
-                if !state.canComment {
-                    Text("Range diff — select a single commit to comment.")
-                        .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 18).padding(.vertical, 5)
-                        .background(Palette.subtle.opacity(0.4))
-                }
-                let byLine = state.canComment ? commentsByLine(file) : [:]
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
-                        // One lazy row per diff line, so huge hunks don't lay out eagerly.
-                        ForEach(rows(file), id: \.id) { row in
-                            switch row.kind {
-                            case .hunk(let title):
-                                Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.horizontal, 12).padding(.vertical, 4)
-                                    .background(Palette.hunkBackground)
-                            case .line(let l):
-                                VStack(alignment: .leading, spacing: 0) {
-                                    lineRow(l, file: file)
-                                    threads(after: l, file: file, comments: byLine[key(l)] ?? [])
-                                }
-                            }
-                        }
-                        // Comments whose lines are no longer in this diff.
-                        let orphans = state.canComment ? orphanComments(file, byLine: byLine) : []
-                        if !orphans.isEmpty {
-                            Text("Comments on lines not in this diff").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 18).padding(.top, 14)
-                            ForEach(orphans) { c in CommentThread(state: state, comment: c) }
-                        }
+            }
+            .help(file.ref.path)
+            Spacer(minLength: 4)
+            if open > 0 { Text("\(open)").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor) }
+            if mark == .changed { Pill(text: "changed", style: .need).fixedSize() }
+            else if file.entries.count > 1 { Text("\(file.entries.count)×").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onTapGesture { state.currentFile = file.ref; state.selection = nil }
+    }
+}
+
+// MARK: - Diff
+
+/// The selected file, once per commit in scope that touches it.
+struct EntryList: View {
+    @Bindable var state: ReviewState
+
+    var body: some View {
+        if let file = state.currentTreeFile {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if file.entries.contains(where: { $0.repo.isPartial }) {
+                        Banner(text: "No jj or git repository here, so this diff is rebuilt from the agent's tool calls. Edits made through Bash are missing.",
+                               icon: "info.circle")
                     }
-                    .padding(.bottom, 20)
+                    if file.entries.count > 1 {
+                        Text("\(file.entries.count) commits change this file. Each is shown and reviewed on its own.")
+                            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 18)
+                    }
+                    ForEach(file.entries) { e in EntryDiff(state: state, entry: e) }
                 }
+                .padding(.bottom, 24)
             }
         } else {
             VStack(spacing: 8) {
@@ -452,28 +495,100 @@ struct DiffPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+}
+
+struct StepperView: View {
+    @Bindable var state: ReviewState
+
+    var body: some View {
+        let files = state.flatFiles
+        let i = files.firstIndex { $0.ref == state.currentFile } ?? 0
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Pill(text: "file \(files.isEmpty ? 0 : i + 1) of \(files.count)").fixedSize()
+                if let f = state.currentTreeFile, let r = state.repos.first(where: { $0.root == f.ref.repo }) { RepoTag(state: state, repo: r) }
+                Spacer()
+                Text("r reviewed, next unreviewed · j/k file · m mark commit · f back to tree")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            Divider()
+            EntryList(state: state)
+        }
+    }
+}
+
+struct EntryDiff: View {
+    @Bindable var state: ReviewState
+    let entry: ReviewEntry
+    @Environment(AppModel.self) private var model
+
+    private var showingSince: Bool { state.sinceReview.contains(entry.id) }
+    private var file: FileDiff { showingSince ? (state.interdiffs[entry.id] ?? entry.file) : entry.file }
+
+    var body: some View {
+        let mark = state.status(of: [entry])
+        let byLine = commentsByLine
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Button { state.setFile([entry], reviewed: mark != .reviewed) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
+                Text(entry.file.path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
+                if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
+                RepoTag(state: state, repo: entry.repo)
+                Pill(text: entry.commit.isWorkingCopy ? "working copy" : (entry.commit.subject.isEmpty ? "(no description)" : entry.commit.subject), style: .mono)
+                    .lineLimit(1)
+                if mark == .changed { Pill(text: "amended since reviewed", style: .need).fixedSize() }
+                Spacer()
+                if state.canShowSinceReview(entry) {
+                    Button(showingSince ? "Full diff" : "Only what changed") { state.toggleSinceReview(entry) }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                }
+                Button("Open in editor") { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) }
+                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+            }
+            .padding(.horizontal, 18).padding(.vertical, 8)
+            .background(Palette.subtle.opacity(0.5))
+            Divider()
+            if file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
+            ForEach(rows, id: \.id) { row in
+                switch row.kind {
+                case .hunk(let title):
+                    Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Palette.hunkBackground)
+                case .line(let l):
+                    VStack(alignment: .leading, spacing: 0) {
+                        lineRow(l)
+                        threads(after: l, comments: byLine[key(l)] ?? [])
+                    }
+                }
+            }
+            let orphans = orphanComments(byLine)
+            if !orphans.isEmpty {
+                Text("Comments on lines not in this diff").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 18).padding(.top, 14)
+                ForEach(orphans) { c in CommentThread(state: state, comment: c) }
+            }
+        }
+    }
 
     private func lineNo(_ l: DiffLine) -> Int? { l.newLine ?? l.oldLine }
 
-    private func isSelected(_ l: DiffLine, _ file: FileDiff) -> Bool {
-        guard let s = state.selection, s.path == file.path, let n = lineNo(l) else { return false }
+    private func isSelected(_ l: DiffLine) -> Bool {
+        guard let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
+              let n = lineNo(l) else { return false }
         return (l.newLine == nil) == s.oldSide && n >= s.start && n <= s.end
     }
 
-    private func lineRow(_ l: DiffLine, file: FileDiff) -> some View {
-        let selected = isSelected(l, file)
-        return HStack(spacing: 0) {
-            DiffLineRow(line: l)
-        }
-        .overlay(alignment: .leading) {
-            if selected { Rectangle().fill(Color.accentColor).frame(width: 3) }
-        }
-        .background(selected ? Color.accentColor.opacity(0.08) : .clear)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard state.canComment else { return }
-            state.select(line: l, path: file.path, in: file, extend: NSEvent.modifierFlags.contains(.shift))
-        }
+    private func lineRow(_ l: DiffLine) -> some View {
+        let selected = isSelected(l)
+        return DiffLineRow(line: l)
+            .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
+            .background(selected ? Color.accentColor.opacity(0.08) : .clear)
+            .contentShape(Rectangle())
+            .onTapGesture { state.select(line: l, entry: entry, extend: NSEvent.modifierFlags.contains(.shift)) }
     }
 
     struct Row {
@@ -482,7 +597,7 @@ struct DiffPane: View {
         var kind: Kind
     }
 
-    private func rows(_ file: FileDiff) -> [Row] {
+    private var rows: [Row] {
         var out: [Row] = []
         out.reserveCapacity(file.hunks.reduce(0) { $0 + $1.lines.count + 1 })
         for h in file.hunks {
@@ -494,31 +609,34 @@ struct DiffPane: View {
 
     private func key(_ l: DiffLine) -> String { "\(lineNo(l) ?? -1)-\(l.newLine == nil)" }
 
-    private var commentChange: String? { change?.isWorkingCopy == true ? nil : change?.id }
-
-    private func commentsByLine(_ file: FileDiff) -> [String: [ReviewComment]] {
-        Dictionary(grouping: state.comments(path: file.path, change: commentChange)) {
+    private var commentsByLine: [String: [ReviewComment]] {
+        Dictionary(grouping: state.comments(repo: entry.repo.root, path: entry.file.path, change: entry.commentChange)) {
             "\($0.anchor.endLine)-\($0.anchor.onOldSide)"
         }
     }
 
-    @ViewBuilder private func threads(after l: DiffLine, file: FileDiff, comments: [ReviewComment]) -> some View {
+    @ViewBuilder private func threads(after l: DiffLine, comments: [ReviewComment]) -> some View {
         ForEach(comments) { c in CommentThread(state: state, comment: c) }
-        if let s = state.selection, s.path == file.path, s.end == (lineNo(l) ?? -1), s.oldSide == (l.newLine == nil) {
-            CommentComposer(state: state, change: change)
+        if let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
+           s.end == (lineNo(l) ?? -1), s.oldSide == (l.newLine == nil)
+        {
+            CommentComposer(state: state)
         }
     }
 
-    private func orphanComments(_ file: FileDiff, byLine: [String: [ReviewComment]]) -> [ReviewComment] {
+    private func orphanComments(_ byLine: [String: [ReviewComment]]) -> [ReviewComment] {
         var present = Set<String>()
-        for h in file.hunks { for l in h.lines { present.insert(key(l)) } }
+        for h in entry.file.hunks { for l in h.lines { present.insert(key(l)) } }
+        // Only the commit's own diff lists them, so a "since review" view doesn't repeat them.
+        guard !showingSince else { return [] }
         return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }
     }
 }
 
+// MARK: - Comments
+
 struct CommentComposer: View {
     @Bindable var state: ReviewState
-    let change: Commit?
     var inset: CGFloat = 96
     @FocusState private var focused: Bool
     @Environment(AppModel.self) private var model
@@ -541,12 +659,12 @@ struct CommentComposer: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
                 .focused($focused)
             HStack(spacing: 6) {
-                Button { state.addComment(change: change, sendNow: false) } label: {
+                Button { state.addComment(sendNow: false) } label: {
                     HStack(spacing: 4) { Text("Add to review"); Kbd("⌘↩") }
                 }
                 .buttonStyle(.dashyProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                Button("Send now") { state.addComment(change: change, sendNow: true) }
+                Button("Send now") { state.addComment(sendNow: true) }
                 Button("Cancel") { state.selection = nil }
             }
             .controlSize(.small)
@@ -639,8 +757,8 @@ struct CommentThread: View {
             case .linesChanged: Pill(text: "sent · lines changed\(comment.sentTurn.map { " in turn \($0)" } ?? "")", style: .done)
             case .outdated: Pill(text: "sent · outdated", style: .need)
             case .none:
-                if let cid = comment.anchor.commitId, let current = state.commits.first(where: { $0.id == comment.anchor.change }),
-                   current.commitId != cid
+                if let cid = comment.anchor.commitId, let change = comment.anchor.change,
+                   let current = state.commit(change: change, repoRoot: comment.anchor.repoRoot), current.commitId != cid
                 {
                     Pill(text: "sent · commit rewritten", style: .done)
                 } else {
@@ -675,30 +793,26 @@ struct CommentThread: View {
     }
 }
 
+// MARK: - Send
+
 struct ReviewBar: View {
     @Bindable var state: ReviewState
-    @Environment(AppModel.self) private var model
+    @Binding var sending: Bool
 
     var body: some View {
         HStack(spacing: 10) {
-            if model.reviewTab == .history {
-                let reviewable = state.commits.filter { !$0.isWorkingCopy && !$0.isImmutable }
-                Pill(text: "Reviewed \(reviewable.filter { state.markState($0) == .reviewed }.count)/\(reviewable.count)")
-                    .fixedSize()
-            }
             if !state.drafts.isEmpty {
                 Pill(text: "\(state.drafts.count) pending", style: .accent).fixedSize()
             }
             let open = state.comments.filter { $0.state == .sent }.count
             if open > 0 { Pill(text: "\(open) open").fixedSize() }
             Spacer(minLength: 8)
-            if model.reviewTab == .changes {
-                Text("click a line to comment · ⇧-click extends").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text("click a line to comment · ⇧-click extends").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            Button { state.previousCommit() } label: { HStack(spacing: 5) { Text("Previous"); Kbd("[") } }
+            Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd("n") } }
             Button("Discard") { for d in state.drafts { state.store.deleteComment(d.id) } }
                 .disabled(state.drafts.isEmpty)
-            Button { state.sendDrafts(); model.reviewOpen = false } label: {
+            Button { sending = true } label: {
                 HStack(spacing: 5) { Text("Send review to agent"); Kbd("⇧⌘↩") }
             }
             .buttonStyle(.dashyProminent)
@@ -708,5 +822,73 @@ struct ReviewBar: View {
         .padding(.horizontal, 18).padding(.vertical, 9)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
         .overlay(alignment: .top) { Divider() }
+    }
+}
+
+/// Every draft grouped by repo and commit, and the exact prompt the agent will get.
+struct SendReviewSheet: View {
+    @Bindable var state: ReviewState
+    let close: () -> Void
+    let done: () -> Void
+
+    var body: some View {
+        let drafts = state.drafts
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Send review to \(state.agent.title)").font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Pill(text: "\(drafts.count) comment\(drafts.count == 1 ? "" : "s") · \(Set(drafts.map { $0.anchor.repoRoot ?? state.primaryRoot }).count) repos").fixedSize()
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(groups(drafts), id: \.key) { g in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text(Format.tildify(g.repo)).font(Typo.ui(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
+                                if let s = g.subject { Text(s).font(Typo.ui(size: 12, weight: .medium)) }
+                            }
+                            ForEach(g.comments) { c in
+                                Text("\(c.anchor.path):\(c.anchor.startLine) — \(c.body)").font(Typo.ui(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(.secondary).lineLimit(2)
+                            }
+                        }
+                    }
+                    Text("What the agent receives").font(Typo.ui(size: 11.5, weight: .semibold)).padding(.top, 4)
+                    Text(ReviewPrompt.build(drafts)).font(Typo.ui(size: 11, design: .monospaced)).textSelection(.enabled)
+                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            .frame(height: 360)
+            HStack {
+                Spacer()
+                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
+                Button { state.sendDrafts(); close(); done() } label: { HStack(spacing: 5) { Text("Send"); Kbd("⌘↩") } }
+                    .buttonStyle(.dashyProminent)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(drafts.isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 640)
+        .dashyControls()
+    }
+
+    private struct Group {
+        var key: String
+        var repo: String
+        var subject: String?
+        var comments: [ReviewComment]
+    }
+
+    private func groups(_ drafts: [ReviewComment]) -> [Group] {
+        var out: [Group] = []
+        for c in drafts {
+            let repo = c.anchor.repoRoot ?? state.primaryRoot
+            let key = repo + "|" + (c.anchor.change ?? "@")
+            if let i = out.firstIndex(where: { $0.key == key }) { out[i].comments.append(c) }
+            else { out.append(Group(key: key, repo: repo, subject: c.anchor.change == nil ? "working copy" : c.anchor.changeSubject, comments: [c])) }
+        }
+        return out
     }
 }

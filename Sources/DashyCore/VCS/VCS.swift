@@ -80,6 +80,11 @@ public enum VCSDetector {
     /// Which kind of repository encloses `path`, from the filesystem only (no `jj` calls).
     public static func kind(_ path: String) -> VCSKind? { locate(path)?.0 }
 
+    /// The repository enclosing `path` (a file or directory), from the filesystem only.
+    public static func root(of path: String) -> (kind: VCSKind, root: String)? {
+        locate(path).map { (kind: $0.0, root: $0.1) }
+    }
+
     private static func locate(_ path: String) -> (VCSKind, String)? {
         var url = URL(fileURLWithPath: path).standardizedFileURL
         let fm = FileManager.default

@@ -50,6 +50,7 @@ public final class AgentStore {
     public var selectedId: UUID?
     public var comments: [ReviewComment] = [] { didSet { scheduleSave() } }
     public var reviewMarks: [ReviewMark] = [] { didSet { scheduleSave() } }
+    public var fileMarks: [FileMark] = [] { didSet { scheduleSave() } }
     public var recentProjects: [String] = []
     public var settings = AppSettings() { didSet { scheduleSave() } }
     public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
@@ -80,6 +81,7 @@ public final class AgentStore {
         schedules = s.schedules ?? []
         comments = s.comments
         reviewMarks = s.reviewMarks
+        fileMarks = s.fileMarks ?? []
         recentProjects = s.recentProjects
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
@@ -105,6 +107,7 @@ public final class AgentStore {
         s.agents = agents.map(\.record) + archived
         s.comments = comments
         s.reviewMarks = reviewMarks
+        s.fileMarks = fileMarks
         s.recentProjects = recentProjects
         s.settings = settings
         s.schedules = schedules
@@ -594,6 +597,7 @@ public final class AgentStore {
         let r = archived.remove(at: i)
         comments.removeAll { $0.agentId == id }
         reviewMarks.removeAll { $0.agentId == id }
+        fileMarks.removeAll { $0.agentId == id }
         for j in schedules.indices where schedules[j].lastAgentId == id { schedules[j].lastAgentId = nil }
         save()
         if removeWorkspace, FileManager.default.fileExists(atPath: r.cwd), let e = await removeIsolation(r) {
@@ -684,7 +688,8 @@ public final class AgentStore {
             guard !sent.isEmpty else { return }
             let hints = await Task.detached(priority: .utility) { () -> [(UUID, ReviewComment.Hint)] in
                 sent.map { c in
-                    let path = c.anchor.path.hasPrefix("/") ? c.anchor.path : (cwd as NSString).appendingPathComponent(c.anchor.path)
+                    let base = c.anchor.repoRoot ?? cwd
+                    let path = c.anchor.path.hasPrefix("/") ? c.anchor.path : (base as NSString).appendingPathComponent(c.anchor.path)
                     return (c.id, ReviewPrompt.hint(for: c, currentFile: try? String(contentsOfFile: path, encoding: .utf8)))
                 }
             }.value
@@ -696,13 +701,39 @@ public final class AgentStore {
 
     // MARK: Review marks
 
-    public func mark(for agent: UUID, change: String) -> ReviewMark? {
-        reviewMarks.last { $0.agentId == agent && $0.change == change }
+    public func mark(for agent: UUID, repoRoot: String, change: String) -> ReviewMark? {
+        reviewMarks.last { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == change }
     }
 
-    public func setReviewed(_ agent: UUID, change: String, commitId: String, reviewed: Bool) {
-        reviewMarks.removeAll { $0.agentId == agent && $0.change == change }
-        if reviewed { reviewMarks.append(ReviewMark(agentId: agent, change: change, commitId: commitId)) }
+    public func setReviewed(_ agent: UUID, repoRoot: String, change: String, commitId: String, reviewed: Bool) {
+        reviewMarks.removeAll { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == change }
+        if reviewed { reviewMarks.append(ReviewMark(agentId: agent, change: change, commitId: commitId, repoRoot: repoRoot)) }
+    }
+
+    // MARK: File marks
+
+    public func fileMark(for agent: UUID, repoRoot: String, change: String, path: String) -> FileMark? {
+        fileMarks.last { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == change && $0.path == path }
+    }
+
+    /// Mark a file reviewed at `fingerprint` (see `FileMark.fingerprint`), or clear the mark.
+    public func setFileReviewed(_ agent: UUID, repoRoot: String, change: String, commitId: String?, path: String,
+                                fingerprint: String, reviewed: Bool)
+    {
+        fileMarks.removeAll { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == change && $0.path == path }
+        if reviewed {
+            fileMarks.append(FileMark(agentId: agent, repoRoot: repoRoot, change: change, commitId: commitId, path: path, fingerprint: fingerprint))
+        }
+    }
+
+    /// Reviews made before they covered several repos have no repo; they belong to the agent's own repository.
+    public func adoptLegacyReview(of agent: UUID, repoRoot: String) {
+        for i in comments.indices where comments[i].agentId == agent && comments[i].anchor.repoRoot == nil {
+            comments[i].anchor.repoRoot = repoRoot
+        }
+        for i in reviewMarks.indices where reviewMarks[i].agentId == agent && reviewMarks[i].repoRoot == nil {
+            reviewMarks[i].repoRoot = repoRoot
+        }
     }
 }
 

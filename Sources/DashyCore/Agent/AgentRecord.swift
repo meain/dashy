@@ -48,6 +48,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var tag: String?
     /// A summary from "Summarize from here" that the agent hasn't seen yet. It goes in front of the next prompt.
     public var pendingSummary: String?
+    /// Directories added to this agent's review by hand, on top of the ones it touched.
+    public var reviewDirectories: [String]?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

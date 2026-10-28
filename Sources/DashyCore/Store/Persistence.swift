@@ -55,6 +55,7 @@ public struct PersistedState: Codable, Sendable {
     public var agents: [AgentRecord] = []
     public var comments: [ReviewComment] = []
     public var reviewMarks: [ReviewMark] = []
+    public var fileMarks: [FileMark]?
     public var recentProjects: [String] = []
     public var schedules: [Schedule]?
     public var settings = AppSettings()

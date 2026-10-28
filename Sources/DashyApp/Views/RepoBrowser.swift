@@ -190,7 +190,7 @@ struct RepoFileViewer: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if state.selection?.path == path {
-                        CommentComposer(state: state, change: nil, inset: 10)
+                        CommentComposer(state: state, inset: 10)
                     }
                     ForEach(comments) { c in
                         Button {
