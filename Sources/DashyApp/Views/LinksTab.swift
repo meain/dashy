@@ -141,28 +141,34 @@ struct LinksTab: View {
                 else { Image(systemName: store.pinnedLinks.contains(url) ? "pin.fill" : "link").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
             }
             .frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let title {
+                    Text(title).font(Typo.ui(size: 12.5)).lineLimit(2)
+                } else {
+                    // No title yet: the short label guessed from the URL, plainer.
+                    Text(LinkClassifier.label(url)).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                // The title gets the full width; what's only context sits on a second line.
                 HStack(spacing: 6) {
-                    if let title {
-                        Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
-                    } else {
-                        // No title yet: the short label guessed from the URL, plainer.
-                        Text(LinkClassifier.label(url)).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                    }
                     if store.settings.showsLinkStatus, let status = meta?.status, meta?.failed == false {
                         Pill(text: status, style: Self.statusStyle(status))
                     }
                     if looked, let source = meta?.source { Pill(text: source, style: .mono) }
+                    Text(Format.ago(item.lastDate) + (item.count > 1 ? " · ×\(item.count)" : ""))
+                        .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).layoutPriority(1)
+                    Text(display(url) + (loading ? " · fetching title…" : (meta?.failed == true && title == nil ? " · title unavailable" : "")))
+                        .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                 }
-                Text(display(url) + (loading ? " · fetching title…" : (meta?.failed == true && title == nil ? " · title unavailable" : "")))
-                    .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(Format.ago(item.lastDate) + (item.count > 1 ? " · ×\(item.count)" : ""))
-                .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
-            Button { copy(url) } label: { Text("Copy").font(Typo.ui(size: 11)).foregroundStyle(.secondary) }
-                .buttonStyle(.dashyBorderless).help("Copy the link")
-                .opacity(hovered == url ? 1 : 0)
+        }
+        .overlay(alignment: .topTrailing) {
+            // Floats over the row instead of taking width from the title.
+            if hovered == url {
+                Button { copy(url) } label: { Text("Copy").font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 6) }
+                    .buttonStyle(.dashyBorderless).help("Copy the link")
+                    .background(Palette.card)
+            }
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
