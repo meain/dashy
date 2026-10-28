@@ -1,32 +1,35 @@
 package dev.meain.dashy.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,23 +37,32 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,25 +70,31 @@ import androidx.compose.ui.unit.sp
 import dev.meain.dashy.AgentCard
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
+import dev.meain.dashy.matchesQuery
 
 private fun needsYou(a: AgentCard) = a.state == "needs-you" || a.state == "error"
 private fun working(a: AgentCard) = a.state in setOf("working", "starting", "background")
 private fun doneState(a: AgentCard) = a.state == "done"
 private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a)
 
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Agents("Agents", Icons.Default.Forum),
+    Schedules("Schedules", Icons.Default.Schedule),
+    Saved("Saved", Icons.Default.Star),
+    Archived("Archived", Icons.Default.Archive),
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit) {
+fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit) {
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
     val enabled = conn is ConnectionState.Connected
-    var filter by remember { mutableStateOf("all") }
-
-    val need = agents.filter(::needsYou)
-    val work = agents.filter(::working)
-    val done = agents.filter(::doneState)
-    val idl = agents.filter(::idle)
+    var tab by rememberSaveable { mutableStateOf(Tab.Agents) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val needCount = agents.count(::needsYou)
 
     Scaffold(
         containerColor = DC.bg,
@@ -85,70 +103,134 @@ fun HomeScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             Column {
                 TopAppBar(
                     title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Dashy", fontWeight = FontWeight.Bold)
-                            if (need.isNotEmpty()) {
-                                Spacer(Modifier.width(8.dp))
-                                Box(Modifier.clip(CircleShape).background(DC.need).padding(horizontal = 8.dp, vertical = 1.dp)) {
-                                    Text("${need.size}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        if (searching && tab == Tab.Agents) {
+                            val focus = remember { FocusRequester() }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
+                            TextField(
+                                query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                                placeholder = { Text("Title, project or message") },
+                                colors = TextFieldDefaults.colors(focusedContainerColor = DC.chip, unfocusedContainerColor = DC.chip, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            )
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (tab == Tab.Agents) "Dashy" else tab.label, fontWeight = FontWeight.Bold)
+                                if (tab == Tab.Agents && needCount > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(Modifier.clip(CircleShape).background(DC.need).padding(horizontal = 8.dp, vertical = 1.dp)) {
+                                        Text("$needCount", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
                     },
-                    actions = { IconButton(onSettings) { Icon(Icons.Default.Settings, "Settings") } },
+                    actions = {
+                        if (tab == Tab.Agents) IconButton({ searching = !searching; if (!searching) query = "" }) {
+                            Icon(if (searching) Icons.Default.Close else Icons.Default.Search, if (searching) "Close search" else "Search")
+                        }
+                        IconButton(onSettings) { Icon(Icons.Default.Settings, "Settings") }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = DC.bg),
                 )
                 ConnectionStrip(conn, host)
             }
         },
+        bottomBar = {
+            NavigationBar(containerColor = DC.card) {
+                Tab.entries.forEach { t ->
+                    NavigationBarItem(
+                        selected = tab == t, onClick = { tab = t },
+                        icon = {
+                            if (t == Tab.Agents && needCount > 0) BadgedBox({ Badge(containerColor = DC.need) { Text("$needCount") } }) { Icon(t.icon, t.label) }
+                            else Icon(t.icon, t.label)
+                        },
+                        label = { Text(t.label, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(selectedIconColor = DC.accent, selectedTextColor = DC.accent, indicatorColor = DC.chip, unselectedIconColor = DC.muted, unselectedTextColor = DC.muted),
+                    )
+                }
+            }
+        },
         floatingActionButton = {
-            FloatingActionButton(onClick = { if (enabled) onNew() }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
+            if (tab == Tab.Agents) FloatingActionButton(onClick = { if (enabled) onNew() }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
                 Icon(Icons.Default.Add, "New agent")
             }
         },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "all" to "All ${agents.size}", "need" to "Needs you ${need.size}", "work" to "Working ${work.size}",
-                    "done" to "Done ${done.size}", "idle" to "Idle ${idl.size}",
-                ).forEach { (k, label) ->
-                    FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
-                }
-            }
-            val show = { k: String -> filter == "all" || filter == k }
-            LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (agents.isEmpty()) {
-                    item {
-                        Text(
-                            if (enabled) "No agents yet. Tap + to start one." else "Waiting for the Mac…",
-                            color = DC.muted, modifier = Modifier.padding(24.dp),
-                        )
-                    }
-                }
-                if (show("need") && need.isNotEmpty()) {
-                    item { Section("Needs you") }
-                    items(need, key = { "n" + it.id }) { NeedsYouCard(it, vm, enabled, onOpen) }
-                }
-                if (show("work") && work.isNotEmpty()) {
-                    item { Section("Working") }
-                    items(work, key = { "w" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
-                }
-                if (show("done") && done.isNotEmpty()) {
-                    item { Section("Done") }
-                    items(done, key = { "d" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
-                }
-                if (show("idle") && idl.isNotEmpty()) {
-                    item { Section("Idle") }
-                    items(idl, key = { "i" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
-                }
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            when (tab) {
+                Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", onOpen)
+                Tab.Schedules -> SchedulesTab(vm, enabled)
+                Tab.Saved -> SavedTab(vm, enabled, onOpen)
+                Tab.Archived -> ArchivedTab(vm, enabled)
             }
         }
     }
 }
 
 @Composable
-private fun Section(title: String) {
+private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpen: (String) -> Unit) {
+    val all by vm.agents.collectAsState()
+    var filter by remember { mutableStateOf("all") }
+    var project by rememberSaveable { mutableStateOf<String?>(null) }
+    val projects = all.map { it.project }.filter { it.isNotBlank() }.distinct().sorted()
+    val agents = all.filter { matchesQuery(it, query) && (project == null || it.project == project) }
+
+    val need = agents.filter(::needsYou)
+    val work = agents.filter(::working)
+    val done = agents.filter(::doneState)
+    val idl = agents.filter(::idle)
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                "all" to "All ${agents.size}", "need" to "Needs you ${need.size}", "work" to "Working ${work.size}",
+                "done" to "Done ${done.size}", "idle" to "Idle ${idl.size}",
+            ).forEach { (k, label) ->
+                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
+            }
+            if (projects.size > 1) {
+                Box(Modifier.size(1.dp, 32.dp).background(DC.line).align(Alignment.CenterVertically))
+                projects.forEach { p ->
+                    FilterChip(selected = project == p, onClick = { project = if (project == p) null else p }, label = { Text(p) })
+                }
+            }
+        }
+        val show = { k: String -> filter == "all" || filter == k }
+        LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (agents.isEmpty()) {
+                item {
+                    Text(
+                        when {
+                            all.isNotEmpty() -> "No agents match."
+                            enabled -> "No agents yet. Tap + to start one."
+                            else -> "Waiting for the Mac…"
+                        },
+                        color = DC.muted, modifier = Modifier.padding(24.dp),
+                    )
+                }
+            }
+            if (show("need") && need.isNotEmpty()) {
+                item { Section("Needs you") }
+                items(need, key = { "n" + it.id }) { NeedsYouCard(it, vm, enabled, onOpen) }
+            }
+            if (show("work") && work.isNotEmpty()) {
+                item { Section("Working") }
+                items(work, key = { "w" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+            }
+            if (show("done") && done.isNotEmpty()) {
+                item { Section("Done") }
+                items(done, key = { "d" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+            }
+            if (show("idle") && idl.isNotEmpty()) {
+                item { Section("Idle") }
+                items(idl, key = { "i" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Section(title: String) {
     Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint, modifier = Modifier.padding(start = 2.dp, top = 8.dp))
 }
 
@@ -187,9 +269,9 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
         when {
             req != null -> RequestPanel(
                 req, enabled,
-                onApprove = { vm.approve(a.id, req.id, it) },
-                onDeny = { vm.deny(a.id, req.id) },
-                onAnswer = { vm.send(a.id, it) },
+                approve = { vm.approve(a.id, req.id, it) },
+                deny = { vm.deny(a.id, req.id) },
+                answer = { vm.send(a.id, it) },
                 more = a.pendingRequests.size - 1,
             )
             isErr -> Text(a.error ?: a.activity.ifBlank { "Error" }, color = DC.err, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -199,7 +281,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
 }
 
 @Composable
-private fun CompactRow(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
+internal fun CompactRow(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     Row(
         Modifier.fillMaxWidth().card().clickable { onOpen(a.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

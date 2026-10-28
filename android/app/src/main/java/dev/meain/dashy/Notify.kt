@@ -1,0 +1,175 @@
+package dev.meain.dashy
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import java.time.LocalTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+
+const val CH_CONNECTION = "connection"
+const val CH_AGENTS = "agents"
+const val EXTRA_AGENT = "dev.meain.dashy.agent"
+private const val TAG_ALERT_ID = 1
+private const val CONNECTION_ID = 100
+
+/** Process-wide state shared by the activity, the foreground service and the notifier. */
+class DashyApp : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val prefs by lazy { Prefs(this) }
+    val client by lazy { RemoteClient(scope, prefs) }
+    val notifier by lazy { Notifier(this) }
+
+    /** True while the activity is started; [viewing] is the thread currently on screen. */
+    @Volatile var foreground = false
+    @Volatile var viewing: String? = null
+    @Volatile var uiAlive = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        notifier.start()
+    }
+}
+
+fun notificationsAllowed(ctx: Context): Boolean =
+    (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+private fun openIntent(ctx: Context, agent: String?, requestCode: Int): PendingIntent {
+    val i = Intent(ctx, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        agent?.let { action = "dev.meain.dashy.OPEN"; putExtra(EXTRA_AGENT, it) }
+    }
+    return PendingIntent.getActivity(ctx, requestCode, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+}
+
+/** Posts "needs you" and "done" alerts, de-duplicated by [AlertTracker] and cleared when the request goes away. */
+class Notifier(private val app: DashyApp) {
+    private val tracker = AlertTracker()
+    private val nm = NotificationManagerCompat.from(app)
+
+    fun createChannels() {
+        nm.createNotificationChannel(
+            NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "Shown while Dashy stays connected to your Mac" },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_AGENTS, "Agents", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = "An agent needs you, or finished" },
+        )
+    }
+
+    fun start() {
+        createChannels()
+        app.scope.launch {
+            app.client.events.filter { it.name == "agents" }.collect { ev ->
+                runCatching { handle(parseAgents(ev.data), LocalTime.now().let { it.hour * 60 + it.minute }) }
+            }
+        }
+        app.scope.launch {
+            app.client.state.collect {
+                if (it is ConnectionState.Unpaired) {
+                    tracker.reset()
+                    nm.cancelAll()
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun handle(agents: List<AgentCard>, minuteOfDay: Int) {
+        val u = tracker.update(agents)
+        u.cleared.forEach { nm.cancel(it, TAG_ALERT_ID) }
+        val s = app.prefs.settings.value
+        if (!s.alerts || !notificationsAllowed(app)) return
+        val quiet = s.quiet.isQuiet(minuteOfDay)
+        for (a in u.alerts) {
+            if (app.foreground && app.viewing == a.agentId) continue
+            val n = NotificationCompat.Builder(app, CH_AGENTS)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(a.title)
+                .setContentText(a.text)
+                .setAutoCancel(true)
+                .setSilent(quiet)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(openIntent(app, a.agentId, a.key.hashCode()))
+                .build()
+            nm.notify(a.key, TAG_ALERT_ID, n)
+        }
+    }
+}
+
+/** Keeps the [RemoteClient] connected while the app is in the background. */
+class ConnectionService : Service() {
+    private var job: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun build(state: ConnectionState, host: String?) = NotificationCompat.Builder(this, CH_CONNECTION)
+        .setSmallIcon(R.drawable.ic_stat)
+        .setContentTitle("Dashy")
+        .setContentText(
+            when (state) {
+                is ConnectionState.Connected -> "Connected" + (host?.let { " to $it" } ?: "")
+                is ConnectionState.Unreachable -> "Mac unreachable"
+                else -> "Connecting…"
+            },
+        )
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setContentIntent(openIntent(this, null, 0))
+        .build()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val app = application as DashyApp
+        app.notifier.createChannels()
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
+        try {
+            ServiceCompat.startForeground(this, CONNECTION_ID, build(app.client.state.value, app.client.hostName.value), type)
+        } catch (e: Exception) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        app.client.start()
+        job?.cancel()
+        job = app.scope.launch {
+            app.client.state.collect { st ->
+                if (st is ConnectionState.Unpaired) return@collect stopSelf()
+                runCatching { getSystemService(NotificationManager::class.java).notify(CONNECTION_ID, build(st, app.client.hostName.value)) }
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        job?.cancel()
+        val app = application as DashyApp
+        if (app.uiAlive == 0) app.client.stop()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun sync(ctx: Context, enabled: Boolean) {
+            val i = Intent(ctx, ConnectionService::class.java)
+            if (enabled) runCatching { ContextCompat.startForegroundService(ctx, i) } else ctx.stopService(i)
+        }
+    }
+}

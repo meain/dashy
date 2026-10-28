@@ -1,13 +1,11 @@
 package dev.meain.dashy
 
 import android.app.Application
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
-import android.os.Build
 import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -24,22 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-class Prefs(ctx: Context) : Credentials {
-    private val sp = ctx.getSharedPreferences("dashy", Context.MODE_PRIVATE)
-    override var host: String?
-        get() = sp.getString("host", null)
-        set(v) = sp.edit().putString("host", v).apply()
-    override var token: String?
-        get() = sp.getString("token", null)
-        set(v) = sp.edit().putString("token", v).apply()
-    override var deviceName: String
-        get() = sp.getString("device", null) ?: Build.MODEL
-        set(v) = sp.edit().putString("device", v).apply()
-}
 
 data class ThreadState(
     val agentId: String? = null,
@@ -48,20 +32,34 @@ data class ThreadState(
     val hasMore: Boolean = false,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
+    val files: List<FileChange> = emptyList(),
 )
 
-class DashyViewModel(app: Application) : AndroidViewModel(app) {
-    val prefs = Prefs(app)
-    val client = RemoteClient(viewModelScope, prefs)
+class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val dashy = app as DashyApp
+    val prefs = dashy.prefs
+    val settings = prefs.settings
+    val client = dashy.client
     val connection: StateFlow<ConnectionState> = client.state
     val hostName: StateFlow<String?> = client.hostName
 
     private val _agents = MutableStateFlow<List<AgentCard>>(emptyList())
     val agents: StateFlow<List<AgentCard>> = _agents
 
+    private val _archived = MutableStateFlow<List<AgentCard>>(emptyList())
+    val archived: StateFlow<List<AgentCard>> = _archived
+    private var archivedLoaded = false
+
+    private val _schedules = MutableStateFlow<List<Schedule>>(emptyList())
+    val schedules: StateFlow<List<Schedule>> = _schedules
+
+    private val _quick = MutableStateFlow<List<QuickReply>>(emptyList())
+    val quickReplies: StateFlow<List<QuickReply>> = _quick
+
     private val _thread = MutableStateFlow(ThreadState())
     val thread: StateFlow<ThreadState> = _thread
     private val held = LinkedHashMap<String, Entry>()
+    private var filesFor: List<String>? = null
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val messages: SharedFlow<String> = _messages
@@ -69,6 +67,7 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
     private val connected get() = connection.value is ConnectionState.Connected
 
     init {
+        dashy.uiAlive++
         viewModelScope.launch {
             client.events.collect { ev ->
                 runCatching {
@@ -83,6 +82,8 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
             connection.map { it is ConnectionState.Connected }.distinctUntilChanged().collect { up ->
                 if (up) {
                     refreshAgents()
+                    runCatching { _quick.value = client.quickReplies() }
+                    if (archivedLoaded) refreshArchived()
                     _thread.value.agentId?.let { openCurrent(it) }
                 }
             }
@@ -97,6 +98,11 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
         })
     }
 
+    override fun onCleared() {
+        dashy.uiAlive--
+        if (dashy.uiAlive == 0 && !settings.value.stayConnected) client.stop()
+    }
+
     fun onForeground() = client.onForeground()
 
     private fun say(msg: String?) {
@@ -107,17 +113,45 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { _agents.value = parseAgents(client.call("agents")) }
     }
 
+    fun refreshArchived() {
+        archivedLoaded = true
+        if (!connected) return
+        viewModelScope.launch { runCatching { _archived.value = client.archivedAgents() }.onFailure { say(it.message) } }
+    }
+
+    fun refreshSchedules() {
+        if (!connected) return
+        viewModelScope.launch { runCatching { _schedules.value = client.schedules() }.onFailure { say(it.message) } }
+    }
+
+    fun scheduleAction(name: String, action: String) {
+        if (!connected) return say("Not connected to the Mac")
+        viewModelScope.launch {
+            try {
+                client.scheduleAction(name, action)
+                if (action == "run") say("Started $name")
+            } catch (e: Exception) {
+                say(e.message)
+            }
+            runCatching { _schedules.value = client.schedules() }
+        }
+    }
+
     // Threads
 
     fun openThread(id: String) {
         if (_thread.value.agentId == id) return
         held.clear()
+        filesFor = null
         _thread.value = ThreadState(agentId = id, loading = true)
         if (connected) viewModelScope.launch { openCurrent(id) }
     }
 
-    fun closeThread() {
+    /** Only closes when [id] is still the open thread, so a subagent thread opened on top is not closed by its parent. */
+    fun closeThread(id: String? = null) {
+        if (id != null && _thread.value.agentId != id) return
         held.clear()
+        filesFor = null
         _thread.value = ThreadState()
         viewModelScope.launch { runCatching { client.call("close") } }
     }
@@ -129,7 +163,9 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
             held.clear()
             r.entries.forEach { held[it.id] = it }
             r.agent?.let { card -> _agents.update { list -> list.map { if (it.id == card.id) card else it } } }
+            filesFor = null
             _thread.value = ThreadState(id, sorted(), r.meta, r.hasMore)
+            syncFiles(id, r.meta)
         } catch (e: Exception) {
             _thread.update { it.copy(loading = false) }
             say(e.message)
@@ -138,11 +174,22 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sorted() = held.values.sortedBy { it.i }
 
+    private fun syncFiles(id: String, meta: Meta) {
+        if (meta.changedFiles == filesFor) return
+        filesFor = meta.changedFiles
+        if (meta.changedFiles.isEmpty()) return _thread.update { it.copy(files = emptyList()) }
+        viewModelScope.launch {
+            runCatching { client.files(id) }.onSuccess { f -> if (_thread.value.agentId == id) _thread.update { it.copy(files = f) } }
+        }
+    }
+
     private fun applyThreadEvent(ev: ThreadEvent) {
-        if (ev.agent != _thread.value.agentId) return
+        val id = _thread.value.agentId
+        if (ev.agent != id) return
         if (ev.reset) held.clear()
         ev.entries.forEach { held[it.id] = it }
         _thread.update { it.copy(entries = sorted(), meta = ev.meta ?: it.meta, loading = false) }
+        ev.meta?.let { syncFiles(ev.agent, it) }
     }
 
     fun loadEarlier() {
@@ -161,6 +208,30 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 _thread.update { it.copy(loadingMore = false) }
+                say(e.message)
+            }
+        }
+    }
+
+    suspend fun loadDiff(agent: String, path: String): Diff? = try {
+        client.diff(agent, path)
+    } catch (e: Exception) {
+        say(e.message)
+        null
+    }
+
+    fun stopProcess(agent: String, id: String) = act("stop-process", buildJsonObject { put("agent", agent); put("id", id) })
+
+    fun setOption(agent: String, option: String, value: String) {
+        if (!connected) return say("Not connected to the Mac")
+        viewModelScope.launch {
+            try {
+                val card = client.setOption(agent, option, value)
+                _thread.update { t ->
+                    t.copy(meta = t.meta.copy(config = t.meta.config.map { if (it.id == option) it.copy(current = value) else it }))
+                }
+                card?.let { c -> _agents.update { list -> list.map { if (it.id == c.id) c else it } } }
+            } catch (e: Exception) {
                 say(e.message)
             }
         }
@@ -203,18 +274,26 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
             request?.let { put("request", it) }
         })
 
-    fun archive(agent: String) = act("archive", buildJsonObject { put("agent", agent) })
+    fun archive(agent: String) = act("archive", buildJsonObject { put("agent", agent) }) { if (archivedLoaded) refreshArchived() }
 
-    fun bookmark(agent: String, on: Boolean) = act("bookmark", buildJsonObject { put("agent", agent); put("on", on) })
+    fun bookmark(agent: String, on: Boolean) {
+        _archived.update { l -> l.map { if (it.id == agent) it.copy(bookmarked = on) else it } }
+        act("bookmark", buildJsonObject { put("agent", agent); put("on", on) }) { if (archivedLoaded) refreshArchived() }
+    }
 
     fun fork(agent: String) = act("fork", buildJsonObject { put("agent", agent) }) { if (it != null) say("Forked") }
 
-    fun start(project: String, prompt: String, plan: Boolean, done: (String?) -> Unit) =
+    /** Starts an agent; shared images are sent as a first follow-up since `start` only takes text. */
+    fun start(project: String, prompt: String, plan: Boolean, images: List<ImagePayload> = emptyList(), done: (String?) -> Unit) =
         act("start", buildJsonObject {
             put("project", project)
             put("prompt", prompt)
             if (plan) put("plan", true)
-        }) { r -> done(r?.decode<AgentResult>()?.agent?.id) }
+        }) { r ->
+            val id = r?.decode<AgentResult>()?.agent?.id
+            if (id != null && images.isNotEmpty()) send(id, "Attached image.", images)
+            done(id)
+        }
 
     fun loadProjects(done: (List<Project>) -> Unit) {
         if (!connected) return done(emptyList())
@@ -244,14 +323,19 @@ class DashyViewModel(app: Application) : AndroidViewModel(app) {
 
     fun forget() {
         client.forget()
+        prefs.update { it.copy(stayConnected = false) }
+        ConnectionService.sync(app, false)
         _agents.value = emptyList()
+        _archived.value = emptyList()
+        _schedules.value = emptyList()
+        archivedLoaded = false
         closeThread()
     }
 
     // Images
 
     suspend fun encodeImage(uri: Uri): Pair<ImagePayload, Bitmap>? = withContext(Dispatchers.Default) {
-        val cr = getApplication<Application>().contentResolver
+        val cr = app.contentResolver
         runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             cr.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }

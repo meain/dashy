@@ -1,6 +1,16 @@
 package dev.meain.dashy.ui
 
 import android.app.Activity
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import dev.meain.dashy.ImagePayload
+import dev.meain.dashy.Shared
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +69,7 @@ import dev.meain.dashy.parsePairLink
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Page(title: String, snackbar: SnackbarHostState, onBack: (() -> Unit)?, vm: DashyViewModel, content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit) {
+internal fun Page(title: String, snackbar: SnackbarHostState, onBack: (() -> Unit)?, vm: DashyViewModel, content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit) {
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
     Scaffold(
@@ -80,15 +90,17 @@ private fun Page(title: String, snackbar: SnackbarHostState, onBack: (() -> Unit
 }
 
 @Composable
-fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -> Unit, onStarted: (String) -> Unit) {
+fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, share: Shared?, onBack: () -> Unit, onStarted: (String) -> Unit) {
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
     var projects by remember { mutableStateOf<List<Project>?>(null) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var prompt by rememberSaveable { mutableStateOf("") }
+    var prompt by rememberSaveable { mutableStateOf(share?.text.orEmpty()) }
     var plan by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var image by remember { mutableStateOf<Pair<ImagePayload, Bitmap>?>(null) }
     LaunchedEffect(enabled) { if (enabled) vm.loadProjects { projects = it } }
+    LaunchedEffect(share?.image) { share?.image?.let { image = vm.encodeImage(it) } }
 
     Page("New agent", snackbar, onBack, vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -112,6 +124,13 @@ fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                 }
             }
             OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("What should it do?") }, minLines = 3, maxLines = 6)
+            image?.let { (_, bmp) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                    Text("  Shared image, sent right after the agent starts", fontSize = 12.sp, color = DC.muted, modifier = Modifier.weight(1f))
+                    IconButton({ image = null }) { Icon(Icons.Default.Close, "Remove image") }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(plan, { plan = it })
                 Text("  Plan first", modifier = Modifier.weight(1f))
@@ -119,12 +138,13 @@ fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
             Button(
                 onClick = {
                     busy = true
-                    vm.start(selected!!, prompt.trim(), plan) { id ->
+                    val text = prompt.trim().ifBlank { "Look at the attached image." }
+                    vm.start(selected!!, text, plan, listOfNotNull(image?.first)) { id ->
                         busy = false
                         if (id != null) onStarted(id)
                     }
                 },
-                enabled = enabled && !busy && selected != null && prompt.isNotBlank(),
+                enabled = enabled && !busy && selected != null && (prompt.isNotBlank() || image != null),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) { Text(if (busy) "Starting…" else "Start") }
         }
@@ -185,39 +205,3 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
     }
 }
 
-@Composable
-fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -> Unit) {
-    var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
-    var confirm by remember { mutableStateOf(false) }
-    val mac by vm.hostName.collectAsState()
-    Page("Settings", snackbar, onBack, vm) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Info("Mac", mac ?: "-")
-            Info("Address", vm.prefs.host ?: "-")
-            Info("Protocol", "dashy-remote/$PROTOCOL_VERSION")
-            OutlinedTextField(
-                name, { name = it; if (it.isNotBlank()) vm.prefs.deviceName = it }, Modifier.fillMaxWidth(),
-                label = { Text("Device name (used when pairing)") }, singleLine = true,
-            )
-            Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Text("Forget this Mac", color = DC.err)
-            }
-        }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        title = { Text("Forget this Mac?") },
-        text = { Text("You will need to pair again with a new code.") },
-        confirmButton = { TextButton({ confirm = false; vm.forget() }) { Text("Forget", color = DC.err) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Info(label: String, value: String) {
-    Column {
-        Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
-        Text(value, fontSize = 16.sp)
-    }
-}

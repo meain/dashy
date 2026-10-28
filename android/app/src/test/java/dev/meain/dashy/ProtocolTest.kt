@@ -68,3 +68,58 @@ class ProtocolTest {
         assertFalse(isRisky(null))
     }
 }
+
+class ProtocolNewShapesTest {
+    @Test fun metaWithPickersLinksCommandsAndReplies() {
+        val obj = ProtoJson.parseToJsonElement(
+            """{"agent":{"id":"a"},"entries":[],"total":0,"hasMore":false,"meta":{"state":"idle","title":"T",
+               "suggestedReplies":["Yes","No"],"commands":[{"name":"/review","description":"Review code"}],
+               "config":[{"id":"mode","name":"Mode","category":"mode","current":"plan",
+                          "options":[{"value":"default","name":"Default"},{"value":"plan","name":"Plan"}]}],
+               "links":[{"url":"https://a.dev/x","title":"A","count":2},{"url":"https://b.dev","count":1}],
+               "background":[{"id":7,"title":"npm run dev","state":"running","canStop":true}],
+               "subagents":[{"id":"s1","label":"Explore","state":"working"}],"changedFiles":["a.kt"]}}""",
+        ).jsonObject
+        val m = obj.decode<OpenResult>().meta
+        assertEquals(listOf("Yes", "No"), m.suggestedReplies)
+        assertEquals("/review", m.commands[0].name)
+        assertEquals("Plan", m.config[0].currentName)
+        assertEquals("plan", m.config[0].current)
+        assertEquals("A", m.links[0].title)
+        assertNull(m.links[1].title)
+        assertEquals(2, m.links[0].count)
+        assertEquals("7", m.background[0].id)
+        assertTrue(m.background[0].canStop)
+        assertEquals("Explore", m.subagents[0].label)
+    }
+
+    @Test fun oldMetaStillParses() {
+        val m = ProtoJson.parseToJsonElement("""{"state":"idle"}""").decode<Meta>()
+        assertTrue(m.config.isEmpty() && m.links.isEmpty() && m.commands.isEmpty() && m.suggestedReplies.isEmpty())
+    }
+
+    @Test fun schedulesFilesDiffAndReplies() {
+        val s = ProtoJson.parseToJsonElement(
+            """{"schedules":[{"id":"u1","name":"Morning","spec":"daily 09:00","enabled":false,"prompt":"hi","project":"/p",
+               "next":null,"lastRun":"2026-10-28T08:00:00Z","lastResult":"started","lastAgent":"a1","isolation":"same"}]}""",
+        ).decode<ScheduleList>().schedules[0]
+        assertEquals("Morning", s.name)
+        assertFalse(s.enabled)
+        assertNull(s.next)
+        assertEquals("started", s.lastResult)
+        val f = ProtoJson.parseToJsonElement("""{"files":[{"path":"a/b.kt","added":3,"removed":1,"isNew":true}]}""").decode<FileList>().files[0]
+        assertEquals(3, f.added)
+        assertTrue(f.isNew)
+        val d = ProtoJson.parseToJsonElement("""{"path":"a","added":1,"removed":1,"lines":[{"t":"@","text":"@@ -1 +1 @@"},{"t":"-","text":"x"},{"t":"+","text":"y"},{"t":" ","text":"z"}]}""").decode<Diff>()
+        assertEquals(listOf("@", "-", "+", " "), d.lines.map { it.t })
+        val q = ProtoJson.parseToJsonElement("""{"replies":[{"id":"keepGoing","label":"Keep going","prompt":"Keep going.","when":"while working"}]}""").decode<QuickReplyList>().replies[0]
+        assertEquals("while working", q.`when`)
+    }
+
+    @Test fun archivedCardHasStateArchived() {
+        val a = parseAgents(ProtoJson.parseToJsonElement("""{"agents":[{"id":"x","title":"Old","state":"archived","cost":0.5,"bookmarked":true,"updated":"2026-10-01T00:00:00Z"}]}""").jsonObject)[0]
+        assertEquals("archived", a.state)
+        assertTrue(a.bookmarked)
+        assertEquals(0.5, a.cost, 0.0)
+    }
+}

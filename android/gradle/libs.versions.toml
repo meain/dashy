@@ -28,6 +28,8 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+androidx-fragment = { module = "androidx.fragment:fragment", version = "1.8.3" }
+androidx-biometric ={ module = "androidx.biometric:biometric", version = "1.1.0" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

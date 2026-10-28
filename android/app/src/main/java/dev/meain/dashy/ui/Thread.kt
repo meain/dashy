@@ -1,6 +1,31 @@
 package dev.meain.dashy.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import dev.meain.dashy.Background
+import dev.meain.dashy.ConfigItem
+import dev.meain.dashy.DashyApp
+import dev.meain.dashy.Diff
+import dev.meain.dashy.DiffLine
+import dev.meain.dashy.FileChange
+import dev.meain.dashy.LinkItem
+import dev.meain.dashy.Subagent
+import dev.meain.dashy.commandName
+import dev.meain.dashy.linkLabel
+import dev.meain.dashy.quickChips
+import dev.meain.dashy.slashMatches
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -125,7 +150,10 @@ private fun buildItems(entries: List<Entry>): List<Item> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ThreadScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, onBack: () -> Unit) {
+fun ThreadScreen(
+    vm: DashyViewModel, agentId: String, readOnly: Boolean, snackbar: SnackbarHostState,
+    onOpenSub: (String) -> Unit, onBack: () -> Unit,
+) {
     val thread by vm.thread.collectAsState()
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
@@ -133,13 +161,30 @@ fun ThreadScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     val enabled = conn is ConnectionState.Connected
     val card = agents.firstOrNull { it.id == agentId }
     val meta = thread.meta
+    val dashy = LocalContext.current.applicationContext as DashyApp
 
     LaunchedEffect(agentId) { vm.openThread(agentId) }
-    DisposableEffect(agentId) { onDispose { vm.closeThread() } }
+    DisposableEffect(agentId) {
+        dashy.viewing = agentId
+        onDispose {
+            if (dashy.viewing == agentId) dashy.viewing = null
+            vm.closeThread(agentId)
+        }
+    }
 
     val state = meta.state.ifBlank { card?.state.orEmpty() }
     val working = state in ACTIVE_STATES
-    val requests = meta.pendingRequests.ifEmpty { card?.pendingRequests.orEmpty() }
+    val requests = if (readOnly) emptyList() else meta.pendingRequests.ifEmpty { card?.pendingRequests.orEmpty() }
+    var tab by rememberSaveable { mutableStateOf(ThreadTab.Thread) }
+    val tabs = buildList {
+        add(ThreadTab.Thread)
+        if (thread.files.isNotEmpty() || meta.changedFiles.isNotEmpty()) add(ThreadTab.Files)
+        if (meta.links.isNotEmpty()) add(ThreadTab.Links)
+        if (meta.background.isNotEmpty()) add(ThreadTab.Background)
+        if (meta.subagents.isNotEmpty()) add(ThreadTab.Subagents)
+    }
+    val shownTab = if (tab in tabs) tab else ThreadTab.Thread
+    var diffPath by remember { mutableStateOf<String?>(null) }
     val items = remember(thread.entries) { buildItems(thread.entries) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -194,29 +239,38 @@ fun ThreadScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
                 )
                 ConnectionStrip(conn, host)
                 MetaStrip(meta)
+                if (!readOnly) ConfigChips(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
+                if (tabs.size > 1) TabRow(shownTab, tabs, meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size) { tab = it }
             }
         },
         bottomBar = {
-            Column(Modifier.background(DC.card).border(1.dp, DC.line)) {
+            if (!readOnly) Column(Modifier.background(DC.card).border(1.dp, DC.line)) {
                 requests.firstOrNull()?.let { req ->
                     RequestPanel(
                         req, enabled,
-                        onApprove = { vm.approve(agentId, req.id, it) },
-                        onDeny = { vm.deny(agentId, req.id) },
-                        onAnswer = { vm.send(agentId, it) },
+                        approve = { vm.approve(agentId, req.id, it) },
+                        deny = { vm.deny(agentId, req.id) },
+                        answer = { vm.send(agentId, it) },
                         modifier = Modifier.padding(10.dp, 10.dp, 10.dp, 0.dp),
                         more = requests.size - 1,
                     )
                 }
-                Composer(vm, agentId, enabled, working)
+                Composer(vm, agentId, enabled, working, meta, requests.isEmpty())
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            if (thread.loading && thread.entries.isEmpty()) {
+            when (shownTab) {
+                ThreadTab.Files -> FilesTab(thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }) { diffPath = it }
+                ThreadTab.Links -> LinksTab(meta.links)
+                ThreadTab.Background -> BackgroundTab(meta.background, enabled) { vm.stopProcess(agentId, it) }
+                ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
+                ThreadTab.Thread -> Unit
+            }
+            if (shownTab == ThreadTab.Thread && thread.loading && thread.entries.isEmpty()) {
                 Text("Loading…", color = DC.muted, modifier = Modifier.align(Alignment.Center))
             }
-            LazyColumn(
+            if (shownTab == ThreadTab.Thread) LazyColumn(
                 state = listState, contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(),
             ) {
@@ -237,7 +291,7 @@ fun ThreadScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
                 }
                 item(key = "end") { Spacer(Modifier.height(4.dp)) }
             }
-            if (pill) {
+            if (pill && shownTab == ThreadTab.Thread) {
                 Row(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(50))
                         .background(DC.accent).clickable { scope.launch { toBottom(); pill = false } }
@@ -250,11 +304,174 @@ fun ThreadScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
             }
         }
     }
+    diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
+}
+
+enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents") }
+
+@Composable
+private fun TabRow(selected: ThreadTab, tabs: List<ThreadTab>, meta: Meta, files: Int, onSelect: (ThreadTab) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        tabs.forEach { t ->
+            val n = when (t) {
+                ThreadTab.Files -> files
+                ThreadTab.Links -> meta.links.size
+                ThreadTab.Background -> meta.background.size
+                ThreadTab.Subagents -> meta.subagents.size
+                else -> 0
+            }
+            val on = t == selected
+            Column(Modifier.clickable { onSelect(t) }.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(t.label + if (n > 0) " $n" else "", fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.accent else DC.muted)
+                Box(Modifier.padding(top = 4.dp).height(2.dp).fillMaxWidth().background(if (on) DC.accent else Color.Transparent))
+            }
+        }
+    }
+}
+
+/** One chip per picker in meta.config (mode, model, effort); tapping opens the options. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConfigChips(config: List<ConfigItem>, enabled: Boolean, onSet: (id: String, value: String) -> Unit) {
+    if (config.isEmpty()) return
+    var open by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        config.forEach { c ->
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = c.id }.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(c.name.ifBlank { c.id } + ": ", fontSize = 12.sp, color = DC.muted)
+                Text(c.currentName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DC.text else DC.faint, maxLines = 1)
+                Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+    config.firstOrNull { it.id == open }?.let { c ->
+        ModalBottomSheet({ open = null }, containerColor = DC.card) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text(c.name.ifBlank { c.id }, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+                c.options.forEach { o ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = enabled) { open = null; if (o.value != c.current) onSet(c.id, o.value) }.padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(o.value == c.current, null, Modifier.padding(8.dp))
+                        Text(o.name.ifBlank { o.value })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabList(content: LazyListScope.() -> Unit) =
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(), content = content)
+
+@Composable
+private fun FilesTab(files: List<FileChange>, onOpen: (String) -> Unit) = TabList {
+    items(files, key = { it.path }) { f ->
+        Row(Modifier.fillMaxWidth().card().clickable { onOpen(f.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(f.path.substringAfterLast('/'), fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if ('/' in f.path) Text(f.path.substringBeforeLast('/'), fontFamily = Mono, fontSize = 11.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (f.isNew) Text("new  ", fontSize = 11.sp, color = DC.accent)
+            Text("+${f.added}", fontFamily = Mono, fontSize = 12.sp, color = DC.work)
+            Text("  -${f.removed}", fontFamily = Mono, fontSize = 12.sp, color = DC.err)
+        }
+    }
+}
+
+@Composable
+private fun LinksTab(links: List<LinkItem>) {
+    val ctx = LocalContext.current
+    TabList {
+        items(links, key = { it.url }) { l ->
+            Column(
+                Modifier.fillMaxWidth().card().clickable {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }.padding(12.dp),
+            ) {
+                Text(linkLabel(l), fontWeight = FontWeight.SemiBold, color = DC.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(l.url + if (l.count > 1) "  ·  ${l.count}x" else "", fontSize = 11.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundTab(rows: List<Background>, enabled: Boolean, onStop: (String) -> Unit) = TabList {
+    items(rows, key = { it.id }) { b ->
+        Row(Modifier.fillMaxWidth().card().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            StateDot("background", 8)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(b.title, fontFamily = Mono, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(b.state, fontSize = 12.sp, color = DC.muted)
+            }
+            if (b.canStop) TextButton(onClick = { onStop(b.id) }, enabled = enabled) { Text("Stop", color = if (enabled) DC.err else DC.faint) }
+        }
+    }
+}
+
+@Composable
+private fun SubagentsTab(rows: List<Subagent>, enabled: Boolean, onOpen: (String) -> Unit) = TabList {
+    items(rows, key = { it.id }) { s ->
+        Row(Modifier.fillMaxWidth().card().clickable(enabled = enabled) { onOpen(s.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            StateDot(s.state, 8)
+            Spacer(Modifier.width(10.dp))
+            Text(s.label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(s.state, fontSize = 12.sp, color = DC.muted)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DiffSheet(vm: DashyViewModel, agent: String, path: String, onClose: () -> Unit) {
+    var diff by remember(path) { mutableStateOf<Diff?>(null) }
+    var failed by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) {
+        diff = vm.loadDiff(agent, path)
+        failed = diff == null
+    }
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card) {
+        Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
+            Text(path, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            diff?.let { Text("+${it.added}  -${it.removed}", fontFamily = Mono, fontSize = 12.sp, color = DC.muted, modifier = Modifier.padding(bottom = 6.dp)) }
+            val d = diff
+            when {
+                d != null -> DiffLines(d.lines, Modifier.weight(1f, fill = false))
+                failed -> Text("Could not load the diff.", color = DC.err)
+                else -> Text("Loading…", color = DC.muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiffLines(lines: List<DiffLine>, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DC.codeBg).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+      Column(Modifier.width(IntrinsicSize.Max).widthIn(min = 300.dp)) {
+        lines.forEach { l ->
+            val (bg, fg) = when (l.t) {
+                "+" -> Color(0x3328A745) to Color(0xFFB7F0C4)
+                "-" -> Color(0x33D93126) to Color(0xFFFFC2BD)
+                "@" -> Color(0x330A66E6) to Color(0xFF9CC4FF)
+                else -> Color.Transparent to DC.codeFg
+            }
+            val prefix = if (l.t == "@") "" else if (l.t.isBlank()) "  " else "${l.t} "
+            Text(prefix + l.text, color = fg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, maxLines = 1, modifier = Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp))
+        }
+      }
+    }
 }
 
 @Composable
 private fun MetaStrip(meta: Meta) {
-    if (meta.plan.isEmpty() && meta.background.isEmpty() && meta.subagents.isEmpty()) return
+    if (meta.plan.isEmpty()) return
     var open by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).card().padding(horizontal = 10.dp, vertical = 6.dp)) {
         if (meta.plan.isNotEmpty()) {
@@ -268,21 +485,6 @@ private fun MetaStrip(meta: Meta) {
                 Text("$mark  ${it.content}", fontSize = 13.sp, color = if (it.status == "completed") DC.muted else DC.text, modifier = Modifier.padding(vertical = 2.dp))
             }
         }
-        if (meta.background.isNotEmpty() || meta.subagents.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = if (meta.plan.isNotEmpty()) 4.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                meta.background.forEach { StripChip("bg", it.title, it.state) }
-                meta.subagents.forEach { StripChip("agent", it.label, it.state) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StripChip(kind: String, label: String, state: String) {
-    Row(Modifier.clip(RoundedCornerShape(50)).background(DC.chip).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        StateDot(if (kind == "bg") "background" else state, 7)
-        Spacer(Modifier.width(5.dp))
-        Text("$kind: $label", fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -295,29 +497,39 @@ private fun TurnDivider(label: String) {
     }
 }
 
+/** Long press copies the whole message. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.copyOnLongPress(text: String): Modifier {
+    val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val buzz = rememberBuzz()
+    return combinedClickable(onClick = {}, onLongClick = {
+        buzz()
+        clip.setText(AnnotatedString(text))
+        Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+    })
+}
+
 @Composable
 private fun EntryView(e: Entry) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-            SelectionContainer {
-                Text(
-                    e.text, color = Color.White, fontSize = 15.sp,
-                    modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
+            Text(
+                e.text, color = Color.White, fontSize = 15.sp,
+                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).copyOnLongPress(e.text).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
         "agent" -> Box(Modifier.fillMaxWidth(), Alignment.CenterStart) {
-            SelectionContainer {
-                Box(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    MarkdownText(e.text)
-                }
+            Box(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).copyOnLongPress(e.text).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                MarkdownText(e.text)
             }
         }
         "thought" -> ThoughtRow(e)
         "tool" -> e.tool?.let { ToolRow(it) }
         "error" -> Text(
             e.text, color = DC.err, fontSize = 13.sp,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFFDECEA)).padding(10.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp),
         )
         else -> Text(
             e.text.ifBlank { e.kind }, color = DC.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
@@ -360,7 +572,7 @@ private fun ToolRow(t: Tool) {
         "in_progress" -> "running" to DC.accent
         else -> t.status.ifBlank { "pending" } to DC.faint
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFFEFEFF2))) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.toolBg)) {
         Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(toolIcon(t.kind), null, tint = DC.muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
@@ -377,11 +589,11 @@ private fun ToolRow(t: Tool) {
             t.diffs.forEach { d ->
                 Text("${d.path}  +${d.added} -${d.removed}", fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(6.dp)).background(Color.White)
+                    Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(6.dp)).background(DC.card)
                         .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
                 ) {
                     d.lines.forEach { l ->
-                        val bg = when (l.t) { "+" -> Color(0xFFE6F6EA); "-" -> Color(0xFFFCE8E6); else -> Color.Transparent }
+                        val bg = when (l.t) { "+" -> DC.addBg; "-" -> DC.delBg; else -> Color.Transparent }
                         Text("${l.t} ${l.text}", fontFamily = Mono, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.background(bg).padding(horizontal = 6.dp))
                     }
                 }
@@ -416,14 +628,18 @@ private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedStri
         is Span.Text -> append(s.text)
         is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(s.text) }
         is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
-        is Span.Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = Color(0xFFEFEFF2))) { append(s.text) }
+        is Span.Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
         is Span.Link -> withLink(LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = DC.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
     }
 }
 
 @Composable
-private fun Composer(vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean) {
+private fun Composer(vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean, meta: Meta, showChips: Boolean) {
     var text by rememberSaveable(agentId) { mutableStateOf("") }
+    val buzz = rememberBuzz()
+    val quick by vm.quickReplies.collectAsState()
+    val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
+    val slash = slashMatches(text, meta.commands)
     val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap>>() }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
@@ -432,6 +648,23 @@ private fun Composer(vm: DashyViewModel, agentId: String, enabled: Boolean, work
         }
     }
     Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        if (slash.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(DC.chip)) {
+            slash.forEach { c ->
+                Row(Modifier.fillMaxWidth().clickable { text = "/${commandName(c)} " }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("/${commandName(c)}", fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(c.description, fontSize = 12.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+        }
+        if (chips.isNotEmpty() && slash.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            chips.forEach { c ->
+                Text(
+                    c.label, fontSize = 13.sp, maxLines = 1, color = if (enabled) DC.accent else DC.faint,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, DC.accent.copy(alpha = 0.4f), RoundedCornerShape(50))
+                        .clickable(enabled = enabled) { buzz(); vm.send(agentId, c.prompt) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
         if (atts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             atts.forEachIndexed { i, (_, bmp) ->
                 Box {
@@ -459,6 +692,7 @@ private fun Composer(vm: DashyViewModel, agentId: String, enabled: Boolean, work
             val canSend = enabled && (text.isNotBlank() || atts.isNotEmpty())
             IconButton(
                 onClick = {
+                    buzz()
                     vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; atts.clear() } }
                 },
                 enabled = canSend,

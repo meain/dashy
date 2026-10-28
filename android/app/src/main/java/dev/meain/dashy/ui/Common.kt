@@ -32,7 +32,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,22 +61,32 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.launch
 
 object DC {
-    val bg = Color(0xFFF6F6F8)
-    val card = Color.White
-    val line = Color(0xFFE3E3E6)
-    val text = Color(0xFF1D1D1F)
-    val muted = Color(0xFF6E6E73)
-    val faint = Color(0xFFA1A1A6)
-    val accent = Color(0xFF0A66E6)
-    val need = Color(0xFFE8780C)
-    val needBg = Color(0xFFFFF4E8)
-    val work = Color(0xFF1F9D55)
-    val done = Color(0xFF7D4DDC)
-    val err = Color(0xFFD93126)
-    val bgy = Color(0xFFF2C20F)
-    val chip = Color(0xFFECECF0)
-    val codeBg = Color(0xFF1F2328)
-    val codeFg = Color(0xFFE6EDF3)
+    /** Snapshot state, so every reader recomposes when the theme flips. */
+    var dark by mutableStateOf(false)
+    private fun p(light: Long, dk: Long) = Color(if (dark) dk else light)
+    val bg get() = p(0xFFF6F6F8, 0xFF111214)
+    val card get() = p(0xFFFFFFFF, 0xFF1C1D20)
+    val line get() = p(0xFFE3E3E6, 0xFF2E3034)
+    val text get() = p(0xFF1D1D1F, 0xFFECECEF)
+    val muted get() = p(0xFF6E6E73, 0xFF9A9AA2)
+    val faint get() = p(0xFFA1A1A6, 0xFF6B6B73)
+    val accent get() = p(0xFF0A66E6, 0xFF4C9AFF)
+    val need get() = p(0xFFE8780C, 0xFFF59A3C)
+    val needBg get() = p(0xFFFFF4E8, 0xFF33261A)
+    val work get() = p(0xFF1F9D55, 0xFF3CC878)
+    val done get() = p(0xFF7D4DDC, 0xFFA283F0)
+    val err get() = p(0xFFD93126, 0xFFFF6B60)
+    val bgy get() = p(0xFFF2C20F, 0xFFF2C20F)
+    val chip get() = p(0xFFECECF0, 0xFF2A2B2F)
+    val codeBg get() = p(0xFF1F2328, 0xFF0B0C0E)
+    val codeFg get() = p(0xFFE6EDF3, 0xFFE6EDF3)
+    val toolBg get() = p(0xFFEFEFF2, 0xFF26272B)
+    val errBg get() = p(0xFFFDECEA, 0xFF3A1F1D)
+    val okBg get() = p(0xFFEAF8EF, 0xFF16301F)
+    val quietBg get() = p(0xFFF3F3F5, 0xFF26272B)
+    val addBg get() = p(0xFFE6F6EA, 0xFF16301F)
+    val delBg get() = p(0xFFFCE8E6, 0xFF3A1F1D)
+    val onAccent = Color.White
 }
 
 val Mono = FontFamily.Monospace
@@ -87,14 +101,16 @@ fun stateColor(state: String): Color = when (state) {
 }
 
 @Composable
-fun DashyTheme(content: @Composable () -> Unit) {
+fun DashyTheme(theme: String = "light", content: @Composable () -> Unit) {
+    val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
+    DC.dark = dark
+    val base = if (dark) darkColorScheme() else lightColorScheme()
     MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = DC.accent,
-            background = DC.bg,
-            surface = DC.card,
-            onSurface = DC.text,
-            error = DC.err,
+        colorScheme = base.copy(
+            primary = DC.accent, onPrimary = DC.onAccent, background = DC.bg, onBackground = DC.text,
+            surface = DC.card, onSurface = DC.text, onSurfaceVariant = DC.muted, error = DC.err, outline = DC.line, outlineVariant = DC.line,
+            surfaceVariant = DC.chip, secondaryContainer = DC.chip, onSecondaryContainer = DC.text,
+            surfaceContainer = DC.card, surfaceContainerLow = DC.card, surfaceContainerHigh = DC.card, surfaceContainerHighest = DC.chip,
         ),
         content = content,
     )
@@ -124,11 +140,11 @@ fun clockTime(ms: Long?): String =
 @Composable
 fun ConnectionStrip(state: ConnectionState, host: String?) {
     val (bgc, fg, label) = when (state) {
-        is ConnectionState.Connected -> Triple(Color(0xFFEAF8EF), DC.work, "Connected" + (host?.let { " to $it" } ?: ""))
+        is ConnectionState.Connected -> Triple(DC.okBg, DC.work, "Connected" + (host?.let { " to $it" } ?: ""))
         is ConnectionState.Connecting -> Triple(DC.needBg, DC.need, "Connecting…")
         is ConnectionState.Reconnecting -> Triple(DC.needBg, DC.need, "Reconnecting… (attempt ${state.attempt})")
-        is ConnectionState.Unreachable -> Triple(Color(0xFFF3F3F5), DC.muted, "Mac unreachable · last seen ${clockTime(state.lastSeen)}")
-        is ConnectionState.Unpaired -> Triple(Color(0xFFF3F3F5), DC.muted, "Not paired")
+        is ConnectionState.Unreachable -> Triple(DC.quietBg, DC.muted, "Mac unreachable · last seen ${clockTime(state.lastSeen)}")
+        is ConnectionState.Unpaired -> Triple(DC.quietBg, DC.muted, "Not paired")
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
@@ -192,12 +208,16 @@ fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit, modifier: Mo
 fun RequestPanel(
     req: Request,
     enabled: Boolean,
-    onApprove: (option: String?) -> Unit,
-    onDeny: () -> Unit,
-    onAnswer: (String) -> Unit,
+    approve: (option: String?) -> Unit,
+    deny: () -> Unit,
+    answer: (String) -> Unit,
     modifier: Modifier = Modifier,
     more: Int = 0,
 ) {
+    val buzz = rememberBuzz()
+    val onApprove = { o: String? -> buzz(); approve(o) }
+    val onDeny = { buzz(); deny() }
+    val onAnswer = { s: String -> buzz(); answer(s) }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.needBg).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -282,6 +302,12 @@ fun RequestPanel(
             }
         }
     }
+}
+
+@Composable
+fun rememberBuzz(): () -> Unit {
+    val haptic = LocalHapticFeedback.current
+    return { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
 }
 
 fun Modifier.card(border: Color = DC.line, width: Int = 1): Modifier =

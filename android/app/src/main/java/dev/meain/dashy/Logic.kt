@@ -1,0 +1,214 @@
+package dev.meain.dashy
+
+import java.net.URI
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Pure helpers: no Android types, so they are unit tested directly. */
+
+// Slash commands and quick replies
+
+fun commandName(c: SlashCommand) = c.name.trimStart('/')
+
+/** Commands to offer while the composer holds just "/xyz" (no space yet): prefix matches first, then substring. */
+fun slashMatches(text: String, commands: List<SlashCommand>, limit: Int = 6): List<SlashCommand> {
+    if (!text.startsWith("/") || text.any { it.isWhitespace() }) return emptyList()
+    val q = text.drop(1).lowercase()
+    val (pre, rest) = commands.filter { commandName(it).lowercase().contains(q) }
+        .partition { commandName(it).lowercase().startsWith(q) }
+    return (pre + rest).distinctBy { commandName(it) }.take(limit)
+}
+
+data class Chip(val label: String, val prompt: String)
+
+/** The agent's own suggestions first, then the Mac's chips that fit the state ("while working" or "when finished or idle"). */
+fun quickChips(suggested: List<String>, quick: List<QuickReply>, working: Boolean): List<Chip> {
+    val want = if (working) "while working" else "when finished or idle"
+    val all = suggested.filter { it.isNotBlank() }.map { Chip(it, it) } +
+        quick.filter { it.`when` == want && it.prompt.isNotBlank() }.map { Chip(it.label.ifBlank { it.prompt }, it.prompt) }
+    return all.distinctBy { it.prompt }
+}
+
+// Home
+
+fun matchesQuery(a: AgentCard, q: String): Boolean {
+    val s = q.trim()
+    if (s.isEmpty()) return true
+    return listOf(a.title, a.project, a.lastMessage.orEmpty()).any { it.contains(s, ignoreCase = true) }
+}
+
+fun formatCost(c: Double) = if (c <= 0) "" else String.format(Locale.US, "$%.2f", c)
+
+fun linkLabel(l: LinkItem): String =
+    l.title?.takeIf { it.isNotBlank() } ?: runCatching { URI(l.url).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: l.url
+
+// Time
+
+fun parseIso(iso: String?): Instant? {
+    if (iso.isNullOrBlank()) return null
+    return runCatching { Instant.parse(iso) }.getOrNull() ?: runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+}
+
+private fun span(s: Long) = when {
+    s < 60 -> "<1m"
+    s < 3600 -> "${s / 60}m"
+    s < 86400 -> "${s / 3600}h"
+    else -> "${s / 86400}d"
+}
+
+fun relFuture(iso: String?, now: Instant = Instant.now()): String? {
+    val t = parseIso(iso) ?: return null
+    val s = Duration.between(now, t).seconds
+    return if (s <= 0) "now" else "in " + span(s)
+}
+
+fun relPast(iso: String?, now: Instant = Instant.now()): String? {
+    val t = parseIso(iso) ?: return null
+    val s = Duration.between(t, now).seconds
+    return if (s < 45) "just now" else span(s) + " ago"
+}
+
+/** "in 3h · Wed 09:00", or "-" when nothing is scheduled. */
+fun nextRunText(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val t = parseIso(iso) ?: return "-"
+    val abs = DateTimeFormatter.ofPattern("EEE HH:mm", Locale.US).withZone(zone).format(t)
+    return "${relFuture(iso, now)} · $abs"
+}
+
+fun lastRunText(result: String?, lastRun: String?, now: Instant = Instant.now()): String {
+    val r = result?.takeIf { it.isNotBlank() }
+    val whenText = relPast(lastRun, now)
+    return when {
+        r == null && whenText == null -> "never run"
+        r == null -> "ran $whenText"
+        whenText == null -> r
+        else -> "$r · $whenText"
+    }
+}
+
+private fun plural(n: Long, unit: String) = if (n == 1L) "Every $unit" else "Every $n ${unit}s"
+
+private val DAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+/** Schedule spec in words: "every 30m", "daily 09:00", "weekdays 09:00" or a five-field cron; unknown specs are returned as typed. */
+fun specWords(spec: String): String {
+    val s = spec.trim().lowercase()
+    val w = s.split(Regex("\\s+"))
+    if (s.isEmpty()) return spec
+    if (w[0] == "every" && w.size == 2) {
+        val n = w[1].dropLast(1).toLongOrNull() ?: return spec
+        return when (w[1].last()) {
+            's' -> plural(n, "second")
+            'm' -> plural(n, "minute")
+            'h' -> plural(n, "hour")
+            'd' -> plural(n, "day")
+            else -> spec
+        }
+    }
+    if (s == "hourly") return "Every hour"
+    if ((w[0] == "daily" || w[0] == "weekdays") && w.size == 2) return (if (w[0] == "daily") "Daily at " else "Weekdays at ") + w[1]
+    if (w.size != 5 || w[2] != "*" || w[3] != "*") return spec
+    val (m, h, _, _, dow) = w
+    val mi = m.toIntOrNull()
+    val hi = h.toIntOrNull()
+    return when {
+        m == "*" && h == "*" && dow == "*" -> "Every minute"
+        m.startsWith("*/") && h == "*" && dow == "*" -> m.drop(2).toLongOrNull()?.let { plural(it, "minute") } ?: spec
+        mi != null && h == "*" && dow == "*" -> if (mi == 0) "Every hour" else "Every hour at :" + "%02d".format(mi)
+        mi != null && hi != null -> {
+            val time = "%02d:%02d".format(hi, mi)
+            when {
+                dow == "*" -> "Daily at $time"
+                dow == "1-5" -> "Weekdays at $time"
+                dow == "0,6" || dow == "6,0" -> "Weekends at $time"
+                dow.toIntOrNull() in 0..7 -> "${DAYS[dow.toInt()]}s at $time"
+                else -> spec
+            }
+        }
+        else -> spec
+    }
+}
+
+// Quiet hours
+
+data class QuietHours(val enabled: Boolean = false, val startMin: Int = 22 * 60, val endMin: Int = 7 * 60) {
+    /** [minuteOfDay] is 0..1439. The window may wrap past midnight. */
+    fun isQuiet(minuteOfDay: Int): Boolean = when {
+        !enabled || startMin == endMin -> false
+        startMin < endMin -> minuteOfDay in startMin until endMin
+        else -> minuteOfDay >= startMin || minuteOfDay < endMin
+    }
+}
+
+fun formatMinutes(m: Int) = "%02d:%02d".format(m / 60, m % 60)
+
+// App lock
+
+/** Lock again after the app has been in the background for longer than [graceMs]. */
+fun shouldLock(enabled: Boolean, backgroundedAt: Long?, now: Long, graceMs: Long = 30_000): Boolean =
+    enabled && backgroundedAt != null && now - backgroundedAt > graceMs
+
+// Alerts
+
+enum class AlertKind { NEEDS_YOU, DONE }
+
+data class Alert(val key: String, val agentId: String, val kind: AlertKind, val title: String, val text: String)
+
+data class AlertUpdate(val alerts: List<Alert>, val cleared: List<String>)
+
+/** The notification body: the summary for a plan or question, never a command. */
+fun requestBody(r: Request?): String = when {
+    r == null -> "Waiting for you"
+    r.plan || r.kind == "question" -> r.summary.trim().take(140).ifBlank { if (r.plan) "Plan approval" else "Has a question" }
+    r.kind == "permission" -> "Wants permission"
+    else -> "Needs you"
+}
+
+/**
+ * Turns successive agent lists into alerts. Each alert has a key (agent id plus request id) that is only
+ * emitted once while it stays live; keys that disappear are returned in `cleared`. The first list only
+ * sets the baseline, so reconnecting to an old queue does not buzz.
+ */
+class AlertTracker {
+    private val prev = HashMap<String, String>()
+    private val live = LinkedHashSet<String>()
+    private var primed = false
+
+    fun reset() {
+        prev.clear(); live.clear(); primed = false
+    }
+
+    fun update(agents: List<AgentCard>): AlertUpdate {
+        val alerts = mutableListOf<Alert>()
+        val current = LinkedHashSet<String>()
+        for (a in agents) {
+            val title = a.title.ifBlank { "Agent" }
+            if (a.state == "needs-you") {
+                val reqs: List<Request?> = a.pendingRequests.ifEmpty { listOf(null) }
+                for (r in reqs) {
+                    val key = "${a.id}:${r?.id ?: "needs"}"
+                    current += key
+                    if (live.add(key) && primed) alerts += Alert(key, a.id, AlertKind.NEEDS_YOU, "$title needs you", requestBody(r))
+                }
+            } else if (a.state == "done") {
+                val key = "${a.id}:done"
+                current += key
+                if (live.add(key) && primed && prev[a.id] in ACTIVE_STATES) alerts += Alert(key, a.id, AlertKind.DONE, "$title is done", "Finished")
+            }
+        }
+        val cleared = live.filter { it !in current }
+        live.removeAll(cleared.toSet())
+        prev.clear()
+        agents.forEach { prev[it.id] = it.state }
+        primed = true
+        return AlertUpdate(alerts, cleared)
+    }
+}
+
+/** "28 Oct 2026" in [zone], or "" when the date does not parse. */
+fun shortDate(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String =
+    parseIso(iso)?.let { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US).withZone(zone).format(it) }.orEmpty()

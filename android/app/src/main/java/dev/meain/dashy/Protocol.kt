@@ -140,7 +140,53 @@ data class Meta(
     val subagents: List<Subagent> = emptyList(),
     val changedFiles: List<String> = emptyList(),
     val pendingRequests: List<Request> = emptyList(),
+    val suggestedReplies: List<String> = emptyList(),
+    val commands: List<SlashCommand> = emptyList(),
+    val config: List<ConfigItem> = emptyList(),
+    val links: List<LinkItem> = emptyList(),
 )
+
+@Serializable data class SlashCommand(val name: String = "", val description: String = "")
+
+@Serializable data class ConfigOption(@Serializable(LString::class) val value: String = "", val name: String = "")
+
+@Serializable
+data class ConfigItem(
+    @Serializable(LString::class) val id: String = "",
+    val name: String = "",
+    val category: String = "",
+    @Serializable(LString::class) val current: String = "",
+    val options: List<ConfigOption> = emptyList(),
+) {
+    val currentName get() = options.firstOrNull { it.value == current }?.name ?: current
+}
+
+@Serializable data class LinkItem(val url: String = "", val title: String? = null, val count: Int = 0)
+
+@Serializable
+data class Schedule(
+    @Serializable(LString::class) val id: String = "",
+    val name: String = "",
+    val spec: String = "",
+    val enabled: Boolean = true,
+    val prompt: String = "",
+    val project: String = "",
+    val next: String? = null,
+    val lastRun: String? = null,
+    val lastResult: String? = null,
+    val lastAgent: String? = null,
+)
+
+@Serializable data class ScheduleList(val schedules: List<Schedule> = emptyList())
+
+@Serializable
+data class FileChange(val path: String = "", val added: Int = 0, val removed: Int = 0, val isNew: Boolean = false)
+
+@Serializable data class FileList(val files: List<FileChange> = emptyList())
+
+@Serializable data class QuickReply(val id: String = "", val label: String = "", val prompt: String = "", val `when`: String = "")
+
+@Serializable data class QuickReplyList(val replies: List<QuickReply> = emptyList())
 
 @Serializable
 data class OpenResult(
