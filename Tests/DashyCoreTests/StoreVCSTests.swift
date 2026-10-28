@@ -210,6 +210,21 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
 }
 
 @MainActor
+@Test func commentHintsRefreshOffMain() async throws {
+    let dir = tempDir("hints")
+    try "a\nb\nc\n".write(toFile: dir + "/f.txt", atomically: true, encoding: .utf8)
+    let store = AgentStore(persistence: nil)
+    let s = AgentSession.fixture(record: AgentRecord(title: "a", cwd: dir, projectPath: dir), updates: [])
+    store.load(fixtures: [s])
+    var c = ReviewComment(agentId: s.id, anchor: CommentAnchor(path: "f.txt", startLine: 2, endLine: 2, quoted: ["b"]), body: "x")
+    c.state = .sent
+    store.comments = [c]
+    try "a\nX\nc\n".write(toFile: dir + "/f.txt", atomically: true, encoding: .utf8)
+    await store.refreshCommentHints(for: s).value
+    #expect(store.comments[0].hint == .linesChanged)
+}
+
+@MainActor
 @Test func storeOrderingAttentionAndOverlap() {
     let store = AgentStore(persistence: nil)
     var r1 = AgentRecord(title: "idle", cwd: "/repo", projectPath: "/repo")

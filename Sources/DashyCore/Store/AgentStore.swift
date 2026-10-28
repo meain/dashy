@@ -675,13 +675,22 @@ public final class AgentStore {
         }
     }
 
-    public func refreshCommentHints(for s: AgentSession) {
+    /// Reads each commented file off the main actor, then applies only the hints that changed.
+    @discardableResult
+    public func refreshCommentHints(for s: AgentSession) -> Task<Void, Never> {
         let cwd = s.record.cwd
-        for c in comments where c.agentId == s.id && c.state == .sent && c.anchor.change == nil {
-            let path = c.anchor.path.hasPrefix("/") ? c.anchor.path : (cwd as NSString).appendingPathComponent(c.anchor.path)
-            let text = try? String(contentsOfFile: path, encoding: .utf8)
-            let h = ReviewPrompt.hint(for: c, currentFile: text)
-            updateComment(c.id) { $0.hint = h }
+        let sent = comments.filter { $0.agentId == s.id && $0.state == .sent && $0.anchor.change == nil }
+        return Task {
+            guard !sent.isEmpty else { return }
+            let hints = await Task.detached(priority: .utility) { () -> [(UUID, ReviewComment.Hint)] in
+                sent.map { c in
+                    let path = c.anchor.path.hasPrefix("/") ? c.anchor.path : (cwd as NSString).appendingPathComponent(c.anchor.path)
+                    return (c.id, ReviewPrompt.hint(for: c, currentFile: try? String(contentsOfFile: path, encoding: .utf8)))
+                }
+            }.value
+            for (id, h) in hints where comments.first(where: { $0.id == id })?.hint != h {
+                updateComment(id) { $0.hint = h }
+            }
         }
     }
 
