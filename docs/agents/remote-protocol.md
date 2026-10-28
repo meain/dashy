@@ -46,6 +46,32 @@ After either succeeds the server sends an `agents` event.
 
 `agent` is the id from AgentCard.
 
+### Review (what the Mac's Review screen shows)
+
+- `review.repos {agent}` → `{repos: [{root, name, kind: jj|git|none, error?, commits: [{id, commitId, shortId, subject, author, date, isWorkingCopy, state: new|partial|reviewed|changed, files?, done?}]}]}`. Commits are oldest first. `files` and `done` are present once that commit's diff has been loaded (`review.commit`). A directory without a repository lists one pseudo commit `tool-edits` rebuilt from the agent's edits.
+- `review.commit {agent, repo, commit}` → `{commit, body, files: [{path, status, added, removed, isBinary, reviewed}]}`.
+- `review.diff {agent, repo, commit, path}` → `{path, status, added, removed, isBinary, reviewed, truncated, lines: [{t, old?, new?, text}]}`, `t` is `+`, `-`, space or `@` (hunk header). At most 3000 lines.
+- `review.mark {agent, repo, commit, path?, reviewed}`: a file mark, or the whole commit when `path` is omitted (like the Mac's commit tick).
+- `review.comments {agent}` → `{comments: [Comment]}`; Comment: `id, state: draft|sent|resolved, hint, body, createdAt, anchor: {repo, path, start, end, oldSide, change?, commitId?, subject?, quoted}, replies: [{id, author, text, date}]`.
+- `review.comment {agent, repo, commit?, path, start, end?, oldSide?, quoted?, body}` → `{comment}` (a draft). `commit` is omitted for files as they are now (working copy, Files tab).
+- `review.comment.edit {id, body?, resolved?, reply?}` and `review.comment.delete {id}`.
+- `review.send {agent, ids?}`: sends the drafts (all of the agent's, or `ids`) to the agent as one message → `{sent}`.
+
+### Files (the repo browser)
+
+- `fs.list {agent, repo?}` → `{repo, files: [path], truncated}` (tracked and untracked, minus ignored).
+- `fs.read {agent, repo?, path}` → `{path, size, binary, tooLarge?, text?, etag?}` (text files up to 1 MB).
+- `fs.write {agent, repo?, path, text, etag?}` → `{etag}`. Paths are confined to the agent's repositories: no `..`, no symlink out, nothing in `.git` or `.jj`. With `etag`, the write is refused if the file changed since it was read.
+
+### Managing agents and starting them
+
+- `options {}` → `{modes, models, efforts, isolations: [{value, name}], defaults: {mode, model, effort, isolation}}`.
+- `start {project, prompt, plan?, planOnly?, isolation?, model?, mode?, effort?, title?, resume?}`: `plan` starts in plan mode, `planOnly` stores the prompt without starting ("Plan for later"), `resume` is a session id from `past-chats`.
+- `past-chats {project}` → `{chats: [{sessionId, title, updated}]}`.
+- `begin {agent, mode?}`: starts a planned agent. `rename {agent, title}`, `tag {agent, tag}`, `unarchive {id}`, `delete {id}` (archived and not bookmarked only).
+- `rewind {agent, entry}` → `{text}` (the user text that was cut) and `summarize {agent, entry}`; `entry` is an Entry `id`. Both change the conversation, so the phone asks first.
+- `schedule.add`, `schedule.edit`, `schedule.rm`, `schedule.runs`: the same arguments as `dashy-cli schedule` (name, prompt, when, project, isolation, model, mode, effort, catch-up); `project` must come from `projects`.
+
 ## Events
 
 - `agents {agents: [AgentCard]}`: the whole list, whenever any card changes.
@@ -103,4 +129,4 @@ links: [{url, title?, count}]
 
 ## Not on the phone
 
-Delete, schedules, settings, file browsing, diff review, free-path arguments, "always allow". Every approve, deny, send, start, stop and archive is appended to `remote-audit.log` with the device name.
+Settings, a terminal, free-path arguments outside the agent's repositories, "always allow". Every approve, deny, send, start, stop and archive is appended to `remote-audit.log` with the device name.

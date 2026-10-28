@@ -11,6 +11,7 @@ public final class RemoteHost {
     public let store: AgentStore
     public let devices: RemoteDevices
     let handler: ControlHandler
+    let review: RemoteReview
     public private(set) var isRunning = false
     public private(set) var error: String?
     public private(set) var port = RemoteHost.defaultPort
@@ -28,6 +29,7 @@ public final class RemoteHost {
         self.store = store
         self.devices = devices
         handler = ControlHandler(store: store)
+        review = RemoteReview(store: store)
     }
 
     public var hostName: String { Host.current().localizedName ?? ProcessInfo.processInfo.hostName }

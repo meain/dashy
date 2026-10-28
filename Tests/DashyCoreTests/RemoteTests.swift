@@ -230,3 +230,96 @@ import Testing
         #expect(seen)
     }
 }
+
+/// Review and the repo browser against a real git repository, through the WebSocket.
+@Suite(.serialized) @MainActor struct RemoteReviewTests {
+    func sh(_ dir: String, _ args: String...) throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = args
+        p.currentDirectoryURL = URL(fileURLWithPath: dir)
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+    }
+
+    @Test func reviewsCommentsMarksAndEditsFiles() async throws {
+        let dir = "/tmp/dashy-review-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try sh(dir, "init", "-q", "-b", "main")
+        try sh(dir, "config", "user.email", "t@t"); try sh(dir, "config", "user.name", "t")
+        try "one\ntwo\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
+        try sh(dir, "add", "."); try sh(dir, "commit", "-q", "-m", "first")
+        try sh(dir, "checkout", "-q", "-b", "feature")
+        try "one\ntwo\nthree\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
+        try "new\n".write(toFile: dir + "/b.txt", atomically: true, encoding: .utf8)
+        try sh(dir, "add", "."); try sh(dir, "commit", "-q", "-m", "second")
+
+        let store = AgentStore(persistence: nil)
+        let s = AgentSession(record: AgentRecord(title: "Reviewer", cwd: dir, projectPath: dir))
+        store.load(fixtures: [s])
+        let host = RemoteHost(store: store, devices: RemoteDevices(url: nil))
+        let port = Int.random(in: 40000..<60000)
+        host.start(port: port)
+        for _ in 0..<50 where !host.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        defer { host.stop() }
+        host.newPairCode()
+        let c = RemoteHostTests.Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+        let a: JSONValue = ["agent": .string(s.id.uuidString)]
+        func with(_ extra: [String: JSONValue]) -> JSONValue {
+            var o = a.objectValue!
+            for (k, v) in extra { o[k] = v }
+            return .object(o)
+        }
+
+        let repos = try await c.call("review.repos", a)
+        let repo = try #require(repos["repos"]?[0])
+        #expect(repo["kind"]?.stringValue == "git")
+        let commits = try #require(repo["commits"]?.arrayValue)
+        let second = try #require(commits.first { $0["subject"]?.stringValue == "second" })
+        let cid = try #require(second["id"]?.stringValue)
+        #expect(second["state"]?.stringValue == "new")
+        let root = try #require(repo["root"]?.stringValue)
+
+        let files = try await c.call("review.commit", with(["repo": .string(root), "commit": .string(cid)]))
+        #expect(Set(files["files"]?.arrayValue?.compactMap { $0["path"]?.stringValue } ?? []) == ["a.txt", "b.txt"])
+        let diff = try await c.call("review.diff", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt"]))
+        #expect(diff["lines"]?.arrayValue?.contains { $0["t"]?.stringValue == "+" && $0["text"]?.stringValue == "three" } == true)
+
+        _ = try await c.call("review.mark", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt", "reviewed": true]))
+        let again = try await c.call("review.commit", with(["repo": .string(root), "commit": .string(cid)]))
+        #expect(again["files"]?.arrayValue?.first { $0["path"]?.stringValue == "a.txt" }?["reviewed"]?.boolValue == true)
+        _ = try await c.call("review.mark", with(["repo": .string(root), "commit": .string(cid), "reviewed": true]))
+        let after = try await c.call("review.repos", a)
+        #expect(after["repos"]?[0]?["commits"]?.arrayValue?.first { $0["id"]?.stringValue == cid }?["state"]?.stringValue == "reviewed")
+
+        let made = try await c.call("review.comment", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt", "start": 3,
+                                                           "quoted": ["three"], "body": "Why three?"]))
+        let commentId = try #require(made["comment"]?["id"]?.stringValue)
+        #expect(made["comment"]?["state"]?.stringValue == "draft")
+        _ = try await c.call("review.comment.edit", ["id": .string(commentId), "body": "Why a third line?"])
+        _ = try await c.call("review.send", a)
+        let list = try await c.call("review.comments", a)
+        #expect(list["comments"]?[0]?["state"]?.stringValue == "sent")
+        #expect(list["comments"]?[0]?["body"]?.stringValue == "Why a third line?")
+
+        let tree = try await c.call("fs.list", with(["repo": .string(root)]))
+        #expect(tree["files"]?.arrayValue?.contains { $0.stringValue == "b.txt" } == true)
+        let read = try await c.call("fs.read", with(["repo": .string(root), "path": "b.txt"]))
+        #expect(read["text"]?.stringValue == "new\n")
+        let etag = try #require(read["etag"]?.stringValue)
+        _ = try await c.call("fs.write", with(["repo": .string(root), "path": "b.txt", "text": "edited\n", "etag": .string(etag)]))
+        #expect(try String(contentsOfFile: dir + "/b.txt", encoding: .utf8) == "edited\n")
+        await #expect(throws: ControlError.self) {
+            _ = try await c.call("fs.write", with(["repo": .string(root), "path": "b.txt", "text": "stale\n", "etag": .string(etag)]))
+        }
+        for bad in ["../x", "/etc/passwd", ".git/config"] {
+            await #expect(throws: ControlError.self) { _ = try await c.call("fs.write", with(["repo": .string(root), "path": .string(bad), "text": "x"])) }
+        }
+        try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: "/etc/hosts")
+        await #expect(throws: ControlError.self) { _ = try await c.call("fs.read", with(["repo": .string(root), "path": "link"])) }
+    }
+}
