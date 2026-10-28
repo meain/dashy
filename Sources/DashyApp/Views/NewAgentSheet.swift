@@ -483,7 +483,7 @@ struct NewAgentSheet: View {
         resumeOpen = false
         skills = SkillScanner.commands(project: p)
         let settings = model.store.settings
-        let kind = VCSDetector.detect(p)?.kind
+        let kind = VCSDetector.kind(p)
         vcs = kind
         // Always start from the Settings defaults; past choices are never remembered.
         let iso = settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory

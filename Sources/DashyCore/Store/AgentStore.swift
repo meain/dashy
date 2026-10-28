@@ -500,7 +500,7 @@ public final class AgentStore {
     }
 
     private func createIsolation(_ iso: Isolation, project: String, hint: String) async throws -> (String, String) {
-        guard let vcs = VCSDetector.detect(project) else {
+        guard let vcs = await VCSDetector.detected(project) else {
             throw ShellError(command: "detect", status: 1, stderr: "\(project) is not a jj or git repository")
         }
         var name = AgentStore.slug(hint)
@@ -640,7 +640,7 @@ public final class AgentStore {
     private func recordSnapshot(_ s: AgentSession, turn: Int) {
         let cwd = s.record.cwd
         Task {
-            guard let vcs = VCSDetector.detect(cwd), let snap = try? await vcs.snapshot() else { return }
+            guard let vcs = await VCSDetector.detected(cwd), let snap = try? await vcs.snapshot() else { return }
             s.record.turnSnapshots[turn] = snap
             save()
         }

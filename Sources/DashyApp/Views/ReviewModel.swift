@@ -63,10 +63,11 @@ final class ReviewState {
         var quoted: [String]
     }
 
-    init(agent: AgentSession, store: AgentStore) {
+    /// `vcs` comes from `VCSDetector.detected`, so building the state never runs `jj` on the main actor.
+    init(agent: AgentSession, store: AgentStore, vcs: (any VCS)?) {
         self.agent = agent
         self.store = store
-        vcs = VCSDetector.detect(agent.record.cwd)
+        self.vcs = vcs
         revset = vcs?.defaultRevset ?? ""
     }
 

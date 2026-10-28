@@ -21,8 +21,10 @@ struct ReviewView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .ignoresSafeArea(.container, edges: .top)
-        .onAppear {
-            if state == nil { state = ReviewState(agent: agent, store: model.store) }
+        .task {
+            guard state == nil else { return }
+            let vcs = await VCSDetector.detected(agent.record.cwd)
+            if state == nil { state = ReviewState(agent: agent, store: model.store, vcs: vcs) }
         }
     }
 }

@@ -62,14 +62,31 @@ public protocol VCS: Sendable {
 }
 
 public enum VCSDetector {
-    /// Find the enclosing repository, preferring jj (colocated repos have both).
+    /// Find the enclosing repository, preferring jj (colocated repos have both). A jj repo seen for the
+    /// first time runs `jj` to resolve its base, so call `detected` from the main actor instead.
     public static func detect(_ path: String) -> (any VCS)? {
+        switch locate(path) {
+        case let (.jj, root)?: return JJ(root: root)
+        case let (.git, root)?: return Git(root: root)
+        case nil: return nil
+        }
+    }
+
+    /// `detect` off the calling actor.
+    public static func detected(_ path: String) async -> (any VCS)? {
+        await Task.detached { detect(path) }.value
+    }
+
+    /// Which kind of repository encloses `path`, from the filesystem only (no `jj` calls).
+    public static func kind(_ path: String) -> VCSKind? { locate(path)?.0 }
+
+    private static func locate(_ path: String) -> (VCSKind, String)? {
         var url = URL(fileURLWithPath: path).standardizedFileURL
         let fm = FileManager.default
         while true {
-            if fm.fileExists(atPath: url.appendingPathComponent(".jj").path) { return JJ(root: url.path) }
+            if fm.fileExists(atPath: url.appendingPathComponent(".jj").path) { return (.jj, url.path) }
             let git = url.appendingPathComponent(".git").path
-            if fm.fileExists(atPath: git) { return Git(root: url.path) }
+            if fm.fileExists(atPath: git) { return (.git, url.path) }
             let parent = url.deletingLastPathComponent()
             if parent.path == url.path { return nil }
             url = parent
@@ -91,7 +108,27 @@ public struct JJ: VCS {
         base = JJ.resolveBase(root)
     }
 
+    /// Resolved bases per repo root. Resolving runs up to four `jj` processes, and it happens on every turn
+    /// start (snapshots); a repo's trunk rarely changes, so keep the answer for a while.
+    private static let baseCache = BaseCache()
+
+    final class BaseCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String: (base: String, at: Date)] = [:]
+        func get(_ root: String) -> String? {
+            lock.withLock { entries[root].flatMap { Date().timeIntervalSince($0.at) < 600 ? $0.base : nil } }
+        }
+        func set(_ root: String, _ base: String) { lock.withLock { entries[root] = (base, Date()) } }
+    }
+
     static func resolveBase(_ root: String) -> String {
+        if let b = baseCache.get(root) { return b }
+        let b = resolveBaseUncached(root)
+        baseCache.set(root, b)
+        return b
+    }
+
+    static func resolveBaseUncached(_ root: String) -> String {
         func exists(_ rev: String) -> String? {
             let out = try? Shell.runSync("jj", ["--no-pager", "--ignore-working-copy", "log", "--no-graph", "-r", rev, "-T", "change_id ++ \"\\n\""],
                                          cwd: root, allowFailure: true)
