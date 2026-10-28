@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 const val CH_CONNECTION = "connection"
 const val CH_AGENTS = "agents"
 const val EXTRA_AGENT = "dev.meain.dashy.agent"
+const val EXTRA_NONCE = "dev.meain.dashy.nonce"
 private const val TAG_ALERT_ID = 1
 private const val CONNECTION_ID = 100
 
@@ -43,6 +44,9 @@ class DashyApp : Application() {
     @Volatile var viewing: String? = null
     @Volatile var uiAlive = 0
 
+    /** False in a fresh process; true once the app was unlocked (or lock is off) in this process. */
+    @Volatile var unlocked = false
+
     override fun onCreate() {
         super.onCreate()
         notifier.start()
@@ -56,7 +60,11 @@ fun notificationsAllowed(ctx: Context): Boolean =
 private fun openIntent(ctx: Context, agent: String?, requestCode: Int): PendingIntent {
     val i = Intent(ctx, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        agent?.let { action = "dev.meain.dashy.OPEN"; putExtra(EXTRA_AGENT, it) }
+        agent?.let {
+            action = "dev.meain.dashy.OPEN"
+            putExtra(EXTRA_AGENT, it)
+            putExtra(EXTRA_NONCE, (ctx.applicationContext as DashyApp).prefs.openNonce)
+        }
     }
     return PendingIntent.getActivity(ctx, requestCode, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
@@ -107,6 +115,14 @@ class Notifier(private val app: DashyApp) {
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(a.title)
                 .setContentText(a.text)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    NotificationCompat.Builder(app, CH_AGENTS)
+                        .setSmallIcon(R.drawable.ic_stat)
+                        .setContentTitle("Dashy")
+                        .setContentText("Dashy: an agent needs you")
+                        .build(),
+                )
                 .setAutoCancel(true)
                 .setSilent(quiet)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)

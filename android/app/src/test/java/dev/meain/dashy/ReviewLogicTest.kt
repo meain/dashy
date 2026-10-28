@@ -7,6 +7,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReviewLogicTest {
+    @Test fun clipsLongLinesWithEllipsis() {
+        assertEquals("short", clipLine("short"))
+        assertEquals("a".repeat(500), clipLine("a".repeat(500)))
+        val c = clipLine("a".repeat(501))
+        assertEquals(500, c.length)
+        assertTrue(c.endsWith("…"))
+        // never splits a surrogate pair
+        val emoji = "a".repeat(498) + "😀" + "bbb"
+        val e = clipLine(emoji)
+        assertTrue(e.endsWith("…"))
+        assertFalse(Character.isHighSurrogate(e[e.length - 2]))
+    }
+
+    @Test fun draftIdsListsOnlyDrafts() {
+        val a = ReviewComment(id = "1", state = "draft")
+        val b = ReviewComment(id = "2", state = "sent")
+        assertEquals(listOf("1"), draftIds(listOf(a, b)))
+    }
+
     private fun f(path: String, reviewed: Boolean = false) = RvFile(path = path, reviewed = reviewed)
 
     @Test fun advancesToNextUnreviewedFileThenWraps() {

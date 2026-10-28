@@ -94,6 +94,18 @@ fun groupComments(all: List<ReviewComment>): List<Pair<String, List<ReviewCommen
 
 fun draftCount(all: List<ReviewComment>) = all.count { it.state == "draft" }
 
+const val MAX_LINE_CHARS = 500
+
+/** Cuts a line longer than [max] to [max] chars ending in an ellipsis, so a minified file can't blow up layout constraints. */
+fun clipLine(text: String, max: Int = MAX_LINE_CHARS): String {
+    if (text.length <= max) return text
+    var end = max - 1
+    if (end > 0 && Character.isHighSurrogate(text[end - 1])) end--
+    return text.substring(0, end) + "…"
+}
+
+fun draftIds(all: List<ReviewComment>) = all.filter { it.state == "draft" }.map { it.id }
+
 // Repo browser
 
 data class TreeRow(val name: String, val path: String, val depth: Int, val isDir: Boolean, val expanded: Boolean = false)

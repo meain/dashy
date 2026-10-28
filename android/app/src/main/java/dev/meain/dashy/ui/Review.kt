@@ -64,11 +64,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
+import dev.meain.dashy.MAX_LINE_CHARS
 import dev.meain.dashy.ReviewComment
 import dev.meain.dashy.RvCommit
 import dev.meain.dashy.RvFile
 import dev.meain.dashy.RvLine
 import dev.meain.dashy.Selection
+import dev.meain.dashy.clipLine
 import dev.meain.dashy.commentsByLine
 import dev.meain.dashy.commentsForFile
 import dev.meain.dashy.commitCounts
@@ -345,7 +347,7 @@ private fun DiffBottomBar(rv: ReviewViewModel, reviewed: Boolean, sel: Selection
         } else if (reviewed) {
             OutlinedButton({ rv.diffPath?.let(rv::unmarkFile) }, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp)) { Text("Reviewed, tap to unmark") }
         } else {
-            Button(rv::markAndAdvance, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp)) { Text("Mark reviewed and next") }
+            Button(rv::markAndAdvance, enabled = !rv.marking && !rv.diffLoading, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp)) { Text("Mark reviewed and next") }
         }
     }
 }
@@ -359,7 +361,7 @@ internal fun CodeView(
     lines: List<RvLine>, twoGutters: Boolean, comments: Map<Int, List<ReviewComment>>, sel: Selection?, onTap: (Int) -> Unit,
     modifier: Modifier = Modifier, footer: LazyListScope.() -> Unit = {},
 ) {
-    val maxChars = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
+    val maxChars = remember(lines) { minOf(lines.maxOfOrNull { it.text.length } ?: 0, MAX_LINE_CHARS) }
     val charW = with(LocalDensity.current) { 11.sp.toDp() * 0.62f }
     val gutterChars = if (twoGutters) 11 else 6
     val screen = LocalConfiguration.current.screenWidthDp.dp
@@ -384,7 +386,7 @@ internal fun CodeView(
                     else -> num(l.new) + " "
                 }
                 Text(
-                    gutter + prefix + l.text, color = fg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, maxLines = 1,
+                    gutter + prefix + clipLine(l.text), color = fg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, maxLines = 1,
                     modifier = Modifier.fillMaxWidth()
                         .background(if (picked) DC.accent.copy(alpha = 0.35f) else bg)
                         .let { if (l.t != "@") it.clickable { onTap(i) } else it }

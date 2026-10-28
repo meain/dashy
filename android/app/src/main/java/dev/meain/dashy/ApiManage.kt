@@ -141,11 +141,12 @@ fun scheduleAddArgs(d: ScheduleDraft): JsonObject = buildJsonObject {
 }
 
 /** Edits address the schedule by its current name; `newName` only when it changed. "default" clears an override. */
-fun scheduleEditArgs(originalName: String, d: ScheduleDraft): JsonObject = buildJsonObject {
+fun scheduleEditArgs(originalName: String, d: ScheduleDraft, originalProject: String? = null): JsonObject = buildJsonObject {
     put("name", originalName)
     if (d.name.trim() != originalName) put("newName", d.name.trim())
     put("prompt", d.prompt.trim())
-    put("project", d.project)
+    // The Mac rejects projects that are not in its project list, so only send a changed one.
+    if (d.project != originalProject) put("project", d.project)
     put("when", d.`when`.trim())
     put("isolation", scheduleIsolation(d.isolation))
     put("model", d.model.ifBlank { "default" })
@@ -181,8 +182,8 @@ suspend fun RemoteClient.scheduleAdd(d: ScheduleDraft) {
     call("schedule.add", scheduleAddArgs(d))
 }
 
-suspend fun RemoteClient.scheduleEdit(originalName: String, d: ScheduleDraft) {
-    call("schedule.edit", scheduleEditArgs(originalName, d))
+suspend fun RemoteClient.scheduleEdit(originalName: String, d: ScheduleDraft, originalProject: String? = null) {
+    call("schedule.edit", scheduleEditArgs(originalName, d, originalProject))
 }
 
 suspend fun RemoteClient.scheduleRemove(name: String) {

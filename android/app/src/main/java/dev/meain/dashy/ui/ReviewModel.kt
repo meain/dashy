@@ -42,6 +42,8 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
 
     var agent by mutableStateOf<String?>(null); private set
 
+    fun toast(m: String) = say(m)
+
     // Comments (shared by every screen here)
     var comments by mutableStateOf<List<ReviewComment>>(emptyList()); private set
     var commentsLoaded by mutableStateOf(false); private set
@@ -56,6 +58,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     var diffPath by mutableStateOf<String?>(null); private set
     var diff by mutableStateOf<RvDiff?>(null); private set
     var diffLoading by mutableStateOf(false); private set
+    var marking by mutableStateOf(false); private set
 
     val repo: RvRepo? get() = repos.firstOrNull { it.root == repoRoot } ?: repos.firstOrNull()
 
@@ -65,6 +68,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         repos = emptyList(); repoRoot = null; commit = null; commitFiles = null; diffPath = null; diff = null
         comments = emptyList(); commentsLoaded = false
         tree = emptyList(); treeLoaded = false; openPath = null; openFile = null
+        editing = false; draft = ""
         refreshComments()
     }
 
@@ -158,11 +162,13 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Marks the open file reviewed, then moves on: next unreviewed file, else the next commit's first file. */
     fun markAndAdvance() {
+        if (marking || diffLoading) return
         val id = agent ?: return
         val root = repo?.root ?: return
         val c = commit ?: return
         val path = diffPath ?: return
         val files = commitFiles ?: return
+        marking = true
         viewModelScope.launch {
             try {
                 client.reviewMark(id, root, c.id, path, true)
@@ -184,7 +190,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
                     closeDiff()
                 }
             }
-        }
+        }.invokeOnCompletion { marking = false }
     }
 
     fun unmarkFile(path: String) {
@@ -263,11 +269,11 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sendDrafts(done: (Int) -> Unit) {
+    fun sendDrafts(ids: List<String>, done: (Int) -> Unit) {
         val id = agent ?: return
         viewModelScope.launch {
             try {
-                val n = client.reviewSend(id)
+                val n = client.reviewSend(id, ids)
                 say("Sent $n comment${if (n == 1) "" else "s"}")
                 refreshComments()
                 done(n)
@@ -286,6 +292,10 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     var openPath by mutableStateOf<String?>(null); private set
     var openFile by mutableStateOf<FsFile?>(null); private set
     var fileLoading by mutableStateOf(false); private set
+
+    /** Editor state lives here so rotation and navigation keep it. */
+    var editing by mutableStateOf(false)
+    var draft by mutableStateOf("")
 
     fun loadTree(root: String? = null) {
         val id = agent ?: return
@@ -321,7 +331,24 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeBrowserFile() {
         openPath = null; openFile = null
+        editing = false; draft = ""
         refreshComments()
+    }
+
+    /** Re-reads the file for a fresh etag, then writes [text] over whatever is on the Mac now. */
+    fun overwriteFile(text: String, done: (String?) -> Unit) {
+        val id = agent ?: return
+        val path = openPath ?: return
+        viewModelScope.launch {
+            try {
+                val fresh = client.fsRead(id, treeRoot, path)
+                if (openPath != path) return@launch
+                openFile = fresh
+            } catch (e: Exception) {
+                return@launch done(e.message ?: "Could not re-read the file")
+            }
+            saveFile(text, done)
+        }
     }
 
     /** [done] gets null on success or the error text (the "changed on the Mac" case needs a Reload). */

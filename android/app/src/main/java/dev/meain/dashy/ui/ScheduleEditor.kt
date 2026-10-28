@@ -1,5 +1,6 @@
 package dev.meain.dashy.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,10 @@ fun ScheduleEditorScreen(vm: DashyViewModel, name: String?, snackbar: SnackbarHo
     var runs by remember { mutableStateOf<List<ScheduleRun>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val dirty = draft != (existing?.let(::draftOf) ?: ScheduleDraft())
+    val back: () -> Unit = { if (dirty && !busy) confirmDiscard = true else onBack() }
+    BackHandler(dirty) { back() }
 
     LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
@@ -78,7 +83,7 @@ fun ScheduleEditorScreen(vm: DashyViewModel, name: String?, snackbar: SnackbarHo
     }
 
     val problem = scheduleProblem(draft)
-    Page(if (name == null) "New schedule" else "Edit schedule", snackbar, onBack, vm) { pad ->
+    Page(if (name == null) "New schedule" else "Edit schedule", snackbar, back, vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
             OutlinedTextField(draft.prompt, { draft = draft.copy(prompt = it) }, Modifier.fillMaxWidth(), label = { Text("Prompt") }, minLines = 3, maxLines = 8)
@@ -159,6 +164,13 @@ fun ScheduleEditorScreen(vm: DashyViewModel, name: String?, snackbar: SnackbarHo
             }
         }
     }
+    if (confirmDiscard) AlertDialog(
+        onDismissRequest = { confirmDiscard = false },
+        title = { Text("Discard your changes?") },
+        confirmButton = { TextButton({ confirmDiscard = false; onBack() }) { Text("Discard", color = DC.err) } },
+        dismissButton = { TextButton({ confirmDiscard = false }) { Text("Keep editing") } },
+        containerColor = DC.card,
+    )
     if (confirmDelete && name != null) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete $name?") },

@@ -35,6 +35,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 const val PROTOCOL_VERSION = 1
+const val NOT_PAIRED = "Not paired"
 
 /** Where the host, token and device name live (SharedPreferences on the phone). */
 interface Credentials {
@@ -179,7 +180,8 @@ class RemoteClient(
             val r = try {
                 c.call("hello", buildJsonObject { put("protocol", PROTOCOL_VERSION); put("token", token) }, 8000)
             } catch (e: RemoteException) {
-                return Outcome.UNAUTHORIZED
+                // Only the Mac's exact "Not paired" means the token is dead; anything else keeps it.
+                return if (e.message == NOT_PAIRED) Outcome.UNAUTHORIZED else Outcome.FAILED
             }
             _hostName.value = r["host"]?.jsonPrimitive?.contentOrNull
             lastSeen = clock()

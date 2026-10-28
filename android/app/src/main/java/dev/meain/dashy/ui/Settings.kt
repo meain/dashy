@@ -51,6 +51,8 @@ import dev.meain.dashy.ConnectionService
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.PROTOCOL_VERSION
+import dev.meain.dashy.UNENCRYPTED_WARNING
+import dev.meain.dashy.isUnencryptedExposed
 import dev.meain.dashy.formatMinutes
 import kotlinx.coroutines.launch
 
@@ -97,6 +99,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
             Group("Mac status")
             Info("Mac", mac ?: "-")
             Info("Address", vm.prefs.host ?: "-")
+            if (isUnencryptedExposed(vm.prefs.host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
             Info("Protocol", "dashy-remote/$PROTOCOL_VERSION")
             Info("Connection", when (conn) {
                 is ConnectionState.Connected -> "Connected"

@@ -152,6 +152,41 @@ fun formatMinutes(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 fun shouldLock(enabled: Boolean, backgroundedAt: Long?, now: Long, graceMs: Long = 30_000): Boolean =
     enabled && backgroundedAt != null && now - backgroundedAt > graceMs
 
+/**
+ * Whether a new activity instance starts locked. A fresh launch ([savedLocked] null) is locked; a restored one
+ * (rotation, process death) keeps its saved state, but is always locked when the process is new
+ * ([processUnlocked] false, i.e. nobody unlocked in this process).
+ */
+fun initialLocked(enabled: Boolean, savedLocked: Boolean?, processUnlocked: Boolean): Boolean = when {
+    !enabled -> false
+    savedLocked == null -> true
+    else -> savedLocked || !processUnlocked
+}
+
+/**
+ * True when traffic to [input] (an address as typed or stored) is not clearly on a trusted network: loopback,
+ * Tailscale (100.64.0.0/10), private LAN ranges or *.local are fine, and https is encrypted. Blank input is not flagged.
+ */
+fun isUnencryptedExposed(input: String?): Boolean {
+    val s = input?.trim().orEmpty()
+    if (s.isEmpty()) return false
+    if (s.startsWith("https://", ignoreCase = true)) return false
+    val authority = s.substringAfter("://").substringBefore('/')
+    val host = (if (authority.startsWith("[")) authority.substringAfter('[').substringBefore(']') else authority.substringBeforeLast(':', authority).let { if (authority.count { it == ':' } > 1) authority else it })
+        .lowercase()
+    if (host == "localhost" || host.endsWith(".local") || host == "::1") return false
+    if (host.startsWith("fe80:") || host.startsWith("fc") && host.contains(':') || host.startsWith("fd") && host.contains(':')) return false
+    val p = host.split('.').map { it.toIntOrNull() ?: return true }
+    if (p.size != 4 || p.any { it !in 0..255 }) return true
+    return !(p[0] == 127 || p[0] == 10 || (p[0] == 100 && p[1] in 64..127) || (p[0] == 172 && p[1] in 16..31) ||
+        (p[0] == 192 && p[1] == 168) || (p[0] == 169 && p[1] == 254))
+}
+
+const val UNENCRYPTED_WARNING = "Not encrypted: token and traffic can be read on this network"
+
+/** Shared streams are only trusted as content:// URIs; file:// would let another app point us at our own files. */
+fun isContentUri(scheme: String?) = scheme.equals("content", ignoreCase = true)
+
 // Alerts
 
 enum class AlertKind { NEEDS_YOU, DONE }

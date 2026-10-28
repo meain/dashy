@@ -39,7 +39,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -174,18 +176,19 @@ fun CodeBox(text: String, modifier: Modifier = Modifier, maxHeight: Int = 160) {
 
 /** Fills over [holdMs] while pressed; fires [onDone] when full, cancels on release. */
 @Composable
-fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier, holdMs: Int = 700) {
+fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier, holdMs: Int = 700, key: Any? = null) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val done by rememberUpdatedState(onDone)
     val base = if (enabled) DC.accent else DC.faint
     Box(
         modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(base.copy(alpha = 0.3f))
-            .pointerInput(enabled) {
+            .pointerInput(enabled, key) {
                 if (!enabled) return@pointerInput
                 detectTapGestures(onPress = {
                     val job = scope.launch {
                         progress.animateTo(1f, tween(holdMs, easing = LinearEasing))
-                        onDone()
+                        done()
                         progress.snapTo(0f)
                     }
                     tryAwaitRelease()
@@ -207,7 +210,7 @@ fun HoldButton(label: String, enabled: Boolean, onDone: () -> Unit, modifier: Mo
 @Composable
 fun RequestPanel(
     req: Request,
-    enabled: Boolean,
+    enabledIn: Boolean,
     approve: (option: String?) -> Unit,
     deny: () -> Unit,
     answer: (String) -> Unit,
@@ -215,9 +218,18 @@ fun RequestPanel(
     more: Int = 0,
 ) {
     val buzz = rememberBuzz()
-    val onApprove = { o: String? -> buzz(); approve(o) }
-    val onDeny = { buzz(); deny() }
-    val onAnswer = { s: String -> buzz(); answer(s) }
+    // One press per request: locked until the request changes (or a few seconds pass, so a failed call can be retried).
+    var pressed by remember(req.id) { mutableStateOf(false) }
+    LaunchedEffect(pressed, req.id) {
+        if (pressed) {
+            kotlinx.coroutines.delay(4000)
+            pressed = false
+        }
+    }
+    val enabled = enabledIn && !pressed
+    val onApprove = { o: String? -> if (!pressed) { pressed = true; buzz(); approve(o) } }
+    val onDeny = { if (!pressed) { pressed = true; buzz(); deny() } }
+    val onAnswer = { s: String -> if (!pressed) { pressed = true; buzz(); answer(s) } }
     Column(
         modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.needBg).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -252,7 +264,7 @@ fun RequestPanel(
                         border = BorderStroke(1.dp, DC.line),
                     ) { Text("Deny") }
                     if (risky) {
-                        HoldButton(if (req.plan) "Hold to approve plan" else "Hold to approve", enabled, { onApprove(null) }, Modifier.weight(1.4f))
+                        HoldButton(if (req.plan) "Hold to approve plan" else "Hold to approve", enabled, { onApprove(null) }, Modifier.weight(1.4f), key = req.id)
                     } else {
                         Button(
                             onClick = { onApprove(null) }, enabled = enabled,

@@ -38,13 +38,15 @@ import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.ReviewComment
 import dev.meain.dashy.commentRange
 import dev.meain.dashy.draftCount
+import dev.meain.dashy.draftIds
 import dev.meain.dashy.groupComments
 
 private sealed interface Dialog {
     data class Edit(val c: ReviewComment) : Dialog
     data class Reply(val c: ReviewComment) : Dialog
     data class Delete(val c: ReviewComment) : Dialog
-    data object Send : Dialog
+    /** The drafts shown when the dialog opened; exactly these are sent. */
+    data class Send(val ids: List<String>) : Dialog
 }
 
 /** One comment: where it points, its state, body and replies; [actions] adds the buttons. */
@@ -99,7 +101,7 @@ fun CommentsScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostSt
         title = "Comments", subtitle = null, snackbar = snackbar, onBack = onBack, vm = vm, rv = rv,
         bottomBar = {
             if (drafts > 0) Column(Modifier.fillMaxWidth().background(DC.card).padding(10.dp)) {
-                Button({ dialog = Dialog.Send }, enabled = enabled, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) {
+                Button({ dialog = Dialog.Send(draftIds(rv.comments)) }, enabled = enabled, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) {
                     Text("Send $drafts draft${if (drafts == 1) "" else "s"} to the agent")
                 }
             }
@@ -133,11 +135,11 @@ fun CommentsScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostSt
             dismissButton = { TextButton({ dialog = null }) { Text("Cancel") } },
             containerColor = DC.card,
         )
-        Dialog.Send -> AlertDialog(
+        is Dialog.Send -> AlertDialog(
             onDismissRequest = { dialog = null },
-            title = { Text("Send $drafts draft${if (drafts == 1) "" else "s"}?") },
+            title = { Text("Send ${d.ids.size} draft${if (d.ids.size == 1) "" else "s"}?") },
             text = { Text("They go to the agent as one message.") },
-            confirmButton = { TextButton({ dialog = null; rv.sendDrafts {} }) { Text("Send") } },
+            confirmButton = { TextButton({ dialog = null; rv.sendDrafts(d.ids) {} }) { Text("Send") } },
             dismissButton = { TextButton({ dialog = null }) { Text("Cancel") } },
             containerColor = DC.card,
         )

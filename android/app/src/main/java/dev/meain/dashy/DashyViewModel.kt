@@ -66,6 +66,8 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private val connected get() = connection.value is ConnectionState.Connected
 
+    private var netCallback: ConnectivityManager.NetworkCallback? = null
+
     init {
         dashy.uiAlive++
         viewModelScope.launch {
@@ -89,16 +91,19 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         client.start()
-        val cm = app.getSystemService(ConnectivityManager::class.java)
         var first = true
-        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (first) first = false else client.onNetworkChanged()
             }
-        })
+        }
+        netCallback = cb
+        app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(cb)
     }
 
     override fun onCleared() {
+        netCallback?.let { runCatching { app.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } }
+        netCallback = null
         dashy.uiAlive--
         if (dashy.uiAlive == 0 && !settings.value.stayConnected) client.stop()
     }
@@ -261,17 +266,18 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun stop(agent: String) = act("stop", buildJsonObject { put("agent", agent) })
 
-    fun approve(agent: String, request: String?, option: String? = null) =
+    /** [request] is always sent: the Mac rejects it with "That request is gone" if it was already answered (shown as a toast). */
+    fun approve(agent: String, request: String, option: String? = null) =
         act("approve", buildJsonObject {
             put("agent", agent)
-            request?.let { put("request", it) }
+            put("request", request)
             option?.let { put("option", it) }
         })
 
-    fun deny(agent: String, request: String?) =
+    fun deny(agent: String, request: String) =
         act("deny", buildJsonObject {
             put("agent", agent)
-            request?.let { put("request", it) }
+            put("request", request)
         })
 
     fun archive(agent: String) = act("archive", buildJsonObject { put("agent", agent) }) { if (archivedLoaded) refreshArchived() }
@@ -344,8 +350,13 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun summarize(agent: String, entry: String) = remote({ c -> c.summarize(agent, entry) }) { if (it != null) say("Summarizing") }
 
-    fun saveSchedule(originalName: String?, draft: ScheduleDraft, done: (Boolean) -> Unit) =
-        remote({ c -> if (originalName == null) c.scheduleAdd(draft) else c.scheduleEdit(originalName, draft) }) {
+    fun saveSchedule(originalName: String?, draft: ScheduleDraft, done: (Boolean) -> Unit) {
+        val originalProject = _schedules.value.firstOrNull { it.name == originalName }?.project
+        saveScheduleWith(originalName, draft, originalProject, done)
+    }
+
+    private fun saveScheduleWith(originalName: String?, draft: ScheduleDraft, originalProject: String?, done: (Boolean) -> Unit) =
+        remote({ c -> if (originalName == null) c.scheduleAdd(draft) else c.scheduleEdit(originalName, draft, originalProject) }) {
             done(it != null)
             if (it != null) refreshSchedules()
         }

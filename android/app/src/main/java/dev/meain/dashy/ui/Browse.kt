@@ -42,6 +42,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,17 +84,17 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     }
     LaunchedEffect(rv.comments) { if (rv.commentsLoaded) vm.setDrafts(draftCount(rv.comments)) }
 
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
-    var askDiscard by remember { mutableStateOf(false) }
+    var askDiscard by rememberSaveable { mutableStateOf(false) }
+    val editing = rv.editing
+    val draft = rv.draft
     val path = rv.openPath
     val file = rv.openFile
     val dirty = editing && file != null && draft != file.text.orEmpty()
 
-    fun leaveFile() { editing = false; rv.closeBrowserFile() }
+    fun leaveFile() { rv.editing = false; rv.closeBrowserFile() }
     val back: () -> Unit = {
         when {
-            editing -> if (dirty) askDiscard = true else editing = false
+            editing -> if (dirty) askDiscard = true else rv.editing = false
             path != null -> leaveFile()
             else -> onBack()
         }
@@ -103,14 +106,14 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
         snackbar = snackbar, onBack = back, vm = vm, rv = rv,
         actions = {
             if (path != null && file != null && !editing && !file.binary && !file.tooLarge && file.text != null) {
-                IconButton({ draft = file.text.orEmpty(); editing = true }) { Icon(Icons.Default.Edit, "Edit") }
+                IconButton({ rv.draft = file.text.orEmpty(); rv.editing = true }) { Icon(Icons.Default.Edit, "Edit") }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
                 path == null -> TreeView(rv, enabled)
-                editing -> EditView(rv, file, draft, { draft = it }, dirty, enabled, onDiscard = { if (dirty) askDiscard = true else editing = false }) { editing = false }
+                editing -> EditView(rv, file, draft, { rv.draft = it }, dirty, enabled, onDiscard = { if (dirty) askDiscard = true else rv.editing = false }) { rv.editing = false }
                 else -> FileView(rv, path, file)
             }
         }
@@ -119,7 +122,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     if (askDiscard) AlertDialog(
         onDismissRequest = { askDiscard = false },
         title = { Text("Discard your edits?") },
-        confirmButton = { TextButton({ askDiscard = false; editing = false }) { Text("Discard", color = DC.err) } },
+        confirmButton = { TextButton({ askDiscard = false; rv.editing = false }) { Text("Discard", color = DC.err) } },
         dismissButton = { TextButton({ askDiscard = false }) { Text("Keep editing") } },
         containerColor = DC.card,
     )
@@ -215,6 +218,8 @@ private fun EditView(
     var confirm by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var overwrite by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     val path = rv.openPath
 
     fun save() {
@@ -247,12 +252,37 @@ private fun EditView(
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
         containerColor = DC.card,
     )
+    if (overwrite) AlertDialog(
+        onDismissRequest = { overwrite = false },
+        title = { Text("Overwrite the Mac's version?") },
+        text = { Text("The changes made on the Mac to ${path.orEmpty()} are lost and replaced by your edits.") },
+        confirmButton = {
+            TextButton({
+                overwrite = false
+                saving = true
+                rv.overwriteFile(draft) { err ->
+                    saving = false
+                    if (err == null) { SaveConfirmed.done = true; onSaved() } else error = err
+                }
+            }) { Text("Overwrite", color = DC.err) }
+        },
+        dismissButton = { TextButton({ overwrite = false }) { Text("Cancel") } },
+        containerColor = DC.card,
+    )
     error?.let { msg ->
         val changed = "changed on the Mac" in msg
         AlertDialog(
             onDismissRequest = { error = null },
             title = { Text(if (changed) "File changed on the Mac" else "Could not save") },
-            text = { Text(msg) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(msg)
+                    if (changed) {
+                        TextButton({ clipboard.setText(AnnotatedString(draft)); rv.toast("Copied your edits") }) { Text("Copy my edits") }
+                        TextButton({ error = null; overwrite = true }) { Text("Overwrite", color = DC.err) }
+                    }
+                }
+            },
             confirmButton = {
                 if (changed) TextButton({ error = null; path?.let { rv.openBrowserFile(it) }; onSaved() }) { Text("Reload") }
                 else TextButton({ error = null }) { Text("OK") }

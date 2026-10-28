@@ -56,7 +56,9 @@ class RemoteClientTest {
                 "hello" -> if (args["token"]?.jsonPrimitive?.content == "tok123") {
                     ok(id, """{"protocol":1,"host":"MacBook","device":{"id":"d1","name":"x"}}""")
                     webSocket.send("""{"event":"agents","data":{"agents":[{"id":"a1","title":"One"}]}}""")
-                } else webSocket.send("""{"id":$id,"ok":false,"error":"unknown token"}""")
+                } else if (args["token"]?.jsonPrimitive?.content == "oldproto") {
+                    webSocket.send("""{"id":$id,"ok":false,"error":"Unsupported protocol"}""")
+                } else webSocket.send("""{"id":$id,"ok":false,"error":"Not paired"}""")
                 "agents" -> ok(id, """{"agents":[{"id":"a1","title":"One"}]}""")
                 "echo" -> {
                     val n = args["n"]!!.jsonPrimitive.int
@@ -128,6 +130,17 @@ class RemoteClientTest {
         client.start()
         withTimeout(10_000) { client.state.first { it is ConnectionState.Unpaired } }
         assertNull(creds.token)
+    }
+
+    @Test fun otherHelloErrorKeepsTheToken() = runBlocking {
+        enqueueSockets(3)
+        val creds = MemCreds().apply { host = base(); token = "oldproto" }
+        val client = RemoteClient(scope, creds, backoffMs = listOf(50))
+        client.start()
+        withTimeout(10_000) { client.state.first { it is ConnectionState.Reconnecting } }
+        assertEquals("oldproto", creds.token)
+        assertTrue(client.state.value !is ConnectionState.Unpaired)
+        client.stop()
     }
 
     @Test fun reconnectsAfterServerDrop() = runBlocking {

@@ -62,6 +62,8 @@ import dev.meain.dashy.ui.ThreadScreen
 /** Content handed over by the system share sheet. */
 data class Shared(val text: String?, val image: Uri?)
 
+private const val STATE_LOCKED = "locked"
+
 class MainActivity : FragmentActivity() {
     private val vm: DashyViewModel by viewModels()
     private val dashy get() = application as DashyApp
@@ -75,7 +77,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        locked = savedInstanceState == null && vm.settings.value.appLock
+        locked = initialLocked(vm.settings.value.appLock, savedInstanceState?.getBoolean(STATE_LOCKED), dashy.unlocked)
+        if (!locked) dashy.unlocked = true
         handleIntent(intent)
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             private var started = false
@@ -183,6 +186,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LOCKED, locked)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -191,10 +199,14 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIntent(i: Intent?) {
         when (i?.action) {
-            "dev.meain.dashy.OPEN" -> openAgent = i.getStringExtra(EXTRA_AGENT)
+            // Only our own notification PendingIntents carry the per-install nonce; anything else just opens home.
+            "dev.meain.dashy.OPEN" ->
+                if (i.getStringExtra(EXTRA_NONCE) == vm.prefs.openNonce) openAgent = i.getStringExtra(EXTRA_AGENT)
             Intent.ACTION_SEND -> {
                 val text = i.getStringExtra(Intent.EXTRA_TEXT)
-                val image = if (i.type?.startsWith("image/") == true) IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java) else null
+                val image = if (i.type?.startsWith("image/") == true) {
+                    IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { isContentUri(it.scheme) }
+                } else null
                 if (text != null || image != null) {
                     shared = Shared(text, image)
                     shareTick++
@@ -216,6 +228,7 @@ class MainActivity : FragmentActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     prompting = false
+                    dashy.unlocked = true
                     locked = false
                 }
 

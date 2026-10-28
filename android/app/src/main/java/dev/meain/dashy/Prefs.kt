@@ -20,8 +20,26 @@ class Prefs(ctx: Context) : Credentials {
         get() = sp.getString("host", null)
         set(v) = sp.edit().putString("host", v).apply()
     override var token: String?
-        get() = sp.getString("token", null)
-        set(v) = sp.edit().putString("token", v).apply()
+        get() {
+            sp.getString("token_enc", null)?.let { return TokenVault.decrypt(it) }
+            // Migrate a token stored in plain text by an older version.
+            val plain = sp.getString("token", null) ?: return null
+            TokenVault.encrypt(plain)?.let { sp.edit().putString("token_enc", it).remove("token").apply() }
+            return plain
+        }
+        set(v) {
+            val e = sp.edit().remove("token")
+            if (v == null) e.remove("token_enc")
+            else {
+                val enc = TokenVault.encrypt(v)
+                if (enc != null) e.putString("token_enc", enc) else e.remove("token_enc").putString("token", v)
+            }
+            e.apply()
+        }
+
+    /** Random per-install secret that notification PendingIntents carry so only they can open a thread. */
+    val openNonce: String
+        get() = sp.getString("openNonce", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("openNonce", it).apply() }
     override var deviceName: String
         get() = sp.getString("device", null) ?: Build.MODEL
         set(v) = sp.edit().putString("device", v).apply()

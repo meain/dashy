@@ -267,8 +267,10 @@ class ApiManageTest {
 
     @Test fun editArgsOnlyRenameWhenChanged() {
         val d = ScheduleDraft(name = "Same", prompt = "p", `when` = "hourly", project = "/p")
-        val e = scheduleEditArgs("Same", d)
+        val e = scheduleEditArgs("Same", d, "/p")
         assertFalse(e.containsKey("newName"))
+        assertFalse(e.containsKey("project"))
+        assertEquals("/q", scheduleEditArgs("Same", d.copy(project = "/q"), "/p")["project"]!!.jsonPrimitive.content)
         assertEquals("default", e["model"]!!.jsonPrimitive.content)
         assertEquals("same", e["isolation"]!!.jsonPrimitive.content)
         assertFalse(e["catchUp"]!!.jsonPrimitive.boolean)

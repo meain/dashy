@@ -69,6 +69,8 @@ import dev.meain.dashy.Project
 import dev.meain.dashy.StartOptions
 import dev.meain.dashy.StartParams
 import dev.meain.dashy.ValueName
+import dev.meain.dashy.UNENCRYPTED_WARNING
+import dev.meain.dashy.isUnencryptedExposed
 import dev.meain.dashy.parsePairLink
 import dev.meain.dashy.pastChats
 import dev.meain.dashy.startOptions
@@ -272,6 +274,7 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
             }
             Text("Or enter it by hand", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
             OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Mac address, e.g. 192.168.1.6:7878") }, singleLine = true)
+            if (isUnencryptedExposed(host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
             OutlinedTextField(
                 code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Pairing code") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),

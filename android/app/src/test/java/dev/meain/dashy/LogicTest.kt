@@ -165,6 +165,43 @@ class LogicTest {
         assertTrue(shouldLock(true, 69_999, 100_000))
     }
 
+    @Test fun initialLockDecision() {
+        assertFalse(initialLocked(false, null, false))
+        assertTrue(initialLocked(true, null, false)) // fresh launch
+        assertTrue(initialLocked(true, null, true))
+        assertFalse(initialLocked(true, false, true)) // rotation while unlocked
+        assertTrue(initialLocked(true, true, true)) // rotation while locked
+        assertTrue(initialLocked(true, false, false)) // process death: new process, never unlocked
+        assertTrue(initialLocked(true, true, false))
+    }
+
+    @Test fun onlyContentUrisAreAccepted() {
+        assertTrue(isContentUri("content"))
+        assertTrue(isContentUri("CONTENT"))
+        assertFalse(isContentUri("file"))
+        assertFalse(isContentUri(null))
+    }
+
+    @Test fun warnsOnlyForUntrustedPlainHttpHosts() {
+        assertFalse(isUnencryptedExposed("100.64.0.1:7878"))
+        assertFalse(isUnencryptedExposed("http://100.127.255.255:7878"))
+        assertTrue(isUnencryptedExposed("100.128.0.1"))
+        assertTrue(isUnencryptedExposed("100.63.0.1"))
+        assertFalse(isUnencryptedExposed("127.0.0.1:7878"))
+        assertFalse(isUnencryptedExposed("localhost:7878"))
+        assertFalse(isUnencryptedExposed("[::1]:7878"))
+        assertFalse(isUnencryptedExposed("192.168.1.6:7878"))
+        assertFalse(isUnencryptedExposed("http://10.0.0.5:7878/"))
+        assertFalse(isUnencryptedExposed("172.16.0.1"))
+        assertTrue(isUnencryptedExposed("172.32.0.1"))
+        assertFalse(isUnencryptedExposed("mac.local:7878"))
+        assertTrue(isUnencryptedExposed("8.8.8.8:7878"))
+        assertTrue(isUnencryptedExposed("example.com"))
+        assertFalse(isUnencryptedExposed("https://example.com"))
+        assertFalse(isUnencryptedExposed(""))
+        assertFalse(isUnencryptedExposed(null))
+    }
+
     @Test fun searchAndLabels() {
         val a = AgentCard(id = "1", title = "Fix login", project = "web-app", lastMessage = "Updated the Auth flow")
         assertTrue(matchesQuery(a, ""))
