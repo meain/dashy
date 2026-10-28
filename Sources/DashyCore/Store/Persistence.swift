@@ -76,19 +76,32 @@ public final class Persistence: @unchecked Sendable {
         }
     }
 
-    /// Debounced atomic write.
+    /// Debounced atomic write. Encoding happens on the persistence queue with the write, so the caller
+    /// (the main actor) only copies the state, and a save that gets superseded is never encoded.
+    /// `pendingWrite` is only touched on `queue`.
     public func save(_ state: PersistedState, immediately: Bool = false) {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .iso8601
-        e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? e.encode(state) else { return }
         let url = self.url
-        let work = DispatchWorkItem { try? data.write(to: url, options: .atomic) }
-        queue.sync {
-            pendingWrite?.cancel()
-            pendingWrite = work
+        let write: @Sendable () -> Void = {
+            let e = JSONEncoder()
+            e.dateEncodingStrategy = .iso8601
+            e.outputFormatting = [.prettyPrinted, .sortedKeys]
+            guard let data = try? e.encode(state) else { return }
+            try? data.write(to: url, options: .atomic)
         }
-        if immediately { queue.sync { work.perform() } } else { queue.asyncAfter(deadline: .now() + 0.5, execute: work) }
+        if immediately {
+            queue.sync {
+                pendingWrite?.cancel()
+                pendingWrite = nil
+                write()
+            }
+        } else {
+            queue.async { [self] in
+                pendingWrite?.cancel()
+                let work = DispatchWorkItem(block: write)
+                pendingWrite = work
+                queue.asyncAfter(deadline: .now() + 0.5, execute: work)
+            }
+        }
     }
 
     public func flush() {

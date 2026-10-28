@@ -196,6 +196,19 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     #expect(store.comments.count == 1)
 }
 
+@Test func debouncedSavesKeepTheLatestAndFlush() {
+    let url = URL(fileURLWithPath: tempDir("state") + "/state.json")
+    let p = Persistence(url: url)
+    for i in 1...5 {
+        var s = PersistedState()
+        s.recentProjects = ["/p\(i)"]
+        p.save(s)
+    }
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    p.flush()
+    #expect(p.load().recentProjects == ["/p5"])
+}
+
 @MainActor
 @Test func storeOrderingAttentionAndOverlap() {
     let store = AgentStore(persistence: nil)
