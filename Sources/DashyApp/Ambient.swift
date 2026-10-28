@@ -7,7 +7,6 @@ import UserNotifications
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     let model: AppModel
-    private var badgeTimer: Timer?
     /// Per-question categories that are still on screen; all are re-registered together.
     private var questionCategories: [String: [UNNotificationAction]] = [:]
     /// Request ids we posted notifications for, to clear them once answered anywhere.
@@ -34,9 +33,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             previousEnd?(s, stop)
             self?.turnEnded(s, stop)
         }
-        badgeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateBadge() }
-        }
+        trackBadge()
         guard let center else { return }
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -60,6 +57,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             ], intentIdentifiers: []),
             UNNotificationCategory(identifier: "open", actions: [], intentIdentifiers: []),
         ]
+    }
+
+    /// Update the badge whenever the pending requests change (it reads only those), instead of polling
+    /// every second, which woke the main thread even with nothing running. Re-armed on every change.
+    private func trackBadge() {
+        withObservationTracking { updateBadge() } onChange: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.trackBadge() } }
+        }
     }
 
     private func updateBadge() {
