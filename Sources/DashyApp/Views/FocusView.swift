@@ -23,11 +23,13 @@ struct FocusView: View {
                     .transition(.move(edge: .bottom))
             }
         }
+        // Inside the inspector's content, or the main column keeps the title bar's safe area (a gap above our bar).
+        .ignoresSafeArea(.container, edges: .top)
         .inspector(isPresented: $model.inspectorOpen) {
             InspectorView(agent: agent)
+                .ignoresSafeArea(.container, edges: .top)
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .onAppear { agent.markRead() }
     }
 }

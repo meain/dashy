@@ -18,6 +18,8 @@ struct InspectorView: View {
                 session
             }
             .padding(16)
+            // Clears the title bar area, so it lines up with the chat header.
+            .padding(.top, 40 * max(1, FontSettings.shared.scale))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
