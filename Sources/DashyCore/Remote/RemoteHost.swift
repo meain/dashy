@@ -158,7 +158,17 @@ public final class RemoteHost {
     func audit(_ device: String, _ line: String) {
         let url = DashyPaths.appSupport.appendingPathComponent("remote-audit.log")
         let stamp = ISO8601DateFormatter().string(from: Date())
-        let text = "\(stamp) [\(device)] \(line.replacingOccurrences(of: "\n", with: " ").prefix(300))\n"
+        // One line per event: no newline or other control character from a name or a prompt can forge another.
+        func clean(_ s: String) -> String {
+            String(String.UnicodeScalarView(s.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || $0 == "\u{2028}" || $0 == "\u{2029}" || $0 == "\u{85}" ? " " : $0 }))
+        }
+        let text = "\(stamp) [\(clean(device).prefix(60))] \(clean(line).prefix(300))\n"
+        // Keep it from growing without end: one older file is enough.
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 1 << 20 {
+            let old = url.appendingPathExtension("1")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: url, to: old)
+        }
         if let h = try? FileHandle(forWritingTo: url) {
             defer { try? h.close() }
             _ = try? h.seekToEnd()

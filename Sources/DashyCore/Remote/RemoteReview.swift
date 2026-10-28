@@ -285,9 +285,14 @@ final class RemoteReview {
     /// A path inside the repository, never through `..` or a symlink out of it, and not inside VCS internals.
     private func safePath(_ root: String, _ rel: String, forWrite: Bool) throws -> String {
         guard !rel.isEmpty, !rel.hasPrefix("/"), !rel.split(separator: "/").contains("..") else { throw ControlError("Bad path") }
-        if forWrite, rel.split(separator: "/").contains(where: { $0 == ".git" || $0 == ".jj" }) { throw ControlError("Not inside .git or .jj") }
         let full = URL(fileURLWithPath: root).appendingPathComponent(rel).resolvingSymlinksInPath().path
         guard full.hasPrefix(root + "/") else { throw ControlError("Outside the repository") }
+        // VCS internals hold hooks and config that run code later. Checked after resolving symlinks, and
+        // case-insensitively, since APFS treats `.GIT` as `.git` and a symlinked folder can point into it.
+        if forWrite {
+            let parts = [rel, String(full.dropFirst(root.count + 1))].flatMap { $0.lowercased().split(separator: "/") }
+            if parts.contains(where: { $0 == ".git" || $0 == ".jj" }) { throw ControlError("Not inside .git or .jj") }
+        }
         return full
     }
 
@@ -326,8 +331,10 @@ final class RemoteReview {
     func read(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
         let (_, real) = try await realRoot(s, args["repo"]?.stringValue)
         let full = try safePath(real, args["path"]?.stringValue ?? "", forWrite: false)
+        // Look before reading: a FIFO would hang the app and a huge file would fill memory.
+        let attrs = try Self.regularFile(full)
+        guard attrs.size <= 1 << 20 else { return ["path": args["path"] ?? "", "size": .int(attrs.size), "binary": false, "tooLarge": true] }
         guard let data = FileManager.default.contents(atPath: full) else { throw ControlError("Can't read that file") }
-        guard data.count <= 1 << 20 else { return ["path": args["path"] ?? "", "size": .int(data.count), "binary": false, "tooLarge": true] }
         if data.prefix(8000).contains(0) || String(data: data, encoding: .utf8) == nil {
             return ["path": args["path"] ?? "", "size": .int(data.count), "binary": true]
         }
@@ -339,12 +346,23 @@ final class RemoteReview {
         let (_, real) = try await realRoot(s, args["repo"]?.stringValue)
         let full = try safePath(real, args["path"]?.stringValue ?? "", forWrite: true)
         guard let text = args["text"]?.stringValue else { throw ControlError("Missing text") }
-        guard let current = FileManager.default.contents(atPath: full) else { throw ControlError("The file doesn't exist") }
+        let attrs = try Self.regularFile(full)
+        guard attrs.size <= 1 << 20, let current = FileManager.default.contents(atPath: full) else { throw ControlError("The file is too large to edit here") }
         if let tag = args["etag"]?.stringValue, tag != Self.etag(current) {
             throw ControlError("The file changed on the Mac since you opened it. Reload it first.")
         }
         let data = Data(text.utf8)
         try data.write(to: URL(fileURLWithPath: full), options: .atomic)
+        // An atomic write makes a new file: keep the mode, so a script stays executable.
+        if let mode = attrs.mode { try? FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: full) }
         return ["etag": .string(Self.etag(data))]
+    }
+
+    /// Size and mode of a regular file; anything else (FIFO, device, directory) is refused.
+    private static func regularFile(_ path: String) throws -> (size: Int, mode: Int?) {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: path), a[.type] as? FileAttributeType == .typeRegular else {
+            throw ControlError("Not a regular file")
+        }
+        return ((a[.size] as? NSNumber)?.intValue ?? 0, (a[.posixPermissions] as? NSNumber)?.intValue)
     }
 }

@@ -25,6 +25,24 @@ import Testing
         #expect(String(decoding: f.payload, as: UTF8.self) == "hello")
     }
 
+    @Test func phoneCannotPickAPermissiveMode() throws {
+        for ok in ["default", "acceptEdits", "plan", "auto", "", nil] { try RemoteSession.checkMode(ok) }
+        for bad in ["bypassPermissions", "dontAsk", "acceptEdits "] {
+            #expect(throws: ControlError.self) { try RemoteSession.checkMode(bad) }
+        }
+    }
+
+    @Test func originMustBeThisServerUnderANonRebindableName() {
+        #expect(RemoteServer.originAllowed("http://192.168.1.6:7879", host: "192.168.1.6:7879"))
+        #expect(RemoteServer.originAllowed("http://localhost:7879", host: "localhost:7879"))
+        #expect(RemoteServer.originAllowed("http://[::1]:7879", host: "[::1]:7879"))
+        #expect(RemoteServer.originAllowed("http://mac.local:7879", host: "mac.local:7879"))
+        #expect(!RemoteServer.originAllowed("http://evil.example", host: "127.0.0.1:7879"))
+        // DNS rebinding: the page's name resolves to this Mac, so Origin and Host agree, but it isn't a local name.
+        #expect(!RemoteServer.originAllowed("http://evil.example:7879", host: "evil.example:7879"))
+        #expect(!RemoteServer.originAllowed("null", host: "127.0.0.1:7879"))
+    }
+
     @Test func handshakeKeyMatchesTheRFCExample() {
         #expect(WS.acceptKey("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
     }
@@ -316,9 +334,14 @@ import Testing
         await #expect(throws: ControlError.self) {
             _ = try await c.call("fs.write", with(["repo": .string(root), "path": "b.txt", "text": "stale\n", "etag": .string(etag)]))
         }
-        for bad in ["../x", "/etc/passwd", ".git/config"] {
+        for bad in ["../x", "/etc/passwd", ".git/config", ".GIT/config", ".Git/hooks/pre-commit"] {
             await #expect(throws: ControlError.self) { _ = try await c.call("fs.write", with(["repo": .string(root), "path": .string(bad), "text": "x"])) }
         }
+        // A folder symlinked to .git can't be written through, and a FIFO is refused instead of hanging the app.
+        try FileManager.default.createSymbolicLink(atPath: dir + "/sneaky", withDestinationPath: dir + "/.git")
+        await #expect(throws: ControlError.self) { _ = try await c.call("fs.write", with(["repo": .string(root), "path": "sneaky/config", "text": "x"])) }
+        #expect(mkfifo(dir + "/pipe", 0o600) == 0)
+        await #expect(throws: ControlError.self) { _ = try await c.call("fs.read", with(["repo": .string(root), "path": "pipe"])) }
         try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: "/etc/hosts")
         await #expect(throws: ControlError.self) { _ = try await c.call("fs.read", with(["repo": .string(root), "path": "link"])) }
     }

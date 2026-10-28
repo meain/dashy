@@ -113,6 +113,15 @@ public final class RemoteChannel: @unchecked Sendable {
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var closed = false
+    private var pending = 0
+    private var limit = 64 * 1024
+    private static let maxPending = 32 << 20
+
+    /// Largest message accepted from this peer. Small until it has authenticated.
+    var maxMessage: Int {
+        get { lock.withLock { limit } }
+        set { lock.withLock { limit = newValue } }
+    }
 
     init(connection: NWConnection, queue: DispatchQueue, peer: String) {
         self.connection = connection
@@ -124,11 +133,17 @@ public final class RemoteChannel: @unchecked Sendable {
     }
 
     public func send(_ text: String) {
-        lock.lock()
-        let isClosed = closed
-        lock.unlock()
-        guard !isClosed else { return }
-        connection.send(content: WS.encode(Data(text.utf8)), completion: .contentProcessed { [weak self] err in
+        let frame = WS.encode(Data(text.utf8))
+        // A phone that stops reading must not grow the Mac's memory without end.
+        let overflow: Bool? = lock.withLock {
+            if closed { return nil }
+            pending += frame.count
+            return pending > Self.maxPending
+        }
+        guard let overflow else { return }
+        if overflow { close(); return }
+        connection.send(content: frame, completion: .contentProcessed { [weak self] err in
+            self?.lock.withLock { self?.pending -= frame.count }
             if err != nil { self?.close() }
         })
     }
@@ -210,26 +225,29 @@ public final class RemoteServer: @unchecked Sendable {
         let peer: String
         if case .hostPort(let host, _) = c.endpoint { peer = "\(host)" } else { peer = "?" }
         c.start(queue: queue)
-        readHeader(c, peer: peer, buffer: Data())
+        // A peer that doesn't finish its request in 10 s is dropped (slowloris), unless it has upgraded by then.
+        let upgraded = OnceFlag()
+        queue.asyncAfter(deadline: .now() + 10) { if upgraded.fire() { c.cancel() } }
+        readHeader(c, peer: peer, buffer: Data(), upgraded: upgraded)
     }
 
-    private func readHeader(_ c: NWConnection, peer: String, buffer: Data) {
+    private func readHeader(_ c: NWConnection, peer: String, buffer: Data, upgraded: OnceFlag) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, done, err in
             guard let self else { return }
             var buf = buffer
             if let data { buf.append(data) }
             if err != nil || (done && data == nil) { c.cancel(); return }
             guard let end = buf.range(of: Data("\r\n\r\n".utf8)) else {
-                if buf.count > 16 * 1024 { c.cancel() } else { self.readHeader(c, peer: peer, buffer: buf) }
+                if buf.count > 16 * 1024 { c.cancel() } else { self.readHeader(c, peer: peer, buffer: buf, upgraded: upgraded) }
                 return
             }
             let head = String(decoding: buf[buf.startIndex..<end.lowerBound], as: UTF8.self)
             let rest = Data(buf[end.upperBound...])
-            self.route(c, peer: peer, head: head, rest: rest)
+            self.route(c, peer: peer, head: head, rest: rest, upgraded: upgraded)
         }
     }
 
-    private func route(_ c: NWConnection, peer: String, head: String, rest: Data) {
+    private func route(_ c: NWConnection, peer: String, head: String, rest: Data, upgraded: OnceFlag) {
         let lines = head.components(separatedBy: "\r\n")
         let parts = (lines.first ?? "").split(separator: " ")
         guard parts.count >= 2, parts[0] == "GET" else { respond(c, status: "405 Method Not Allowed", body: Data()); return }
@@ -241,6 +259,13 @@ public final class RemoteServer: @unchecked Sendable {
         let path = String(parts[1].split(separator: "?").first ?? "/")
 
         if path == "/ws", headers["upgrade"]?.lowercased() == "websocket", let key = headers["sec-websocket-key"] {
+            // A page in a browser on this Mac (loopback is allowed) must not be able to reach the socket:
+            // a browser always sends Origin, and it has to be this server itself. Native clients send none.
+            if let origin = headers["origin"], !Self.originAllowed(origin, host: headers["host"]) {
+                respond(c, status: "403 Forbidden", body: Data("forbidden".utf8))
+                return
+            }
+            _ = upgraded.fire()
             let reply = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: \(WS.acceptKey(key))\r\n\r\n"
             c.send(content: Data(reply.utf8), completion: .contentProcessed { [weak self] err in
                 guard let self, err == nil else { c.cancel(); return }
@@ -257,6 +282,17 @@ public final class RemoteServer: @unchecked Sendable {
         }
     }
 
+    /// The page that opened the socket must have been served by this server, under an address that can't be a
+    /// rebound public name: an IP literal, localhost, a `.local` name or a Tailscale name, and equal to the Host header.
+    static func originAllowed(_ origin: String, host: String?) -> Bool {
+        guard let h = URL(string: origin)?.host?.lowercased(), let host else { return false }
+        let hostOnly = host.hasPrefix("[") ? String(host.dropFirst().prefix { $0 != "]" }) : String(host.split(separator: ":").first ?? "")
+        guard hostOnly.lowercased() == h else { return false }
+        var v4 = in_addr(), v6 = in6_addr()
+        let literal = inet_pton(AF_INET, h, &v4) == 1 || inet_pton(AF_INET6, h, &v6) == 1
+        return literal || h == "localhost" || h.hasSuffix(".local") || h.hasSuffix(".ts.net")
+    }
+
     private func respond(_ c: NWConnection, status: String, body: Data, type: String = "text/plain") {
         var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         if status.hasPrefix("405") { head = head.replacingOccurrences(of: "Content-Type: text/plain; charset=utf-8\r\n", with: "") }
@@ -269,7 +305,7 @@ public final class RemoteServer: @unchecked Sendable {
         var buf = buffer
         var assembling = partial
         do {
-            while let f = try WS.decode(&buf, maxSize: maxMessage) {
+            while let f = try WS.decode(&buf, maxSize: ch.maxMessage) {
                 switch f.opcode {
                 case 8:
                     ch.close()
@@ -278,6 +314,8 @@ public final class RemoteServer: @unchecked Sendable {
                 case 10: break
                 case 1, 2, 0:
                     if f.opcode != 0 { assembling = f.payload } else { assembling?.append(f.payload) }
+                    // Fragments add up: the whole message obeys the same limit as a single frame.
+                    if (assembling?.count ?? 0) > ch.maxMessage { ch.close(); return }
                     if f.fin, let whole = assembling {
                         assembling = nil
                         ch.deliver(String(decoding: whole, as: UTF8.self))

@@ -11,6 +11,8 @@ final class RemoteSession {
     private var openId: UUID?
     private var cache: [String: JSONValue] = [:]
     private var lastTotal = 0
+    /// Id of the entry at `lastTotal - 1`: if it changes the transcript was replaced (rewind, resume), not just extended.
+    private var lastTailId: String?
     private var lastMeta: JSONValue = .null
 
     private static let window = 60
@@ -66,6 +68,14 @@ final class RemoteSession {
 
     private func name(_ s: AgentSession) -> String { s.title }
 
+    /// The permission modes a phone may choose. Anything else (bypassPermissions, …) is a stronger "always allow".
+    nonisolated static let phoneModes: Set<String> = ["default", "acceptEdits", "plan", "auto"]
+
+    nonisolated static func checkMode(_ mode: String?) throws {
+        guard let mode, !mode.isEmpty else { return }
+        guard phoneModes.contains(mode) else { throw ControlError("That mode can only be set on the Mac") }
+    }
+
     /// A thread to read: any agent, and also a subagent by its exact id.
     private func threadSession(_ args: JSONValue) throws -> AgentSession {
         if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref), let s = host.store.agents.first(where: { $0.id == id }) {
@@ -82,6 +92,7 @@ final class RemoteSession {
                 throw ControlError("Not paired")
             }
             device = d
+            channel.maxMessage = 16 << 20
             return ["protocol": 1, "host": .string(host.hostName), "device": ["id": .string(d.id), "name": .string(d.name)]]
         case "pair":
             guard let code = args["code"]?.stringValue,
@@ -89,12 +100,18 @@ final class RemoteSession {
                 throw ControlError("Wrong or expired code")
             }
             device = r.device
+            channel.maxMessage = 16 << 20
             host.clearPairCode()
             host.audit(r.device.name, "paired")
             return ["token": .string(r.token), "deviceId": .string(r.device.id), "host": .string(host.hostName)]
         default: break
         }
-        guard let who = device?.name else { throw ControlError("Not authenticated") }
+        // A revoked device can still have messages queued: check it is still paired on every command.
+        guard let d = device, host.devices.all.contains(where: { $0.id == d.id }) else {
+            device = nil  // handle() closes the socket once the error has been sent
+            throw ControlError("Not authenticated")
+        }
+        let who = d.name
 
         switch cmd {
         case "ping": return [:]
@@ -144,6 +161,7 @@ final class RemoteSession {
             guard let opt = s.configOptions.first(where: { $0.id == option }), opt.options.contains(where: { $0.value == value }) else {
                 throw ControlError("Unknown option")
             }
+            if opt.category == "mode" || opt.id == "mode" { try Self.checkMode(value) }
             host.audit(who, "set \(option)=\(value) on \(name(s))")
             await s.setOption(opt, value: value)
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
@@ -161,6 +179,7 @@ final class RemoteSession {
             let list = RemoteJSON.entries(s, from: from, to: total)
             cache = Dictionary(uniqueKeysWithValues: list.suffix(Self.window).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
             lastTotal = total
+            lastTailId = s.entries.last?.id
             lastMeta = RemoteJSON.meta(s, handler: host.handler)
             return ["agent": RemoteJSON.card(s, handler: host.handler), "entries": .array(list), "total": .int(total),
                     "hasMore": .bool(from > 0), "meta": lastMeta]
@@ -190,21 +209,22 @@ final class RemoteSession {
         case "approve", "deny":
             let s = try host.handler.resolve(args)
             var a: [String: JSONValue] = ["agent": .string(s.id.uuidString)]
-            if let r = args["request"] { a["request"] = r }
+            // The request this answers: the one asked for, else the first, the same choice ControlHandler makes.
+            let wanted = args["request"]?.stringValue
+            guard let (_, pending) = wanted.flatMap({ id in s.allPending.first { $0.1.id.hasPrefix(id) } }) ?? s.allPending.first else {
+                throw ControlError("\(name(s)) has nothing pending")
+            }
+            a["request"] = .string(pending.id)
             if cmd == "approve" {
-                if let opt = args["option"]?.stringValue {
-                    // Never "always allow" from the phone.
-                    for (_, p) in s.allPending {
-                        if case .permission(let r) = p.kind, let o = r.options.first(where: { $0.optionId == opt }), o.kind == .allowAlways {
-                            throw ControlError("Always-allow isn't available from the phone")
-                        }
-                    }
-                    a["option"] = .string(opt)
-                }
-                let what = s.firstPending?.1.summary ?? "request"
-                host.audit(who, "approve \(name(s)): \(what)")
+                guard case .permission(let r) = pending.kind else { throw ControlError("That isn't a permission. Reply with a message instead.") }
+                // Never "always allow" from the phone, and no silent fallback to it either.
+                let chosen: PermissionOption?
+                if let opt = args["option"]?.stringValue { chosen = r.options.first { $0.optionId == opt } } else { chosen = r.options.first { $0.kind == .allowOnce } }
+                guard let chosen, chosen.kind != .allowAlways, chosen.isAllow else { throw ControlError("That option isn't available from the phone") }
+                a["option"] = .string(chosen.optionId)
+                host.audit(who, "approve \(name(s)): \(pending.summary)")
             } else {
-                host.audit(who, "deny \(name(s)): \(s.firstPending?.1.summary ?? "request")")
+                host.audit(who, "deny \(name(s)): \(pending.summary)")
             }
             _ = try await host.handler.handle(cmd, .object(a))
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
@@ -240,6 +260,7 @@ final class RemoteSession {
                 ?? st.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
             let plan = args["plan"]?.boolValue ?? false
             func pick(_ k: String) -> String? { args[k]?.stringValue.flatMap { $0 == "default" || $0.isEmpty ? nil : $0 } }
+            try Self.checkMode(args["mode"]?.stringValue)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
             let before = host.store.selectedId
             var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : pick("mode"),
@@ -306,6 +327,7 @@ final class RemoteSession {
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "begin":
             let s = try host.handler.resolve(args)
+            try Self.checkMode(args["mode"]?.stringValue)
             host.audit(who, "begin planned \(name(s))")
             _ = try await host.handler.handle("begin", ["agent": .string(s.id.uuidString), "mode": args["mode"] ?? .null])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
@@ -317,7 +339,7 @@ final class RemoteSession {
             host.store.unarchive(id)
             return [:]
         case "delete":
-            guard let id = args["id"]?.stringValue else { throw ControlError("Missing id") }
+            guard let id = args["id"]?.stringValue, UUID(uuidString: id) != nil else { throw ControlError("Missing id") }
             host.audit(who, "delete archived \(id.prefix(8))")
             _ = try await host.handler.handle("delete", ["agent": .string(id)])
             return [:]
@@ -335,7 +357,9 @@ final class RemoteSession {
             return [:]
         case "schedule.add", "schedule.edit", "schedule.rm", "schedule.runs":
             if let p = args["project"]?.stringValue, !host.projectPaths().contains(p) { throw ControlError("Pick a project from the list") }
-            host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "")")
+            try Self.checkMode(args["mode"]?.stringValue)
+            let what = ["project", "when", "mode", "isolation"].compactMap { k in args[k]?.stringValue.map { "\(k)=\($0)" } }.joined(separator: " ")
+            host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "") \(what) prompt: \(args["prompt"]?.stringValue?.prefix(80) ?? "")")
             return try await host.handler.handle(cmd, args)
         default:
             throw ControlError("Unknown command \"\(cmd)\"")
@@ -368,7 +392,9 @@ final class RemoteSession {
         let total = s.entries.count
         var upserts: [JSONValue] = []
         var reset = false
-        if total < lastTotal {
+        let all = s.entries
+        let replaced = lastTotal > 0 && total >= lastTotal && all[lastTotal - 1].id != lastTailId
+        if total < lastTotal || replaced {
             reset = true
             upserts = RemoteJSON.entries(s, from: max(0, total - 80), to: total)
             cache = [:]
@@ -384,6 +410,7 @@ final class RemoteSession {
         for e in upserts { if let eid = e["id"]?.stringValue { cache[eid] = e } }
         if cache.count > Self.window * 3 { cache = cache.filter { _, v in (v["i"]?.intValue ?? 0) >= total - Self.window } }
         lastTotal = total
+        lastTailId = all.last?.id
         lastMeta = meta
         var data: [String: JSONValue] = ["agent": .string(s.id.uuidString), "entries": .array(upserts), "total": .int(total), "reset": .bool(reset)]
         if metaChanged || reset { data["meta"] = meta }

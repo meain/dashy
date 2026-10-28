@@ -69,7 +69,8 @@ public final class RemoteDevices: @unchecked Sendable {
             }
             pairing = nil
             let token = Self.random(bytes: 32).map { String(format: "%02x", $0) }.joined()
-            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = String(String.UnicodeScalarView(name.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let device = RemoteDevice(id: UUID().uuidString, name: clean.isEmpty ? "Phone" : String(clean.prefix(60)),
                                       tokenHash: Self.hash(token), pairedAt: Date(), lastSeen: Date())
             devices.append(device)
