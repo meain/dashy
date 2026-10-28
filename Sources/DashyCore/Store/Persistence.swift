@@ -35,6 +35,21 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// How links in the conversation are grouped, in group order (nil = the built-ins).
     public var linkRules: [LinkRule]?
     public var effectiveLinkRules: [LinkRule] { linkRules ?? LinkRule.builtIns }
+    /// Look up titles and status for links through `gh`, `jira` and the web (nil = on).
+    public var lookupLinks: Bool?
+    public var linkLookupsEnabled: Bool { lookupLinks ?? true }
+    /// Path overrides for the GitHub and Jira CLIs (nil = find them on PATH).
+    public var ghPath: String?
+    public var jiraPath: String?
+    /// Host of the Jira site; only its `/browse/KEY-1` links go to the Jira CLI (empty = any host).
+    public var jiraSite: String?
+    /// Fetch titles of other pages over HTTP (nil = on).
+    public var lookupWeb: Bool?
+    /// Show Open / Merged / Done chips next to PRs and tickets (nil = on).
+    public var linkStatusChips: Bool?
+    public var showsLinkStatus: Bool { linkStatusChips ?? true }
+    /// Links matching this regex stay out of the Links tab (nil = show everything).
+    public var linkHideRegex: String?
     /// Old all-in-one switch; still honored for summaries and workspace names until they're set on their own.
     public var onDeviceAI: Bool?
     /// Use Apple's on-device model for the one-line card summaries (nil = on when available).
@@ -59,6 +74,11 @@ public struct PersistedState: Codable, Sendable {
     public var recentProjects: [String] = []
     public var schedules: [Schedule]?
     public var settings = AppSettings()
+    /// Titles and states looked up for links, by URL.
+    public var linkMeta: [String: LinkMeta]?
+    /// Links the user pinned to the top of their group or hid, by URL.
+    public var pinnedLinks: [String]?
+    public var hiddenLinks: [String]?
     public init() {}
 }
 

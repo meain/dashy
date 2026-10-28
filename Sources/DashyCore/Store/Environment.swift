@@ -102,11 +102,16 @@ public enum ToolDiscovery {
         return ShellEnvironment.shared.which("claude-agent-acp")
     }
 
-    public static func claude(override: String? = nil) -> String? {
+    public static func claude(override: String? = nil) -> String? { tool("claude", override: override) }
+    public static func gh(override: String? = nil) -> String? { tool("gh", override: override) }
+    public static func jira(override: String? = nil) -> String? { tool("jira", override: override) }
+
+    /// An explicit path if it's executable, else `name` on the login PATH.
+    public static func tool(_ name: String, override: String? = nil) -> String? {
         if let o = override, !o.isEmpty {
             let expanded = (o as NSString).expandingTildeInPath
             if ShellEnvironment.isExecutable(expanded) { return expanded }
         }
-        return ShellEnvironment.shared.which("claude")
+        return ShellEnvironment.shared.which(name)
     }
 }

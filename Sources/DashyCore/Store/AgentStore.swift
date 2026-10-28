@@ -55,6 +55,12 @@ public final class AgentStore {
     public var settings = AppSettings() { didSet { scheduleSave() } }
     public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
     public var lastError: String?
+    /// Titles and states looked up for links, by URL.
+    public var linkMeta: [String: LinkMeta] = [:] { didSet { scheduleSave() } }
+    public var pinnedLinks: Set<String> = [] { didSet { scheduleSave() } }
+    public var hiddenLinks: Set<String> = [] { didSet { scheduleSave() } }
+    var linkQueue: [String] = []
+    var linkInflight: Set<String> = []
 
     @ObservationIgnored private let persistence: Persistence?
     @ObservationIgnored private var restoring = false
@@ -83,6 +89,9 @@ public final class AgentStore {
         reviewMarks = s.reviewMarks
         fileMarks = s.fileMarks ?? []
         recentProjects = s.recentProjects
+        linkMeta = s.linkMeta ?? [:]
+        pinnedLinks = Set(s.pinnedLinks ?? [])
+        hiddenLinks = Set(s.hiddenLinks ?? [])
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
         restoring = false
@@ -111,6 +120,9 @@ public final class AgentStore {
         s.recentProjects = recentProjects
         s.settings = settings
         s.schedules = schedules
+        s.linkMeta = linkMeta.isEmpty ? nil : linkMeta
+        s.pinnedLinks = pinnedLinks.isEmpty ? nil : pinnedLinks.sorted()
+        s.hiddenLinks = hiddenLinks.isEmpty ? nil : hiddenLinks.sorted()
         p.save(s, immediately: immediately)
     }
 

@@ -1,0 +1,38 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+@Suite struct LinkLookupTests {
+    @Test func picksTheToolByUrl() {
+        #expect(LinkLookup.kind(of: "https://github.com/a/b/pull/12") == .githubPull)
+        #expect(LinkLookup.kind(of: "https://github.com/a/b/issues/3#c") == .githubIssue)
+        #expect(LinkLookup.kind(of: "https://github.com/a/b") == .web)
+        #expect(LinkLookup.kind(of: "https://acme.atlassian.net/browse/DP-42") == .jira(key: "DP-42"))
+        #expect(LinkLookup.kind(of: "https://acme.atlassian.net/browse/DP-42", jiraSite: "acme.atlassian.net") == .jira(key: "DP-42"))
+        #expect(LinkLookup.kind(of: "https://other.example/browse/DP-42", jiraSite: "acme.atlassian.net") == .web)
+    }
+
+    @Test func onlyTitlelessWebLinksNeedAFetch() {
+        let on = LinkLookupConfig(ghPath: "/bin/gh", jiraPath: nil, web: true)
+        #expect(LinkLookup.wantsLookup("https://github.com/a/b/pull/1", hasTitle: true, config: on))
+        #expect(!LinkLookup.wantsLookup("https://acme.atlassian.net/browse/DP-1", hasTitle: false, config: on))
+        #expect(LinkLookup.wantsLookup("https://x.io/a", hasTitle: false, config: on))
+        #expect(!LinkLookup.wantsLookup("https://x.io/a", hasTitle: true, config: on))
+    }
+
+    @Test func parsesCliOutput() {
+        let gh = LinkLookup.parseGitHub(#"{"state":"MERGED","title":"Bump adx client"}"#)
+        #expect(gh?.title == "Bump adx client")
+        #expect(gh?.status == "Merged")
+        let jira = LinkLookup.parseJira(#"{"key":"DP-1","fields":{"summary":"Add retry","status":{"name":"In Progress"}}}"#, key: "DP-1")
+        #expect(jira?.title == "DP-1 Add retry")
+        #expect(jira?.status == "In Progress")
+        #expect(LinkLookup.parseGitHub("not json") == nil)
+    }
+
+    @Test func parsesPageTitlesAndRejectsSignIn() {
+        #expect(LinkLookup.parseTitle(html: "<html><head><TITLE>\n  Kusto &amp; limits \n</TITLE>") == "Kusto & limits")
+        #expect(LinkLookup.parseTitle(html: "<title>Sign in to your account</title>") == nil)
+        #expect(LinkLookup.parseTitle(html: "<p>no title</p>") == nil)
+    }
+}
