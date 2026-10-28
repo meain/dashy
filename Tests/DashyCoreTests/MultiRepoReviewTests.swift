@@ -60,6 +60,34 @@ import Testing
         #expect(p.root == plain + "/helm" && p.edits == 2)
     }
 
+    @Test func nextPendingSkipsReviewedAndWraps() {
+        #expect(ReviewOrder.nextPending(after: 0, reviewed: [true, true, false, false]) == 2)
+        #expect(ReviewOrder.nextPending(after: 3, reviewed: [false, true, true, true]) == 0)  // wraps
+        #expect(ReviewOrder.nextPending(after: 1, reviewed: [true, true, true]) == nil)       // everything done
+        #expect(ReviewOrder.nextPending(after: 0, reviewed: [true, false]) == 1)
+        #expect(ReviewOrder.nextPending(after: 0, reviewed: [false]) == nil)                  // only itself left
+        #expect(ReviewOrder.nextPending(after: 5, reviewed: [false, false]) == nil)           // stale index
+        #expect(ReviewOrder.nextPending(after: 0, reviewed: []) == nil)
+    }
+
+    @Test func foldSetTogglesAndFoldsAll() {
+        var s = FoldSet()
+        s.toggle("a")
+        #expect(s.contains("a") && !s.contains("b"))
+        s.toggle("a")
+        #expect(!s.contains("a"))
+        let ids = ["a", "b", "c"]
+        s.toggle("b")
+        #expect(!s.allFolded(ids))
+        s.toggleAll(ids)            // something open: fold everything
+        #expect(s.allFolded(ids))
+        s.toggleAll(ids)            // all folded: expand everything
+        #expect(!s.contains("a") && !s.contains("b") && !s.contains("c"))
+        #expect(!s.allFolded([]))
+        s.toggle("a"); s.unfold("a")
+        #expect(!s.contains("a"))
+    }
+
     @Test func commitBodyIsTheMessageAfterTheSubject() {
         #expect(JJ.body(ofMessage: "Add store\n\nWraps the db.\nSecond line.\n") == "Wraps the db.\nSecond line.")
         #expect(JJ.body(ofMessage: "Add store\n") == "")

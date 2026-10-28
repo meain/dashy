@@ -163,7 +163,7 @@ struct ReviewContent: View {
                 SegmentedPicker(selection: mode, options: [(.commit, "Commit"), (.range, "Range"), (.all, "All")])
                 Spacer()
                 let p = state.progress
-                Pill(text: "\(p.commitsDone) of \(p.commits) commits", style: p.commits > 0 && p.commitsDone == p.commits ? .done : .plain).fixedSize()
+                Pill(text: "\(p.commitsDone) of \(p.commits) commits").fixedSize()
                 if p.files > 0 { Pill(text: "\(p.filesDone) of \(p.files) files").fixedSize() }
                 Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
                     .buttonStyle(.dashyBorderless)
@@ -260,19 +260,78 @@ struct MarkBox: View {
     }
 }
 
-private let repoPalette: [Color] = [Color(red: 0.29, green: 0.34, blue: 0.47), Color(red: 0.48, green: 0.29, blue: 0.52),
-                                    Color(red: 0.25, green: 0.48, blue: 0.38), Color(red: 0.54, green: 0.38, blue: 0.13)]
-
+/// The repo's name as plain text; identity comes from the name, not a colour.
 struct RepoTag: View {
     @Bindable var state: ReviewState
     let repo: RepoReview
+    /// Bold and primary for group headers; secondary beside a file path.
+    var prominent = false
     var body: some View {
-        let i = state.repos.firstIndex { $0.root == repo.root } ?? 0
-        let c = repoPalette[i % repoPalette.count]
-        Text(repo.name).font(Typo.ui(size: 10.5, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 6).padding(.vertical, 1)
-            .foregroundStyle(c).background(c.opacity(0.13), in: RoundedRectangle(cornerRadius: 4))
+        Text(repo.name).font(Typo.ui(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            .foregroundStyle(prominent ? .primary : .secondary)
             .help(Format.tildify(repo.root))
+    }
+}
+
+/// A bookmark (jj) or branch (git): grey outline with the branch glyph.
+struct BranchPill: View {
+    let name: String
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.triangle.branch").font(Typo.ui(size: 9, weight: .semibold))
+            Text(name).font(Typo.ui(size: 10.5)).lineLimit(1).truncationMode(.middle)
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6).padding(.vertical, 1.5)
+        .overlay(Capsule().strokeBorder(Palette.line))
+    }
+}
+
+/// A repo's header in the rail or the tree: a chevron to fold it, its name, and how far along it is.
+struct RepoGroupHeader: View {
+    @Bindable var state: ReviewState
+    let repo: RepoReview
+    let folded: Bool
+    let done: Int
+    let total: Int
+    /// Something in the group was amended since it was reviewed; shown while folded so it can't hide.
+    let amended: Bool
+    var compact = false
+    let toggle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .bold)).foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(folded ? -90 : 0)).frame(width: 10)
+            RepoTag(state: state, repo: repo, prominent: true)
+            Spacer(minLength: 0)
+            if !compact {
+                if folded && amended { Pill(text: "amended", style: .need).fixedSize() }
+                if repo.isPartial && total == 0 {
+                    Text("no VCS").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                } else if total > 0 && done == total {
+                    Text("✓ done").font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
+                } else {
+                    Text("\(done)/\(total)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                }
+                MiniBar(value: total == 0 ? 0 : Double(done) / Double(total))
+            }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .contentShape(Rectangle())
+        .onTapGesture { toggle() }
+        .help(folded ? "Unfold \(repo.name)" : "Fold \(repo.name)")
+    }
+}
+
+private struct MiniBar: View {
+    let value: Double
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(Palette.line)
+            Capsule().fill(Color.secondary.opacity(0.6)).frame(width: 34 * min(max(value, 0), 1))
+        }
+        .frame(width: 34, height: 3)
     }
 }
 
@@ -283,9 +342,14 @@ struct ReviewRail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                if !state.railCollapsed { SectionHeader("Commits · newest first") }
+            HStack(spacing: 8) {
+                if !state.railCollapsed { SectionHeader("Commits").help("Newest first") }
                 Spacer(minLength: 0)
+                if !state.railCollapsed && state.repos.count > 1 {
+                    let ids = state.repos.map(\.root)
+                    Button(state.railFolds.allFolded(ids) ? "Expand all" : "Fold all") { state.railFolds.toggleAll(ids) }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
+                }
                 Button { state.railCollapsed.toggle() } label: { Image(systemName: state.railCollapsed ? "chevron.right.2" : "chevron.left.2") }
                     .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
             }
@@ -293,24 +357,23 @@ struct ReviewRail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(state.repos) { r in
-                        HStack(spacing: 6) {
-                            RepoTag(state: state, repo: r)
-                            Spacer(minLength: 0)
-                            if !state.railCollapsed {
-                                let done = r.commits.filter { state.commitState(r, $0) == .reviewed }.count
-                                Text(r.isPartial ? "no VCS" : "\(done)/\(r.commits.count)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                        let folded = state.railFolds.contains(r.root)
+                        let done = r.commits.filter { state.commitState(r, $0) == .reviewed }.count
+                        RepoGroupHeader(state: state, repo: r, folded: folded, done: done, total: r.commits.count,
+                                        amended: r.commits.contains { state.commitState(r, $0) == .changed },
+                                        compact: state.railCollapsed) { state.railFolds.toggle(r.root) }
+                            .padding(.top, 6)
+                            .contextMenu {
+                                Button("Remove from review") { state.removeDirectory(r) }
                             }
-                        }
-                        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
-                        .contextMenu {
-                            Button("Remove from review") { state.removeDirectory(r) }
-                        }
-                        if let e = r.error, !state.railCollapsed {
-                            Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
-                        }
-                        ForEach(r.commits.reversed()) { c in RailCommitRow(state: state, repo: r, commit: c) }
-                        if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
-                            Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
+                        if !folded {
+                            if let e = r.error, !state.railCollapsed {
+                                Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
+                            }
+                            ForEach(r.commits.reversed()) { c in RailCommitRow(state: state, repo: r, commit: c) }
+                            if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
+                                Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
+                            }
                         }
                     }
                 }
@@ -384,7 +447,7 @@ struct RailCommitRow: View {
                         .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
                     if !names.isEmpty {
                         HStack(spacing: 4) {
-                            ForEach(names.prefix(2), id: \.self) { Pill(text: $0, style: .accent, systemImage: "arrow.triangle.branch").lineLimit(1) }
+                            ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
                             if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
                         }
                     }
@@ -441,16 +504,24 @@ struct FileTree: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
+                    if state.tree.count > 1 {
+                        let ids = state.tree.map(\.repo.root)
+                        HStack {
+                            Spacer()
+                            Button(state.treeFolds.allFolded(ids) ? "Expand all" : "Fold all") { state.treeFolds.toggleAll(ids) }
+                                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
+                        }
+                        .padding(.horizontal, 6).padding(.top, 4)
+                    }
                     ForEach(state.tree, id: \.repo.root) { group in
                         let done = group.files.filter { state.status(of: $0.entries) == .reviewed }.count
-                        HStack(spacing: 6) {
-                            RepoTag(state: state, repo: group.repo)
-                            Spacer(minLength: 0)
-                            Text("\(done)/\(group.files.count)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                        let folded = state.treeFolds.contains(group.repo.root)
+                        RepoGroupHeader(state: state, repo: group.repo, folded: folded, done: done, total: group.files.count,
+                                        amended: group.files.contains { state.status(of: $0.entries) == .changed }) {
+                            state.treeFolds.toggle(group.repo.root)
                         }
-                        .padding(.horizontal, 6).padding(.top, 8)
-                        ProgressBar(value: group.files.isEmpty ? 0 : Double(done) / Double(group.files.count)).padding(.horizontal, 6).padding(.bottom, 3)
-                        ForEach(group.files) { f in TreeFileRow(state: state, file: f) }
+                        .padding(.top, 4)
+                        if !folded { ForEach(group.files) { f in TreeFileRow(state: state, file: f) } }
                     }
                     if state.tree.isEmpty {
                         Text(state.loading ? "Loading…" : "No files in this scope").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(12)
@@ -489,7 +560,7 @@ struct ScopeHeader: View {
                 let names = unique(c.bookmarks)
                 if !names.isEmpty {
                     HStack(spacing: 4) {
-                        ForEach(names, id: \.self) { Pill(text: $0, style: .accent, systemImage: "arrow.triangle.branch").lineLimit(1) }
+                        ForEach(names, id: \.self) { BranchPill(name: $0) }
                     }
                 }
                 if !c.body.isEmpty {
@@ -534,19 +605,6 @@ struct ScopeHeader: View {
         }
         .buttonStyle(.dashyBorderless)
         .help("\(value)")
-    }
-}
-
-private struct ProgressBar: View {
-    let value: Double
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.line)
-                Capsule().fill(Palette.work).frame(width: g.size.width * min(max(value, 0), 1))
-            }
-        }
-        .frame(height: 3)
     }
 }
 
@@ -607,6 +665,8 @@ struct EntryList: View {
                 }
                 .padding(.bottom, 24)
             }
+            // A different file starts at the top, not wherever the last one was scrolled to.
+            .id(file.ref)
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "checkmark.circle").font(Typo.ui(size: 30)).foregroundStyle(.tertiary)
@@ -651,7 +711,7 @@ struct EntryDiff: View {
         let byLine = commentsByLine
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Button { state.setFile([entry], reviewed: mark != .reviewed) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
+                Button { state.toggleEntry(entry) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                 Text(entry.file.path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }

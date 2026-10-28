@@ -82,6 +82,14 @@ final class ReviewState {
     var railCollapsed = false
     var railWidth: CGFloat = 250
     var treeWidth: CGFloat = 250
+    /// Repos folded in the commit rail and in the file tree. They fold separately, so folding the commits
+    /// leaves the files in view. Not remembered between openings.
+    var railFolds = FoldSet()
+    var treeFolds = FoldSet()
+    /// Ticking the file you're viewing moves on to the next unreviewed one.
+    var autoAdvance = true
+    /// Snapshot scenes start with these folded.
+    nonisolated(unsafe) static var initialFolds: (rail: Set<String>, tree: Set<String>) = ([], [])
     /// Ticking a commit's last file marks the commit too.
     var autoMarkCommit = false
     /// "Next commit" moves into the next repo when this one is done.
@@ -136,6 +144,8 @@ final class ReviewState {
         self.agent = agent
         self.store = store
         self.primaryRoot = primaryRoot
+        railFolds = FoldSet(Self.initialFolds.rail)
+        treeFolds = FoldSet(Self.initialFolds.tree)
     }
 
     // MARK: Directories
@@ -395,12 +405,44 @@ final class ReviewState {
         }
     }
 
+    /// Tick or untick a file. Ticking the one being viewed moves on; unticking, or ticking another file, never moves.
     func toggleFile(_ file: TreeFile?) {
         guard let file else { return }
-        setFile(file.entries, reviewed: status(of: file.entries) != .reviewed)
+        let reviewed = status(of: file.entries) != .reviewed
+        setFile(file.entries, reviewed: reviewed)
+        if reviewed, file.ref == currentFile { advanceAfterTick() }
     }
 
     func toggleCurrentFile() { toggleFile(currentTreeFile) }
+
+    /// The box on a diff's header: one commit's version of a file. The viewer moves on once every version is ticked.
+    func toggleEntry(_ e: ReviewEntry) {
+        let reviewed = status(of: [e]) != .reviewed
+        setFile([e], reviewed: reviewed)
+        if reviewed, let f = currentTreeFile, f.ref == FileRef(repo: e.repo.root, path: e.file.path),
+           status(of: f.entries) == .reviewed { advanceAfterTick() }
+    }
+
+    /// Show the next unreviewed file after the current one, in the next repo if need be (unfolding it). When nothing
+    /// is left the selection stays and a notice says so.
+    private func advanceAfterTick(force: Bool = false) {
+        guard autoAdvance || force else { return }
+        let list = flatFiles
+        guard let i = list.firstIndex(where: { $0.ref == currentFile }) else { return }
+        guard let next = ReviewOrder.nextPending(after: i, reviewed: list.map { status(of: $0.entries) == .reviewed }) else {
+            notice = "Every file in this scope is reviewed"
+            return
+        }
+        show(list[next])
+    }
+
+    /// Make a file current, unfolding its repo in the tree.
+    private func show(_ file: TreeFile) {
+        if file.ref.repo != currentFile?.repo, let r = repos.first(where: { $0.root == file.ref.repo }) { notice = "Moved on to \(r.name)" }
+        treeFolds.unfold(file.ref.repo)
+        currentFile = file.ref
+        selection = nil
+    }
 
     /// Marks the commit and every file in it reviewed, or clears both.
     func setCommit(_ r: RepoReview, _ c: Commit, reviewed: Bool) async {
@@ -480,21 +522,18 @@ final class ReviewState {
         for _ in 0..<list.count {
             i = (i + dir + list.count) % list.count
             if !pendingOnly || status(of: list[i].entries) != .reviewed {
-                currentFile = list[i].ref
-                selection = nil
+                show(list[i])
                 return
             }
         }
         notice = "Every file in this scope is reviewed"
     }
 
-    /// Stepper: mark this file, then show the next unreviewed one; when the scope is done go to the next commit.
+    /// Stepper: mark this file reviewed and show the next unreviewed one, whatever the auto-advance setting.
     func markAndStep() {
         guard let f = currentTreeFile else { return }
         setFile(f.entries, reviewed: true)
-        if flatFiles.contains(where: { status(of: $0.entries) != .reviewed }) { moveFile(1, pendingOnly: true) }
-        else if case .commits = scope { nextCommit() }
-        else { notice = "Everything is reviewed" }
+        advanceAfterTick(force: true)
     }
 
     func jumpToChanged() {
