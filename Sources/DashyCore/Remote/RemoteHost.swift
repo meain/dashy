@@ -99,6 +99,21 @@ public final class RemoteHost {
         return out.sorted { $0.0 < $1.0 }.map(\.1)
     }
 
+    /// For `dashy-cli remote [pair]`.
+    func controlStatus(newCode: Bool) -> JSONValue {
+        if newCode, isRunning { newPairCode() }
+        var o: [String: JSONValue] = [
+            "running": .bool(isRunning), "port": .int(port), "urls": .array(urls().map { .string($0) }),
+            "devices": .array(devices.all.map { ["id": .string($0.id), "name": .string($0.name), "connected": .bool(connected.contains($0.name))] }),
+        ]
+        if let e = error { o["error"] = .string(e) }
+        if newCode, let c = pairCode, let u = urls().first {
+            o["code"] = .string(c.code)
+            o["link"] = .string("\(u)/#pair=\(c.code)")
+        }
+        return .object(o)
+    }
+
     nonisolated static func page(_ path: String) -> (body: Data, type: String)? {
         switch path {
         case "/", "/index.html": return (Data(WebClient.html.utf8), "text/html")
@@ -169,5 +184,17 @@ public final class RemoteHost {
     func sendAgentsTo(_ s: RemoteSession) {
         let list = JSONValue.array(store.agents.filter { !$0.isSubagent }.map { RemoteJSON.card($0, handler: handler) })
         s.channel.send(RemoteSession.event("agents", ["agents": list]))
+    }
+}
+
+/// Lets the Unix-socket handler (off the main actor) reach the host.
+final class RemoteBox: @unchecked Sendable {
+    weak var host: RemoteHost?
+
+    func run(_ cmd: String) async throws -> JSONValue {
+        try await MainActor.run {
+            guard let h = host else { throw ControlError("Remote control isn't available") }
+            return h.controlStatus(newCode: cmd == "remote-pair")
+        }
     }
 }

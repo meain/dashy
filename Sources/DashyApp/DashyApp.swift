@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         remote = RemoteHost(store: store)
         notifier = Notifier(model: model)
         super.init()
+        control.attach(remote: remote)
         AppDelegate.shared = self
     }
 
@@ -66,7 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         awake = AwakeKeeper(store: model.store)
         awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
-        if model.store.settings.remoteEnabled == true { remote.start(port: model.store.settings.remotePort ?? RemoteHost.defaultPort) }
+        // DASHY_REMOTE_PORT starts it regardless of Settings (a debug instance, tests).
+        if let p = ProcessInfo.processInfo.environment["DASHY_REMOTE_PORT"].flatMap(Int.init) {
+            remote.start(port: p)
+        } else if model.store.settings.remoteEnabled == true {
+            remote.start(port: model.store.settings.remotePort ?? RemoteHost.defaultPort)
+        }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
         if Perf.enabled {

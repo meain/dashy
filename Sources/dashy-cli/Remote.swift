@@ -17,6 +17,7 @@ dashy-cli — control the running Dashy app
   deny AGENT [--request ID]               reject a pending permission
   stop AGENT                              cancel the running turn
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
+  remote [pair]                           phone remote: status, or a fresh pairing code and link
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   tag AGENT ["text"]                      label shown on the card, coloured by its hash; no text removes it
   archive AGENT [--remove-workspace]
@@ -145,7 +146,7 @@ private func printWait(_ r: JSONValue) -> Int32 {
 
 func runRemote(_ argv: [String]) async -> Int32? {
     guard let cmd = argv.first else { return nil }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "tag", "schedule", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "tag", "schedule", "remote", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -218,6 +219,13 @@ func runRemote(_ argv: [String]) async -> Int32? {
                 if json { printJSON(w); return 0 }
                 return printWait(w)
             }
+        case "remote":
+            let r = try await ControlClient.call(a.positional.first == "pair" ? "remote-pair" : "remote-status")
+            if json { printJSON(r); return 0 }
+            out(r["running"]?.boolValue == true ? "remote on, port \(r["port"]?.intValue ?? 0)" : "remote off\(r["error"]?.stringValue.map { ": \($0)" } ?? "")")
+            for u in r["urls"]?.arrayValue ?? [] { out("  \(u.stringValue ?? "")") }
+            if let c = r["code"]?.stringValue { out("pair code \(c) (5 minutes)"); out("pair link \(r["link"]?.stringValue ?? "")") }
+            for d in r["devices"]?.arrayValue ?? [] { out("  phone \(d["name"]?.stringValue ?? "") \(d["connected"]?.boolValue == true ? "connected" : "")") }
         case "bookmark":
             guard let ref = agentRef() else { return usage("bookmark AGENT [--off]") }
             let r = try await ControlClient.call("bookmark", ["agent": .string(ref), "on": .bool(!a.has("off"))])

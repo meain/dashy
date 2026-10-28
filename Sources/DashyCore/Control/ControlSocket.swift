@@ -196,8 +196,17 @@ public final class ControlService {
     public init(store: AgentStore, path: String = DashyPaths.controlSocket) {
         let h = ControlHandler(store: store)
         handler = h
-        server = ControlServer(path: path) { cmd, args in try await h.handle(cmd, args) }
+        let box = RemoteBox()
+        remoteBox = box
+        server = ControlServer(path: path) { cmd, args in
+            if cmd == "remote-status" || cmd == "remote-pair" { return try await box.run(cmd) }
+            return try await h.handle(cmd, args)
+        }
     }
+
+    private let remoteBox: RemoteBox
+    /// Lets `dashy-cli remote` reach the phone server.
+    public func attach(remote host: RemoteHost) { remoteBox.host = host }
 
     public func start() throws { try server.start() }
     public func stop() { server.stop() }
