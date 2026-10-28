@@ -754,10 +754,11 @@ public final class AgentSession: Identifiable {
     private var chunkFlush: Task<Void, Never>?
 
     /// `record` is one observed value, so every write re-evaluates each view that reads any of its fields
-    /// (sorting, filters, cards). Updates arrive many times a second; second precision is plenty.
+    /// (Overview's sort and filters, every card). Updates arrive many times a second; labels read "now"
+    /// for anything under 5s, so writing every 4s keeps a streaming agent at "now" with few re-renders.
     private func touchActivity() {
         let now = Date()
-        if now.timeIntervalSince(record.lastActivityAt) >= 1 { record.lastActivityAt = now }
+        if now.timeIntervalSince(record.lastActivityAt) >= 4 { record.lastActivityAt = now }
     }
 
     func flushChunks() {
