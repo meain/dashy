@@ -21,6 +21,34 @@ import Testing
         #expect(LinkClassifier.label("https://github.com/a/b/pull/12") == "b#12")
     }
 
+    @Test func capturesMarkdownTitles() {
+        let t = """
+        Fixed in [Fix org anchoring race](https://github.com/a/b/pull/12), see also [`DP-42`](https://acme.atlassian.net/browse/DP-42).
+        Plain https://x.io/a and [https://y.io/b](https://y.io/b) and [**Design**](https://acme.atlassian.net/wiki/spaces/X/pages/1).
+        [runbook]: https://docs.io/runbook
+        """
+        let links = LinkScanner.links(in: t)
+        #expect(links.map(\.url) == LinkScanner.urls(in: t))
+        func title(_ u: String) -> String?? { links.first { $0.url == u }.map(\.title) }
+        #expect(title("https://github.com/a/b/pull/12") == .some("Fix org anchoring race"))
+        #expect(title("https://acme.atlassian.net/browse/DP-42") == .some("DP-42"))
+        #expect(title("https://x.io/a") == .some(nil))
+        #expect(title("https://y.io/b") == .some(nil))
+        #expect(title("https://acme.atlassian.net/wiki/spaces/X/pages/1") == .some("Design"))
+        #expect(title("https://docs.io/runbook") == .some("runbook"))
+    }
+
+    @Test func indexKeepsTheFirstTitleAndFillsGaps() {
+        var idx = LinkIndex()
+        let e = [TranscriptEntry(id: "1", kind: .agent, text: "see https://a.io/x"),
+                 TranscriptEntry(id: "2", kind: .agent, text: "again [First](https://a.io/x) and [Second](https://a.io/x)")]
+        idx.update(e)
+        #expect(idx.urls == ["https://a.io/x"])
+        #expect(idx.titles == ["https://a.io/x": "First"])
+        #expect(LinkClassifier.title("https://a.io/x", titles: idx.titles) == "First")
+        #expect(LinkClassifier.title("https://github.com/a/b/pull/12", titles: idx.titles) == "b#12")
+    }
+
     @Test func indexRescansOnlyChangedEntriesAndDedupes() {
         var idx = LinkIndex()
         var e = [TranscriptEntry(id: "1", kind: .agent, text: "see https://a.io/x")]

@@ -59,6 +59,9 @@ public enum LinkClassifier {
         return order.compactMap { name in buckets[name].map { LinkGroup(name: name, urls: $0) } }
     }
 
+    /// What to call a link: the title the transcript gave it, else the short label guessed from the URL.
+    public static func title(_ url: String, titles: [String: String]) -> String { titles[url] ?? label(url) }
+
     /// A short label for a link: the issue key, `repo#123`, or the last path component.
     public static func label(_ url: String) -> String {
         guard let u = URL(string: url) else { return url }
@@ -71,33 +74,78 @@ public enum LinkClassifier {
     }
 }
 
+/// A URL found in the transcript, with the title the author gave it in markdown (`[title](url)`), if any.
+public struct ScannedLink: Sendable, Hashable {
+    public var url: String
+    public var title: String?
+}
+
 public enum LinkScanner {
     private static let urlRegex = try! NSRegularExpression(pattern: #"https?://[^\s<>"'`\])}]+"#)
+    /// `[title](url)`. The title can't span lines or contain `]`.
+    private static let inlineRegex = try! NSRegularExpression(pattern: #"\[([^\]\n]{1,200})\]\((https?://[^\s<>"'`)\]]+)"#)
+    /// `[title]: url` on its own line (a markdown reference definition).
+    private static let referenceRegex = try! NSRegularExpression(pattern: #"(?m)^[ ]{0,3}\[([^\]\n]{1,200})\]:\s*<?(https?://[^\s<>"'`)\]]+)"#)
 
     /// Every http(s) URL in `text`, in order, with trailing punctuation and unbalanced `)` trimmed.
     public static func urls(in text: String) -> [String] {
         guard text.contains("http") else { return [] }
         let ns = text as NSString
         return urlRegex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
-            var s = ns.substring(with: m.range)
-            while let last = s.last, ".,;:!?*_>".contains(last) { s.removeLast() }
-            return s.count > 8 ? s : nil
+            guard let s = trimmed(ns.substring(with: m.range)) else { return nil }
+            return s
         }
+    }
+
+    /// Like `urls(in:)`, with each link's markdown title. The first title given for a URL wins; a title that
+    /// is just the URL again is not a title.
+    public static func links(in text: String) -> [ScannedLink] {
+        let urls = urls(in: text)
+        guard !urls.isEmpty else { return [] }
+        var titles: [String: String] = [:]
+        let ns = text as NSString
+        let all = NSRange(location: 0, length: ns.length)
+        let matches = (inlineRegex.matches(in: text, range: all) + referenceRegex.matches(in: text, range: all))
+            .sorted { $0.range.location < $1.range.location }
+        for m in matches {
+            guard let url = trimmed(ns.substring(with: m.range(at: 2))), titles[url] == nil,
+                  let title = cleanTitle(ns.substring(with: m.range(at: 1))) else { continue }
+            titles[url] = title
+        }
+        return urls.map { ScannedLink(url: $0, title: titles[$0]) }
+    }
+
+    private static func trimmed(_ url: String) -> String? {
+        var s = url
+        while let last = s.last, ".,;:!?*_>".contains(last) { s.removeLast() }
+        return s.count > 8 ? s : nil
+    }
+
+    /// Drops code ticks and emphasis markers, and anything that is only a URL.
+    private static func cleanTitle(_ raw: String) -> String? {
+        var t = raw.trimmingCharacters(in: .whitespaces)
+        for marker in ["`", "**", "__"] { t = t.replacingOccurrences(of: marker, with: "") }
+        t = t.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, !t.hasPrefix("http://"), !t.hasPrefix("https://") else { return nil }
+        return t
     }
 }
 
 /// Finds the links in a transcript as it grows, rescanning only entries whose text changed.
 public struct LinkIndex: Sendable {
-    private var perEntry: [String: (length: Int, urls: [String])] = [:]
+    private var perEntry: [String: (length: Int, links: [ScannedLink])] = [:]
     public private(set) var urls: [String] = []
+    /// Markdown titles by URL: the first one given anywhere in the transcript.
+    public private(set) var titles: [String: String] = [:]
 
     public init() {}
 
-    /// Returns true when the list of links changed.
+    /// Returns true when the list of links, or any title, changed.
     @discardableResult
     public mutating func update(_ entries: [TranscriptEntry]) -> Bool {
         var seen = Set<String>()
         var all: [String] = []
+        var allTitles: [String: String] = [:]
         var live = Set<String>()
         for e in entries {
             switch e.kind {
@@ -106,13 +154,17 @@ public struct LinkIndex: Sendable {
             }
             live.insert(e.id)
             if perEntry[e.id]?.length != e.text.utf8.count {
-                perEntry[e.id] = (e.text.utf8.count, LinkScanner.urls(in: e.text))
+                perEntry[e.id] = (e.text.utf8.count, LinkScanner.links(in: e.text))
             }
-            for u in perEntry[e.id]!.urls where seen.insert(u).inserted { all.append(u) }
+            for l in perEntry[e.id]!.links {
+                if seen.insert(l.url).inserted { all.append(l.url) }
+                if let t = l.title, allTitles[l.url] == nil { allTitles[l.url] = t }
+            }
         }
         if perEntry.count != live.count { perEntry = perEntry.filter { live.contains($0.key) } }
-        guard all != urls else { return false }
+        guard all != urls || allTitles != titles else { return false }
         urls = all
+        titles = allTitles
         return true
     }
 }

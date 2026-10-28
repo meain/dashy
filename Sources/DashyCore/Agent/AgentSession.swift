@@ -250,6 +250,8 @@ public final class AgentSession: Identifiable {
 
     /// Every link in the user's and the agent's messages, in order of appearance (rescanned with `cardText`).
     public private(set) var links: [String] = []
+    /// Titles the transcript gave some links in markdown (`[title](url)`), by URL.
+    public private(set) var linkTitles: [String: String] = [:]
     @ObservationIgnored private var linkIndex = LinkIndex()
     @ObservationIgnored private var cardTextAt = Date.distantPast
     @ObservationIgnored private var cardTextTask: Task<Void, Never>?
@@ -277,7 +279,10 @@ public final class AgentSession: Identifiable {
         }
         let next = CardText(user: start(.user), agent: start(.agent), thinking: entries.last?.kind == .thought)
         if next != cardText { cardText = next }
-        if linkIndex.update(entries) { links = linkIndex.urls }
+        if linkIndex.update(entries) {
+            links = linkIndex.urls
+            linkTitles = linkIndex.titles
+        }
     }
 
     /// The latest user prompt, flattened to one line for compact lists.
