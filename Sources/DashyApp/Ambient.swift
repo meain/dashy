@@ -504,6 +504,34 @@ struct SettingsView: View {
                 }
                 .controlSize(.small)
             }
+            Section("Title lookups") {
+                Toggle("Look up titles and status", isOn: Binding(get: { store.settings.linkLookupsEnabled },
+                                                                  set: { store.settings.lookupLinks = $0 }))
+                    .toggleStyle(DashyCheckboxStyle())
+                pathField("GitHub CLI (gh)", text: Binding(get: { store.settings.ghPath ?? "" },
+                                                           set: { store.settings.ghPath = $0.isEmpty ? nil : $0 }),
+                          detected: ToolDiscovery.gh(override: store.settings.ghPath),
+                          missing: "Not found — GitHub links fall back to their URL label")
+                pathField("Jira CLI (jira)", text: Binding(get: { store.settings.jiraPath ?? "" },
+                                                           set: { store.settings.jiraPath = $0.isEmpty ? nil : $0 }),
+                          detected: ToolDiscovery.jira(override: store.settings.jiraPath),
+                          missing: "Not found — Jira links fall back to their ticket key")
+                TextField("Jira site", text: Binding(get: { store.settings.jiraSite ?? "" },
+                                                     set: { store.settings.jiraSite = $0.isEmpty ? nil : $0 }),
+                          prompt: Text("any host with /browse/KEY-123"))
+                Toggle("Fetch titles of other pages", isOn: Binding(get: { store.settings.lookupWeb ?? true },
+                                                                    set: { store.settings.lookupWeb = $0 }))
+                    .toggleStyle(DashyCheckboxStyle())
+                Toggle("Show status next to PRs and tickets", isOn: Binding(get: { store.settings.showsLinkStatus },
+                                                                           set: { store.settings.linkStatusChips = $0 }))
+                    .toggleStyle(DashyCheckboxStyle())
+                TextField("Hide links matching", text: Binding(get: { store.settings.linkHideRegex ?? "" },
+                                                               set: { store.settings.linkHideRegex = $0.isEmpty ? nil : $0 }),
+                          prompt: Text(#"^https?://localhost"#))
+                    .font(Typo.mono(size: 12))
+                Text("GitHub and Jira titles come from your own gh and jira logins; only the link is passed to them. Other pages are fetched over HTTP, so switch that off to keep links from being visited.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -579,10 +607,12 @@ struct SettingsView: View {
         }
     }
 
-    private func pathField(_ label: String, text: Binding<String>, detected: String?) -> some View {
+    private func pathField(_ label: String, text: Binding<String>, detected: String?,
+                           missing: String = "Not found — run scripts/install-adapter.sh or set a path") -> some View
+    {
         VStack(alignment: .leading, spacing: 3) {
             TextField(label, text: text, prompt: Text("auto-detect"))
-            Text(detected.map { "Using \(Format.tildify($0))" } ?? "Not found — run scripts/install-adapter.sh or set a path")
+            Text(detected.map { "Using \(Format.tildify($0))" } ?? missing)
                 .font(.caption).foregroundStyle(detected == nil ? Palette.error : .secondary)
         }
     }
