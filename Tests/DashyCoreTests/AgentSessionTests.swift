@@ -141,6 +141,8 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
     s.children[0].addFixturePending(.form(GenericForm(request: ElicitationRequest(json: ["mode": "form", "message": "x"]))))
     #expect(s.state == .needsYou)
     #expect(s.allPending.count == 1)
+    #expect(s.hasPending)
+    #expect(s.firstPending?.0 === s.children[0])
 }
 
 // MARK: - LineDiff

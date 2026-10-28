@@ -157,6 +157,18 @@ public final class AgentSession: Identifiable {
         (pending.map { (self, $0) } + children.flatMap { $0.allPending }).sorted { $0.1.createdAt < $1.1.createdAt }
     }
 
+    /// `!allPending.isEmpty` without building and sorting the list; cards ask this several times per render.
+    public var hasPending: Bool { !pending.isEmpty || children.contains { $0.hasPending } }
+
+    /// `allPending.first` without sorting the whole list.
+    public var firstPending: (AgentSession, PendingRequest)? {
+        var best: (AgentSession, PendingRequest)? = pending.min { $0.createdAt < $1.createdAt }.map { (self, $0) }
+        for c in children {
+            if let p = c.firstPending, best.map({ p.1.createdAt < $0.1.createdAt }) ?? true { best = p }
+        }
+        return best
+    }
+
     public var modeOption: SessionConfigOption? { configOptions.first { $0.category == "mode" || $0.id == "mode" } }
     public var modelOption: SessionConfigOption? { configOptions.first { $0.category == "model" || $0.id == "model" } }
     public var effortOption: SessionConfigOption? {
@@ -167,7 +179,10 @@ public final class AgentSession: Identifiable {
     public private(set) var toolOrder: [String] = []
     public var orderedTools: [ToolCallState] { toolOrder.compactMap { tools[$0] } }
 
-    public var runningTool: ToolCallState? { orderedTools.last { $0.isRunning } }
+    public var runningTool: ToolCallState? {
+        for id in toolOrder.reversed() { if let t = tools[id], t.isRunning { return t } }
+        return nil
+    }
 
     /// True if the title, project name or directory contains `query` (case-insensitive). Empty matches everything.
     public func matches(query: String) -> Bool {
@@ -190,7 +205,7 @@ public final class AgentSession: Identifiable {
 
     /// One-line description of what the agent is doing or waiting for.
     public var activityLine: String {
-        if let p = allPending.first { return p.1.summary }
+        if let p = firstPending { return p.1.summary }
         if case .failed(let msg) = status { return msg }
         if let e = lastError { return e }
         if status == .connecting { return "Starting…" }
@@ -240,7 +255,10 @@ public final class AgentSession: Identifiable {
 
     public var cost: Double { usage?.cost?.amount ?? record.cost ?? 0 }
 
-    public var lastTool: ToolCallState? { orderedTools.last }
+    public var lastTool: ToolCallState? {
+        for id in toolOrder.reversed() { if let t = tools[id] { return t } }
+        return nil
+    }
 
     // MARK: Lifecycle
 
@@ -328,7 +346,7 @@ public final class AgentSession: Identifiable {
     }
 
     /// Working, or waiting on you: what an adapter crash would interrupt.
-    var isActive: Bool { isWorking || !allPending.isEmpty }
+    var isActive: Bool { isWorking || hasPending }
 
     /// The adapter process died. Nothing is lost except the running turn; the session resumes
     /// through `session/load` (right away for active agents, on the next message otherwise).

@@ -682,7 +682,7 @@ struct OverviewCard: View {
     /// The hover composer stays open while the pointer is over the card, while its field has focus and
     /// while there's a draft. It never covers a pending request, whose buttons are the reply.
     private var showComposer: Bool {
-        guard agent.allPending.isEmpty, !agent.isReplaying else { return false }
+        guard !agent.hasPending, !agent.isReplaying else { return false }
         if agent.record.plannedPrompt != nil, agent.status != .ready { return false }
         return hovering || composerFocused || !(model.drafts[agent.id] ?? "").isEmpty
     }
@@ -766,7 +766,7 @@ struct OverviewCard: View {
 
     @ViewBuilder private var loadedMiddle: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !agent.plan.isEmpty, agent.allPending.isEmpty {
+            if !agent.plan.isEmpty, !agent.hasPending {
                 let done = agent.plan.filter { $0.status == .completed }.count
                 let cur = agent.plan.first { $0.status == .inProgress }?.content
                 VStack(alignment: .leading, spacing: 4) {
@@ -792,7 +792,7 @@ struct OverviewCard: View {
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
                 }
                 .controlSize(.small)
-            } else if let (owner, req) = agent.allPending.first {
+            } else if let (owner, req) = agent.firstPending {
                 exchange(userLines: 1, agentLines: 0)
                 if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)
@@ -851,7 +851,8 @@ struct OverviewCard: View {
     }
 
     private func tail(limit: Int) -> some View {
-        let tools = agent.orderedTools.suffix(limit)
+        let tools = agent.toolOrder.suffix(limit).compactMap { agent.tools[$0] }
+        let pending = agent.hasPending
         return VStack(alignment: .leading, spacing: 3) {
             ForEach(Array(tools), id: \.id) { t in
                 HStack(spacing: 6) {
@@ -861,10 +862,10 @@ struct OverviewCard: View {
                 }
                 .foregroundStyle(t.isRunning ? .primary : .secondary)
             }
-            if agent.isWorking, agent.allPending.isEmpty {
+            if agent.isWorking, !pending {
                 Text(agent.activityLine).foregroundStyle(.primary).lineLimit(1)
             }
-            if let out = agent.runningTool?.terminalOutput, agent.allPending.isEmpty {
+            if !pending, let out = agent.runningTool?.terminalOutput {
                 Text(out.split(separator: "\n").suffix(3).joined(separator: "\n")).lineLimit(3).foregroundStyle(.secondary)
             }
         }
