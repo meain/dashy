@@ -256,12 +256,17 @@ private struct FileEditor: NSViewRepresentable {
         weak var textView: NSTextView?
         weak var ruler: LineNumberRuler?
         var lastRevealToken: Int?
+        /// The text last exchanged with SwiftUI. `updateNSView` compares against this instead of
+        /// `tv.string`, which bridges (copies) the whole file and compares it on every update.
+        var synced = ""
         private var pending: Task<Void, Never>?
         init(_ p: FileEditor) { parent = p }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
-            parent.text = tv.string
+            let s = tv.string
+            synced = s
+            parent.text = s
             ruler?.needsDisplay = true
             rehighlight(delay: 0.25)
         }
@@ -356,6 +361,7 @@ private struct FileEditor: NSViewRepresentable {
         tv.delegate = context.coordinator
         tv.textColor = .textColor
         tv.string = text
+        context.coordinator.synced = text
         scroll.documentView = tv
         let ruler = LineNumberRuler(scrollView: scroll, textView: tv)
         scroll.verticalRulerView = ruler
@@ -380,8 +386,10 @@ private struct FileEditor: NSViewRepresentable {
         c.parent = self
         if let ruler = c.ruler, ruler.marked != marked { ruler.marked = marked }
         guard let tv = scroll.documentView as? NSTextView else { return }
-        if tv.string != text {
+        // Usually the same buffer as `synced`, so this is a pointer check, not a full compare.
+        if text != c.synced {
             tv.string = text   // reverted or reloaded from outside
+            c.synced = text
             c.ruler?.needsDisplay = true
             c.rehighlight()
         }

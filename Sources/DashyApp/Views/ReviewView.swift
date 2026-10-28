@@ -461,13 +461,14 @@ struct DiffPane: View {
     }
 
     private func lineRow(_ l: DiffLine, file: FileDiff) -> some View {
-        HStack(spacing: 0) {
+        let selected = isSelected(l, file)
+        return HStack(spacing: 0) {
             DiffLineRow(line: l)
         }
         .overlay(alignment: .leading) {
-            if isSelected(l, file) { Rectangle().fill(Color.accentColor).frame(width: 3) }
+            if selected { Rectangle().fill(Color.accentColor).frame(width: 3) }
         }
-        .background(isSelected(l, file) ? Color.accentColor.opacity(0.08) : .clear)
+        .background(selected ? Color.accentColor.opacity(0.08) : .clear)
         .contentShape(Rectangle())
         .onTapGesture {
             guard state.canComment else { return }
