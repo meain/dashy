@@ -1038,5 +1038,8 @@ public final class AgentSession: Identifiable {
         record.pendingSummary = pending ? text : nil
     }
 
+    /// Append a transcript entry (fixtures and tests only).
+    public func addFixtureEntry(_ e: TranscriptEntry) { entries.append(e) }
+
     public func setFixtureStatus(_ s: ConnectionStatus) { status = s }
 }

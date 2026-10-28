@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let notifier: Notifier
     private(set) var menuBar: MenuBarController!
     let control: ControlService
+    let remote: RemoteHost
     private(set) var awake: AwakeKeeper!
 
     override init() {
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FontSettings.shared.load(store.settings)
         model = AppModel(store: store)
         control = ControlService(store: store)
+        remote = RemoteHost(store: store)
         notifier = Notifier(model: model)
         super.init()
         AppDelegate.shared = self
@@ -64,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         awake = AwakeKeeper(store: model.store)
         awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
+        if model.store.settings.remoteEnabled == true { remote.start(port: model.store.settings.remotePort ?? RemoteHost.defaultPort) }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }
         if Perf.enabled {
@@ -86,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         for a in model.store.agents { TerminalManager.shared.closeAll(for: a.id) }
         control.stop()
+        remote.stop()
         awake.stop()
         model.store.shutdown()
     }

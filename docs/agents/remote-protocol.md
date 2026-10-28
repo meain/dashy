@@ -1,0 +1,96 @@
+# Remote protocol (dashy-remote/1)
+
+How a phone talks to the running app. Transport today is a WebSocket on a TCP port served by the app (LAN or Tailscale); the same JSON frames are meant to ride an iroh stream later. Code: `DashyCore/Remote/`.
+
+## Transport
+
+- `GET /` serves the web client, `GET /ws` upgrades to a WebSocket. One port, default 7878.
+- One JSON object per WebSocket text frame. Only private-network peers (RFC1918, Tailscale CGNAT, loopback, link-local, ULA) are accepted.
+- State sync, not replay: after a reconnect the client calls `agents` and `open` again.
+
+## Frames
+
+- Request: `{"id": 7, "cmd": "send", "args": {...}}`
+- Reply: `{"id": 7, "ok": true, "result": {...}}` or `{"id": 7, "ok": false, "error": "..."}`
+- Event: `{"event": "agents", "data": {...}}`
+
+## Auth
+
+The first request must be one of these, anything else gets an error and the socket is closed.
+
+- `hello {protocol: 1, token}` → `{protocol, host, device: {id, name}}`
+- `pair {code, name}` → `{token, deviceId, host}`. The code is shown on the Mac (Settings → Remote), is single use and expires in 5 minutes. Five wrong tries burn it. The token is kept by the phone; the Mac stores only its hash.
+
+After either succeeds the server sends an `agents` event.
+
+## Commands (allowlist)
+
+- `agents {}` → `{agents: [AgentCard]}`
+- `open {agent, limit?}` → `{agent: AgentCard, entries: [Entry], total, hasMore, meta: Meta}`; subscribes this connection to `thread` events for that agent (one open agent per connection). Default limit 80 newest entries.
+- `history {agent, before, limit?}` → `{entries, hasMore}`: entries with index `i` lower than `before`.
+- `close {}` → stops thread events.
+- `send {agent, text, interrupt?, images?: [{mime, data}]}` → `{agent: AgentCard}`. Images are base64, at most 4 and 10 MB each; the Mac saves them and adds "Attached file" lines. Answering a question or form is also `send` (it declines the question and sends the text).
+- `stop {agent}`: interrupts the turn.
+- `approve {agent, request?, option?}` and `deny {agent, request?}`: permissions only. No "always allow" from the phone: `approve` without `option` picks allow-once.
+- `start {project, prompt, plan?}` → `{agent: AgentCard}`. `project` must be one of the paths from `projects`.
+- `projects {}` → `{projects: [{path, name}]}`: recent and indexed projects.
+- `archive {agent}`, `bookmark {agent, on}`, `fork {agent}`.
+- `ping {}`.
+
+`agent` is the id from AgentCard.
+
+## Events
+
+- `agents {agents: [AgentCard]}`: the whole list, whenever any card changes.
+- `thread {agent, entries: [Entry], total, reset, meta?}`: entries are upserts by `id`, ordered by `i`. If `reset` is true, replace everything held for that agent. `meta` is present only when it changed.
+
+## Shapes
+
+AgentCard
+
+```
+id, title, state, project, cwd, turn, cost, pending (count), bookmarked, updated (ISO 8601),
+tag?, model?, mode?, lastMessage?, error?, schedule?,
+activity (one line: what it is doing now), context (0..1 used fraction),
+pendingRequests: [Request]
+```
+
+`state` is one of needs-you, error, working, starting, done, background, idle, planned.
+
+Request
+
+```
+id, kind: "permission" | "question" | "form" | "url", summary, plan (bool, plan approval),
+options?: [{id, name, kind}]        (permission; kind is allow_once, allow_always, reject_once, reject_always)
+command?: full shell command         (permission on a Bash-like tool)
+detail?: path or other key argument (permission)
+questions?: [{question, options: [label]}]   (question)
+url?
+```
+
+Entry
+
+```
+i (index), id, kind: user | agent | thought | tool | notice | compaction | summary | turnEnd | error,
+text, turn, date (ISO 8601), tool? (kind == tool)
+```
+
+Tool
+
+```
+id, title, kind (read, edit, execute, search, ...), status (pending, in_progress, completed, failed),
+command?, description?, paths: [string], exitCode?, output? (last 4000 chars),
+diffs: [{path, added, removed, lines: [{t: "+" | "-" | " ", text}]}]  (lines capped at 80 per file)
+```
+
+Meta
+
+```
+state, title, activity, context, cost, mode?, model?,
+plan: [{content, status}], background: [{id, title, state, canStop}],
+subagents: [{id, label, state}], changedFiles: [string], pendingRequests: [Request]
+```
+
+## Not on the phone
+
+Delete, schedules, settings, file browsing, diff review, free-path arguments, "always allow". Every approve, deny, send, start, stop and archive is appended to `remote-audit.log` with the device name.
