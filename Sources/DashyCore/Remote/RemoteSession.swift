@@ -66,6 +66,14 @@ final class RemoteSession {
 
     private func name(_ s: AgentSession) -> String { s.title }
 
+    /// A thread to read: any agent, and also a subagent by its exact id.
+    private func threadSession(_ args: JSONValue) throws -> AgentSession {
+        if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref), let s = host.store.agents.first(where: { $0.id == id }) {
+            return s
+        }
+        return try host.handler.resolve(args)
+    }
+
     private func dispatch(_ cmd: String, _ args: JSONValue) async throws -> JSONValue {
         switch cmd {
         case "hello":
@@ -91,9 +99,61 @@ final class RemoteSession {
         switch cmd {
         case "ping": return [:]
         case "agents":
+            if args["archived"]?.boolValue == true {
+                let records = host.store.archived.sorted { ($0.archivedAt ?? $0.lastActivityAt) > ($1.archivedAt ?? $1.lastActivityAt) }
+                return ["agents": .array(records.prefix(200).map(RemoteJSON.archivedCard))]
+            }
             return ["agents": .array(host.store.agents.filter { !$0.isSubagent }.map { RemoteJSON.card($0, handler: host.handler) })]
-        case "open":
+        case "schedules":
+            return ["schedules": try await host.handler.handle("schedule.ls", [:])]
+        case "schedule":
+            let name = args["name"]?.stringValue ?? ""
+            let action = args["action"]?.stringValue ?? ""
+            guard ["pause", "resume", "run"].contains(action) else { throw ControlError("Unknown schedule action") }
+            host.audit(who, "schedule \(action) \(name)")
+            if action == "run" {
+                // Don't hold the phone's request for the whole first turn.
+                let sch = try host.handler.resolveSchedule(["name": .string(name)])
+                host.store.lastError = nil
+                guard await host.store.runSchedule(sch.id, force: true) != nil else {
+                    throw ControlError(host.store.lastError ?? "Couldn't start \(sch.name)")
+                }
+                return [:]
+            }
+            return try await host.handler.handle("schedule.\(action)", ["name": .string(name)])
+        case "files":
             let s = try host.handler.resolve(args)
+            return ["files": .array(s.changedFiles.map {
+                ["path": .string($0.path), "added": .int($0.added), "removed": .int($0.removed), "isNew": .bool($0.isNew)]
+            })]
+        case "diff":
+            let s = try host.handler.resolve(args)
+            guard let path = args["path"]?.stringValue else { throw ControlError("Missing path") }
+            return RemoteJSON.fileDiff(s, path: path)
+        case "stop-process":
+            let s = try host.handler.resolve(args)
+            guard let pid = args["id"]?.stringValue, let p = s.backgroundProcesses.first(where: { $0.id == pid }) else {
+                throw ControlError("No such background process")
+            }
+            host.audit(who, "stop process \(p.title) in \(name(s))")
+            s.stopProcess(p)
+            return [:]
+        case "set":
+            let s = try host.handler.resolve(args)
+            guard let option = args["option"]?.stringValue, let value = args["value"]?.stringValue else { throw ControlError("Missing option or value") }
+            guard let opt = s.configOptions.first(where: { $0.id == option }), opt.options.contains(where: { $0.value == value }) else {
+                throw ControlError("Unknown option")
+            }
+            host.audit(who, "set \(option)=\(value) on \(name(s))")
+            await s.setOption(opt, value: value)
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "quick-replies":
+            return ["replies": .array(ChipPrompt.allCases.map {
+                ["id": .string($0.rawValue), "label": .string($0.label), "prompt": .string(host.store.settings.prompt($0)),
+                 "when": .string($0.shownWhen)]
+            })]
+        case "open":
+            let s = try threadSession(args)
             let limit = min(max(args["limit"]?.intValue ?? 80, 1), 400)
             let total = s.entries.count
             let from = max(0, total - limit)
@@ -105,7 +165,7 @@ final class RemoteSession {
             return ["agent": RemoteJSON.card(s, handler: host.handler), "entries": .array(list), "total": .int(total),
                     "hasMore": .bool(from > 0), "meta": lastMeta]
         case "history":
-            let s = try host.handler.resolve(args)
+            let s = try threadSession(args)
             let before = min(args["before"]?.intValue ?? s.entries.count, s.entries.count)
             let limit = min(max(args["limit"]?.intValue ?? 80, 1), 400)
             let from = max(0, before - limit)
@@ -172,7 +232,11 @@ final class RemoteSession {
             await host.store.archive(s, removeWorkspace: false)
             return [:]
         case "bookmark":
-            let s = try host.handler.resolve(args)
+            guard let s = try? host.handler.resolve(args) else {
+                // An archived agent: the handler knows how to find it.
+                _ = try await host.handler.handle("bookmark", args)
+                return [:]
+            }
             host.store.setBookmarked(s.id, args["on"]?.boolValue ?? true)
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "fork":

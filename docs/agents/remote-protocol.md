@@ -36,6 +36,13 @@ After either succeeds the server sends an `agents` event.
 - `projects {}` → `{projects: [{path, name}]}`: recent and indexed projects.
 - `archive {agent}`, `bookmark {agent, on}`, `fork {agent}`.
 - `ping {}`.
+- `agents {archived: true}` → `{agents: [AgentCard]}` of archived agents (state `archived`, newest first; read-only, no thread).
+- `schedules {}` → `{schedules: [Schedule]}`; `schedule {name, action}` with action `pause`, `resume` or `run` (run starts a run now and returns at once). Schedule: `id, name, spec, enabled, prompt, project, next?, lastRun?, lastResult?, lastAgent?`.
+- `files {agent}` → `{files: [{path, added, removed, isNew}]}`; `diff {agent, path}` → `{path, added, removed, lines: [{t, text}]}` where `t` is `+`, `-`, space, or `@` (hunk header), at most 600 lines, all of the agent's edits to that file in order.
+- `stop-process {agent, id}`: stops one background process listed in `meta.background`.
+- `set {agent, option, value}`: changes a picker listed in `meta.config` (mode, model, effort); returns the card.
+- `quick-replies {}` → `{replies: [{id, label, prompt, when}]}`, the Mac's quick-reply chips with the user's wording.
+- `open` and `history` also accept the id of a subagent from `meta.subagents` (read-only thread).
 
 `agent` is the id from AgentCard.
 
@@ -88,7 +95,10 @@ Meta
 ```
 state, title, activity, context, cost, mode?, model?,
 plan: [{content, status}], background: [{id, title, state, canStop}],
-subagents: [{id, label, state}], changedFiles: [string], pendingRequests: [Request]
+subagents: [{id, label, state}], changedFiles: [string], pendingRequests: [Request],
+suggestedReplies: [string], commands: [{name, description}] (slash commands),
+config: [{id, name, category, current, options: [{value, name}]}],
+links: [{url, title?, count}]
 ```
 
 ## Not on the phone

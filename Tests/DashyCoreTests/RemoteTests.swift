@@ -182,6 +182,31 @@ import Testing
         await #expect(throws: (any Error).self) { _ = try await Client(port: port).call("hello", ["protocol": 1, "token": .string(token)]) }
     }
 
+    @Test func extraScreensHaveData() async throws {
+        let (host, sessions, port) = try await makeHost(["Alpha"])
+        defer { host.stop() }
+        host.newPairCode()
+        let c = Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+        let id = sessions[0].id.uuidString
+
+        let archived = try await c.call("agents", ["archived": true])
+        #expect(archived["agents"]?.arrayValue?.isEmpty == true)
+        let replies = try await c.call("quick-replies")
+        #expect(replies["replies"]?.arrayValue?.count == ChipPrompt.allCases.count)
+        let schedules = try await c.call("schedules")
+        #expect(schedules["schedules"]?.arrayValue?.isEmpty == true)
+        let files = try await c.call("files", ["agent": .string(id)])
+        #expect(files["files"]?.arrayValue?.isEmpty == true)
+        let diff = try await c.call("diff", ["agent": .string(id), "path": "x.swift"])
+        #expect(diff["lines"]?.arrayValue?.isEmpty == true)
+        let opened = try await c.call("open", ["agent": .string(id)])
+        #expect(opened["meta"]?["config"]?.arrayValue != nil)
+        #expect(opened["meta"]?["links"]?.arrayValue != nil)
+        await #expect(throws: ControlError.self) { _ = try await c.call("set", ["agent": .string(id), "option": "mode", "value": "x"]) }
+        await #expect(throws: ControlError.self) { _ = try await c.call("schedule", ["name": "none", "action": "delete"]) }
+    }
+
     @Test func servesTheWebClientAndStreamsThreadUpdates() async throws {
         let (host, sessions, port) = try await makeHost(["Chatty"])
         defer { host.stop() }

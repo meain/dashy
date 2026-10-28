@@ -102,7 +102,47 @@ enum RemoteJSON {
         ]
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let m = s.record.model { o["model"] = .string(m) }
+        o["suggestedReplies"] = .array(s.suggestedReplies.prefix(4).map { .string($0) })
+        o["commands"] = .array(s.availableCommands.prefix(80).map { ["name": .string($0.name), "description": .string($0.description)] })
+        // Mode, model and effort pickers: `set {agent, option, value}` changes one.
+        let pickers = [s.modeOption, s.modelOption, s.effortOption].compactMap { $0 }
+        o["config"] = .array(pickers.map { opt in
+            ["id": .string(opt.id), "name": .string(opt.name), "category": .string(opt.category ?? opt.id),
+             "current": .string(opt.currentString ?? ""),
+             "options": .array(opt.options.map { ["value": .string($0.value), "name": .string($0.name)] })]
+        })
+        o["links"] = .array(s.linkItems.prefix(30).map { l in
+            var d: [String: JSONValue] = ["url": .string(l.url), "count": .int(l.count)]
+            if let t = l.title { d["title"] = .string(t) }
+            return .object(d)
+        })
         return .object(o)
+    }
+
+    /// Everything one agent changed in a file, newest edit last: the phone's diff view.
+    static func fileDiff(_ s: AgentSession, path: String) -> JSONValue {
+        var lines: [JSONValue] = []
+        var added = 0, removed = 0
+        for t in s.orderedTools {
+            for d in t.fileDiffs where d.path == path {
+                added += d.added; removed += d.removed
+                for h in d.hunks {
+                    if lines.count >= 600 { break }
+                    lines.append(["t": "@", "text": .string(h.header)])
+                    for l in h.lines where lines.count < 600 {
+                        lines.append(["t": .string(l.kind == .added ? "+" : (l.kind == .removed ? "-" : " ")), "text": .string(l.text)])
+                    }
+                }
+            }
+        }
+        return ["path": .string(path), "added": .int(added), "removed": .int(removed), "lines": .array(lines)]
+    }
+
+    static func archivedCard(_ r: AgentRecord) -> JSONValue {
+        ["id": .string(r.id.uuidString), "title": .string(r.title), "state": "archived", "project": .string(r.projectPath),
+         "cwd": .string(r.cwd), "cost": .double(r.cost ?? 0), "bookmarked": .bool(r.isBookmarked),
+         "updated": .string(iso.string(from: r.archivedAt ?? r.lastActivityAt)),
+         "activity": "", "context": .double(0), "pending": 0, "pendingRequests": []]
     }
 
     /// Entries `from..<to` of the transcript with their indexes.
