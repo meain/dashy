@@ -104,10 +104,10 @@ struct ReviewContent: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    ReviewRail(state: state).frame(width: state.railCollapsed ? 58 : 250)
-                    Divider()
-                    FileTree(state: state).frame(width: 250)
-                    Divider()
+                    ReviewRail(state: state).frame(width: state.railCollapsed ? 58 : state.railWidth)
+                    if state.railCollapsed { Divider() } else { ColumnResizeHandle(width: $state.railWidth, range: 180...480) }
+                    FileTree(state: state).frame(width: state.treeWidth)
+                    ColumnResizeHandle(width: $state.treeWidth, range: 180...520)
                     VStack(spacing: 0) {
                         banners
                         EntryList(state: state)
@@ -193,6 +193,29 @@ struct ReviewContent: View {
         r.setLetter("k", owner: id) { s.moveFile(-1) }
         r.setLetter("f", owner: id) { s.stepper.toggle() }
         r.setLetter("a", owner: id) { s.jumpToChanged() }
+    }
+}
+
+/// A 1pt divider with a wider drag target; dragging right grows the column on its left.
+struct ColumnResizeHandle: View {
+    @Binding var width: CGFloat
+    let range: ClosedRange<CGFloat>
+    @ViewState private var start: CGFloat?
+
+    var body: some View {
+        Rectangle()
+            .fill(Palette.line)
+            .frame(width: 1)
+            .overlay {
+                Color.clear.frame(width: 9).contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    // Global: the handle moves with the width, so a local translation feeds back and jitters.
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
+                        let s = start ?? width
+                        start = s
+                        width = min(range.upperBound, max(range.lowerBound, s + g.translation.width))
+                    }.onEnded { _ in start = nil })
+            }
     }
 }
 
@@ -300,25 +323,43 @@ struct ReviewRail: View {
 
 struct AddDirectoryButton: View {
     @Bindable var state: ReviewState
+    @ViewState private var open = false
 
     var body: some View {
-        Menu {
-            ForEach(state.readOnlyDirectories) { d in
-                Button("\(Format.tildify(d.root)) (read only)") { state.addDirectory(d.root) }
+        Button { open = true } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "plus")
+                Text("Add directory")
             }
-            if !state.readOnlyDirectories.isEmpty { Divider() }
-            Button("Choose folder…") {
-                let p = NSOpenPanel()
-                p.canChooseDirectories = true
-                p.canChooseFiles = false
-                p.directoryURL = URL(fileURLWithPath: state.primaryRoot).deletingLastPathComponent()
-                if p.runModal() == .OK, let url = p.url { state.addDirectory(url.path) }
-            }
-        } label: {
-            Label("Add directory", systemImage: "plus").font(Typo.ui(size: 12))
+            .font(Typo.ui(size: 12))
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
+        .buttonStyle(.dashyBorderless)
+        .popover(isPresented: $open, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(state.readOnlyDirectories) { d in
+                    row("\(Format.tildify(d.root)) (read only)") { state.addDirectory(d.root) }
+                }
+                row("Choose folder…") {
+                    let p = NSOpenPanel()
+                    p.canChooseDirectories = true
+                    p.canChooseFiles = false
+                    p.directoryURL = URL(fileURLWithPath: state.primaryRoot).deletingLastPathComponent()
+                    if p.runModal() == .OK, let url = p.url { state.addDirectory(url.path) }
+                }
+            }
+            .padding(6)
+            .frame(width: 300)
+            .dashyControls()
+        }
+    }
+
+    private func row(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button { open = false; action() } label: {
+            Text(title).font(Typo.ui(size: 12)).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+        }
+        .buttonStyle(.dashyBorderless)
     }
 }
 

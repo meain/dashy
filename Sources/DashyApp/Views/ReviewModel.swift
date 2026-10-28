@@ -80,6 +80,8 @@ final class ReviewState {
     /// Single-file keyboard mode.
     var stepper = false
     var railCollapsed = false
+    var railWidth: CGFloat = 250
+    var treeWidth: CGFloat = 250
     /// Ticking a commit's last file marks the commit too.
     var autoMarkCommit = false
     /// "Next commit" moves into the next repo when this one is done.
