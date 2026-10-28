@@ -503,11 +503,14 @@ struct OutputBlock: View {
 
 /// Read-only diff hunks (transcript). The review screen has its own commentable renderer.
 struct DiffHunksView: View {
-    let hunks: [DiffHunk]
-    var maxLines = Int.max
+    /// Cut to `maxLines` once here, not on every render.
+    private let budget: (hunks: [DiffHunk], hidden: Int)
+
+    init(hunks: [DiffHunk], maxLines: Int = .max) {
+        budget = Self.budgeted(hunks, maxLines: maxLines)
+    }
 
     var body: some View {
-        let budget = budgeted
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(budget.hunks.enumerated()), id: \.offset) { _, h in
                 Text(h.title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -527,7 +530,7 @@ struct DiffHunksView: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
     }
 
-    private var budgeted: (hunks: [DiffHunk], hidden: Int) {
+    private static func budgeted(_ hunks: [DiffHunk], maxLines: Int) -> (hunks: [DiffHunk], hidden: Int) {
         var left = maxLines
         var out: [DiffHunk] = []
         var hidden = 0

@@ -99,11 +99,20 @@ struct PermissionCard: View {
         }
     }
 
-    /// Prefer the diffs the tool call already computed; fall back to the request's own content.
+    /// Prefer the diffs the tool call already computed; fall back to the request's own content, diffed
+    /// once per request (Myers over the full texts used to run again on every redraw of the card).
     private var cachedDiffs: [FileDiff]? {
         if let e = existing, !e.fileDiffs.isEmpty { return e.fileDiffs }
-        return tool.content?.compactMap(diffOf)
+        guard let content = tool.content else { return nil }
+        if let d = Self.requestDiffs[request.id] { return d }
+        let d = content.compactMap(diffOf)
+        if Self.requestDiffs.count > 64 { Self.requestDiffs.removeAll() }
+        Self.requestDiffs[request.id] = d
+        return d
     }
+
+    /// A request's content never changes, so its diffs are kept by request id.
+    @MainActor private static var requestDiffs: [PendingRequest.ID: [FileDiff]] = [:]
 
     private func diffOf(_ c: ToolCallContent) -> FileDiff? {
         if case .diff(let p, let o, let n) = c { return FileDiff.fromTexts(path: p, old: o, new: n, context: 2) }
