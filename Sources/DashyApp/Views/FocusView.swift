@@ -8,6 +8,8 @@ struct FocusView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
+            ExpandedTopBar { EmptyView() }
+            Divider()
             AgentHeader(agent: agent)
             Divider()
             StatusBanner(agent: agent)
@@ -25,6 +27,7 @@ struct FocusView: View {
             InspectorView(agent: agent)
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear { agent.markRead() }
     }
 }

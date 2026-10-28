@@ -23,7 +23,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   DashyApp.swift            @main Entry (--snapshot), AppDelegate, scenes, menu commands
   AppModel.swift            UI state (see below)
   Theme.swift, Typography.swift, KeyRouter.swift   look, fonts, bare-key shortcuts
-  Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion, HeaderTrafficLights drawn by us on Overview); the system toolbar and lights show only in the expanded view
+  Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion, HeaderTrafficLights drawn by us in every view); the system toolbar and lights are always hidden. Full-window views share `ExpandedTopBar` (ReviewView.swift)
   Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, the hover CardComposer (state-based quick replies + QuickReply) on cards, ArchivedCard, pane resize handle
   Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
   Views/NewAgentSheet.swift Two-step keyboard-driven new-agent sheet: a project picker (`ProjectIndex` ranks recents + a ~/dev scan), then the message with setting tokens, ⌥-key cycling, a ⌥R past-chats panel and a ⌥S "When" strip (typed spec via `ScheduleDraft.apply(typed:)`, catch-up). A local key monitor maps keys to `KeyAction`s

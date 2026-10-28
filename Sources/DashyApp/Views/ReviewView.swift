@@ -9,7 +9,7 @@ struct ReviewView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            ReviewTopBar()
+            ExpandedTopBar { SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) }) }
             Divider()
             Group {
                 if let state {
@@ -29,15 +29,16 @@ struct ReviewView: View {
     }
 }
 
-/// The review window's own header, like Overview's: our traffic lights, back, the tabs, then status on the right.
-struct ReviewTopBar: View {
+/// The header of every full-window view, like Overview's: our traffic lights, back, an optional centre
+/// (Review's tabs), then status on the right.
+struct ExpandedTopBar<Center: View>: View {
     @Environment(AppModel.self) private var model
+    @ViewBuilder var center: Center
 
     var body: some View {
-        @Bindable var model = model
         let needs = model.store.needsYouCount
         ZStack {
-            SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) })
+            center
             HStack(spacing: 8) {
                 HeaderTrafficLights()
                 Button { model.collapse() } label: {

@@ -34,10 +34,9 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) { if DashyPaths.isDebugInstance { DebugPill() } }
         .dashyControls()
-        .mainToolbars()
-        // Overview and Review draw their own header (and traffic lights); the chat view keeps the system toolbar.
-        .toolbar(model.expanded == nil || model.reviewOpen ? .hidden : .automatic, for: .windowToolbar)
-        .background(HiddenWindowTitle(toolbarVisible: model.expanded != nil && !model.reviewOpen))
+        // Every view draws its own header (and traffic lights), so the system toolbar stays hidden.
+        .toolbar(.hidden, for: .windowToolbar)
+        .background(HiddenWindowTitle())
         .sheet(isPresented: $model.showNewAgent) {
             NewAgentSheet().environment(model).dashyControls()
         }
@@ -116,83 +115,6 @@ struct RootView: View {
     }
 }
 
-/// The leading toolbar content: the Dashy label, or the back button in a full-window view.
-struct NavLeading: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if model.expanded != nil {
-            Button { model.collapse() } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                    Text("Overview")
-                    Kbd("esc")
-                }
-            }
-            .buttonStyle(.dashyBorderless)
-            .help("Back to Overview (esc)")
-        } else {
-            Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 4)
-        }
-    }
-}
-
-/// macOS 26 draws a glass capsule around toolbar items; this drops it from the leading one.
-@available(macOS 26.0, *)
-struct NavToolbar: ToolbarContent {
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) { NavLeading() }
-            .sharedBackgroundVisibility(.hidden)
-    }
-}
-
-struct NavToolbarLegacy: ToolbarContent {
-    var body: some ToolbarContent {
-        ToolbarItem(placement: .navigation) { NavLeading() }
-    }
-}
-
-struct MainToolbar: ToolbarContent {
-    @Environment(AppModel.self) private var model
-
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            let needs = model.store.needsYouCount
-            if needs > 0 {
-                Button { model.jumpToNextNeedingYou() } label: {
-                    HStack(spacing: 5) {
-                        Circle().fill(Palette.need).frame(width: 7, height: 7)
-                        Text("\(needs) need\(needs == 1 ? "s" : "") you")
-                        Kbd("⌘J")
-                    }
-                    .font(Typo.ui(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.need)
-                }
-                .buttonStyle(.dashyBorderless)
-                .help("Jump to the next agent waiting on you")
-            }
-            if let awake = AppDelegate.shared?.awake, awake.isHolding {
-                HStack(spacing: 4) {
-                    Image(systemName: "moon.fill").font(Typo.ui(size: 10))
-                    Text("awake · \(awake.working) working")
-                }
-                .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
-                .padding(.horizontal, 8).padding(.vertical, 2.5)
-                .background(Palette.work.opacity(0.12), in: Capsule())
-                .help("Dashy is keeping the Mac awake while agents work. Change this in Settings → Power.")
-            }
-            Text("\(model.store.totalAgentCount) agents")
-                .help(model.store.archived.isEmpty ? "" : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
-                .font(Typo.ui(size: 12))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-            Button { model.showNewAgent = true } label: { Image(systemName: "plus").font(Typo.ui(size: 14)) }
-                .buttonStyle(.dashyBorderless)
-                .help("New agent (⌘N)")
-        }
-    }
-}
-
 struct EmptyStateView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
@@ -205,31 +127,10 @@ struct EmptyStateView: View {
     }
 }
 
-extension View {
-    func mainToolbars() -> some View {
-        modifier(MainToolbars())
-    }
-}
-
-private struct MainToolbars: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.toolbar { NavToolbar() }.toolbar { MainToolbar() }
-        } else {
-            content.toolbar { NavToolbarLegacy() }.toolbar { MainToolbar() }
-        }
-    }
-}
-
-/// Hides the system window title (the toolbar shows our own label) without
-/// `.toolbar(removing: .title)`, which also pulls the right-hand toolbar group to the left.
+/// Hides the system window title and toolbar: every view draws its own header and traffic lights.
 struct HiddenWindowTitle: NSViewRepresentable {
-    /// False on Overview, which draws its own header; only the traffic lights remain then.
-    var toolbarVisible: Bool
-
     /// Re-applies after resizes and full-screen changes, which make AppKit lay the lights out again.
     final class Coordinator: @unchecked Sendable {
-        var show = false
         var observers: [NSObjectProtocol] = []
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
@@ -238,19 +139,14 @@ struct HiddenWindowTitle: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let v = NSView()
-        let show = toolbarVisible
         let c = context.coordinator
-        c.show = show
         DispatchQueue.main.async { [c] in
-            Self.apply(v.window, toolbarVisible: show)
+            Self.apply(v.window)
             guard let w = v.window else { return }
             let names: [Notification.Name] = [NSWindow.didResizeNotification, NSWindow.didExitFullScreenNotification,
                                               NSWindow.didEnterFullScreenNotification, NSWindow.didEndLiveResizeNotification]
-            let reapply: @Sendable (Notification) -> Void = { [weak c, weak w] _ in
-                MainActor.assumeIsolated {
-                    guard let c else { return }
-                    Self.apply(w, toolbarVisible: c.show)
-                }
+            let reapply: @Sendable (Notification) -> Void = { [weak w] _ in
+                MainActor.assumeIsolated { Self.apply(w) }
             }
             c.observers = (names + [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification]).map {
                 NotificationCenter.default.addObserver(forName: $0, object: w, queue: .main, using: reapply)
@@ -267,11 +163,9 @@ struct HiddenWindowTitle: NSViewRepresentable {
     }
 
     func updateNSView(_ v: NSView, context: Context) {
-        let show = toolbarVisible
-        context.coordinator.show = show
-        DispatchQueue.main.async { Self.apply(v.window, toolbarVisible: show) }
+        DispatchQueue.main.async { Self.apply(v.window) }
         // Hiding the toolbar can hide the title bar container after this first pass; re-assert.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window, toolbarVisible: show) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { Self.apply(v.window) }
     }
 
     private static func toolbarViews(in v: NSView) -> [NSView] {
@@ -280,8 +174,8 @@ struct HiddenWindowTitle: NSViewRepresentable {
         }
     }
 
-    /// No title, and content that runs under a transparent title bar: Overview draws its own headers there.
-    private static func apply(_ w: NSWindow?, toolbarVisible: Bool) {
+    /// No title, and content that runs under a transparent title bar: each view draws its own header there.
+    private static func apply(_ w: NSWindow?) {
         guard let w else { return }
         w.titleVisibility = .hidden
         // The debug instance gets a faintly warm window background, so it can be told apart from the primary one.
@@ -305,14 +199,14 @@ struct HiddenWindowTitle: NSViewRepresentable {
                 s = v.superview
             }
         }
-        // On Overview the header draws its own lights (`HeaderTrafficLights`): AppKit keeps moving the
-        // system ones (e.g. while a sheet is up), so hide them there.
+        // The headers draw their own lights (`HeaderTrafficLights`): AppKit keeps moving the
+        // system ones (e.g. while a sheet is up), so hide them.
         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            w.standardWindowButton(b)?.isHidden = !toolbarVisible
+            w.standardWindowButton(b)?.isHidden = true
         }
-        // Unhiding the title bar container above also revealed the toolbar; keep it hidden on Overview.
+        // Unhiding the title bar container above also revealed the toolbar; keep it hidden.
         if let root = w.contentView?.superview {
-            for t in toolbarViews(in: root) { t.isHidden = !toolbarVisible }
+            for t in toolbarViews(in: root) { t.isHidden = true }
         }
     }
 }
