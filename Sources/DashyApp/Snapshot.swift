@@ -25,6 +25,13 @@ enum SnapshotRunner {
         case "focus":
             // Full-window agent (double-click in Overview).
             model.expandedId = model.store.selectedId
+        case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files":
+            // Overview with an agent that has processes, subagents, files and links; each scene opens one tab.
+            model.store.load(fixtures: [Fixtures.tabs()] + Fixtures.all())
+            model.store.selectedId = model.store.agents.first?.id
+            if let id = model.store.selectedId {
+                model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files][scene] ?? .thread
+            }
         case "summary":
             // Full-window agent whose review rounds were folded into a summary that waits for the next message.
             model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())

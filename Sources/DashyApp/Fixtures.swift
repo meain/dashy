@@ -175,7 +175,7 @@ enum Fixtures {
         var r = AgentRecord(title: "Emacs: fix eglot hook", cwd: "\(home)/.dotfiles", projectPath: "\(home)/.dotfiles")
         r.lastActivityAt = Date().addingTimeInterval(-7200)
         r.cost = 0.31
-        // Idle itself, with a watcher still running in the background (the blue dot).
+        // Idle itself, with a watcher still running in the background (the yellow dot).
         let watcher = SessionUpdate(json: ["sessionUpdate": "async_task_spawned", "asyncTaskId": "w1", "name": "Watch ERT tests",
                                            "taskType": "shell", "description": "Run ERT on every save", "canStop": true])
         let s = AgentSession.fixture(record: r, updates: [config(model: "sonnet"),
@@ -233,6 +233,58 @@ enum Fixtures {
         - Here are 1 review comments on your changes. 1. v2_test.go:1 Use package audit_test so this only exercises the public API.
         """, pending: true)
         return s
+    }
+
+    /// An agent with everything the tabs show: two running processes (with output files) and a finished one,
+    /// two subagents, edited files, and links with and without markdown titles.
+    static func tabs() -> AgentSession {
+        let r = record("Fix org anchoring e2e", project: "api-server", ws: "anchoring", iso: .jjWorkspace, ago: 30, cost: 0.48)
+        let dir = NSTemporaryDirectory() + "dashy-fixture-tasks"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let server = dir + "/b7k2q.output", logs = dir + "/c9m4x.output", tests = dir + "/d1p8z.output"
+        try? """
+        listening on :8080
+        GET /health 200
+        GET /orgs 200
+        slow query 1.2s
+        WARN cache miss for org 42
+        ERROR db: connection reset by peer
+        retrying (1/3)…
+        reconnected
+        GET /orgs/42 200
+        POST /anchors 201
+
+        """.write(toFile: server, atomically: true, encoding: .utf8)
+        try? "tenant sync ok\nevent batch flushed (120)\ntoken refreshed\nworker idle\n".write(toFile: logs, atomically: true, encoding: .utf8)
+        try? "ok  \tinternal/org\t0.412s\nFAIL\tinternal/anchor\t1.9s\n--- FAIL: TestAnchorOrder (0.31s)\n".write(toFile: tests, atomically: true, encoding: .utf8)
+        func spawn(_ id: String, _ desc: String, path: String) -> SessionUpdate {
+            SessionUpdate(json: ["sessionUpdate": "async_task_spawned", "asyncTaskId": .string(id), "name": .string(desc), "taskType": "shell",
+                                 "description": .string(desc), "canStop": true, "outputFilePath": .string(path)])
+        }
+        func sub(_ id: String, _ title: String, _ desc: String, _ state: String) -> SessionUpdate {
+            SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": .string(id), "title": .string(title),
+                                 "description": .string(desc), "state": ["state": .string(state)]])
+        }
+        let md = """
+        Fixed in [Fix org anchoring race](https://github.com/acme/api-server/pull/1423); the older \
+        https://github.com/acme/api-server/pull/1410 is superseded. Tracked in \
+        [Org anchoring flakes in e2e](https://example.atlassian.net/browse/ENG-2231), design in \
+        [Org anchoring design](https://example.atlassian.net/wiki/spaces/DP/pages/881/Org+anchoring+design) \
+        and https://pkg.go.dev/testing.
+        """
+        return AgentSession.fixture(record: r, updates: [
+            config(model: "sonnet"), usage(82_000, 0.48),
+            plan([("Run the e2e suite", "completed"), ("Find the flake", "completed"), ("Fix flaky anchoring test", "in_progress"), ("Re-run", "pending")]),
+            tool("e1", "Edit internal/org/anchor.go", kind: .edit,
+                 content: [.diff(path: "\(r.cwd)/internal/org/anchor.go", oldText: "a := now()\n", newText: "a := rev()\n")], toolName: "Edit"),
+            tool("e2", "Edit e2e/anchoring_test.go", kind: .edit,
+                 content: [.diff(path: "\(r.cwd)/e2e/anchoring_test.go", oldText: "sleep(10)\n", newText: "waitRev(1)\n")], toolName: "Edit"),
+            text("agent_message_chunk", md),
+            spawn("b7k2q", "make dev-server", path: server), spawn("c9m4x", "tail -f app.log", path: logs), spawn("d1p8z", "go test ./...", path: tests),
+            SessionUpdate(json: ["sessionUpdate": "async_task_state_update", "asyncTaskId": "d1p8z", "state": "failed"]),
+            sub("a55e8bdd", "Explore", "Find where org anchoring is defined", "running"),
+            sub("b66f9cee", "Plan", "Outline a fix for the flaky test", "completed"),
+        ], prompts: ["Run the e2e suite and fix what breaks."])
     }
 
     static func all() -> [AgentSession] {

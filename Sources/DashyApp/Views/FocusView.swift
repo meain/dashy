@@ -11,7 +11,8 @@ struct FocusView: View {
             AgentHeader(agent: agent)
             Divider()
             StatusBanner(agent: agent)
-            TranscriptView(agent: agent)
+            AgentTabBar(agent: agent)
+            AgentTabContent(agent: agent)
             PendingStack(agent: agent)
             ComposerView(agent: agent)
             if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {

@@ -61,6 +61,12 @@ final class AppModel {
     var reviewOpen = false
     /// The subagent whose thread is open in a sheet.
     var viewedSubagent: AgentSession?
+    /// The tab open under each agent's title (Thread when absent or when the tab has nothing to show any more).
+    var agentTabs: [UUID: AgentTab] = [:]
+    /// The subagent whose thread is open inside the Subagents tab of an agent.
+    var openSubagent: [UUID: UUID] = [:]
+    /// The background process selected in the Background tab of an agent (an adapter task id).
+    var openProcess: [UUID: String] = [:]
     var reviewTab: ReviewTab = .changes
     var terminalOpen: Set<UUID> = []
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.
