@@ -49,7 +49,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.meain.dashy.ui.DC
 import dev.meain.dashy.ui.DashyTheme
+import dev.meain.dashy.ui.BrowseScreen
+import dev.meain.dashy.ui.CommentsScreen
 import dev.meain.dashy.ui.MainScreen
+import dev.meain.dashy.ui.ReviewScreen
+import dev.meain.dashy.ui.ScheduleEditorScreen
 import dev.meain.dashy.ui.NewAgentScreen
 import dev.meain.dashy.ui.PairScreen
 import dev.meain.dashy.ui.SettingsScreen
@@ -128,7 +132,9 @@ class MainActivity : FragmentActivity() {
                             PairScreen(vm, snackbar) { nav.navigate("home") { popUpTo("pair") { inclusive = true } } }
                         }
                         composable("home") {
-                            MainScreen(vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; nav.navigate("new") }, { nav.navigate("settings") })
+                            MainScreen(vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; nav.navigate("new") }, { nav.navigate("settings") }) { name ->
+                                nav.navigate(if (name == null) "schedule" else "schedule?name=${Uri.encode(name)}")
+                            }
                         }
                         composable(
                             "thread/{id}?ro={ro}",
@@ -138,7 +144,28 @@ class MainActivity : FragmentActivity() {
                             ThreadScreen(
                                 vm, id, e.arguments?.getBoolean("ro") == true, snackbar,
                                 onOpenSub = { nav.navigate("thread/$it?ro=true") }, onBack = { nav.popBackStack() },
+                                onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
+                                onBrowse = { nav.navigate("browse/$id") },
                             )
+                        }
+                        composable("review/{id}") { e ->
+                            val id = e.arguments?.getString("id").orEmpty()
+                            ReviewScreen(
+                                vm, id, snackbar, onBack = { nav.popBackStack() },
+                                onComments = { nav.navigate("comments/$id") }, onBrowse = { nav.navigate("browse/$id") },
+                            )
+                        }
+                        composable("comments/{id}") { e ->
+                            CommentsScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
+                        }
+                        composable("browse/{id}") { e ->
+                            BrowseScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
+                        }
+                        composable(
+                            "schedule?name={name}",
+                            arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { e ->
+                            ScheduleEditorScreen(vm, e.arguments?.getString("name"), snackbar) { nav.popBackStack() }
                         }
                         composable("new") {
                             key(shareTick) {

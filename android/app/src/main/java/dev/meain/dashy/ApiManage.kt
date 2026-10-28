@@ -1,0 +1,196 @@
+package dev.meain.dashy
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** Managing agents, starting them with options, and the schedule editor. */
+
+@Serializable data class ValueName(@Serializable(LString::class) val value: String = "", val name: String = "")
+
+@Serializable
+data class OptionDefaults(val mode: String = "", val model: String = "", val effort: String = "", val isolation: String = "")
+
+@Serializable
+data class StartOptions(
+    val modes: List<ValueName> = emptyList(),
+    val models: List<ValueName> = emptyList(),
+    val efforts: List<ValueName> = emptyList(),
+    val isolations: List<ValueName> = emptyList(),
+    val defaults: OptionDefaults = OptionDefaults(),
+)
+
+@Serializable data class PastChat(val sessionId: String = "", val title: String = "", val updated: String = "")
+
+@Serializable data class PastChatList(val chats: List<PastChat> = emptyList())
+
+@Serializable data class TextResult(val text: String = "")
+
+@Serializable
+data class ScheduleRun(
+    @Serializable(LString::class) val id: String = "",
+    val title: String = "",
+    val state: String = "",
+    val started: String = "",
+    val cost: Double = 0.0,
+    val archived: Boolean = false,
+)
+
+/** Everything `start` can take; null or blank fields are left out so the Mac applies its defaults. */
+data class StartParams(
+    val project: String,
+    val prompt: String,
+    val plan: Boolean = false,
+    val planOnly: Boolean = false,
+    val isolation: String? = null,
+    val model: String? = null,
+    val mode: String? = null,
+    val effort: String? = null,
+    val title: String? = null,
+    val resume: String? = null,
+)
+
+fun startArgs(p: StartParams): JsonObject = buildJsonObject {
+    put("project", p.project)
+    put("prompt", p.prompt)
+    if (p.plan) put("plan", true)
+    if (p.planOnly) put("planOnly", true)
+    p.isolation?.takeIf { it.isNotBlank() }?.let { put("isolation", it) }
+    p.model?.takeIf { it.isNotBlank() }?.let { put("model", it) }
+    p.mode?.takeIf { it.isNotBlank() }?.let { put("mode", it) }
+    p.effort?.takeIf { it.isNotBlank() }?.let { put("effort", it) }
+    p.title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
+    p.resume?.takeIf { it.isNotBlank() }?.let { put("resume", it) }
+}
+
+suspend fun RemoteClient.startOptions(): StartOptions = call("options").decode()
+
+suspend fun RemoteClient.pastChats(project: String): List<PastChat> =
+    call("past-chats", buildJsonObject { put("project", project) }).decode<PastChatList>().chats
+
+suspend fun RemoteClient.startAgent(p: StartParams): AgentCard? = call("start", startArgs(p)).decode<AgentResult>().agent
+
+suspend fun RemoteClient.begin(agent: String, mode: String? = null) {
+    call("begin", buildJsonObject { put("agent", agent); mode?.let { put("mode", it) } })
+}
+
+suspend fun RemoteClient.rename(agent: String, title: String) {
+    call("rename", buildJsonObject { put("agent", agent); put("title", title) })
+}
+
+suspend fun RemoteClient.tag(agent: String, tag: String) {
+    call("tag", buildJsonObject { put("agent", agent); put("tag", tag) })
+}
+
+suspend fun RemoteClient.unarchive(id: String) {
+    call("unarchive", buildJsonObject { put("id", id) })
+}
+
+suspend fun RemoteClient.deleteArchived(id: String) {
+    call("delete", buildJsonObject { put("id", id) })
+}
+
+/** Returns the user text that was cut off the conversation. */
+suspend fun RemoteClient.rewind(agent: String, entry: String): String =
+    call("rewind", buildJsonObject { put("agent", agent); put("entry", entry) }, 60_000).decode<TextResult>().text
+
+suspend fun RemoteClient.summarize(agent: String, entry: String) {
+    call("summarize", buildJsonObject { put("agent", agent); put("entry", entry) }, 120_000)
+}
+
+// Schedules
+
+/** What the editor holds. [isolation] is the schedule form: same, jj or git. */
+data class ScheduleDraft(
+    val name: String = "",
+    val prompt: String = "",
+    val `when`: String = "daily 09:00",
+    val project: String = "",
+    val isolation: String = "same",
+    val model: String = "default",
+    val mode: String = "default",
+    val effort: String = "default",
+    val catchUp: Boolean = false,
+)
+
+/** `start` uses the Isolation raw values, schedules use same, jj and git. */
+fun scheduleIsolation(raw: String): String = when (raw) {
+    "jjWorkspace", "jj" -> "jj"
+    "gitWorktree", "git" -> "git"
+    else -> "same"
+}
+
+fun draftOf(s: Schedule) = ScheduleDraft(
+    name = s.name, prompt = s.prompt, `when` = s.spec, project = s.project, isolation = scheduleIsolation(s.isolation),
+    model = s.model ?: "default", mode = s.mode ?: "default", effort = s.effort ?: "default", catchUp = s.catchUp,
+)
+
+fun scheduleAddArgs(d: ScheduleDraft): JsonObject = buildJsonObject {
+    put("name", d.name.trim())
+    put("prompt", d.prompt.trim())
+    put("project", d.project)
+    put("when", d.`when`.trim())
+    put("isolation", scheduleIsolation(d.isolation))
+    // For a new schedule an unset override is simply absent.
+    d.model.takeIf { it.isNotBlank() && it != "default" }?.let { put("model", it) }
+    d.mode.takeIf { it.isNotBlank() && it != "default" }?.let { put("mode", it) }
+    d.effort.takeIf { it.isNotBlank() && it != "default" }?.let { put("effort", it) }
+    put("catchUp", d.catchUp)
+}
+
+/** Edits address the schedule by its current name; `newName` only when it changed. "default" clears an override. */
+fun scheduleEditArgs(originalName: String, d: ScheduleDraft): JsonObject = buildJsonObject {
+    put("name", originalName)
+    if (d.name.trim() != originalName) put("newName", d.name.trim())
+    put("prompt", d.prompt.trim())
+    put("project", d.project)
+    put("when", d.`when`.trim())
+    put("isolation", scheduleIsolation(d.isolation))
+    put("model", d.model.ifBlank { "default" })
+    put("mode", d.mode.ifBlank { "default" })
+    put("effort", d.effort.ifBlank { "default" })
+    put("catchUp", d.catchUp)
+}
+
+/** Null when it can be saved, otherwise what is missing. */
+fun scheduleProblem(d: ScheduleDraft): String? = when {
+    d.name.isBlank() -> "Give it a name"
+    d.prompt.isBlank() -> "Write a prompt"
+    d.project.isBlank() -> "Pick a project"
+    !validWhen(d.`when`) -> "Use hourly, daily 09:00, weekdays 09:00, every 30m or a five-field cron"
+    else -> null
+}
+
+private val WHEN_TIME = Regex("""^(daily|weekdays)\s+([01]?\d|2[0-3]):[0-5]\d$""")
+private val WHEN_EVERY = Regex("""^every\s+\d+\s*[smhd]$""")
+private val CRON_FIELD = Regex("""^[\d*/,\-]+$""")
+
+/** A loose client-side check of the spec forms; the Mac has the final say. */
+fun validWhen(spec: String): Boolean {
+    val s = spec.trim().lowercase()
+    if (s == "hourly" || WHEN_TIME.matches(s) || WHEN_EVERY.matches(s)) return true
+    val f = s.split(Regex("\\s+"))
+    return f.size == 5 && f.all { CRON_FIELD.matches(it) }
+}
+
+val WHEN_PRESETS = listOf("hourly" to "Hourly", "daily 09:00" to "Daily 09:00", "weekdays 09:00" to "Weekdays 09:00")
+
+suspend fun RemoteClient.scheduleAdd(d: ScheduleDraft) {
+    call("schedule.add", scheduleAddArgs(d))
+}
+
+suspend fun RemoteClient.scheduleEdit(originalName: String, d: ScheduleDraft) {
+    call("schedule.edit", scheduleEditArgs(originalName, d))
+}
+
+suspend fun RemoteClient.scheduleRemove(name: String) {
+    call("schedule.rm", buildJsonObject { put("name", name) })
+}
+
+/** `schedule.runs` replies with a bare array, so this reads the raw result. */
+suspend fun RemoteClient.scheduleRuns(name: String): List<ScheduleRun> {
+    val r = callRaw("schedule.runs", buildJsonObject { put("name", name) })
+    return (r as? JsonArray)?.map { it.decode<ScheduleRun>() } ?: emptyList()
+}

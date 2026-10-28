@@ -175,6 +175,11 @@ data class Schedule(
     val lastRun: String? = null,
     val lastResult: String? = null,
     val lastAgent: String? = null,
+    val isolation: String = "sameDirectory",
+    val catchUp: Boolean = false,
+    val model: String? = null,
+    val mode: String? = null,
+    val effort: String? = null,
 )
 
 @Serializable data class ScheduleList(val schedules: List<Schedule> = emptyList())

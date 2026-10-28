@@ -73,6 +73,14 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -153,6 +161,7 @@ private fun buildItems(entries: List<Entry>): List<Item> {
 fun ThreadScreen(
     vm: DashyViewModel, agentId: String, readOnly: Boolean, snackbar: SnackbarHostState,
     onOpenSub: (String) -> Unit, onBack: () -> Unit,
+    onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {},
 ) {
     val thread by vm.thread.collectAsState()
     val agents by vm.agents.collectAsState()
@@ -163,7 +172,16 @@ fun ThreadScreen(
     val meta = thread.meta
     val dashy = LocalContext.current.applicationContext as DashyApp
 
+    val drafts by vm.drafts.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<Pair<Boolean, Entry>?>(null) } // true = rewind, false = summarize
+    var inject by remember { mutableStateOf<String?>(null) }
+    val entryActions = if (readOnly) null else remember { EntryActions({ confirm = true to it }, { confirm = false to it }) }
+
     LaunchedEffect(agentId) { vm.openThread(agentId) }
+    LaunchedEffect(agentId, enabled, readOnly) { if (!readOnly && enabled) vm.refreshDrafts(agentId) }
     DisposableEffect(agentId) {
         dashy.viewing = agentId
         onDispose {
@@ -235,6 +253,21 @@ fun ThreadScreen(
                             }
                         }
                     },
+                    actions = {
+                        if (!readOnly) Box {
+                            IconButton({ menu = true }) {
+                                if (drafts > 0) BadgedBox({ Badge(containerColor = DC.need) { Text("$drafts") } }) { Icon(Icons.Default.MoreVert, "More") }
+                                else Icon(Icons.Default.MoreVert, "More")
+                            }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem(text = { Text(if (drafts > 0) "Review ($drafts drafts)" else "Review") }, onClick = { menu = false; onReview() })
+                                DropdownMenuItem(text = { Text("Comments") }, onClick = { menu = false; onComments() })
+                                DropdownMenuItem(text = { Text("Browse files") }, onClick = { menu = false; onBrowse() })
+                                DropdownMenuItem(text = { Text("Rename") }, enabled = enabled, onClick = { menu = false; renaming = true })
+                                DropdownMenuItem(text = { Text("Tag") }, enabled = enabled, onClick = { menu = false; tagging = true })
+                            }
+                        }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = DC.bg),
                 )
                 ConnectionStrip(conn, host)
@@ -255,13 +288,13 @@ fun ThreadScreen(
                         more = requests.size - 1,
                     )
                 }
-                Composer(vm, agentId, enabled, working, meta, requests.isEmpty())
+                Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject) { inject = null }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (shownTab) {
-                ThreadTab.Files -> FilesTab(thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }) { diffPath = it }
+                ThreadTab.Files -> FilesTab(thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, readOnly, drafts, onReview, onBrowse) { diffPath = it }
                 ThreadTab.Links -> LinksTab(meta.links)
                 ThreadTab.Background -> BackgroundTab(meta.background, enabled) { vm.stopProcess(agentId, it) }
                 ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
@@ -285,7 +318,7 @@ fun ThreadScreen(
                 }
                 items(items.size, key = { (items[it] as? Item.E)?.e?.id ?: (items[it] as Item.Divider).key }) { idx ->
                     when (val it = items[idx]) {
-                        is Item.E -> EntryView(it.e)
+                        is Item.E -> EntryView(it.e, entryActions)
                         is Item.Divider -> TurnDivider(it.label)
                     }
                 }
@@ -305,6 +338,35 @@ fun ThreadScreen(
         }
     }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
+    if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
+        renaming = false
+        vm.rename(agentId, it)
+    }
+    if (tagging) TextDialog("Tag", card?.tag.orEmpty(), "Save", { tagging = false }, singleLine = true) {
+        tagging = false
+        vm.tag(agentId, it)
+    }
+    confirm?.let { (isRewind, entry) ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(if (isRewind) "Rewind to here?" else "Summarize from here?") },
+            text = {
+                Text(
+                    if (isRewind) "Everything after this message is removed from the conversation."
+                    else "Everything from this message on is replaced by a summary.",
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    confirm = null
+                    if (isRewind) vm.rewind(agentId, entry.id) { text -> if (entry.kind == "user" && !text.isNullOrBlank()) inject = text }
+                    else vm.summarize(agentId, entry.id)
+                }) { Text(if (isRewind) "Rewind" else "Summarize", color = if (isRewind) DC.err else DC.accent) }
+            },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
+            containerColor = DC.card,
+        )
+    }
 }
 
 enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents") }
@@ -370,7 +432,17 @@ private fun TabList(content: LazyListScope.() -> Unit) =
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(), content = content)
 
 @Composable
-private fun FilesTab(files: List<FileChange>, onOpen: (String) -> Unit) = TabList {
+private fun FilesTab(
+    files: List<FileChange>, readOnly: Boolean, drafts: Int, onReview: () -> Unit, onBrowse: () -> Unit, onOpen: (String) -> Unit,
+) = TabList {
+    if (!readOnly) item(key = "review-buttons") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onReview, modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(if (drafts > 0) "Review ($drafts)" else "Review")
+            }
+            OutlinedButton(onBrowse, modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(12.dp)) { Text("Browse") }
+        }
+    }
     items(files, key = { it.path }) { f ->
         Row(Modifier.fillMaxWidth().card().clickable { onOpen(f.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -497,32 +569,49 @@ private fun TurnDivider(label: String) {
     }
 }
 
-/** Long press copies the whole message. */
+/** What a message's long-press menu can do besides copy; null on read-only threads. */
+private class EntryActions(val onRewind: (Entry) -> Unit, val onSummarize: (Entry) -> Unit)
+
+/** Long press opens a menu: copy the message, and on live threads rewind or summarize from it. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.copyOnLongPress(text: String): Modifier {
+private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Modifier) -> Unit) {
     val clip = LocalClipboardManager.current
     val ctx = LocalContext.current
     val buzz = rememberBuzz()
-    return combinedClickable(onClick = {}, onLongClick = {
-        buzz()
-        clip.setText(AnnotatedString(text))
-        Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
-    })
+    var open by remember { mutableStateOf(false) }
+    Box {
+        content(Modifier.combinedClickable(onClick = {}, onLongClick = { buzz(); open = true }))
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text("Copy") }, onClick = {
+                open = false
+                clip.setText(AnnotatedString(e.text))
+                Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+            })
+            if (actions != null && e.id.isNotBlank()) {
+                DropdownMenuItem(text = { Text("Rewind to here") }, onClick = { open = false; actions.onRewind(e) })
+                DropdownMenuItem(text = { Text("Summarize from here") }, onClick = { open = false; actions.onSummarize(e) })
+            }
+        }
+    }
 }
 
 @Composable
-private fun EntryView(e: Entry) {
+private fun EntryView(e: Entry, actions: EntryActions?) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-            Text(
-                e.text, color = Color.White, fontSize = 15.sp,
-                modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).copyOnLongPress(e.text).padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            EntryMenu(e, actions) { press ->
+                Text(
+                    e.text, color = Color.White, fontSize = 15.sp,
+                    modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).then(press).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
         "agent" -> Box(Modifier.fillMaxWidth(), Alignment.CenterStart) {
-            Box(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).copyOnLongPress(e.text).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                MarkdownText(e.text)
+            EntryMenu(e, actions) { press ->
+                Box(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).then(press).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    MarkdownText(e.text)
+                }
             }
         }
         "thought" -> ThoughtRow(e)
@@ -634,8 +723,12 @@ private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedStri
 }
 
 @Composable
-private fun Composer(vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean, meta: Meta, showChips: Boolean) {
+private fun Composer(
+    vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean, meta: Meta, showChips: Boolean,
+    inject: String?, onInjected: () -> Unit,
+) {
     var text by rememberSaveable(agentId) { mutableStateOf("") }
+    LaunchedEffect(inject) { if (inject != null) { text = inject; onInjected() } }
     val buzz = rememberBuzz()
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()

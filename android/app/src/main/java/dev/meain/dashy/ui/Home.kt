@@ -70,12 +70,19 @@ import androidx.compose.ui.unit.sp
 import dev.meain.dashy.AgentCard
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
+import dev.meain.dashy.ValueName
 import dev.meain.dashy.matchesQuery
+import dev.meain.dashy.startOptions
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 
 private fun needsYou(a: AgentCard) = a.state == "needs-you" || a.state == "error"
 private fun working(a: AgentCard) = a.state in setOf("working", "starting", "background")
 private fun doneState(a: AgentCard) = a.state == "done"
-private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a)
+private fun planned(a: AgentCard) = a.state == "planned"
+private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a) && !planned(a)
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Agents("Agents", Icons.Default.Forum),
@@ -86,7 +93,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit) {
+fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}) {
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
@@ -154,12 +161,15 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             if (tab == Tab.Agents) FloatingActionButton(onClick = { if (enabled) onNew() }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
                 Icon(Icons.Default.Add, "New agent")
             }
+            if (tab == Tab.Schedules) FloatingActionButton(onClick = { if (enabled) onSchedule(null) }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
+                Icon(Icons.Default.Add, "New schedule")
+            }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", onOpen)
-                Tab.Schedules -> SchedulesTab(vm, enabled)
+                Tab.Schedules -> SchedulesTab(vm, enabled, onSchedule)
                 Tab.Saved -> SavedTab(vm, enabled, onOpen)
                 Tab.Archived -> ArchivedTab(vm, enabled)
             }
@@ -179,6 +189,7 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
     val work = agents.filter(::working)
     val done = agents.filter(::doneState)
     val idl = agents.filter(::idle)
+    val plan = agents.filter(::planned)
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -220,6 +231,10 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
             if (show("done") && done.isNotEmpty()) {
                 item { Section("Done") }
                 items(done, key = { "d" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+            }
+            if (show("idle") && plan.isNotEmpty()) {
+                item { Section("Planned") }
+                items(plan, key = { "p" + it.id }) { PlannedCard(it, vm, enabled, onOpen) }
             }
             if (show("idle") && idl.isNotEmpty()) {
                 item { Section("Idle") }
@@ -276,6 +291,41 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             )
             isErr -> Text(a.error ?: a.activity.ifBlank { "Error" }, color = DC.err, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             else -> Text(a.activity.ifBlank { "Waiting for you" }, color = DC.muted, fontSize = 13.sp)
+        }
+    }
+}
+
+/** A "Plan for later" agent: its prompt is stored and Begin starts it, optionally in another mode. */
+@Composable
+private fun PlannedCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var modes by remember { mutableStateOf<List<ValueName>>(emptyList()) }
+    Column(Modifier.fillMaxWidth().card().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.clickable { onOpen(a.id) }, verticalAlignment = Alignment.CenterVertically) {
+            StateDot(a.state)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = a.lastMessage?.takeIf { it.isNotBlank() } ?: a.project
+                if (sub.isNotBlank()) Text(sub.lines().first(), fontSize = 12.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Pill("planned", DC.faint)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button({ vm.begin(a.id, null) }, enabled = enabled, modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp)) { Text("Begin") }
+            Box {
+                OutlinedButton(
+                    onClick = {
+                        menu = true
+                        if (modes.isEmpty()) vm.remote({ it.startOptions() }) { modes = it?.modes.orEmpty() }
+                    },
+                    enabled = enabled, modifier = Modifier.height(40.dp), shape = RoundedCornerShape(12.dp),
+                ) { Text("Begin in mode…") }
+                DropdownMenu(menu, { menu = false }) {
+                    if (modes.isEmpty()) DropdownMenuItem(text = { Text("Loading…") }, enabled = false, onClick = {})
+                    modes.forEach { m -> DropdownMenuItem(text = { Text(m.name.ifBlank { m.value }) }, onClick = { menu = false; vm.begin(a.id, m.value) }) }
+                }
+            }
         }
     }
 }

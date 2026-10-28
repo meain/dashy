@@ -19,6 +19,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -136,7 +137,11 @@ class RemoteClient(
             pending.clear()
         }
 
-        suspend fun call(cmd: String, args: JsonObject, timeoutMs: Long): JsonObject {
+        suspend fun call(cmd: String, args: JsonObject, timeoutMs: Long): JsonObject =
+            callRaw(cmd, args, timeoutMs) as? JsonObject ?: JsonObject(emptyMap())
+
+        /** Like [call] but keeps non-object results (a few commands reply with an array). */
+        suspend fun callRaw(cmd: String, args: JsonObject, timeoutMs: Long): JsonElement {
             val id = ids.incrementAndGet()
             val reply = CompletableDeferred<JsonObject>()
             pending[id] = reply
@@ -154,7 +159,7 @@ class RemoteClient(
                 pending.remove(id)
                 throw IOException("timeout waiting for $cmd")
             }
-            if (r["ok"]?.jsonPrimitive?.booleanOrNull == true) return r["result"] as? JsonObject ?: JsonObject(emptyMap())
+            if (r["ok"]?.jsonPrimitive?.booleanOrNull == true) return r["result"] ?: JsonObject(emptyMap())
             throw RemoteException(r["error"]?.jsonPrimitive?.contentOrNull ?: "request failed")
         }
 
@@ -273,6 +278,11 @@ class RemoteClient(
     suspend fun call(cmd: String, args: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 15_000): JsonObject {
         val c = conn ?: throw IOException("Not connected")
         return c.call(cmd, args, timeoutMs)
+    }
+
+    suspend fun callRaw(cmd: String, args: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 15_000): JsonElement {
+        val c = conn ?: throw IOException("Not connected")
+        return c.callRaw(cmd, args, timeoutMs)
     }
 
     /** Pairs with the Mac at [base] using the code shown there, stores the token and connects. */

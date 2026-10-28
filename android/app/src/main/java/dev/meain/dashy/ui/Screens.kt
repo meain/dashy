@@ -64,8 +64,16 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.PROTOCOL_VERSION
+import dev.meain.dashy.PastChat
 import dev.meain.dashy.Project
+import dev.meain.dashy.StartOptions
+import dev.meain.dashy.StartParams
+import dev.meain.dashy.ValueName
 import dev.meain.dashy.parsePairLink
+import dev.meain.dashy.pastChats
+import dev.meain.dashy.startOptions
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,16 +105,36 @@ fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, share: Share
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var prompt by rememberSaveable { mutableStateOf(share?.text.orEmpty()) }
     var plan by rememberSaveable { mutableStateOf(false) }
+    var planOnly by rememberSaveable { mutableStateOf(false) }
+    var title by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var image by remember { mutableStateOf<Pair<ImagePayload, Bitmap>?>(null) }
-    LaunchedEffect(enabled) { if (enabled) vm.loadProjects { projects = it } }
+    var options by remember { mutableStateOf<StartOptions?>(null) }
+    var mode by rememberSaveable { mutableStateOf<String?>(null) }
+    var model by rememberSaveable { mutableStateOf<String?>(null) }
+    var effort by rememberSaveable { mutableStateOf<String?>(null) }
+    var isolation by rememberSaveable { mutableStateOf<String?>(null) }
+    var resume by rememberSaveable { mutableStateOf<String?>(null) }
+    var showChats by rememberSaveable { mutableStateOf(false) }
+    var chats by remember { mutableStateOf<List<PastChat>?>(null) }
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            vm.loadProjects { projects = it }
+            vm.remote({ it.startOptions() }) { options = it }
+        }
+    }
     LaunchedEffect(share?.image) { share?.image?.let { image = vm.encodeImage(it) } }
+    LaunchedEffect(selected, showChats) {
+        chats = null
+        val p = selected
+        if (showChats && p != null) vm.remote({ it.pastChats(p) }) { chats = it ?: emptyList() }
+    }
 
     Page("New agent", snackbar, onBack, vm) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("PROJECT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
             val list = projects
-            Column(Modifier.weight(1f).card()) {
+            Column(Modifier.height(190.dp).card()) {
                 when {
                     list == null -> Text(if (enabled) "Loading…" else "Waiting for the Mac…", color = DC.muted, modifier = Modifier.padding(16.dp))
                     list.isEmpty() -> Text("No projects found on the Mac.", color = DC.muted, modifier = Modifier.padding(16.dp))
@@ -131,22 +159,74 @@ fun NewAgentScreen(vm: DashyViewModel, snackbar: SnackbarHostState, share: Share
                     IconButton({ image = null }) { Icon(Icons.Default.Close, "Remove image") }
                 }
             }
+            OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title (optional)") }, singleLine = true)
+            options?.let { o ->
+                val d = o.defaults
+                OptionPicker("Mode", o.modes, mode ?: d.mode) { mode = it }
+                OptionPicker("Model", o.models, model ?: d.model) { model = it }
+                OptionPicker("Effort", o.efforts, effort ?: d.effort) { effort = it }
+                OptionPicker("Isolation", o.isolations, isolation ?: d.isolation) { isolation = it }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(plan, { plan = it })
                 Text("  Plan first", modifier = Modifier.weight(1f))
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(planOnly, { planOnly = it })
+                Column(Modifier.weight(1f)) {
+                    Text("  Plan for later")
+                    Text("  Save the prompt without starting", fontSize = 11.sp, color = DC.muted)
+                }
+            }
+            OutlinedButton({ showChats = !showChats }, enabled = selected != null, modifier = Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(12.dp)) {
+                Text(if (resume != null) "Resuming a past chat" else if (showChats) "Hide past chats" else "Resume a past chat")
+            }
+            if (showChats) Column(Modifier.fillMaxWidth().card()) {
+                val c = chats
+                when {
+                    c == null -> Text("Loading…", color = DC.muted, modifier = Modifier.padding(12.dp))
+                    c.isEmpty() -> Text("No past chats in this project.", color = DC.muted, modifier = Modifier.padding(12.dp))
+                    else -> c.forEach { chat ->
+                        Row(Modifier.fillMaxWidth().clickable { resume = if (resume == chat.sessionId) null else chat.sessionId }.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(resume == chat.sessionId, { resume = if (resume == chat.sessionId) null else chat.sessionId })
+                            Column {
+                                Text(chat.title, fontSize = 14.sp, maxLines = 2)
+                                if (chat.updated.isNotBlank()) Text(relTime(chat.updated), fontSize = 11.sp, color = DC.muted)
+                            }
+                        }
+                    }
+                }
+            }
             Button(
                 onClick = {
                     busy = true
-                    val text = prompt.trim().ifBlank { "Look at the attached image." }
-                    vm.start(selected!!, text, plan, listOfNotNull(image?.first)) { id ->
+                    val text = prompt.trim().ifBlank { if (image != null) "Look at the attached image." else "" }
+                    val p = StartParams(
+                        project = selected!!, prompt = text, plan = plan, planOnly = planOnly,
+                        mode = mode, model = model, effort = effort, isolation = isolation, title = title, resume = resume,
+                    )
+                    vm.startWith(p, listOfNotNull(image?.first)) { id ->
                         busy = false
                         if (id != null) onStarted(id)
                     }
                 },
-                enabled = enabled && !busy && selected != null && (prompt.isNotBlank() || image != null),
+                enabled = enabled && !busy && selected != null && (prompt.isNotBlank() || image != null || resume != null),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (busy) "Starting…" else "Start") }
+            ) { Text(if (busy) "Working…" else if (planOnly) "Save plan" else "Start") }
+        }
+    }
+}
+
+/** A labelled row of single-choice chips; [current] is the effective value, so defaults show selected. */
+@Composable
+internal fun OptionPicker(label: String, options: List<ValueName>, current: String, onPick: (String) -> Unit) {
+    if (options.isEmpty()) return
+    Column {
+        Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { o ->
+                FilterChip(selected = o.value == current, onClick = { onPick(o.value) }, label = { Text(o.name.ifBlank { o.value }) })
+            }
         }
     }
 }

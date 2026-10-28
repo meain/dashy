@@ -295,6 +295,75 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
             done(id)
         }
 
+    /** Starts an agent with the full set of options (modes, plan-for-later, resume, ...). */
+    fun startWith(params: StartParams, images: List<ImagePayload> = emptyList(), done: (String?) -> Unit) {
+        if (!connected) return say("Not connected to the Mac").also { done(null) }
+        viewModelScope.launch {
+            val id = try {
+                client.startAgent(params)?.id
+            } catch (e: Exception) {
+                say(e.message)
+                null
+            }
+            if (id != null && images.isNotEmpty() && !params.planOnly) send(id, "Attached image.", images)
+            done(id)
+        }
+    }
+
+    fun toast(msg: String) = say(msg)
+
+    /** Runs one remote call, reports a failure in the snackbar and then calls [done] with whether it worked. */
+    fun <T> remote(block: suspend (RemoteClient) -> T, done: (T?) -> Unit = {}) {
+        if (!connected) return say("Not connected to the Mac").also { done(null) }
+        viewModelScope.launch {
+            val r = try {
+                block(client)
+            } catch (e: Exception) {
+                say(e.message)
+                null
+            }
+            done(r)
+        }
+    }
+
+    fun rename(agent: String, title: String) = remote({ c -> c.rename(agent, title) })
+
+    fun tag(agent: String, tag: String) = remote({ c -> c.tag(agent, tag) })
+
+    fun begin(agent: String, mode: String?) = remote({ c -> c.begin(agent, mode) })
+
+    fun unarchive(id: String) = remote({ c -> c.unarchive(id) }) { if (it != null) refreshArchived() }
+
+    fun deleteArchived(id: String) {
+        _archived.update { l -> l.filter { it.id != id } }
+        remote({ c -> c.deleteArchived(id) }) { refreshArchived() }
+    }
+
+    /** Cuts the conversation back to [entry]; [done] gets the user's text that was cut. */
+    fun rewind(agent: String, entry: String, done: (String?) -> Unit) = remote({ c -> c.rewind(agent, entry) }, done)
+
+    fun summarize(agent: String, entry: String) = remote({ c -> c.summarize(agent, entry) }) { if (it != null) say("Summarizing") }
+
+    fun saveSchedule(originalName: String?, draft: ScheduleDraft, done: (Boolean) -> Unit) =
+        remote({ c -> if (originalName == null) c.scheduleAdd(draft) else c.scheduleEdit(originalName, draft) }) {
+            done(it != null)
+            if (it != null) refreshSchedules()
+        }
+
+    fun deleteSchedule(name: String) = remote({ c -> c.scheduleRemove(name) }) { refreshSchedules() }
+
+    private val _drafts = MutableStateFlow(0)
+    val drafts: StateFlow<Int> = _drafts
+
+    fun refreshDrafts(agent: String) {
+        if (!connected) return
+        viewModelScope.launch { runCatching { _drafts.value = draftCount(client.reviewComments(agent)) } }
+    }
+
+    fun setDrafts(n: Int) {
+        _drafts.value = n
+    }
+
     fun loadProjects(done: (List<Project>) -> Unit) {
         if (!connected) return done(emptyList())
         viewModelScope.launch {
