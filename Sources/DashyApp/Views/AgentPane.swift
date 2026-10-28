@@ -1,4 +1,5 @@
 import DashyCore
+import AppKit
 import SwiftUI
 
 /// Overview's right pane: the highlighted agent, with most of what the full-window view has —
@@ -48,10 +49,37 @@ struct AgentPane: View {
     private var stats: some View {
         VStack(alignment: .leading, spacing: 4) {
             statsLine
+            linksLine
             workLine
         }
         .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
         .padding(.horizontal, 14).padding(.bottom, 8)
+    }
+
+    /// Links from the conversation, one menu per group (groups in the order of the rules in Settings,
+    /// links in the order they appeared). Click a link to open it.
+    @ViewBuilder private var linksLine: some View {
+        let groups = agent.isReplaying ? [] : LinkClassifier.group(agent.links, rules: model.store.settings.effectiveLinkRules)
+        if !groups.isEmpty {
+            FlowRow(spacing: 10) {
+                Text("🔗")
+                ForEach(groups) { g in
+                    Menu {
+                        ForEach(g.urls, id: \.self) { u in
+                            Button(LinkClassifier.label(u)) { open(u) }.help(u)
+                        }
+                    } label: {
+                        Text("\(g.name) \(g.urls.count)")
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
+                    .help(g.urls.count == 1 ? g.urls[0] : "\(g.urls.count) links")
+                }
+            }
+        }
+    }
+
+    private func open(_ url: String) {
+        if let u = URL(string: url) { NSWorkspace.shared.open(u) }
     }
 
     /// Subagents (a menu of their threads) and background shells and tool calls (a popover with what runs).

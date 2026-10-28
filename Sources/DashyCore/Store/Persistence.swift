@@ -30,6 +30,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var notificationSound: String?
     /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
     public var chipPrompts: [String: String]?
+    /// How links in the conversation are grouped, in group order (nil = the built-ins).
+    public var linkRules: [LinkRule]?
+    public var effectiveLinkRules: [LinkRule] { linkRules ?? LinkRule.builtIns }
     /// Old all-in-one switch; still honored for summaries and workspace names until they're set on their own.
     public var onDeviceAI: Bool?
     /// Use Apple's on-device model for the one-line card summaries (nil = on when available).

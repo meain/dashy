@@ -275,6 +275,24 @@ struct AppearanceSection: View {
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
+    private func linkRuleBinding(_ id: UUID, _ key: WritableKeyPath<LinkRule, String>) -> Binding<String> {
+        Binding {
+            model.store.settings.effectiveLinkRules.first { $0.id == id }?[keyPath: key] ?? ""
+        } set: { value in
+            var rules = model.store.settings.effectiveLinkRules
+            guard let i = rules.firstIndex(where: { $0.id == id }) else { return }
+            rules[i][keyPath: key] = value
+            model.store.settings.linkRules = rules
+        }
+    }
+
+    private func moveLinkRule(_ id: UUID, by delta: Int) {
+        var rules = model.store.settings.effectiveLinkRules
+        guard let i = rules.firstIndex(where: { $0.id == id }), rules.indices.contains(i + delta) else { return }
+        rules.swapAt(i, i + delta)
+        model.store.settings.linkRules = rules
+    }
+
     var body: some View {
         @Bindable var store = model.store
         Form {
@@ -332,6 +350,31 @@ struct SettingsView: View {
                     Button("Reset all") { store.settings.chipPrompts = nil }
                         .controlSize(.small).disabled(store.settings.chipPrompts == nil)
                 }
+            }
+            Section("Links") {
+                let rules = store.settings.effectiveLinkRules
+                ForEach(rules) { rule in
+                    HStack(spacing: 6) {
+                        TextField("Name", text: linkRuleBinding(rule.id, \.name)).frame(width: 120)
+                        TextField("Regex", text: linkRuleBinding(rule.id, \.pattern))
+                            .font(Typo.mono(size: 12))
+                            .foregroundStyle(rule.isValid ? Color.primary : Palette.error)
+                        Button { moveLinkRule(rule.id, by: -1) } label: { Image(systemName: "arrow.up") }
+                            .disabled(rules.first?.id == rule.id)
+                        Button { moveLinkRule(rule.id, by: 1) } label: { Image(systemName: "arrow.down") }
+                            .disabled(rules.last?.id == rule.id)
+                        Button { store.settings.linkRules = rules.filter { $0.id != rule.id } } label: { Image(systemName: "minus.circle") }
+                    }
+                    .controlSize(.small)
+                }
+                HStack {
+                    Text("Links in a conversation are listed under the first rule whose regex matches the URL; the rules' order is the groups' order. The rest go under Other.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Add") { store.settings.linkRules = rules + [LinkRule(name: "New", pattern: #"^https?://example\.com/"#)] }
+                    Button("Reset") { store.settings.linkRules = nil }.disabled(store.settings.linkRules == nil)
+                }
+                .controlSize(.small)
             }
             Section("Workspaces") {
                 TextField("Folder for new jj workspaces / git worktrees",

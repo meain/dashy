@@ -248,6 +248,9 @@ public final class AgentSession: Identifiable {
         public var thinking = false
     }
 
+    /// Every link in the user's and the agent's messages, in order of appearance (rescanned with `cardText`).
+    public private(set) var links: [String] = []
+    @ObservationIgnored private var linkIndex = LinkIndex()
     @ObservationIgnored private var cardTextAt = Date.distantPast
     @ObservationIgnored private var cardTextTask: Task<Void, Never>?
 
@@ -274,6 +277,7 @@ public final class AgentSession: Identifiable {
         }
         let next = CardText(user: start(.user), agent: start(.agent), thinking: entries.last?.kind == .thought)
         if next != cardText { cardText = next }
+        if linkIndex.update(entries) { links = linkIndex.urls }
     }
 
     /// The latest user prompt, flattened to one line for compact lists.
