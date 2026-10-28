@@ -1,3 +1,4 @@
+import DashyCore
 import SwiftUI
 
 /// Lightweight markdown: fenced code blocks, headings, bullets and inline styling.
@@ -88,7 +89,13 @@ struct MarkdownText: View {
         }
     }
 
-    static func blocks(_ text: String) -> [Block] { MarkdownCache.blocks.value(text, parseBlocks) }
+    /// Only the text up to the last blank line is cached: while a reply streams, that part stays the same
+    /// and the rest (usually one paragraph) is all that gets parsed again. Caching the whole text missed
+    /// on every chunk and re-parsed the full message.
+    static func blocks(_ text: String) -> [Block] {
+        guard let (head, tail) = MarkdownSplit.stableCut(text) else { return parseBlocks(text) }
+        return MarkdownCache.blocks.value(String(head), parseBlocks) + parseBlocks(String(tail))
+    }
 
     private static func parseBlocks(_ text: String) -> [Block] {
         var out: [Block] = []
@@ -187,16 +194,26 @@ enum MarkdownCache {
     static var blocks = Memo<[MarkdownText.Block]>()
     static var preview = Memo<AttributedString>()
 
+    /// Two generations instead of recency tracking: when the current one is full it becomes the old one,
+    /// and anything still in use moves back on its next hit. Wiping everything at once made every message
+    /// on screen re-parse in the same frame. Bounded by key size too, since a long reply can be most of it.
     struct Memo<Value> {
-        private var values: [String: Value] = [:]
-        /// Plenty for every message on screen; past it, start over rather than track recency.
-        private let limit = 4000
+        private var current: [String: Value] = [:]
+        private var previous: [String: Value] = [:]
+        private var currentBytes = 0
+        private let limit = 2000
+        private let byteLimit = 4 << 20
 
         mutating func value(_ key: String, _ make: (String) -> Value) -> Value {
-            if let v = values[key] { return v }
-            let v = make(key)
-            if values.count >= limit { values.removeAll(keepingCapacity: true) }
-            values[key] = v
+            if let v = current[key] { return v }
+            let v = previous.removeValue(forKey: key) ?? make(key)
+            if current.count >= limit || currentBytes >= byteLimit {
+                previous = current
+                current = [:]
+                currentBytes = 0
+            }
+            current[key] = v
+            currentBytes += key.utf8.count
             return v
         }
     }
