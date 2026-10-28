@@ -283,7 +283,7 @@ struct ReviewRail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                if !state.railCollapsed { SectionHeader("Commits · oldest first") }
+                if !state.railCollapsed { SectionHeader("Commits · newest first") }
                 Spacer(minLength: 0)
                 Button { state.railCollapsed.toggle() } label: { Image(systemName: state.railCollapsed ? "chevron.right.2" : "chevron.left.2") }
                     .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
@@ -307,7 +307,7 @@ struct ReviewRail: View {
                         if let e = r.error, !state.railCollapsed {
                             Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
                         }
-                        ForEach(r.commits) { c in RailCommitRow(state: state, repo: r, commit: c) }
+                        ForEach(r.commits.reversed()) { c in RailCommitRow(state: state, repo: r, commit: c) }
                         if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
                             Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
                         }
@@ -371,13 +371,22 @@ struct RailCommitRow: View {
     var body: some View {
         let mark = state.commitState(repo, commit)
         let selected = state.isSelected(repo, commit)
+        // In "All", the commits that change the file being viewed are tinted, so you can see where it came from.
+        let touchesFile = state.scope == .all && (state.currentTreeFile?.entries.contains { $0.repo.root == repo.root && $0.commit.id == commit.id } ?? false)
+        let names = branchNames
         HStack(spacing: 7) {
             Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                 .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
             if !state.railCollapsed {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
-                        .foregroundStyle(mark == .reviewed ? .secondary : .primary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Typo.ui(size: 12.5, weight: selected ? .semibold : .regular)).lineLimit(1)
+                        .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
+                    if !names.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(names.prefix(2), id: \.self) { Pill(text: $0, style: .accent, systemImage: "arrow.triangle.branch").lineLimit(1) }
+                            if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                        }
+                    }
                     HStack(spacing: 6) {
                         if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total) files") }
                         if let t = state.turn(for: commit) { Text("turn \(t)") }
@@ -391,7 +400,11 @@ struct RailCommitRow: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(selected ? Color.accentColor.opacity(0.16) : touchesFile ? Color.accentColor.opacity(0.07) : .clear,
+                    in: RoundedRectangle(cornerRadius: 7))
+        .overlay(alignment: .leading) {
+            if selected { RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3).padding(.vertical, 3) }
+        }
         .contentShape(Rectangle())
         .onTapGesture { state.selectCommit(repo, commit, extend: NSEvent.modifierFlags.contains(.shift)) }
         .help(title)
@@ -408,6 +421,12 @@ struct RailCommitRow: View {
         if commit.isWorkingCopy { return commit.subject.isEmpty ? "Working copy" : "Working copy: \(commit.subject)" }
         return commit.subject.isEmpty ? "(no description)" : commit.subject
     }
+
+    /// Bookmarks (jj) or branches (git) on the commit, once each.
+    private var branchNames: [String] {
+        var seen = Set<String>()
+        return commit.bookmarks.filter { seen.insert($0).inserted }
+    }
 }
 
 // MARK: - File tree for the scope
@@ -415,16 +434,10 @@ struct RailCommitRow: View {
 struct FileTree: View {
     @Bindable var state: ReviewState
 
-    private var title: String {
-        switch state.scope {
-        case .all: return "All changes"
-        case .commits(_, let ids): return ids.count > 1 ? "\(ids.count) commits" : (state.selectedCommits.first?.1.subject ?? "Commit")
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader(title).padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
+            ScopeHeader(state: state)
+            Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(state.tree, id: \.repo.root) { group in
@@ -461,6 +474,68 @@ struct FileTree: View {
     }
 }
 
+/// Top of the file browser: what is being reviewed. For one commit that's its message, its bookmarks and
+/// buttons to copy its ids.
+struct ScopeHeader: View {
+    @Bindable var state: ReviewState
+    @ViewState private var copied: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            if state.scopeIsSingleCommit, let (repo, c) = state.selectedCommits.first {
+                Text(c.isWorkingCopy && c.subject.isEmpty ? "Working copy" : (c.subject.isEmpty ? "(no description)" : c.subject))
+                    .font(Typo.ui(size: 14, weight: .semibold)).lineLimit(3).textSelection(.enabled)
+                let names = unique(c.bookmarks)
+                if !names.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(names, id: \.self) { Pill(text: $0, style: .accent, systemImage: "arrow.triangle.branch").lineLimit(1) }
+                    }
+                }
+                if !c.body.isEmpty {
+                    Text(c.body).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(10).textSelection(.enabled)
+                }
+                if repo.vcs != nil, c.id != "WORKTREE" {
+                    HStack(spacing: 4) {
+                        // A git commit has one id; a jj commit has a change id (stable across amends) and a commit id.
+                        if repo.vcs?.kind == .jj { copyButton("Copy change ID", value: c.id) }
+                        copyButton("Copy commit ID", value: c.commitId)
+                    }
+                }
+            } else if state.scopeIsRange {
+                Text("\(state.selectedCommits.count) commits").font(Typo.ui(size: 14, weight: .semibold))
+                Text(state.selectedCommits.reversed().map { $0.1.subject }.filter { !$0.isEmpty }.joined(separator: "\n"))
+                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(6)
+            } else {
+                Text("All changes").font(Typo.ui(size: 14, weight: .semibold))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    private func unique(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }
+    }
+
+    private func copyButton(_ title: String, value: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(value, forType: .string)
+            copied = title
+            Task { try? await Task.sleep(for: .seconds(1.2)); if copied == title { copied = nil } }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: copied == title ? "checkmark" : "doc.on.doc")
+                Text(copied == title ? "Copied" : title)
+            }
+            .font(Typo.ui(size: 11.5))
+        }
+        .buttonStyle(.dashyBorderless)
+        .help("\(value)")
+    }
+}
+
 private struct ProgressBar: View {
     let value: Double
     var body: some View {
@@ -482,12 +557,12 @@ struct TreeFileRow: View {
         let mark = state.status(of: file.entries)
         let selected = state.currentFile == file.ref
         let open = state.openComments(file.ref.repo, path: file.ref.path)
+        let name = (file.ref.path as NSString).lastPathComponent, dir = (file.ref.path as NSString).deletingLastPathComponent
         HStack(spacing: 7) {
             Button { state.toggleFile(file) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
-            let name = (file.ref.path as NSString).lastPathComponent, dir = (file.ref.path as NSString).deletingLastPathComponent
             HStack(spacing: 5) {
-                Text(name).font(Typo.ui(size: 12, design: .monospaced)).lineLimit(1)
-                    .foregroundStyle(mark == .reviewed ? .secondary : .primary)
+                Text(name).font(Typo.ui(size: 12, weight: selected ? .semibold : .regular, design: .monospaced)).lineLimit(1)
+                    .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
                     .layoutPriority(1)
                 if !dir.isEmpty {
                     Text(dir).font(Typo.ui(size: 10.5, design: .monospaced)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head)
@@ -500,7 +575,10 @@ struct TreeFileRow: View {
             else if file.entries.count > 1 { Text("\(file.entries.count)×").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(alignment: .leading) {
+            if selected { RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3).padding(.vertical, 3) }
+        }
         .contentShape(Rectangle())
         .onTapGesture { state.currentFile = file.ref; state.selection = nil }
     }

@@ -13,11 +13,14 @@ public struct Commit: Identifiable, Sendable, Hashable {
     public var isEmpty: Bool
     public var bookmarks: [String]
     public var isImmutable: Bool
+    /// The rest of the message after the subject line, trimmed; empty when the message is one line.
+    public var body: String
 
     public init(id: String, commitId: String, shortId: String, subject: String, author: String, date: Date,
                 parents: [String], isWorkingCopy: Bool = false, isEmpty: Bool = false, bookmarks: [String] = [],
-                isImmutable: Bool = false)
+                isImmutable: Bool = false, body: String = "")
     {
+        self.body = body
         self.id = id
         self.commitId = commitId
         self.shortId = shortId
@@ -149,8 +152,14 @@ public struct JJ: VCS {
     static let template = [
         "change_id.short(12)", "commit_id", "description.first_line()", "author.name()",
         "author.timestamp().format(\"%s\")", "parents.map(|c| c.change_id().short(12)).join(\",\")",
-        "current_working_copy", "empty", "bookmarks.map(|b| b.name()).join(\",\")", "immutable",
+        "current_working_copy", "empty", "bookmarks.map(|b| b.name()).join(\",\")", "immutable", "description",
     ].joined(separator: " ++ \"\\x1f\" ++ ") + " ++ \"\\x1e\""
+
+    /// What follows the first line of a commit message.
+    static func body(ofMessage m: String) -> String {
+        guard let nl = m.firstIndex(of: "\n") else { return "" }
+        return m[m.index(after: nl)...].trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     func jj(_ args: [String]) async throws -> String {
         try await Shell.run("jj", ["--no-pager", "--color=never"] + args, cwd: root)
@@ -165,7 +174,8 @@ public struct JJ: VCS {
                           date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
                           parents: f[5].split(separator: ",").map(String.init),
                           isWorkingCopy: f[6] == "true", isEmpty: f[7] == "true",
-                          bookmarks: f[8].split(separator: ",").map(String.init), isImmutable: f[9] == "true")
+                          bookmarks: f[8].split(separator: ",").map(String.init), isImmutable: f[9] == "true",
+                          body: f.count > 10 ? JJ.body(ofMessage: f[10]) : "")
         }
     }
 
@@ -249,14 +259,16 @@ public struct Git: VCS {
     public func log(revset: String?) async throws -> [Commit] {
         var range = revset ?? defaultRevset
         if range.contains("@base") { range = range.replacingOccurrences(of: "@base", with: try await base()) }
-        let fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1e"
+        let fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1f%D%x1f%b%x1e"
         let out = try await git(["log", "--format=\(fmt)", range])
         var commits: [Commit] = out.split(separator: "\u{1e}").compactMap { rec in
             let f = rec.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1f}")
             guard f.count >= 6 else { return nil }
             return Commit(id: f[0], commitId: f[0], shortId: f[1], subject: f[2], author: f[3],
                           date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
-                          parents: f[5].split(separator: " ").map(String.init))
+                          parents: f[5].split(separator: " ").map(String.init),
+                          bookmarks: f.count > 6 ? Git.branches(fromDecorations: f[6]) : [],
+                          body: f.count > 7 ? f[7].trimmingCharacters(in: .whitespacesAndNewlines) : "")
         }
         // Represent uncommitted changes as a pseudo working-copy node, like jj's @.
         let status = try await git(["status", "--porcelain"])
@@ -267,6 +279,19 @@ public struct Git: VCS {
                                   author: "", date: Date(), parents: [head ?? ""], isWorkingCopy: true), at: 0)
         }
         return commits
+    }
+
+    /// Branch names from `%D` ("HEAD -> main, origin/main, tag: v1, feature"). Remote branches that also exist locally,
+    /// tags and a bare HEAD are dropped.
+    static func branches(fromDecorations d: String) -> [String] {
+        let refs = d.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            .map { $0.hasPrefix("HEAD -> ") ? String($0.dropFirst("HEAD -> ".count)) : $0 }
+            .filter { $0 != "HEAD" && !$0.hasPrefix("tag: ") }
+        let names = Set(refs)
+        return refs.filter { r in
+            guard let slash = r.firstIndex(of: "/") else { return true }
+            return !names.contains(String(r[r.index(after: slash)...]))  // "origin/main" next to "main"
+        }
     }
 
     public func diff(_ base: DiffBase) async throws -> [FileDiff] {

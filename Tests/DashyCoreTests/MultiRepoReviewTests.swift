@@ -60,6 +60,19 @@ import Testing
         #expect(p.root == plain + "/helm" && p.edits == 2)
     }
 
+    @Test func commitBodyIsTheMessageAfterTheSubject() {
+        #expect(JJ.body(ofMessage: "Add store\n\nWraps the db.\nSecond line.\n") == "Wraps the db.\nSecond line.")
+        #expect(JJ.body(ofMessage: "Add store\n") == "")
+        #expect(JJ.body(ofMessage: "Add store") == "")
+    }
+
+    @Test func gitDecorationsBecomeBranchNames() {
+        #expect(Git.branches(fromDecorations: "HEAD -> main, origin/main, tag: v1, feature/x") == ["main", "feature/x"])
+        #expect(Git.branches(fromDecorations: "HEAD") == [])
+        #expect(Git.branches(fromDecorations: "") == [])
+        #expect(Git.branches(fromDecorations: "origin/only-remote") == ["origin/only-remote"])
+    }
+
     @Test func fileFingerprintTracksContentAndBase() {
         let a = FileDiff.fromTexts(path: "a.go", old: "x\ny\n", new: "x\nz\n")
         let same = FileDiff.fromTexts(path: "a.go", old: "x\ny\n", new: "x\nz\n")

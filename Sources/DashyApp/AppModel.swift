@@ -58,7 +58,10 @@ final class AppModel {
     }
     var newAgentPrefillProject: String?
     /// Review screen inside the full-window view.
-    var reviewOpen = false
+    var reviewOpen = false {
+        // Opening the review always lands on the review itself, not on whichever tab was left open last time.
+        didSet { if reviewOpen && !oldValue { reviewTab = .review } }
+    }
     /// The subagent whose thread is open in a sheet.
     var viewedSubagent: AgentSession?
     /// The tab open under each agent's title (Thread when absent or when the tab has nothing to show any more).
