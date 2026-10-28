@@ -33,14 +33,13 @@ app:
 debug-app:
 	APP_NAME="Dashy Debug" BUNDLE_ID=dev.meain.dashy.debug ./scripts/bundle.sh debug
 
-# Build it and start it detached, next to the running Dashy (never quits anything).
+# Build it and start it detached, next to the running Dashy (never quits anything, never takes focus).
 debug-open: debug-app
 	@(nohup "build/Dashy Debug.app/Contents/MacOS/dashy" >/dev/null 2>&1 &)
 	@sleep 2
 	@pid=$$(pgrep -f 'Dashy Debug.app/Contents/MacOS/dashy' | head -1); \
 	  [ -n "$$pid" ] || { echo "Dashy Debug did not start"; exit 1; }; \
-	  osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $$pid) to true"; \
-	  echo "Dashy Debug running (pid $$pid)"
+	  echo "Dashy Debug running (pid $$pid), behind your windows"
 
 open: app
 	open build/Dashy.app
