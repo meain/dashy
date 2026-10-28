@@ -110,7 +110,9 @@ final class MenuBarController {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let x = min(max(anchor.midX - size.width / 2, visible.minX + 8), visible.maxX - size.width - 8)
         let top = min(anchor.minY - 4, visible.maxY)
-        panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
+        let frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
+        // Tracking fires on every state change of a listed agent; most don't change the height.
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
     /// Keep the panel's height following the list while it's open. Re-armed on every change.
