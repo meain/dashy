@@ -8,6 +8,27 @@ enum ReviewTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Unsent text per agent. Each agent's draft is its own observed box, so typing in one card's field
+/// only re-renders the views reading that agent's draft (a plain dictionary invalidated every card).
+@MainActor
+final class Drafts {
+    @Observable final class Box { var text = "" }
+    private var boxes: [UUID: Box] = [:]
+
+    private func box(_ id: UUID) -> Box {
+        if let b = boxes[id] { return b }
+        let b = Box()
+        boxes[id] = b
+        return b
+    }
+
+    /// nil when there's no draft, like a dictionary lookup.
+    subscript(id: UUID) -> String? {
+        get { let t = box(id).text; return t.isEmpty ? nil : t }
+        set { if box(id).text != (newValue ?? "") { box(id).text = newValue ?? "" } }
+    }
+}
+
 /// UI state shared across the window, menu bar and commands.
 @MainActor
 @Observable
@@ -61,7 +82,7 @@ final class AppModel {
     var filterFocusToken = 0
     var isActive = true
     /// Unsent composer text per agent, kept across agent switches.
-    var drafts: [UUID: String] = [:]
+    let drafts = Drafts()
     /// Unsent attachments per agent, kept alongside the draft.
     var attachments: [UUID: [Attachment]] = [:]
 
