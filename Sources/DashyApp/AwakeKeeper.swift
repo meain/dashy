@@ -3,7 +3,7 @@ import Foundation
 import IOKit.pwr_mgt
 import Observation
 
-/// Holds a "no idle sleep" power assertion while any agent is working, if the setting is on.
+/// Holds a "no idle sleep" power assertion while any agent is working or has background tasks running, if the setting is on.
 /// It stops the Mac sleeping from inactivity; closing the lid still sleeps it.
 @MainActor
 @Observable
@@ -31,7 +31,7 @@ final class AwakeKeeper {
     }
 
     func update() {
-        working = store.agents.filter(\.isWorking).count
+        working = store.agents.filter { $0.isWorking || !$0.backgroundTasks.isEmpty }.count
         let want = store.settings.keepAwakeWhileWorking == true && working > 0
         if want { acquire() } else { release() }
     }

@@ -554,7 +554,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Power") {
-                Toggle("Keep the Mac awake while an agent is working", isOn: Binding(get: { store.settings.keepAwakeWhileWorking ?? false },
+                Toggle("Keep the Mac awake while an agent is working or has background tasks", isOn: Binding(get: { store.settings.keepAwakeWhileWorking ?? false },
                                                                                        set: { store.settings.keepAwakeWhileWorking = $0; AppDelegate.shared.awake.update() }))
                     .toggleStyle(DashyCheckboxStyle())
                 Text("Stops sleep from inactivity. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule.")
