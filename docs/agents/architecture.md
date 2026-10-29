@@ -27,7 +27,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, the hover CardComposer (state-based quick replies + QuickReply) on cards, ArchivedCard, pane resize handle
   Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
   Views/NewAgentSheet.swift Two-step keyboard-driven new-agent sheet: a project picker (`ProjectIndex` ranks recents + a ~/dev scan), then the message with setting tokens, ⌥-key cycling, a ⌥R past-chats panel and a ⌥S "When" strip (typed spec via `ScheduleDraft.apply(typed:)`, catch-up). A local key monitor maps keys to `KeyAction`s
-  AwakeKeeper.swift         IOKit assertion that stops idle sleep while agents work (Settings → Power)
+  AwakeKeeper.swift         IOKit assertions that stop idle sleep (and, by default, display sleep and the screensaver) while agents work (Settings → Power)
   Views/AgentPane.swift     right pane = compact Focus
   Views/FocusView.swift     full-window agent view (+ InspectorView), StatusBanner, PendingStack
   Views/RequestCards.swift  permission / question / form / url cards

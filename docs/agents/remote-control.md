@@ -41,7 +41,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 
 ## Keeping the Mac awake
 
-`AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working or has background tasks running (shells, async tasks, subagents) and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake · N" pill in the list header shows while it holds; it is only a label, and the setting is turned off in Settings → Power. This stops idle sleep only: closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
+`AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working or has background tasks running (shells, async tasks, subagents) and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake · N" pill in the list header shows while it holds; it is only a label, and the setting is turned off in Settings → Power. By default it also holds a `PreventUserIdleDisplaySleep` assertion (`AppSettings.keepScreenOnWhileWorking`, nil = on, its own checkbox in Settings → Power), which keeps the display on and the screensaver off; turn it off to let the screen sleep. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
 
 ## Phone remote
 

@@ -27,6 +27,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var overviewSort: String?
     /// Prevent idle sleep while any agent is working (nil = off).
     public var keepAwakeWhileWorking: Bool?
+    /// With keep-awake on, also hold the display on, which keeps the screensaver off (nil = on).
+    public var keepScreenOnWhileWorking: Bool?
     /// Phone remote control: nil = off. Port defaults to `RemoteHost.defaultPort`.
     public var remoteEnabled: Bool?
     public var remotePort: Int?

@@ -559,6 +559,12 @@ struct SettingsView: View {
                     .toggleStyle(DashyCheckboxStyle())
                 Text("Stops sleep from inactivity. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Also keep the screen on (no display sleep, no screensaver)", isOn: Binding(get: { store.settings.keepScreenOnWhileWorking ?? true },
+                                                                                       set: { store.settings.keepScreenOnWhileWorking = $0; AppDelegate.shared.awake.update() }))
+                    .toggleStyle(DashyCheckboxStyle())
+                    .disabled(store.settings.keepAwakeWhileWorking != true)
+                Text("The screensaver only starts when the display would idle, so holding the display on keeps it off. Turn this off to let the screen sleep or the screensaver run while the Mac stays awake.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

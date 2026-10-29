@@ -4,13 +4,16 @@ import IOKit.pwr_mgt
 import Observation
 
 /// Holds a "no idle sleep" power assertion while any agent is working or has background tasks running, if the setting is on.
-/// It stops the Mac sleeping from inactivity; closing the lid still sleeps it.
+/// It stops the Mac sleeping from inactivity; closing the lid still sleeps it. Unless turned off, it also holds the display on,
+/// which stops display sleep and the screensaver.
 @MainActor
 @Observable
 final class AwakeKeeper {
     @ObservationIgnored private let store: AgentStore
     @ObservationIgnored private var assertion = IOPMAssertionID(0)
+    @ObservationIgnored private var displayAssertion = IOPMAssertionID(0)
     private(set) var isHolding = false
+    private(set) var isHoldingDisplay = false
     /// Agents working right now, for the toolbar pill.
     private(set) var working = 0
     @ObservationIgnored private var timer: Timer?
@@ -28,12 +31,15 @@ final class AwakeKeeper {
         timer?.invalidate()
         timer = nil
         release()
+        releaseDisplay()
     }
 
     func update() {
         working = store.agents.filter { $0.isWorking || !$0.backgroundTasks.isEmpty }.count
         let want = store.settings.keepAwakeWhileWorking == true && working > 0
         if want { acquire() } else { release() }
+        // The display assertion also keeps the screensaver from starting; it follows its own setting.
+        if want && store.settings.keepScreenOnWhileWorking != false { acquireDisplay() } else { releaseDisplay() }
     }
 
     private func acquire() {
@@ -48,5 +54,19 @@ final class AwakeKeeper {
         guard isHolding else { return }
         IOPMAssertionRelease(assertion)
         isHolding = false
+    }
+
+    private func acquireDisplay() {
+        guard !isHoldingDisplay else { return }
+        let rc = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+                                             IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                             "Dashy agents are working (screen on)" as CFString, &displayAssertion)
+        isHoldingDisplay = rc == kIOReturnSuccess
+    }
+
+    private func releaseDisplay() {
+        guard isHoldingDisplay else { return }
+        IOPMAssertionRelease(displayAssertion)
+        isHoldingDisplay = false
     }
 }
