@@ -178,6 +178,7 @@ final class AppModel {
     private func go(to id: UUID) {
         select(id)
         if expandedId != nil { expandedId = id }
+        composerFocusToken += 1
     }
 
     func goBack() { step(&navBack, pushingTo: &navForward) }
@@ -246,6 +247,7 @@ final class AppModel {
         let i = waiting.firstIndex { $0.id == store.selectedId }.map { ($0 + 1) % waiting.count } ?? 0
         select(waiting[i].id)
         if expandedId != nil { expandedId = waiting[i].id }
+        composerFocusToken += 1
     }
 
     func toggleTerminal(_ a: AgentSession?) {
@@ -371,7 +373,7 @@ final class AppModel {
     /// Continue from a copy of this agent's conversation in a new agent, and highlight it.
     func fork(_ a: AgentSession) {
         Task {
-            do { select(try await store.fork(a).id) } catch {
+            do { focus(try await store.fork(a)) } catch {
                 store.lastError = "Couldn't fork: \((error as? ControlError)?.message ?? "\(error)")"
             }
         }
@@ -458,7 +460,7 @@ final class AppModel {
             undoArchiveTask?.cancel()
             undoArchive = nil
             store.unarchive(id)
-            if let a = store.agents.first(where: { $0.id == id }) { select(a.id) }
+            if let a = store.agents.first(where: { $0.id == id }) { focus(a) }
             return
         }
     }
