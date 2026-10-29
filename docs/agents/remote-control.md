@@ -25,7 +25,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 ## Schedules
 
 - **Model:** `Schedule` (`Store/Schedule.swift`), persisted in `state.json` as an optional field so older files still load. Each run creates a new agent titled `<name> · <date>`, with `AgentRecord.scheduleId` set.
-- **Specs:** `every 30m` (minimum a minute), `hourly`, `daily 09:00`, `weekdays 09:00`, or five-field cron (`*`, lists, ranges, `/step`; day-of-month and weekday both set means either; 7 is Sunday). Times are local.
+- **Specs:** `every 30m` (minimum a minute), `hourly`, `daily 09:00`, `weekdays 09:00`, or five-field cron (`*`, lists, ranges, `/step`; day-of-month and weekday both set means either; 7 is Sunday; `L` as the day is the last day of the month, `5L` the last Friday, `5#1` the first Friday, and those combine with AND). Times are local.
 - **Timer:** `AgentStore.startScheduler()` checks every 20 seconds. `cursor` is the time up to which runs are handled; the next run is the first match after it.
 - **Missed runs:** if the app was closed and a run is more than 5 minutes late, it's skipped (`lastResult` says so) unless the schedule has `catchUp`, which runs it once at launch.
 - **Overlap:** a run is skipped while the previous agent is still working or waiting on you.

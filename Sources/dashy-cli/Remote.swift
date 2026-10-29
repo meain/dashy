@@ -263,7 +263,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (also --every 30m / --cron EXPR)")
+        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (L = last day of month, 5L = last Friday, 5#1 = first Friday; also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }

@@ -76,7 +76,7 @@ public enum ScheduleSpec: Sendable, Equatable {
             return .cron(try CronExpr("\(m) \(h) * * \(first == "daily" ? "*" : "1-5")"))
         }
         if words.count == 5 { return .cron(try CronExpr(s)) }
-        throw ScheduleError("Unrecognised schedule \"\(input)\". Use \"every 30m\", \"daily 09:00\", \"weekdays 09:00\" or a cron expression like \"0 9 * * 1-5\".")
+        throw ScheduleError("Unrecognised schedule \"\(input)\". Use \"every 30m\", \"daily 09:00\", \"weekdays 09:00\" or a cron expression like \"0 9 * * 1-5\" (\"0 18 L * *\" is the last day of the month).")
     }
 
     static func interval(_ s: String) throws -> TimeInterval {
@@ -101,22 +101,58 @@ public enum ScheduleSpec: Sendable, Equatable {
     }
 }
 
-/// Five-field cron: minute hour day-of-month month day-of-week. Supports `*`, lists, ranges and `/step`.
+/// Five-field cron: minute hour day-of-month month day-of-week. Supports `*`, lists, ranges and `/step`,
+/// plus `L` for the last day of the month and, in the weekday field, `5L` (last Friday) and `5#1` (first Friday).
 public struct CronExpr: Sendable, Equatable {
+    /// `nth` is 1...5 for the first to fifth such weekday of the month, or -1 for the last.
+    struct NthWeekday: Sendable, Equatable { let weekday: Int, nth: Int }
+
     let minutes: Set<Int>, hours: Set<Int>, days: Set<Int>, months: Set<Int>, weekdays: Set<Int>
     let anyDay: Bool, anyWeekday: Bool
+    let lastDay: Bool
+    let nthWeekdays: [NthWeekday]
 
     public init(_ text: String) throws {
         let f = text.split(separator: " ").map(String.init)
         guard f.count == 5 else { throw ScheduleError("A cron expression has five fields: minute hour day month weekday") }
         minutes = try Self.field(f[0], 0...59, "minute")
         hours = try Self.field(f[1], 0...23, "hour")
-        days = try Self.field(f[2], 1...31, "day")
         months = try Self.field(f[3], 1...12, "month")
+
+        let dayParts = f[2].split(separator: ",").map(String.init)
+        lastDay = dayParts.contains { $0.uppercased() == "L" }
+        let plainDays = dayParts.filter { $0.uppercased() != "L" }
+        days = plainDays.isEmpty ? [] : try Self.field(plainDays.joined(separator: ","), 1...31, "day")
+
+        var nth: [NthWeekday] = []
+        var plainWeekdays: [String] = []
+        for part in f[4].split(separator: ",").map(String.init) {
+            if let rule = try Self.nthWeekday(part) { nth.append(rule) } else { plainWeekdays.append(part) }
+        }
+        nthWeekdays = nth
         // 7 is also Sunday.
-        weekdays = Set(try Self.field(f[4], 0...7, "weekday").map { $0 == 7 ? 0 : $0 })
+        weekdays = plainWeekdays.isEmpty ? [] : Set(try Self.field(plainWeekdays.joined(separator: ","), 0...7, "weekday").map { $0 == 7 ? 0 : $0 })
+
         anyDay = f[2].hasPrefix("*")
         anyWeekday = f[4].hasPrefix("*")
+    }
+
+    /// `5L` or `5#2`; nil when the part is not one of those forms.
+    static func nthWeekday(_ part: String) throws -> NthWeekday? {
+        let p = part.uppercased()
+        let wd: Int, nth: Int
+        if p.count == 2, p.hasSuffix("L"), let w = Int(p.dropLast()) {
+            wd = w; nth = -1
+        } else if let hash = p.firstIndex(of: "#") {
+            guard let w = Int(p[..<hash]), let k = Int(p[p.index(after: hash)...]), (1...5).contains(k) else {
+                throw ScheduleError("Bad weekday: \"\(part)\" (use for example 5#1 for the first Friday)")
+            }
+            wd = w; nth = k
+        } else {
+            return nil
+        }
+        guard (0...7).contains(wd) else { throw ScheduleError("weekday out of range 0-7: \"\(part)\"") }
+        return NthWeekday(weekday: wd == 7 ? 0 : wd, nth: nth)
     }
 
     static func field(_ s: String, _ range: ClosedRange<Int>, _ name: String) throws -> Set<Int> {
@@ -147,10 +183,13 @@ public struct CronExpr: Sendable, Equatable {
         return out
     }
 
-    func dayMatches(_ day: Int, _ weekday0: Int) -> Bool {
-        let d = days.contains(day), w = weekdays.contains(weekday0)
-        // Like cron: when both are restricted, either may match.
-        if !anyDay && !anyWeekday { return d || w }
+    func dayMatches(_ day: Int, _ weekday0: Int, daysInMonth: Int) -> Bool {
+        let d = days.contains(day) || (lastDay && day == daysInMonth)
+        let w = weekdays.contains(weekday0) || nthWeekdays.contains {
+            $0.weekday == weekday0 && ($0.nth == -1 ? day + 7 > daysInMonth : (day - 1) / 7 + 1 == $0.nth)
+        }
+        // Like cron: when both are restricted, either may match. `L` and `#` are exact, so they combine with AND.
+        if !anyDay && !anyWeekday && !lastDay && nthWeekdays.isEmpty { return d || w }
         return d && w
     }
 
@@ -167,7 +206,8 @@ public struct CronExpr: Sendable, Equatable {
                 t = first
                 continue
             }
-            if !dayMatches(d, wd - 1) {
+            let daysInMonth = cal.range(of: .day, in: .month, for: t)?.count ?? 31
+            if !dayMatches(d, wd - 1, daysInMonth: daysInMonth) {
                 t = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: t) ?? t)
                 continue
             }

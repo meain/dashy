@@ -44,6 +44,25 @@ private func date(_ s: String) -> Date {
     #expect(try CronExpr("0 12 * * 7").next(after: date("2026-10-22T00:00:00Z"), calendar: utc) == date("2026-10-25T12:00:00Z"))
 }
 
+@Test func cronLastDayAndNthWeekday() throws {
+    let last = try CronExpr("0 18 L * *")
+    #expect(last.next(after: date("2026-10-29T00:00:00Z"), calendar: utc) == date("2026-10-31T18:00:00Z"))
+    #expect(last.next(after: date("2026-10-31T18:00:00Z"), calendar: utc) == date("2026-11-30T18:00:00Z"))
+    #expect(last.next(after: date("2027-01-31T18:00:00Z"), calendar: utc) == date("2027-02-28T18:00:00Z"))
+    #expect(last.next(after: date("2028-01-31T18:00:00Z"), calendar: utc) == date("2028-02-29T18:00:00Z"))
+    // Last Friday: Oct 30 2026, then Nov 27.
+    let lastFriday = try CronExpr("0 9 * * 5L")
+    #expect(lastFriday.next(after: date("2026-10-23T10:00:00Z"), calendar: utc) == date("2026-10-30T09:00:00Z"))
+    #expect(lastFriday.next(after: date("2026-10-30T09:00:00Z"), calendar: utc) == date("2026-11-27T09:00:00Z"))
+    // First Friday only, not every Friday.
+    let firstFriday = try CronExpr("0 9 * * 5#1")
+    #expect(firstFriday.next(after: date("2026-10-23T10:00:00Z"), calendar: utc) == date("2026-11-06T09:00:00Z"))
+    // Without # the old either-or rule still applies: the 1st-7th or any Friday.
+    let loose = try CronExpr("0 9 1-7 * 5")
+    #expect(loose.next(after: date("2026-10-23T10:00:00Z"), calendar: utc) == date("2026-10-30T09:00:00Z"))
+    #expect(throws: ScheduleError.self) { try CronExpr("0 9 * * 5#6") }
+}
+
 @Suite(.serialized) @MainActor struct SchedulerTests {
     @Test func missedRunsAreSkippedUnlessCatchUp() async {
         let store = AgentStore(persistence: nil)
