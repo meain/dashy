@@ -225,6 +225,14 @@ final class AppModel {
         composerFocusToken += 1
     }
 
+    /// Enter in the ⌘K filter: focus the composer of the highlighted card, or the first match.
+    func focusFilteredAgent() {
+        let id = visibleAgentIds.first { $0 == overviewCursor } ?? visibleAgentIds.first
+        guard let a = store.agent(id) else { overviewFocusToken += 1; return }
+        overviewCursor = a.id
+        focus(a)
+    }
+
     /// Open an agent full-window.
     func expand(_ a: AgentSession) {
         let root = a.parent ?? a

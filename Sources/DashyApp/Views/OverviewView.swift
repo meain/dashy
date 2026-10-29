@@ -491,7 +491,7 @@ struct FilterField: View {
             Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
             TextField("Filter agents", text: $model.filter).textFieldStyle(.plain)
                 .focused($focused)
-                .onSubmit { model.overviewFocusToken += 1 }
+                .onSubmit { model.focusFilteredAgent() }
                 .onKeyPress(.escape) {
                     if model.filter.isEmpty { model.overviewFocusToken += 1 } else { model.filter = "" }
                     return .handled
