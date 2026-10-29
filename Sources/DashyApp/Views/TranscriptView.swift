@@ -11,7 +11,8 @@ struct TranscriptView: View {
     @ViewState private var matchIndex = 0
     @FocusState private var findFocused: Bool
     /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
-    @ViewState private var windowSize = TranscriptView.pageSize
+    @ViewState private var windowSize = TranscriptView.initialWindow
+    private static let initialWindow = 40
     private static let pageSize = 120
 
     /// Messages containing the query, in order.
