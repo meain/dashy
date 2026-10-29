@@ -761,7 +761,7 @@ struct OverviewCard: View {
                     Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
                     if agent.record.isPinned { RunTime(since: agent.record.createdAt) }
-                    BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true)
+                    BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: hovering)
                     PinButton(id: agent.id, on: agent.record.isPinned, show: hovering || agent.record.isPinned)
                     Spacer(minLength: 4)
                     actions
