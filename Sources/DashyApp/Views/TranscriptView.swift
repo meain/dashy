@@ -415,7 +415,13 @@ struct ToolCallView: View {
     @ViewBuilder private var status: some View {
         switch tool.status {
         case .pending, .inProgress:
-            ProgressView().controlSize(.mini)
+            HStack(spacing: 6) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(Format.duration(max(0, ctx.date.timeIntervalSince(tool.startedAt))))
+                        .font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
+                }
+                ProgressView().controlSize(.mini)
+            }
         case .failed:
             Text(tool.exitCode.map { "exit \($0)" } ?? "failed").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
         case .completed:
