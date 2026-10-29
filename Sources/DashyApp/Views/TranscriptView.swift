@@ -11,8 +11,14 @@ struct TranscriptView: View {
     @ViewState private var matchIndex = 0
     @FocusState private var findFocused: Bool
     /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
-    @ViewState private var windowSize = TranscriptView.pageSize
+    @ViewState private var windowSize = TranscriptView.initialWindow
+    private static let initialWindow = 30
     private static let pageSize = 120
+    private static let scrollPage = 20
+    private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat }
+    @ViewState private var position = ScrollPosition()
+    /// Content height when an auto-load started; non-nil until the added rows have been measured.
+    @ViewState private var heightBeforeLoad: CGFloat?
 
     /// Messages containing the query, in order.
     private var matches: [String] {
@@ -118,6 +124,21 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .scrollPosition($position)
+            // Scrolling near the top pulls in the next page. Once its rows are laid out the offset is
+            // shifted by the height they added, in the same pass, so what was on screen stays put.
+            .onScrollGeometryChange(for: ScrollMetrics.self) {
+                ScrollMetrics(offset: $0.contentOffset.y, height: $0.contentSize.height)
+            } action: { _, m in
+                if let before = heightBeforeLoad {
+                    guard m.height != before else { return }
+                    heightBeforeLoad = nil
+                    position.scrollTo(y: m.offset + (m.height - before))
+                } else if m.offset < 600, hidden > 0 {
+                    heightBeforeLoad = m.height
+                    windowSize += Self.scrollPage
+                }
+            }
             .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
             .onChange(of: model.findToken) { _, _ in
                 // Only the chat on screen answers; a sheet's transcript would otherwise open one too.
