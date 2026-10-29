@@ -28,7 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var menuBar: MenuBarController!
     let control: ControlService
     let remote: RemoteHost
-    private(set) var awake: AwakeKeeper!
+    /// Created in init, so the header's pill has something to observe from its first render.
+    let awake: AwakeKeeper
 
     override init() {
         let store = AgentStore()
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         control = ControlService(store: store)
         remote = RemoteHost(store: store)
         notifier = Notifier(model: model)
+        awake = AwakeKeeper(store: store)
         super.init()
         control.attach(remote: remote)
         AppDelegate.shared = self
@@ -64,7 +66,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifier.start()
         model.store.startHost()
         model.store.startScheduler()
-        awake = AwakeKeeper(store: model.store)
         awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         // DASHY_REMOTE_PORT starts it regardless of Settings (a debug instance, tests).
