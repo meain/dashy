@@ -503,12 +503,11 @@ struct RailCommitRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
                 Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
-                    .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
+                    .help(mark == .changed ? "Amended since you reviewed it" : commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
                     Spacer(minLength: 4)
-                    if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
                     let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
                     if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
                     if let n = state.fileCounts(repo, commit) {
@@ -785,12 +784,11 @@ struct EntryDiff: View {
                 Image(systemName: "chevron.down").font(Typo.ui(size: 9, weight: .medium)).foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(folded ? -90 : 0)).frame(width: 10)
                 Button { state.toggleEntry(entry) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
-                    .help(mark == .reviewed ? "Mark unreviewed" : "Mark reviewed and fold")
+                    .help(mark == .changed ? "Amended since you reviewed it" : mark == .reviewed ? "Mark unreviewed" : "Mark reviewed and fold")
                 Text(entry.file.path).font(Typo.ui(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
                 if generated { Pill(text: "generated").fixedSize() }
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
-                if mark == .changed { Pill(text: "amended since reviewed", style: .need).fixedSize() }
                 Spacer()
                 if state.canShowSinceReview(entry) {
                     Button(showingSince ? "Full diff" : "Only what changed") { state.toggleSinceReview(entry) }
