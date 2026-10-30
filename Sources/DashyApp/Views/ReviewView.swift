@@ -172,21 +172,24 @@ struct ReviewContent: View {
             Button { Task { await state.reload(); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.dashyBorderless).help("Reload")
             Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
+            Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
+                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Button { model.reviewOpen = false } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
     }
 
-    // m marks the scope reviewed and moves on; r ticks the file; n/[ move between commits; j/k between files.
-    private static let keys: [Character] = ["m", "r", "n", "[", "]", "j", "k", "f", "a"]
+    // m marks the file reviewed and moves on; c marks the commit; r toggles the file's tick; n/[ move between commits; j/k between files.
+    private static let keys: [Character] = ["m", "c", "r", "n", "[", "]", "j", "k", "f", "a"]
 
     private func registerKeys() {
         let s = state
         for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: s.agent.id) }
         guard model.reviewTab == .review else { return }
         let r = KeyRouter.shared, id = s.agent.id
-        r.setLetter("m", owner: id) { s.markScopeAndAdvance() }
-        r.setLetter("r", owner: id) { if s.stepper { s.markAndStep() } else { s.toggleCurrentFile() } }
+        r.setLetter("m", owner: id) { s.markAndStep() }
+        r.setLetter("c", owner: id) { s.markScopeAndAdvance() }
+        r.setLetter("r", owner: id) { s.toggleCurrentFile() }
         r.setLetter("n", owner: id) { s.nextCommit() }
         r.setLetter("]", owner: id) { s.nextCommit(pendingOnly: false) }
         r.setLetter("[", owner: id) { s.previousCommit() }
@@ -570,7 +573,7 @@ struct FileTree: View {
                 Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
                     HStack(spacing: 6) {
                         Text(reviewed ? "✓ Reviewed" : "Mark \(state.scopeIsRange ? "range" : "commit") reviewed")
-                        Kbd("m")
+                        Kbd("c")
                     }
                     .frame(maxWidth: .infinity)
                 }

@@ -33,6 +33,15 @@ struct ShortcutsSheet: View {
             ("1–9", "Answer a question"),
             ("?", "This list"),
         ]),
+        ("Review", [
+            ("m", "Mark the file reviewed and go to the next one"),
+            ("c", "Mark the commit (or range) reviewed and go to the next"),
+            ("r", "Toggle the file's reviewed tick"),
+            ("j  k", "Next and previous file"),
+            ("n  ]  [", "Next unreviewed commit, next and previous commit"),
+            ("f", "One-file stepper"),
+            ("a", "Jump to a commit amended since you reviewed it"),
+        ]),
         ("Chat", [
             ("⌘L", "Focus the message box"),
             ("⌘F", "Find in the chat (Return and ⇧Return step through)"),
