@@ -505,14 +505,17 @@ struct RailCommitRow: View {
                     if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
                     let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
                     if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
+                    if let n = state.fileCounts(repo, commit) {
+                        Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary).fixedSize()
+                            .help("\(n.done) of \(n.total) files reviewed")
+                    }
                 }
             }
-            if !state.railCollapsed {
+            // A second line only when there are bookmarks to show.
+            if !state.railCollapsed && !names.isEmpty {
                 HStack(spacing: 6) {
-                    if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
                     ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
                     if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
-                    if let t = state.turn(for: commit) { Text("turn \(t)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
                     Spacer(minLength: 0)
                 }
             }
@@ -525,7 +528,7 @@ struct RailCommitRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { state.selectCommit(repo, commit, extend: NSEvent.modifierFlags.contains(.shift)) }
-        .help(title)
+        .help(state.turn(for: commit).map { "\(title) · turn \($0)" } ?? title)
         .contextMenu {
             Button(mark == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleCommit(repo, commit) }
             Button("Copy Change ID") {
