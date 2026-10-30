@@ -59,14 +59,18 @@ struct MarkdownText: View {
         if MarkdownText.hasLink(a) {
             LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing)
         } else {
-            Text(monoCode(a, size: size)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
+            Text(MarkdownText.monoCode(a, size: size)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
         }
     }
 
     /// SwiftUI draws inline code in the system monospace; give those runs the mono font from Settings.
-    private func monoCode(_ a: AttributedString, size: CGFloat) -> AttributedString {
+    /// The code intent is dropped from those runs because Text lets it override the font attribute.
+    static func monoCode(_ a: AttributedString, size: CGFloat) -> AttributedString {
         var out = a
-        for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
+        for run in a.runs {
+            guard var intent = run.inlinePresentationIntent, intent.contains(.code) else { continue }
+            intent.remove(.code)
+            out[run.range].inlinePresentationIntent = intent.isEmpty ? nil : intent
             out[run.range].font = Typo.mono(size: size - 0.5)
         }
         return out

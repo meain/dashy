@@ -72,7 +72,7 @@ struct PermissionCard: View {
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty && $0.lowercased() != "plan" }
                     .joined(separator: " · ")
-                Text(MarkdownText.inline(flat)).font(Typo.ui(size: 12)).lineLimit(3)
+                Text(MarkdownText.monoCode(MarkdownText.inline(flat), size: 12)).font(Typo.ui(size: 12)).lineLimit(3)
             } else {
                 let lines = plan.split(separator: "\n", omittingEmptySubsequences: false).count
                 ScrollView { MarkdownText(text: plan).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
