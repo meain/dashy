@@ -397,6 +397,7 @@ public final class AgentSession: Identifiable {
         runtime = nil
         status = .stopped
         inFlightPrompts = 0
+        queuedUserIds = []
         // Shells die with the adapter; a resumed session reports its own.
         asyncTasks = []
         sawAsyncTasks = false
@@ -425,10 +426,11 @@ public final class AgentSession: Identifiable {
         let message = "Adapter exited" + (detail.map { ": \($0)" } ?? "")
         flushChunks()
         if wasActive {
-            entries.append(TranscriptEntry(kind: .error, text: "\(message). The running turn was interrupted.", turn: turn))
+            appendEntry(TranscriptEntry(kind: .error, text: "\(message). The running turn was interrupted.", turn: turn))
         }
         status = wasActive && giveUp ? .failed(message) : .stopped
         inFlightPrompts = 0
+        queuedUserIds = []
         settleIdleWaiters(.cancelled)
         turnStartedAt = nil
         cancelPending()
@@ -467,7 +469,9 @@ public final class AgentSession: Identifiable {
         turn += 1
         let thisTurn = turn
         onTurnStart?(self, thisTurn)
-        entries.append(TranscriptEntry(kind: .user, text: display, turn: thisTurn))
+        let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn)
+        if inFlightPrompts > 0 { queuedUserIds.append(userEntry.id) }
+        entries.append(userEntry)
         if inFlightPrompts == 0 { turnStartedAt = Date() }
         inFlightPrompts += 1
         unread = false
@@ -496,7 +500,7 @@ public final class AgentSession: Identifiable {
                 }
                 let msg = self.describe(error)
                 self.lastError = msg
-                self.entries.append(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
+                self.appendEntry(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
                 stop = .cancelled
             }
             guard generation == self.runtimeGeneration else { return }
@@ -514,6 +518,8 @@ public final class AgentSession: Identifiable {
     private func finishPrompt(_ stop: StopReason, turn: Int) {
         flushChunks()
         inFlightPrompts = max(0, inFlightPrompts - 1)
+        // The adapter starts the oldest queued message now; its output goes after it.
+        if !queuedUserIds.isEmpty { queuedUserIds.removeFirst() }
         lastStopReason = stop
         if inFlightPrompts == 0 {
             turnStartedAt = nil
@@ -847,7 +853,7 @@ public final class AgentSession: Identifiable {
             var t = tools[f.toolCallId] ?? ToolCallState(id: f.toolCallId, turn: turn)
             t.merge(f)
             if tools[f.toolCallId] == nil {
-                entries.append(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
+                appendEntry(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
                 toolOrder.append(f.toolCallId)
             }
             tools[f.toolCallId] = t
@@ -862,7 +868,7 @@ public final class AgentSession: Identifiable {
                 t.merge(f)
                 tools[f.toolCallId] = t
                 toolOrder.append(f.toolCallId)
-                entries.append(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
+                appendEntry(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
             }
         case .plan(let e):
             plan = e
@@ -881,11 +887,11 @@ public final class AgentSession: Identifiable {
             usage = u
             if let c = u.cost?.amount, record.cost != c { record.cost = c }
         case .notice(let severity, let title, let description):
-            entries.append(TranscriptEntry(kind: .notice(severity: severity),
+            appendEntry(TranscriptEntry(kind: .notice(severity: severity),
                                            text: [title, description].compactMap { $0 }.joined(separator: " — "), turn: turn))
         case .compaction(_, let status, let error):
             if status == "in_progress" {
-                entries.append(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn))
+                appendEntry(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn))
             } else if let i = entries.lastIndex(where: { $0.kind == .compaction }) {
                 entries[i].text = status == "completed" ? "Conversation compacted" : "Compaction \(status)\(error.map { ": \($0)" } ?? "")"
             }
@@ -949,15 +955,29 @@ public final class AgentSession: Identifiable {
         return c
     }
 
+    /// Ids of user messages sent while a turn was running. The adapter holds them until that turn ends, so
+    /// they stay at the end of the transcript and the running turn's output goes in before them.
+    private var queuedUserIds: [String] = []
+
+    private var tailIndex: Int? {
+        var i = entries.count
+        while i > 0, queuedUserIds.contains(entries[i - 1].id) { i -= 1 }
+        return i
+    }
+
+    private func appendEntry(_ e: TranscriptEntry) {
+        if queuedUserIds.isEmpty { entries.append(e) } else { entries.insert(e, at: tailIndex ?? entries.count) }
+    }
+
     private func appendChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {
         guard !text.isEmpty else { return }
-        if let i = entries.indices.last, entries[i].kind == kind,
+        if let i = tailIndex.map({ $0 - 1 }), i >= 0, entries[i].kind == kind,
            messageId == nil || entries[i].messageId == nil || entries[i].messageId == messageId
         {
             entries[i].text += text
             if entries[i].messageId == nil { entries[i].messageId = messageId }
         } else {
-            entries.append(TranscriptEntry(kind: kind, text: text, messageId: messageId, turn: turn))
+            appendEntry(TranscriptEntry(kind: kind, text: text, messageId: messageId, turn: turn))
         }
     }
 
@@ -997,6 +1017,7 @@ public final class AgentSession: Identifiable {
         chunkFlush?.cancel()
         chunkFlush = nil
         chunkBuffer = []
+        queuedUserIds = []
         entries = []
         tools = [:]
         toolOrder = []
