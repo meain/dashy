@@ -327,7 +327,7 @@ struct RepoChips: View {
     private func chip(_ r: RepoReview) -> some View {
         let on = r.root == state.chipRepo?.root
         return HStack(spacing: 6) {
-            Text(r.name).font(Typo.ui(size: 12.5)).lineLimit(1).truncationMode(.middle)
+            Text(r.name).font(Typo.ui(size: 11.5)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
@@ -347,9 +347,9 @@ struct WholeRepoRow: View {
     var body: some View {
         let selected = state.scopeIsWholeRepo && state.chipRepo?.root == repo.root
         HStack(spacing: 7) {
-            Text("All of this repo").font(Typo.ui(size: 12.5))
+            Text("All of this repo").font(Typo.ui(size: 11.5))
             Spacer(minLength: 4)
-            Text("\(repo.commits.count) commits").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+            Text("\(repo.commits.count) commits").font(Typo.ui(size: 10)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
         .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -499,7 +499,7 @@ struct RailCommitRow: View {
                 Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
-                    Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
+                    Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
                     Spacer(minLength: 4)
                     if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
@@ -509,10 +509,10 @@ struct RailCommitRow: View {
             }
             if !state.railCollapsed {
                 HStack(spacing: 6) {
-                    if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                    if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
                     ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
-                    if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
-                    if let t = state.turn(for: commit) { Text("turn \(t)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                    if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
+                    if let t = state.turn(for: commit) { Text("turn \(t)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
                     Spacer(minLength: 0)
                 }
             }
