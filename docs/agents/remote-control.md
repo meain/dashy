@@ -8,6 +8,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Protocol:** one request per connection. `{"cmd":"agents","args":{…}}\n` → `{"ok":true,"result":…}\n` or `{"ok":false,"error":"…"}\n`. `wait` simply holds the connection open.
 - **Code:** `DashyCore/Control/ControlSocket.swift` (server, client, `ControlService`) and `ControlHandler.swift` (commands, on the main actor against `AgentStore`). `AppDelegate` owns the `ControlService`.
 - **No app, no control:** the CLI can't edit `state.json` itself (the app would overwrite it), so every command needs Dashy running.
+- **Debug instance:** `DASHY_DEBUG=1 dashy-cli ...` talks to Dashy Debug (`dashy-debug/control-debug.sock`); `DASHY_CONTROL_SOCKET` overrides the path.
 
 ## Commands
 

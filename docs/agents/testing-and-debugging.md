@@ -33,7 +33,7 @@ The default model is haiku and prompts are tiny (cents). Use scratch dirs under 
 
 ## Live app
 
-- **Trying a build:** `make app` then `make open` opens it (the user does this). From inside Dashy, use `make debug-open`, which starts a separate Dashy Debug on the same data and quits nothing (see AGENTS.md).
+- **Trying a build:** `make app` then `make open` opens it (the user does this). From inside Dashy, use `make debug-open`, which starts a separate Dashy Debug with its own empty state (`dashy-debug` folder) and quits nothing; target it with `DASHY_DEBUG=1 dashy-cli ...` (see AGENTS.md).
 - **Is it running?** `pgrep -fl 'Dashy.app/Contents/MacOS/dashy'`.
 - **Window title:** `osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "dashy")'`.
 - **Crashes:** `log show --last 2m --predicate 'process == "dashy"' --style compact`.

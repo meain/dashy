@@ -65,28 +65,37 @@ public final class ShellEnvironment: @unchecked Sendable {
 }
 
 public enum DashyPaths {
-    public static var appSupport: URL {
+    /// The primary instance's data folder. The adapter install always lives here, even for a debug instance.
+    public static var primaryAppSupport: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("dashy", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
+    /// A debug instance keeps its own folder (`dashy-debug`): its own `state.json`, remote devices and socket.
+    public static var appSupport: URL {
+        guard isDebugInstance else { return primaryAppSupport }
+        let dir = primaryAppSupport.deletingLastPathComponent().appendingPathComponent("dashy-debug", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     /// A second instance (`make debug-open`): `DASHY_DEBUG=1`, or the "Dashy Debug" bundle (id ends in `.debug`).
-    /// It runs on the same data as the primary and only looks different.
+    /// It has its own data (`appSupport`) and logs, and only shares the adapter install and Claude's session logs.
     public static var isDebugInstance: Bool {
         ProcessInfo.processInfo.environment["DASHY_DEBUG"] == "1" || (Bundle.main.bundleIdentifier ?? "").hasSuffix(".debug")
     }
 
     public static var logs: URL {
         let base = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Logs/dashy", isDirectory: true)
+        let dir = base.appendingPathComponent(isDebugInstance ? "Logs/dashy-debug" : "Logs/dashy", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 
     public static var bundledAdapter: String {
-        appSupport.appendingPathComponent("adapter/node_modules/.bin/claude-agent-acp").path
+        primaryAppSupport.appendingPathComponent("adapter/node_modules/.bin/claude-agent-acp").path
     }
 }
 

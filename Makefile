@@ -29,7 +29,7 @@ cli:
 app:
 	./scripts/bundle.sh release
 
-# A debug-config "Dashy Debug" app: own bundle id and a faintly warm window, same data as the primary.
+# A debug-config "Dashy Debug" app: own bundle id, own data folder, faintly warm window.
 debug-app:
 	APP_NAME="Dashy Debug" BUNDLE_ID=dev.meain.dashy.debug ./scripts/bundle.sh debug
 
