@@ -223,6 +223,32 @@ final class ReviewState {
         return false
     }
 
+    // MARK: Syntax colours
+
+    /// A hunk's colours: its old side (context and removed lines) and new side (context and added lines), one entry per line.
+    struct HunkSpans: Sendable {
+        var old: [[CodeSpan]]
+        var new: [[CodeSpan]]
+    }
+
+    /// By `highlightKey`: the entry, the colour scheme and whether the "since review" diff is shown.
+    var hunkSpans: [String: [HunkSpans]] = [:]
+    /// A whole file's colours, for the lines you expand into view; keyed by entry id and colour scheme.
+    var fileSpans: [String: [[CodeSpan]]] = [:]
+
+    /// Colour each hunk's two sides on their own, so removed code isn't read as a continuation of the added code.
+    func highlightHunks(key: String, path: String, hunks: [DiffHunk], dark: Bool) async {
+        guard hunkSpans[key] == nil, CodeHighlighter.language(for: path) != nil else { return }
+        var out: [HunkSpans] = []
+        for h in hunks {
+            let old = h.lines.filter { $0.kind != .added }.map(\.text).joined(separator: "\n")
+            let new = h.lines.filter { $0.kind != .removed }.map(\.text).joined(separator: "\n")
+            out.append(HunkSpans(old: await CodeHighlighter.shared.lines(old, path: path, dark: dark),
+                                 new: await CodeHighlighter.shared.lines(new, path: path, dark: dark)))
+        }
+        hunkSpans[key] = out
+    }
+
     // MARK: Expanding diffs
 
     /// Each entry's file as of its commit, loaded the first time one of its gaps is expanded.
@@ -230,9 +256,13 @@ final class ReviewState {
     /// How much of each gap ("entry id#gap index") is shown.
     var gapReveal: [String: GapReveal] = [:]
 
-    func reveal(_ e: ReviewEntry, gap: DiffGap, top: Int = 0, bottom: Int = 0) async {
+    func reveal(_ e: ReviewEntry, gap: DiffGap, top: Int = 0, bottom: Int = 0, dark: Bool) async {
         await loadLines(e)
-        guard fileLines[e.id] != nil else { return }
+        guard let lines = fileLines[e.id] else { return }
+        let spanKey = "\(e.id)|\(dark)"
+        if fileSpans[spanKey] == nil {
+            fileSpans[spanKey] = await CodeHighlighter.shared.lines(lines.joined(separator: "\n"), path: e.file.path, dark: dark)
+        }
         let key = "\(e.id)#\(gap.index)"
         var r = gapReveal[key] ?? GapReveal()
         r.top += top
@@ -289,6 +319,8 @@ final class ReviewState {
         if force {
             for r in repos { r.diffs = [:] }
             fileLines = [:]
+            fileSpans = [:]
+            hunkSpans = [:]
             gapReveal = [:]
         }
         if let primary = repos.first(where: { $0.root == primaryRoot }) ?? repos.first { primaryRoot = primary.root }
@@ -344,6 +376,7 @@ final class ReviewState {
                 r.diffs[r.key(c)] = nil
                 let prefix = "\(r.root)|\(c.id)|"
                 fileLines = fileLines.filter { !$0.key.hasPrefix(prefix) }
+                fileSpans = fileSpans.filter { !$0.key.hasPrefix(prefix) }
                 gapReveal = gapReveal.filter { !$0.key.hasPrefix(prefix) }
             }
             r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }

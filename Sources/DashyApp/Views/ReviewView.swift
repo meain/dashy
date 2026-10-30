@@ -757,7 +757,11 @@ struct EntryDiff: View {
     @Bindable var state: ReviewState
     let entry: ReviewEntry
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
 
+    private var dark: Bool { scheme == .dark }
+    /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
+    private var highlightKey: String { "\(entry.id)|\(entry.fingerprint)|\(dark)|\(showingSince)" }
     private var showingSince: Bool { state.sinceReview.contains(entry.id) }
     private var file: FileDiff { showingSince ? (state.interdiffs[entry.id] ?? entry.file) : entry.file }
     private var folded: Bool { state.isFolded(entry) }
@@ -806,9 +810,9 @@ struct EntryDiff: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 4)
                         .background(Palette.hunkBackground)
-                case .line(let l):
+                case .line(let l, let spans):
                     VStack(alignment: .leading, spacing: 0) {
-                        lineRow(l)
+                        lineRow(l, spans)
                         threads(after: l, comments: byLine[key(l)] ?? [])
                     }
                 case .gap(let g, let hidden):
@@ -822,6 +826,11 @@ struct EntryDiff: View {
                 ForEach(orphans) { c in CommentThread(state: state, comment: c) }
             }
         }
+        // Colour the code once it's on screen (not while folded).
+        .task(id: highlightKey) {
+            guard !folded else { return }
+            await state.highlightHunks(key: highlightKey, path: entry.file.path, hunks: file.hunks, dark: dark)
+        }
     }
 
     private func lineNo(_ l: DiffLine) -> Int? { l.newLine ?? l.oldLine }
@@ -832,9 +841,9 @@ struct EntryDiff: View {
         return (l.newLine == nil) == s.oldSide && n >= s.start && n <= s.end
     }
 
-    private func lineRow(_ l: DiffLine) -> some View {
+    private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?) -> some View {
         let selected = isSelected(l)
-        return DiffLineRow(line: l)
+        return DiffLineRow(line: l, spans: spans)
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
             .contentShape(Rectangle())
@@ -842,7 +851,7 @@ struct EntryDiff: View {
     }
 
     struct Row {
-        enum Kind { case hunk(String), line(DiffLine), gap(DiffGap, hidden: Int?) }
+        enum Kind { case hunk(String), line(DiffLine, [CodeSpan]?), gap(DiffGap, hidden: Int?) }
         var id: Int
         var kind: Kind
     }
@@ -855,17 +864,40 @@ struct EntryDiff: View {
         let expandable = !showingSince && !file.isBinary && file.status != .deleted && file.status != .added
         let gaps = DiffExpansion.gaps(file.hunks)
         let lines = state.fileLines[entry.id]
+        let fileColors = state.fileSpans["\(entry.id)|\(dark)"]
+        let colors = state.hunkSpans[highlightKey]
         func addGap(_ g: DiffGap) {
             guard expandable else { return }
             let v = DiffExpansion.visible(g, file: lines, reveal: state.gapReveal["\(entry.id)#\(g.index)"] ?? GapReveal())
-            for l in v.top { out.append(Row(id: out.count, kind: .line(l))) }
+            func spans(_ l: DiffLine) -> [CodeSpan]? {
+                guard let n = l.newLine, let fileColors, n >= 1, n <= fileColors.count else { return nil }
+                return fileColors[n - 1]
+            }
+            for l in v.top { out.append(Row(id: out.count, kind: .line(l, spans(l)))) }
             if v.hidden != 0 { out.append(Row(id: out.count, kind: .gap(g, hidden: v.hidden))) }
-            for l in v.bottom { out.append(Row(id: out.count, kind: .line(l))) }
+            for l in v.bottom { out.append(Row(id: out.count, kind: .line(l, spans(l)))) }
         }
         for (i, h) in file.hunks.enumerated() {
             addGap(gaps[i])
             out.append(Row(id: out.count, kind: .hunk(h.title)))
-            for l in h.lines { out.append(Row(id: out.count, kind: .line(l))) }
+            // Removed lines take the old side's colours, the others the new side's; each side counts its own lines.
+            var oldIdx = 0, newIdx = 0
+            let hc = colors.flatMap { i < $0.count ? $0[i] : nil }
+            for l in h.lines {
+                var spans: [CodeSpan]?
+                switch l.kind {
+                case .removed:
+                    if let hc, oldIdx < hc.old.count { spans = hc.old[oldIdx] }
+                    oldIdx += 1
+                case .added:
+                    if let hc, newIdx < hc.new.count { spans = hc.new[newIdx] }
+                    newIdx += 1
+                case .context:
+                    if let hc, newIdx < hc.new.count { spans = hc.new[newIdx] }
+                    oldIdx += 1; newIdx += 1
+                }
+                out.append(Row(id: out.count, kind: .line(l, spans)))
+            }
         }
         if let last = gaps.last { addGap(last) }
         return out
@@ -878,15 +910,15 @@ struct EntryDiff: View {
         return HStack(spacing: 10) {
             Text(hidden.map { "\($0) lines hidden" } ?? "more lines below").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             if !g.isFirst {
-                Button { Task { await state.reveal(entry, gap: g, top: step) } } label: { Image(systemName: "arrow.down") }
+                Button { Task { await state.reveal(entry, gap: g, top: step, dark: dark) } } label: { Image(systemName: "arrow.down") }
                     .help("Show \(step) more lines below the change above")
             }
             if !g.isLast {
-                Button { Task { await state.reveal(entry, gap: g, bottom: step) } } label: { Image(systemName: "arrow.up") }
+                Button { Task { await state.reveal(entry, gap: g, bottom: step, dark: dark) } } label: { Image(systemName: "arrow.up") }
                     .help("Show \(step) more lines above the change below")
             }
             if hasMore {
-                Button { Task { await state.reveal(entry, gap: g, top: 1_000_000) } } label: { Text(hidden == nil ? "Show rest of file" : "Show all") }
+                Button { Task { await state.reveal(entry, gap: g, top: 1_000_000, dark: dark) } } label: { Text(hidden == nil ? "Show rest of file" : "Show all") }
             }
         }
         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
@@ -916,7 +948,7 @@ struct EntryDiff: View {
         var present = Set<String>()
         for h in entry.file.hunks { for l in h.lines { present.insert(key(l)) } }
         // Context lines expanded into view show their own threads.
-        for r in rows { if case .line(let l) = r.kind { present.insert(key(l)) } }
+        for r in rows { if case .line(let l, _) = r.kind { present.insert(key(l)) } }
         // Only the commit's own diff lists them, so a "since review" view doesn't repeat them.
         guard !showingSince else { return [] }
         return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }

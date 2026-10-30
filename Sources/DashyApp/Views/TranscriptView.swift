@@ -578,6 +578,16 @@ struct DiffHunksView: View {
 struct DiffLineRow: View {
     let line: DiffLine
     var showNumbers = true
+    /// The line's syntax colours, when they have been worked out.
+    var spans: [CodeSpan]?
+
+    /// The code, coloured per span, or plain until the highlighter has run.
+    private var code: Text {
+        guard let spans, !spans.isEmpty else { return Text(line.text.isEmpty ? " " : line.text).foregroundColor(.primary) }
+        return spans.reduce(Text("")) { acc, s in
+            acc + Text(s.text).foregroundColor(s.rgb.map { Color(.sRGB, red: $0[0], green: $0[1], blue: $0[2]) } ?? .primary)
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -587,8 +597,7 @@ struct DiffLineRow: View {
             }
             Text(sign).frame(width: 18)
             // Selectable text is heavier to lay out; only the code needs it, not the numbers and sign.
-            Text(line.text.isEmpty ? " " : line.text)
-                .foregroundStyle(.primary)
+            code
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
