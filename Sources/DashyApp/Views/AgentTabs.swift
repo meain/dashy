@@ -118,6 +118,7 @@ struct BackgroundTab: View {
     @ViewState private var filter = ""
     @ViewState private var errorsOnly = false
     @ViewState private var follow = true
+    @ViewState private var showScript = false
 
     var body: some View {
         // Newest first, so the one you most likely want is on top without scrolling.
@@ -128,7 +129,9 @@ struct BackgroundTab: View {
             table(processes, selected: selected)
             Divider()
             if let p = selected {
-                if p.outputFilePath != nil {
+                if showScript, let command = p.command {
+                    ScriptView(command: command).id(p.id)
+                } else if p.outputFilePath != nil {
                     ProcessLog(process: p, filter: $filter, errorsOnly: $errorsOnly, follow: $follow)
                         .id(p.id)
                 } else {
@@ -207,6 +210,14 @@ struct BackgroundTab: View {
             HStack(spacing: 10) {
                 Text(p.title).font(Typo.mono(size: 10.5)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
+                if p.command != nil {
+                    Button { showScript.toggle() } label: {
+                        Text("Script").font(Typo.ui(size: 10.5)).foregroundStyle(showScript ? Color.accentColor : .secondary)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(showScript ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .buttonStyle(.plain).help("Show the full script instead of the output")
+                }
                 TimelineView(.periodic(from: .now, by: p.isLive ? 1 : 3600)) { ctx in
                     Text(p.isLive ? "running \(Format.duration(p.duration(at: ctx.date)))"
                                   : "\(p.stateLabel) after \(Format.duration(p.duration()))")
@@ -214,6 +225,34 @@ struct BackgroundTab: View {
             }
             .font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
             .padding(.horizontal, 14).padding(.vertical, 4)
+        }
+    }
+}
+
+/// The whole command or script a background process runs, highlighted as shell.
+struct ScriptView: View {
+    let command: String
+    @ViewState private var lines: [[CodeSpan]] = []
+
+    var body: some View {
+        ScrollView([.vertical, .horizontal]) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, spans in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(i + 1)").font(Typo.mono(size: 10)).foregroundStyle(.quaternary)
+                            .frame(width: 38, alignment: .trailing)
+                        codeText(spans).font(Typo.mono(size: 11)).textSelection(.enabled)
+                    }
+                }
+            }
+            .padding(.vertical, 6).padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Palette.card)
+        .task(id: command) {
+            lines = CodeHighlighter.plain(command)
+            let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            lines = await CodeHighlighter.shared.lines(command, path: "script.sh", dark: dark)
         }
     }
 }

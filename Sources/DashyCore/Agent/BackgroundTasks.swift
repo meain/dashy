@@ -167,6 +167,8 @@ public struct BackgroundProcess: Identifiable, Sendable, Hashable {
     public var endedAt: Date?
     public var outputFilePath: String?
     public var summary: String?
+    /// The full command or script, when the transcript has it (the title is only a one-line label).
+    public var command: String?
 
     public var isLive: Bool { state == "running" || state == "paused" }
     public var stateLabel: String {
@@ -191,13 +193,14 @@ extension AgentSession {
             let command = t.toolCallId.flatMap { tools[$0]?.commandLabel }
             out.append(BackgroundProcess(id: t.id, ownerId: owner, title: command ?? t.title, taskType: t.taskType, state: t.state,
                                          canStop: t.canStop, stopping: t.stopping, startedAt: t.startedAt, endedAt: t.endedAt,
-                                         outputFilePath: t.outputFilePath, summary: t.summary))
+                                         outputFilePath: t.outputFilePath, summary: t.summary,
+                                         command: t.toolCallId.flatMap { tools[$0]?.command }))
         }
         if !sawAsyncTasks {
             for item in backgroundTasks where item.kind != .subagent && item.asyncTaskId == nil {
                 out.append(BackgroundProcess(id: item.id, ownerId: nil, title: item.title, taskType: item.kind.label, state: "running",
                                              canStop: false, stopping: false, startedAt: item.startedAt, endedAt: nil,
-                                             outputFilePath: nil, summary: nil))
+                                             outputFilePath: nil, summary: nil, command: nil))
             }
         }
         return out.sorted { $0.startedAt < $1.startedAt }
