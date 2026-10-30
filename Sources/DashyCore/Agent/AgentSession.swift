@@ -153,6 +153,8 @@ public final class AgentSession: Identifiable {
 
     public var sessionId: String? { record.sessionId }
     public var isSubagent: Bool { parent != nil }
+    /// This session was started or loaded with the `dashy` MCP server, so the agent can use its tools.
+    public internal(set) var hasDashyTools = false
     /// What to call a subagent: its task description, since the adapter's title is only the agent type ("Explore").
     public var subagentLabel: String {
         if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
@@ -362,7 +364,9 @@ public final class AgentSession: Identifiable {
                 isReplaying = true
                 let r: SessionStateResponse
                 do {
-                    r = try await rt.client.loadSession(id: sid, cwd: record.cwd, tools: rt.toolsProvider(record.id))
+                    let tools = rt.toolsProvider(record.id)
+                    r = try await rt.client.loadSession(id: sid, cwd: record.cwd, tools: tools)
+                    hasDashyTools = !tools.servers.isEmpty
                 } catch {
                     isReplaying = false
                     throw error
@@ -625,7 +629,9 @@ public final class AgentSession: Identifiable {
         let subagents = children.compactMap(\.sessionId)
         let wantModel = record.model, wantMode = record.mode
         if let forkPoint {
-            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: rt.toolsProvider(record.id))
+            let tools = rt.toolsProvider(record.id)
+            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: tools)
+            hasDashyTools = !tools.servers.isEmpty
             rt.closeSession(old, subagents: subagents)
             record.sessionId = r.sessionId
             rt.register(self)

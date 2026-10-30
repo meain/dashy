@@ -71,8 +71,41 @@ extension ControlHandler {
             try store.setWidget(s, w)
             if args["focus"]?.boolValue ?? true { store.onOpen?(s, "widgets") }
             return ["id": .string(w.id)]
+        case "comment.ls":
+            let s = try resolve(args)
+            let all = args["all"]?.boolValue ?? false
+            return .array(store.comments(for: s.id).filter { $0.state != .draft && (all || $0.isOpen) }.map(commentJSON))
+        case "comment.reply":
+            let s = try resolve(args)
+            let c = try resolveComment(args, for: s)
+            guard let text = args["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                throw ControlError("reply needs text")
+            }
+            guard text.count <= 4000 else { throw ControlError("Reply is too long (limit 4000 characters)") }
+            store.updateComment(c.id) { $0.replies.append(CommentReply(author: "Claude", text: text)) }
+            return ["id": .string(c.shortId), "replies": .int(c.replies.count + 1)]
         default:
             return nil
         }
+    }
+
+    /// A review comment of this agent by the id the prompt gave it (8 characters, or any unique prefix of 4+).
+    func resolveComment(_ args: JSONValue, for s: AgentSession) throws -> ReviewComment {
+        let ref = (args["id"]?.stringValue ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).lowercased()
+        let mine = store.comments(for: s.id)
+        let hits = ref.count >= 4 ? mine.filter { $0.id.uuidString.lowercased().hasPrefix(ref) } : []
+        guard let c = hits.first, hits.count == 1 else {
+            let open = mine.filter { $0.state == .sent }.map(\.shortId)
+            throw ControlError("No review comment \"\(ref)\" for this agent. Open ids: \(open.isEmpty ? "none" : open.joined(separator: ", "))")
+        }
+        return c
+    }
+
+    func commentJSON(_ c: ReviewComment) -> JSONValue {
+        var anchor: [String: JSONValue] = ["path": .string(c.anchor.path), "lines": .string(c.anchor.lineLabel)]
+        if let r = c.anchor.repoRoot { anchor["repo"] = .string(r) }
+        if let ch = c.anchor.change { anchor["commit"] = .string(ch) }
+        return ["id": .string(c.shortId), "state": .string(c.state.rawValue), "anchor": .object(anchor), "body": .string(c.body),
+                "replies": .array(c.replies.map { ["author": .string($0.author), "text": .string($0.text)] })]
     }
 }

@@ -683,14 +683,25 @@ public final class AgentStore {
 
     public func deleteComment(_ id: UUID) { comments.removeAll { $0.id == id } }
 
+    /// Can the agent answer comments through the `dashy` tools? A running agent only has them if it was
+    /// started or loaded with the server; one that isn't running will be loaded with it when the prompt goes out.
+    public func canReplyByTool(_ s: AgentSession) -> Bool {
+        guard settings.dashyTools != false, DashyMCP.cliPath() != nil else { return false }
+        return s.status == .ready ? s.hasDashyTools : true
+    }
+
     /// Send the given comments (drafts) as one prompt.
     public func sendReview(_ ids: [UUID], to s: AgentSession) {
         let batch = comments.filter { ids.contains($0.id) }
         guard !batch.isEmpty else { return }
-        s.send(ReviewPrompt.build(batch))
-        let turn = s.turn
+        let byTool = canReplyByTool(s)
+        let wasReady = s.status == .ready
+        send(ReviewPrompt.build(batch, replyTool: byTool), to: s)
+        // An agent that isn't running starts first, so its turn counter moves later.
+        let turn = wasReady ? s.turn : s.turn + 1
         for id in ids {
             updateComment(id) {
+                $0.repliesByTool = byTool
                 $0.state = .sent
                 $0.sentAt = Date()
                 $0.sentTurn = turn

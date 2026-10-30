@@ -99,6 +99,39 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         await #expect(throws: ControlError.self) { _ = try await h.handle("open", me.setting("target", "settings")) }
     }
 
+    @Test func commentRepliesLandOnTheThread() async throws {
+        let (store, sessions) = makeStore(["One", "Two"])
+        let h = ControlHandler(store: store)
+        let mine: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+        let anchor = CommentAnchor(path: "a.go", startLine: 3, endLine: 3, onOldSide: false, change: nil, commitId: nil, changeSubject: nil,
+                                   quoted: ["x := 1"], repoRoot: nil)
+        var c = ReviewComment(agentId: sessions[0].id, anchor: anchor, body: "Why not a constant?")
+        c.state = .sent
+        store.addComment(c)
+        var other = ReviewComment(agentId: sessions[1].id, anchor: anchor, body: "Other agent's")
+        other.state = .sent
+        store.addComment(other)
+
+        let prompt = ReviewPrompt.build([c], replyTool: true)
+        #expect(prompt.contains("[comment \(c.shortId)]") && prompt.contains("reply_to_comment"))
+        #expect(!ReviewPrompt.build([c]).contains("reply_to_comment"))
+
+        let listed = try await h.handle("comment.ls", mine)
+        #expect(listed.arrayValue?.count == 1 && listed[0]?["id"]?.stringValue == c.shortId)
+
+        _ = try await h.handle("comment.reply", mine.setting("id", .string("[\(c.shortId)]")).setting("text", "Done, now a const."))
+        let stored = try #require(store.comments(for: sessions[0].id).first)
+        #expect(stored.replies.last?.author == "Claude" && stored.replies.last?.text == "Done, now a const.")
+        #expect(stored.state == .sent)
+
+        // Another agent's comment is out of reach, and so is a made-up id.
+        await #expect(throws: ControlError.self) {
+            _ = try await h.handle("comment.reply", mine.setting("id", .string(other.shortId)).setting("text", "hi"))
+        }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("comment.reply", mine.setting("id", "zzzz").setting("text", "hi")) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("comment.reply", mine.setting("id", .string(c.shortId)).setting("text", " ")) }
+    }
+
     // MARK: MCP server
 
     private func server(_ log: LockedLog) -> MCPServer {

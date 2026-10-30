@@ -70,6 +70,11 @@ public final class MCPServer: @unchecked Sendable {
              required: ["id"]),
         Tool(name: "widget_remove", description: "Remove one of your widgets.", properties: ["id": ["type": "string"]], required: ["id"]),
         Tool(name: "widget_list", description: "List the widgets you have up.", properties: [:], readOnly: true),
+        Tool(name: "list_comments", description: "Review comments the user left on your changes in Dashy's diff review and sent to you that are still open, with their ids, anchors and threads.",
+             properties: ["all": ["type": "boolean", "description": "Include resolved comments."]], readOnly: true),
+        Tool(name: "reply_to_comment", description: "Answer a review comment. The text is attached to that comment's thread in the reviewer's diff. Use the id given in the review prompt (the one in brackets) or from list_comments. One short note: what you changed, or why you didn't.",
+             properties: ["id": ["type": "string", "description": "The comment id, for example 3f2a9c1e."],
+                          "text": ["type": "string", "description": "Your answer, up to 4000 characters."]], required: ["id", "text"]),
         Tool(name: "show_file", description: "Show a local file in your Widgets tab: markdown or text rendered inline, images shown, HTML with a button to open it in the browser. For reports you wrote.",
              properties: ["path": ["type": "string", "description": "Absolute path, or relative to your working directory."],
                           "title": ["type": "string"], "focus": ["type": "boolean", "description": "Switch to the Widgets tab (default true)."]],
@@ -108,6 +113,8 @@ public final class MCPServer: @unchecked Sendable {
         case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
         case "widget_remove": return ("widget.rm", with([("id", a["id"])]))
         case "widget_list": return ("widget.ls", me)
+        case "list_comments": return ("comment.ls", with([("all", a["all"])]))
+        case "reply_to_comment": return ("comment.reply", with([("id", a["id"]), ("text", a["text"])]))
         case "show_file": return ("file.show", with([("path", a["path"]), ("title", a["title"]), ("focus", a["focus"])]))
         default: throw ControlError("Unknown tool \(name)")
         }

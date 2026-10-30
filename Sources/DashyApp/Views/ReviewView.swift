@@ -948,9 +948,15 @@ struct CommentThread: View {
             }
             Text(comment.body).font(Typo.ui(size: 12.5)).textSelection(.enabled)
             ForEach(comment.replies) { r in
-                Text("\(r.author): \(r.text)").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                // The agent's own answers (from the reply tool) stand out from your follow-ups.
+                let theirs = r.author != "You"
+                VStack(alignment: .leading, spacing: 2) {
+                    if theirs { Text(r.author).font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Palette.done) }
+                    Text(theirs ? r.text : "\(r.author): \(r.text)").font(Typo.ui(size: 12))
+                        .foregroundStyle(theirs ? .primary : .secondary).textSelection(.enabled)
+                }
             }
-            if let reply = agentReply {
+            if comment.repliesByTool != true, let reply = agentReply {
                 Text("Claude: \(reply)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(3)
             }
             if replying {
@@ -1081,7 +1087,7 @@ struct SendReviewSheet: View {
                         }
                     }
                     Text("What the agent receives").font(Typo.ui(size: 11.5, weight: .semibold)).padding(.top, 4)
-                    Text(ReviewPrompt.build(drafts)).font(Typo.ui(size: 11, design: .monospaced)).textSelection(.enabled)
+                    Text(ReviewPrompt.build(drafts, replyTool: state.store.canReplyByTool(state.agent))).font(Typo.ui(size: 11, design: .monospaced)).textSelection(.enabled)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }

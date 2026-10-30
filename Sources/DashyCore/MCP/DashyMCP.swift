@@ -49,6 +49,7 @@ public enum DashyMCP {
     Use `set_status` for a short live line on your card while a long task runs (for example "Running tests 3/12") and \
     `notify` only when a person should look now. Use `widget_set` to show structured results (progress, tables, \
     checklists, links, buttons) in your Widgets tab, and `show_file` to display a report or image you wrote. \
-    Prefer these over printing long tables into the chat. Don't call them for trivial work.
+    Prefer these over printing long tables into the chat. Don't call them for trivial work. When a prompt contains \
+    review comments with ids in brackets, answer each one with `reply_to_comment`.
     """
 }

@@ -65,7 +65,9 @@ final class AgentRuntime {
             await prev?.value
             creating = s
             defer { creating = nil }
-            let r = try await client.newSession(cwd: s.record.cwd, tools: toolsProvider(s.record.id))
+            let tools = toolsProvider(s.record.id)
+            let r = try await client.newSession(cwd: s.record.cwd, tools: tools)
+            s.hasDashyTools = !tools.servers.isEmpty
             sessions[r.sessionId] = WeakSession(session: s)
             for n in orphans.removeValue(forKey: r.sessionId) ?? [] { s.handle(n.update) }
             return r

@@ -65,6 +65,12 @@ public struct ReviewComment: Codable, Sendable, Hashable, Identifiable {
     public var sentTurn: Int?
     public var resolvedAt: Date?
     public var replies: [CommentReply]
+    /// The prompt that carried this comment asked the agent to answer through the `reply_to_comment` tool,
+    /// so its answer is in `replies` and the transcript isn't scraped for one. Nil on older comments.
+    public var repliesByTool: Bool?
+
+    /// The id the agent sees and quotes back: the first 8 characters of the UUID.
+    public var shortId: String { String(id.uuidString.prefix(8)).lowercased() }
 
     public init(agentId: UUID, anchor: CommentAnchor, body: String) {
         id = UUID()
@@ -135,13 +141,14 @@ public struct FileMark: Codable, Sendable, Hashable {
 
 public enum ReviewPrompt {
     /// The prompt sent for a batch of comments.
-    public static func build(_ comments: [ReviewComment]) -> String {
+    /// With `replyTool`, each comment carries its id and the prompt asks for the answer through `reply_to_comment`.
+    public static func build(_ comments: [ReviewComment], replyTool: Bool = false) -> String {
         var parts: [String] = []
         parts.append(comments.count == 1
             ? "Please address this review comment:"
             : "Please address these \(comments.count) review comments:")
         for (i, c) in comments.enumerated() {
-            var head = "\(i + 1). "
+            var head = "\(i + 1). " + (replyTool ? "[comment \(c.shortId)] " : "")
             let repo = c.anchor.repoRoot
             if repo != nil || c.anchor.change != nil { head += "In " }
             if let repo { head += repo + (c.anchor.change != nil ? ", " : ": ") }
@@ -171,6 +178,13 @@ public enum ReviewPrompt {
             : "Paths are relative to the repository root.")
         if comments.contains(where: { $0.anchor.change != nil }) {
             parts.append("Where a comment names a commit, amend that commit rather than adding a new one.")
+        }
+        if replyTool {
+            parts.append("""
+            Answer every comment by calling the dashy tool `reply_to_comment` with its id (the one in brackets) and a short \
+            note on what you changed, or why you didn't. The reply is attached to that thread in the reviewer's diff, so \
+            don't rely on your final message to answer them.
+            """)
         }
         return parts.joined(separator: "\n\n")
     }
