@@ -493,29 +493,28 @@ struct RailCommitRow: View {
         // In "All", the commits that change the file being viewed are tinted, so you can see where it came from.
         let touchesFile = state.scope == .all && (state.currentTreeFile?.entries.contains { $0.repo.root == repo.root && $0.commit.id == commit.id } ?? false)
         let names = branchNames
-        HStack(spacing: 7) {
-            Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
-                .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
-            if !state.railCollapsed {
-                VStack(alignment: .leading, spacing: 2) {
+        // The tick sits on the message's line; the line under it (progress, bookmarks, turn) uses the full width.
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 7) {
+                Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
+                    .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
+                if !state.railCollapsed {
                     Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
                         .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
-                    if !names.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
-                            if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
-                        }
-                    }
-                    HStack(spacing: 6) {
-                        if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total) files") }
-                        if let t = state.turn(for: commit) { Text("turn \(t)") }
-                    }
-                    .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 4)
+                    if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
+                    let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
+                    if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
                 }
-                Spacer(minLength: 4)
-                if mark == .changed { Pill(text: "amended", style: .need).fixedSize() }
-                let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
-                if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
+            }
+            if !state.railCollapsed {
+                HStack(spacing: 6) {
+                    if let n = state.fileCounts(repo, commit) { Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                    ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
+                    if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                    if let t = state.turn(for: commit) { Text("turn \(t)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 5)
