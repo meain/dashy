@@ -611,6 +611,14 @@ struct ReviewFileList: View {
                 TextField("Filter files", text: $state.treeFilter).textFieldStyle(.plain).frame(width: 120)
             }
             .font(Typo.ui(size: 11.5))
+            Button { state.wrapCode.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: state.wrapCode ? "text.alignleft" : "arrow.left.and.right")
+                    Text(state.wrapCode ? "Wrap" : "No wrap")
+                }
+            }
+            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+            .help(state.wrapCode ? "Long lines wrap; click to scroll them sideways instead" : "Long lines scroll sideways; click to wrap them")
             Button(allFolded ? "Unfold all" : "Fold all") { state.foldAll(!allFolded) }
                 .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
                 .disabled(entries.isEmpty)
@@ -758,6 +766,8 @@ struct EntryDiff: View {
     let entry: ReviewEntry
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
+    /// The pane's width, for the horizontal scroll when lines don't wrap.
+    @ViewState private var viewport: CGFloat = 600
 
     private var dark: Bool { scheme == .dark }
     /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
@@ -803,20 +813,14 @@ struct EntryDiff: View {
             .onTapGesture { state.setFolded(entry, !folded) }
             if !folded { Divider() }
             if !folded && file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
-            ForEach(folded ? [] : rows, id: \.id) { row in
-                switch row.kind {
-                case .hunk(let title):
-                    Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Palette.hunkBackground)
-                case .line(let l, let spans):
-                    VStack(alignment: .leading, spacing: 0) {
-                        lineRow(l, spans)
-                        threads(after: l, comments: byLine[key(l)] ?? [])
+            if !folded {
+                if state.wrapCode {
+                    rowsView(byLine)
+                } else {
+                    // One scroll for the whole file, so its lines move together; the width keeps tints and threads full.
+                    ScrollView(.horizontal) {
+                        rowsView(byLine).frame(minWidth: viewport, alignment: .leading)
                     }
-                case .gap(let g, let hidden):
-                    gapRow(g, hidden: hidden)
                 }
             }
             let orphans = folded ? [] : orphanComments(byLine)
@@ -826,10 +830,37 @@ struct EntryDiff: View {
                 ForEach(orphans) { c in CommentThread(state: state, comment: c) }
             }
         }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { viewport = g.size.width }
+                .onChange(of: g.size.width) { _, w in viewport = w }
+        })
         // Colour the code once it's on screen (not while folded).
         .task(id: highlightKey) {
             guard !folded else { return }
             await state.highlightHunks(key: highlightKey, path: entry.file.path, hunks: file.hunks, dark: dark)
+        }
+    }
+
+    private func rowsView(_ byLine: [String: [ReviewComment]]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows, id: \.id) { row in
+                switch row.kind {
+                case .hunk(let title):
+                    Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Palette.hunkBackground)
+                case .line(let l, let spans):
+                    VStack(alignment: .leading, spacing: 0) {
+                        lineRow(l, spans)
+                        // Without wrapping the rows are as wide as the longest line; threads stay the width of the pane.
+                        threads(after: l, comments: byLine[key(l)] ?? []).frame(width: state.wrapCode ? nil : viewport)
+                    }
+                case .gap(let g, let hidden):
+                    gapRow(g, hidden: hidden)
+                }
+            }
         }
     }
 
@@ -843,7 +874,7 @@ struct EntryDiff: View {
 
     private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?) -> some View {
         let selected = isSelected(l)
-        return DiffLineRow(line: l, spans: spans)
+        return DiffLineRow(line: l, spans: spans, wrap: state.wrapCode)
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
             .contentShape(Rectangle())

@@ -580,6 +580,8 @@ struct DiffLineRow: View {
     var showNumbers = true
     /// The line's syntax colours, when they have been worked out.
     var spans: [CodeSpan]?
+    /// Long lines wrap; when false each stays on one line (the caller scrolls).
+    var wrap = true
 
     /// The code, coloured per span, or plain until the highlighter has run.
     private var code: Text {
@@ -598,6 +600,8 @@ struct DiffLineRow: View {
             Text(sign).frame(width: 18)
             // Selectable text is heavier to lay out; only the code needs it, not the numbers and sign.
             code
+                .lineLimit(wrap ? nil : 1)
+                .fixedSize(horizontal: !wrap, vertical: false)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

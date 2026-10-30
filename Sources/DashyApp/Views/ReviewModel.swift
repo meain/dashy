@@ -90,6 +90,11 @@ final class ReviewState {
         didSet { UserDefaults.standard.set(Double(chatWidth), forKey: "reviewChatWidth") }
     }
 
+    /// Long code lines wrap (true) or scroll sideways (false); remembered like the widths.
+    var wrapCode: Bool = UserDefaults.standard.object(forKey: "reviewWrapCode") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(wrapCode, forKey: "reviewWrapCode") }
+    }
+
     private static func savedWidth(_ key: String, _ fallback: CGFloat) -> CGFloat {
         let v = UserDefaults.standard.double(forKey: key)
         return v > 0 ? CGFloat(v) : fallback
