@@ -336,6 +336,13 @@ public final class AgentSession: Identifiable {
         return order.compactMap { byPath[$0] }
     }
 
+    /// What this agent did to one file, merged across its edits: the first call's old text to the last call's new text.
+    public func changedFileDiff(path: String) -> FileDiff? {
+        let edits = orderedTools.filter { $0.status != .failed }.flatMap(\.diffs).filter { $0.path == path }
+        guard let first = edits.first, let last = edits.last else { return nil }
+        return FileDiff.fromTexts(path: path, old: first.oldText, new: last.newText)
+    }
+
     public var cost: Double { usage?.cost?.amount ?? record.cost ?? 0 }
 
     public var lastTool: ToolCallState? {

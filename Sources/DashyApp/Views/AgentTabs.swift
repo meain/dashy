@@ -467,27 +467,21 @@ struct SubagentsTab: View {
 struct FilesTab: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
+    @ViewState private var selected: String?
 
     var body: some View {
         let files = agent.changedFiles
+        let current = files.first { $0.path == selected } ?? files.first
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(files) { f in
-                        HStack(spacing: 8) {
-                            Text(Format.relative(f.path, to: agent.record.cwd))
-                                .font(Typo.mono(size: 11)).lineLimit(1).truncationMode(.head)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Text("+\(f.added)").foregroundStyle(Palette.added)
-                            if !f.isNew { Text("−\(f.removed)").foregroundStyle(Palette.removed) }
-                        }
-                        .font(Typo.mono(size: 11))
-                        .padding(.vertical, 6)
-                        Divider()
-                    }
+                    ForEach(files) { f in row(f, isSelected: f.id == current?.id) }
                 }
-                .padding(.horizontal, 14)
             }
+            // An explicit height (not fixedSize): hug a short list, scroll a long one.
+            .frame(height: min(190, CGFloat(files.count) * 31))
+            Divider()
+            if let current { preview(current) } else { Spacer() }
             Divider()
             HStack {
                 Spacer()
@@ -498,5 +492,57 @@ struct FilesTab: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
         }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(.downArrow) { move(files, from: current?.id, by: 1); return .handled }
+        .onKeyPress(.upArrow) { move(files, from: current?.id, by: -1); return .handled }
+        .onKeyPress(.return) {
+            if let current { model.openInEditor(current.path) }
+            return .handled
+        }
+    }
+
+    private func move(_ files: [ChangedFile], from id: String?, by d: Int) {
+        guard let i = files.firstIndex(where: { $0.id == id }) else { return }
+        selected = files[max(0, min(files.count - 1, i + d))].id
+    }
+
+    private func row(_ f: ChangedFile, isSelected: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(Format.relative(f.path, to: agent.record.cwd))
+                .font(Typo.mono(size: 11)).lineLimit(1).truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("+\(f.added)").foregroundStyle(Palette.added)
+            if !f.isNew { Text("−\(f.removed)").foregroundStyle(Palette.removed) }
+        }
+        .font(Typo.mono(size: 11))
+        .padding(.vertical, 6).padding(.horizontal, 14)
+        .background(isSelected ? Palette.accentSoft : .clear)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { model.openInEditor(f.path) }
+        .onTapGesture { selected = f.id }
+    }
+
+    private func preview(_ f: ChangedFile) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(Format.relative(f.path, to: agent.record.cwd))
+                    .font(Typo.mono(size: 11)).lineLimit(1).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Open") { model.openInEditor(f.path) }.buttonStyle(.dashyBorderless)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            Divider()
+            ScrollView {
+                if let diff = agent.changedFileDiff(path: f.path), !diff.hunks.isEmpty {
+                    DiffHunksView(hunks: diff.hunks, maxLines: 400)
+                        .padding(10)
+                        .id(f.id)
+                } else {
+                    Text("No textual changes").font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(14)
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
     }
 }

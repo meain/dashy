@@ -62,6 +62,24 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
 }
 
 @MainActor
+@Test func changedFileDiffMergesEdits() {
+    let s = AgentSession.fixture(record: rec(), updates: [
+        .toolCall(ToolCallFields(toolCallId: "t1", title: "Edit", kind: .edit, status: .completed,
+                                 content: [.diff(path: "/tmp/p/a.go", oldText: "a\nb\n", newText: "a\nc\n")])),
+        .toolCall(ToolCallFields(toolCallId: "t2", title: "Edit", kind: .edit, status: .completed,
+                                 content: [.diff(path: "/tmp/p/a.go", oldText: "a\nc\n", newText: "a\nc\nd\n")])),
+        .toolCall(ToolCallFields(toolCallId: "t3", title: "Edit", kind: .edit, status: .failed,
+                                 content: [.diff(path: "/tmp/p/a.go", oldText: "a\nc\nd\n", newText: "zzz\n")])),
+        .toolCall(ToolCallFields(toolCallId: "t4", title: "Write", kind: .edit, status: .completed,
+                                 content: [.diff(path: "/tmp/p/n.go", oldText: nil, newText: "x\n")])),
+    ])
+    let a = s.changedFileDiff(path: "/tmp/p/a.go")
+    #expect(a?.added == 2 && a?.removed == 1)
+    #expect(s.changedFileDiff(path: "/tmp/p/n.go")?.status == .added)
+    #expect(s.changedFileDiff(path: "/tmp/p/none.go") == nil)
+}
+
+@MainActor
 @Test func terminalMetaOnToolCalls() {
     var f = ToolCallFields(toolCallId: "b1", title: "ls", kind: .execute, status: .inProgress)
     f._meta = ["claudeCode": ["toolName": "Bash"], "terminal_output": ["terminal_id": "b1", "data": "a\nb"]]
