@@ -470,7 +470,10 @@ public final class AgentSession: Identifiable {
         let thisTurn = turn
         onTurnStart?(self, thisTurn)
         let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn)
-        if inFlightPrompts > 0 { queuedUserIds.append(userEntry.id) }
+        if inFlightPrompts > 0 {
+            queuedUserIds.append(userEntry.id)
+            queuedPrompts[userEntry.id] = prompt
+        }
         entries.append(userEntry)
         if inFlightPrompts == 0 { turnStartedAt = Date() }
         inFlightPrompts += 1
@@ -519,7 +522,7 @@ public final class AgentSession: Identifiable {
         flushChunks()
         inFlightPrompts = max(0, inFlightPrompts - 1)
         // The adapter starts the oldest queued message now; its output goes after it.
-        if !queuedUserIds.isEmpty { queuedUserIds.removeFirst() }
+        if !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
         lastStopReason = stop
         if inFlightPrompts == 0 {
             turnStartedAt = nil
@@ -571,8 +574,10 @@ public final class AgentSession: Identifiable {
     }
 
     public func interrupt(blocks: [ContentBlock], display: String) {
+        // The adapter drops every queued prompt on cancel, so they go out again ahead of this one.
+        let dropped = queuedUserIds.flatMap { queuedPrompts[$0] ?? [] }
         let c = cancel()
-        send(blocks: blocks, display: display, after: c)
+        send(blocks: dropped + blocks, display: display, after: c)
     }
 
     public func markRead() { unread = false }
@@ -957,7 +962,9 @@ public final class AgentSession: Identifiable {
 
     /// Ids of user messages sent while a turn was running. The adapter holds them until that turn ends, so
     /// they stay at the end of the transcript and the running turn's output goes in before them.
-    private var queuedUserIds: [String] = []
+    private var queuedUserIds: [String] = [] { didSet { if queuedUserIds.isEmpty { queuedPrompts = [:] } } }
+    /// What each queued message sent, kept so an interrupt can resend it.
+    private var queuedPrompts: [String: [ContentBlock]] = [:]
 
     private var tailIndex: Int? {
         var i = entries.count
