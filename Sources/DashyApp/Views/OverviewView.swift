@@ -900,15 +900,15 @@ struct OverviewCard: View {
         VStack(alignment: .leading, spacing: 4) {
             if let status = agent.visibleStatus { AgentStatusView(status: status) }
             if userLines > 0, let sent = lastSent {
-                Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
+                Text(MarkdownText.preview(sent, size: 12)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
             }
             if agentLines > 0, let summary = agent.turnSummary {
                 Text(summary).font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(3)
                 if let msg = lastMessage {
-                    Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(max(1, agentLines - 2))
+                    Text(MarkdownText.preview(msg, size: 12)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(max(1, agentLines - 2))
                 }
             } else if agentLines > 0, let msg = lastMessage {
-                Text(MarkdownText.preview(msg)).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
+                Text(MarkdownText.preview(msg, size: 12.5)).font(Typo.ui(size: 12.5)).lineLimit(agentLines)
             }
         }
     }

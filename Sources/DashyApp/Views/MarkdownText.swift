@@ -72,6 +72,7 @@ struct MarkdownText: View {
             intent.remove(.code)
             out[run.range].inlinePresentationIntent = intent.isEmpty ? nil : intent
             out[run.range].font = Typo.mono(size: size - 0.5)
+            out[run.range].backgroundColor = Palette.codeBackground
         }
         return out
     }
@@ -216,7 +217,9 @@ struct MarkdownText: View {
 
 extension MarkdownText {
     /// Flattens markdown into one styled string so a card can clamp it with `lineLimit`.
-    static func preview(_ text: String) -> AttributedString { MarkdownCache.preview.value(text, buildPreview) }
+    static func preview(_ text: String, size: CGFloat) -> AttributedString {
+        monoCode(MarkdownCache.preview.value(text, buildPreview), size: size)
+    }
 
     private static func buildPreview(_ text: String) -> AttributedString {
         var out = AttributedString()
@@ -332,6 +335,7 @@ private struct LinkText: NSViewRepresentable {
             if intent.contains(.emphasized) { traits.insert(.italicFontMask) }
             if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
             var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            if intent.contains(.code) { attrs[.backgroundColor] = NSColor(Palette.codeBackground) }
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attrs[.link] = link }
             out.append(NSAttributedString(string: s, attributes: attrs))

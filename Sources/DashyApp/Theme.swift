@@ -18,6 +18,8 @@ enum Palette {
     static let removedBackground = Color(red: 0.99, green: 0.93, blue: 0.93)
     static let hunkBackground = Color(nsColor: .quaternaryLabelColor).opacity(0.25)
     static let card = Color(nsColor: .textBackgroundColor)
+    /// Behind inline code in rendered markdown.
+    static let codeBackground = Color(red: 0xf1 / 255, green: 0xf1 / 255, blue: 0xf1 / 255)
     static let subtle = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
     static let line = Color(nsColor: .separatorColor)
     static let changeId = Color(red: 0.69, green: 0.31, blue: 0.84)
