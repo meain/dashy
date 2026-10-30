@@ -374,7 +374,7 @@ struct SubagentsTab: View {
         } else {
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(agent.children) { c in
+                    ForEach(agent.children.reversed()) { c in
                         row(c)
                         Divider()
                     }

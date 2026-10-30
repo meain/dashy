@@ -93,7 +93,7 @@ struct InspectorView: View {
     private var subagents: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader("Subagents", trailing: "\(agent.children.count)")
-            ForEach(agent.children) { c in
+            ForEach(agent.children.reversed()) { c in
                 Button { model.viewedSubagent = c } label: {
                     HStack(spacing: 8) {
                         StateDot(state: c.state, size: 6)
@@ -126,7 +126,7 @@ struct InspectorView: View {
                     .buttonStyle(.plain)
                 }
             }
-            ForEach(tasks) { t in
+            ForEach(tasks.reversed()) { t in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     ProgressView().controlSize(.mini)
                     VStack(alignment: .leading, spacing: 1) {
