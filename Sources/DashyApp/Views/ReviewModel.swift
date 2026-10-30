@@ -272,7 +272,8 @@ final class ReviewState {
     // MARK: Loading
 
     /// Re-detect the directories and re-read each one's commits. Loaded diffs are kept unless the commit was rewritten.
-    func reload() async {
+    /// `force` (the refresh button) also drops every loaded diff, so the files inside commits are read again, not just the commit list.
+    func reload(force: Bool = false) async {
         generation += 1
         let gen = generation
         loading = true
@@ -285,6 +286,11 @@ final class ReviewState {
         }
         guard gen == generation else { return }
         repos = next
+        if force {
+            for r in repos { r.diffs = [:] }
+            fileLines = [:]
+            gapReveal = [:]
+        }
         if let primary = repos.first(where: { $0.root == primaryRoot }) ?? repos.first { primaryRoot = primary.root }
         store.adoptLegacyReview(of: agent.id, repoRoot: primaryRoot)
         for r in repos {
@@ -333,6 +339,13 @@ final class ReviewState {
         }
         do {
             let log = try await vcs.log(revset: nil)
+            // The working copy changes without its id changing (git's has a fixed one), so its diff is always read again.
+            for c in r.commits where c.isWorkingCopy {
+                r.diffs[r.key(c)] = nil
+                let prefix = "\(r.root)|\(c.id)|"
+                fileLines = fileLines.filter { !$0.key.hasPrefix(prefix) }
+                gapReveal = gapReveal.filter { !$0.key.hasPrefix(prefix) }
+            }
             r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }
             r.error = nil
             // Forget diffs of commits that no longer exist in this form.

@@ -164,7 +164,7 @@ struct ReviewContent: View {
                     .buttonStyle(.dashyBorderless)
                     .help("Review one file at a time")
             }
-            Button { Task { await state.reload(); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
+            Button { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.dashyBorderless).help("Reload")
             Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
