@@ -160,6 +160,16 @@ public final class AgentSession: Identifiable {
         if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
         return subagentName ?? "Subagent"
     }
+    /// The prompt the parent sent this subagent, read from the parent's Agent/Task tool call
+    /// (the child's own session never shows it). Matched on the call's description.
+    public var subagentPrompt: String? {
+        guard let parent, let task = subagentTask else { return nil }
+        return parent.tools.values
+            .filter { $0.rawInput?["description"]?.stringValue == task }
+            .sorted { $0.startedAt < $1.startedAt }
+            .compactMap { $0.rawInput?["prompt"]?.stringValue }
+            .first
+    }
     public var title: String { record.title }
 
     // MARK: Derived state
