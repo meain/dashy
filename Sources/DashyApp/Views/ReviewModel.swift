@@ -82,8 +82,8 @@ final class ReviewState {
     /// Single-file keyboard mode.
     var stepper = false
     var railCollapsed = false
-    var railWidth: CGFloat = 250
-    var treeWidth: CGFloat = 250
+    var railWidth: CGFloat = 230
+    var chatWidth: CGFloat = 380
     /// Repos folded in the commit rail and in the file tree. They fold separately, so folding the commits
     /// leaves the files in view. Not remembered between openings.
     var railFolds = FoldSet()
@@ -101,8 +101,8 @@ final class ReviewState {
     var crossRepos = true
     /// Entries showing only what changed since they were reviewed, and what that is.
     var sinceReview: Set<String> = []
-    /// Generated entries whose diff was expanded; the others show a one-line fold.
-    var shownGenerated: Set<String> = []
+    /// Entries the user folded (true) or unfolded (false) by hand. Without an entry here, generated and reviewed files are folded.
+    var foldOverride: [String: Bool] = [:]
     var interdiffs: [String: FileDiff] = [:]
     /// A one-line notice (crossed into another repo, nothing left to review).
     var notice: String?
@@ -189,6 +189,43 @@ final class ReviewState {
         Task { await reload() }
     }
 
+    /// The repo whose commits the rail lists: the scope's, else the agent's own.
+    var chipRepo: RepoReview? {
+        if case .commits(let repo, _) = scope, let r = repos.first(where: { $0.root == repo }) { return r }
+        return repos.first { $0.root == primaryRoot } ?? repos.first
+    }
+
+    /// Every commit of one repo, the "All of this repo" scope.
+    func selectRepo(_ r: RepoReview) {
+        scope = r.commits.isEmpty ? .all : .commits(repo: r.root, ids: r.commits.map(\.id))
+        stay()
+    }
+
+    var scopeIsWholeRepo: Bool {
+        if case .commits(let repo, let ids) = scope, let r = repos.first(where: { $0.root == repo }) { return ids.count == r.commits.count }
+        return false
+    }
+
+    /// Files in the repo not yet reviewed, over the commits whose diffs are loaded.
+    func unreviewedFiles(_ r: RepoReview) -> Int {
+        r.commits.reduce(0) { n, c in fileCounts(r, c).map { n + $0.total - $0.done } ?? n }
+    }
+
+    // MARK: Folding files
+
+    func isFolded(_ e: ReviewEntry) -> Bool {
+        foldOverride[e.id] ?? (e.repo.generated.contains(e.file.path) || status(of: [e]) == .reviewed)
+    }
+
+    func setFolded(_ e: ReviewEntry, _ folded: Bool) { foldOverride[e.id] = folded }
+
+    /// The entries of the scope, in list order (the filtered files, each with the commits that touch it).
+    var scopeEntries: [ReviewEntry] { tree.flatMap { $0.files.flatMap(\.entries) } }
+
+    func foldAll(_ folded: Bool) {
+        for e in scopeEntries { foldOverride[e.id] = folded }
+    }
+
     // MARK: Loading
 
     /// Re-detect the directories and re-read each one's commits. Loaded diffs are kept unless the commit was rewritten.
@@ -217,6 +254,8 @@ final class ReviewState {
             let kept = ids.filter(live.contains)
             scope = kept.isEmpty ? .all : .commits(repo: repo, ids: kept)
         }
+        // The rail shows one repo at a time, so there is always a repo in scope.
+        if case .all = scope, let r = chipRepo, !r.commits.isEmpty { scope = .commits(repo: r.root, ids: r.commits.map(\.id)) }
         await ensureScopeLoaded()
         guard gen == generation else { return }
         loading = false
@@ -428,6 +467,8 @@ final class ReviewState {
             store.setFileReviewed(agent.id, repoRoot: e.repo.root, change: e.change, commitId: e.commit.commitId, path: e.file.path,
                                   fingerprint: e.fingerprint, reviewed: reviewed)
             if reviewed { sinceReview.remove(e.id) }
+            // Reviewing a file folds it; unticking opens it again.
+            foldOverride[e.id] = reviewed
         }
         guard autoMarkCommit, reviewed else { return }
         for e in entries where !e.commit.isWorkingCopy {
