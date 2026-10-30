@@ -223,11 +223,6 @@ final class ReviewState {
         return false
     }
 
-    /// Files in the repo not yet reviewed, over the commits whose diffs are loaded.
-    func unreviewedFiles(_ r: RepoReview) -> Int {
-        r.commits.reduce(0) { n, c in fileCounts(r, c).map { n + $0.total - $0.done } ?? n }
-    }
-
     // MARK: Expanding diffs
 
     /// Each entry's file as of its commit, loaded the first time one of its gaps is expanded.

@@ -313,8 +313,7 @@ struct BranchPill: View {
     }
 }
 
-/// One row per repo above the commit rail; the count is files not yet reviewed there, so a repo
-/// you haven't looked at stands out.
+/// One row per repo above the commit rail; picking one lists its commits.
 struct RepoChips: View {
     @Bindable var state: ReviewState
 
@@ -327,12 +326,9 @@ struct RepoChips: View {
 
     private func chip(_ r: RepoReview) -> some View {
         let on = r.root == state.chipRepo?.root
-        let n = state.unreviewedFiles(r)
         return HStack(spacing: 6) {
             Text(r.name).font(Typo.ui(size: 12.5)).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
-            if n > 0 { Text("\(n) to review").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
-            else if !r.commits.isEmpty { Text("✓").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(on ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
