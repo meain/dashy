@@ -82,8 +82,18 @@ final class ReviewState {
     /// Single-file keyboard mode.
     var stepper = false
     var railCollapsed = false
-    var railWidth: CGFloat = 230
-    var chatWidth: CGFloat = 380
+    /// Pane widths the user dragged to, kept across openings and launches (shared by every agent).
+    var railWidth: CGFloat = ReviewState.savedWidth("reviewRailWidth", 230) {
+        didSet { UserDefaults.standard.set(Double(railWidth), forKey: "reviewRailWidth") }
+    }
+    var chatWidth: CGFloat = ReviewState.savedWidth("reviewChatWidth", 380) {
+        didSet { UserDefaults.standard.set(Double(chatWidth), forKey: "reviewChatWidth") }
+    }
+
+    private static func savedWidth(_ key: String, _ fallback: CGFloat) -> CGFloat {
+        let v = UserDefaults.standard.double(forKey: key)
+        return v > 0 ? CGFloat(v) : fallback
+    }
     /// Repos folded in the commit rail and in the file tree. They fold separately, so folding the commits
     /// leaves the files in view. Not remembered between openings.
     var railFolds = FoldSet()
