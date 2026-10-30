@@ -648,8 +648,8 @@ struct ScopeHeader: View {
                     ForEach(unique(c.bookmarks), id: \.self) { BranchPill(name: $0) }
                     if repo.vcs != nil, c.id != "WORKTREE" {
                         // A git commit has one id; a jj commit has a change id (stable across amends) and a commit id.
-                        if repo.vcs?.kind == .jj { copyButton("Copy change ID", value: c.id) }
-                        copyButton("Copy commit ID", value: c.commitId)
+                        if repo.vcs?.kind == .jj { idChip("jj", value: c.id) }
+                        idChip("git", value: c.commitId)
                     }
                 }
                 Spacer(minLength: 8)
@@ -670,21 +670,21 @@ struct ScopeHeader: View {
         return names.filter { seen.insert($0).inserted }
     }
 
-    private func copyButton(_ title: String, value: String) -> some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(value, forType: .string)
-            copied = title
-            Task { try? await Task.sleep(for: .seconds(1.2)); if copied == title { copied = nil } }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: copied == title ? "checkmark" : "doc.on.doc")
-                Text(copied == title ? "Copied" : title)
+    /// "jj: kttrwo" with a copy button; the label is only shown, the full id is what gets copied.
+    private func idChip(_ label: String, value: String) -> some View {
+        HStack(spacing: 4) {
+            Text("\(label): \(value.prefix(8))").font(Typo.mono(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(value, forType: .string)
+                copied = label
+                Task { try? await Task.sleep(for: .seconds(1.2)); if copied == label { copied = nil } }
+            } label: {
+                Image(systemName: copied == label ? "checkmark" : "doc.on.doc").font(Typo.ui(size: 11))
             }
-            .font(Typo.ui(size: 11.5))
+            .buttonStyle(.dashyBorderless)
+            .help("Copy \(value)")
         }
-        .buttonStyle(.dashyBorderless)
-        .help("\(value)")
     }
 }
 
