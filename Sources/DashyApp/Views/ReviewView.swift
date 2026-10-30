@@ -307,33 +307,31 @@ struct BranchPill: View {
     }
 }
 
-/// One chip per repo above the commit rail; the badge counts files not yet reviewed there, so a repo
+/// One row per repo above the commit rail; the count is files not yet reviewed there, so a repo
 /// you haven't looked at stands out.
 struct RepoChips: View {
     @Bindable var state: ReviewState
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(state.repos) { r in chip(r) }
-            }
-            .padding(.horizontal, 10)
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(state.repos) { r in chip(r) }
         }
-        .padding(.bottom, 6)
+        .padding(.horizontal, 6).padding(.bottom, 6)
     }
 
     private func chip(_ r: RepoReview) -> some View {
         let on = r.root == state.chipRepo?.root
         let n = state.unreviewedFiles(r)
-        return HStack(spacing: 5) {
-            Text(r.name).font(Typo.ui(size: 11.5)).lineLimit(1)
-            if n > 0 { Text("\(n)").font(Typo.ui(size: 10.5)).foregroundStyle(.secondary) }
+        return HStack(spacing: 6) {
+            Text(r.name).font(Typo.ui(size: 12.5)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            if n > 0 { Text("\(n) to review").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
             else if !r.commits.isEmpty { Text("✓").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
         }
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(on ? Color.accentColor.opacity(0.16) : Palette.subtle.opacity(0.6), in: Capsule())
-        .contentShape(Capsule())
-        .onTapGesture { state.selectRepo(r) }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(on ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onTapGesture { state.selectRepoLatest(r) }
         .help(Format.tildify(r.root))
         .contextMenu { Button("Remove from review") { state.removeDirectory(r) } }
     }
@@ -619,24 +617,11 @@ struct ScopeHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            if state.scopeIsSingleCommit, let (repo, c) = state.selectedCommits.first {
+            if state.scopeIsSingleCommit, let (_, c) = state.selectedCommits.first {
                 Text(c.isWorkingCopy && c.subject.isEmpty ? "Working copy" : (c.subject.isEmpty ? "(no description)" : c.subject))
                     .font(Typo.ui(size: 14, weight: .medium)).lineLimit(3).textSelection(.enabled)
-                let names = unique(c.bookmarks)
-                if !names.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(names, id: \.self) { BranchPill(name: $0) }
-                    }
-                }
                 if !c.body.isEmpty {
                     Text(c.body).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(10).textSelection(.enabled)
-                }
-                if repo.vcs != nil, c.id != "WORKTREE" {
-                    HStack(spacing: 4) {
-                        // A git commit has one id; a jj commit has a change id (stable across amends) and a commit id.
-                        if repo.vcs?.kind == .jj { copyButton("Copy change ID", value: c.id) }
-                        copyButton("Copy commit ID", value: c.commitId)
-                    }
                 }
             } else if state.scopeIsRange {
                 Text(state.scopeIsWholeRepo ? "All of \(state.chipRepo?.name ?? "this repo")" : "\(state.selectedCommits.count) commits")
@@ -646,8 +631,28 @@ struct ScopeHeader: View {
             } else {
                 Text("All changes").font(Typo.ui(size: 14, weight: .medium))
             }
-            if case .commits = state.scope, !state.selectedCommits.isEmpty {
-                let reviewed = state.selectedCommits.allSatisfy { state.commitState($0.0, $0.1) == .reviewed }
+            actions
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(Palette.subtle.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        .padding(10)
+    }
+
+    /// Bookmarks, the id copy buttons and the review button, all on one line.
+    @ViewBuilder private var actions: some View {
+        if case .commits = state.scope, !state.selectedCommits.isEmpty {
+            let reviewed = state.selectedCommits.allSatisfy { state.commitState($0.0, $0.1) == .reviewed }
+            HStack(spacing: 8) {
+                if state.scopeIsSingleCommit, let (repo, c) = state.selectedCommits.first {
+                    ForEach(unique(c.bookmarks), id: \.self) { BranchPill(name: $0) }
+                    if repo.vcs != nil, c.id != "WORKTREE" {
+                        // A git commit has one id; a jj commit has a change id (stable across amends) and a commit id.
+                        if repo.vcs?.kind == .jj { copyButton("Copy change ID", value: c.id) }
+                        copyButton("Copy commit ID", value: c.commitId)
+                    }
+                }
+                Spacer(minLength: 8)
                 Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
                     HStack(spacing: 6) {
                         Text(reviewed ? "✓ Reviewed" : "Mark \(state.scopeIsRange ? "range" : "commit") reviewed")
@@ -658,10 +663,6 @@ struct ScopeHeader: View {
                 .controlSize(.small)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, 12)
-        .background(Palette.subtle.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-        .padding(10)
     }
 
     private func unique(_ names: [String]) -> [String] {

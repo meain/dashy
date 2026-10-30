@@ -195,6 +195,12 @@ final class ReviewState {
         return repos.first { $0.root == primaryRoot } ?? repos.first
     }
 
+    /// Switching repo (a chip) starts at its newest commit.
+    func selectRepoLatest(_ r: RepoReview) {
+        scope = r.commits.last.map { .commits(repo: r.root, ids: [$0.id]) } ?? .all
+        stay()
+    }
+
     /// Every commit of one repo, the "All of this repo" scope.
     func selectRepo(_ r: RepoReview) {
         scope = r.commits.isEmpty ? .all : .commits(repo: r.root, ids: r.commits.map(\.id))
@@ -255,7 +261,7 @@ final class ReviewState {
             scope = kept.isEmpty ? .all : .commits(repo: repo, ids: kept)
         }
         // The rail shows one repo at a time, so there is always a repo in scope.
-        if case .all = scope, let r = chipRepo, !r.commits.isEmpty { scope = .commits(repo: r.root, ids: r.commits.map(\.id)) }
+        if case .all = scope, let r = chipRepo, let last = r.commits.last { scope = .commits(repo: r.root, ids: [last.id]) }
         await ensureScopeLoaded()
         guard gen == generation else { return }
         loading = false
