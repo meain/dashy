@@ -160,15 +160,16 @@ public final class AgentSession: Identifiable {
         if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
         return subagentName ?? "Subagent"
     }
-    /// The prompt the parent sent this subagent, read from the parent's Agent/Task tool call
-    /// (the child's own session never shows it). Matched on the call's description.
+    /// The prompt the parent sent this subagent (the child's own session never shows it). The adapter's
+    /// `description` is this prompt, and `title` is the call's short description; the parent's Agent/Task
+    /// tool call has the full text, so prefer it and fall back to what the adapter sent.
     public var subagentPrompt: String? {
-        guard let parent, let task = subagentTask else { return nil }
-        return parent.tools.values
-            .filter { $0.rawInput?["description"]?.stringValue == task }
+        guard let task = subagentTask, !task.isEmpty else { return nil }
+        let full = parent?.tools.values
             .sorted { $0.startedAt < $1.startedAt }
             .compactMap { $0.rawInput?["prompt"]?.stringValue }
-            .first
+            .first { $0 == task || $0.hasPrefix(task) || task.hasPrefix($0) }
+        return full ?? task
     }
     public var title: String { record.title }
 
