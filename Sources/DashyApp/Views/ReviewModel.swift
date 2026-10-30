@@ -86,6 +86,9 @@ final class ReviewState {
     /// leaves the files in view. Not remembered between openings.
     var railFolds = FoldSet()
     var treeFolds = FoldSet()
+    /// Search boxes above the commit rail and the file tree (words, all must match).
+    var commitFilter = ""
+    var treeFilter = ""
     /// Ticking the file you're viewing moves on to the next unreviewed one.
     var autoAdvance = true
     /// Snapshot scenes start with these folded.
@@ -298,8 +301,29 @@ final class ReviewState {
         (r.files(c) ?? []).map { ReviewEntry(repo: r, commit: c, file: $0, fingerprint: FileMark.fingerprint($0)) }
     }
 
-    /// Files of the scope grouped by repo, each with the commits that touch it.
+    /// Whether `text` contains every whitespace-separated word of `query`, ignoring case. An empty query matches.
+    static func matches(_ query: String, _ text: String) -> Bool {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let t = text.lowercased()
+        return words.allSatisfy { t.contains($0) }
+    }
+
+    func matchesCommit(_ c: Commit) -> Bool {
+        Self.matches(commitFilter, ([c.subject, c.body, c.author, c.shortId, c.id, c.commitId] + c.bookmarks).joined(separator: "\n"))
+    }
+
+    /// The files of the scope that match the file filter (all of them when it is empty).
     var tree: [(repo: RepoReview, files: [TreeFile])] {
+        guard !treeFilter.isEmpty else { return fullTree }
+        return fullTree.compactMap { g in
+            let files = g.files.filter { Self.matches(treeFilter, $0.ref.path) }
+            return files.isEmpty ? nil : (g.repo, files)
+        }
+    }
+
+    /// Files of the scope grouped by repo, each with the commits that touch it.
+    private var fullTree: [(repo: RepoReview, files: [TreeFile])] {
         var out: [(repo: RepoReview, files: [TreeFile])] = []
         for r in repos {
             var order: [String] = []
@@ -316,7 +340,8 @@ final class ReviewState {
     }
 
     var flatFiles: [TreeFile] { tree.flatMap(\.files) }
-    func treeFile(_ ref: FileRef?) -> TreeFile? { ref.flatMap { r in flatFiles.first { $0.ref == r } } }
+    /// Looks in the whole scope, so the file on screen stays put when the filter hides it from the tree.
+    func treeFile(_ ref: FileRef?) -> TreeFile? { ref.flatMap { r in fullTree.lazy.flatMap(\.files).first { $0.ref == r } } }
     var currentTreeFile: TreeFile? { treeFile(currentFile) }
 
     func selectAll() {

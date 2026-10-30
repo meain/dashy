@@ -335,6 +335,32 @@ private struct MiniBar: View {
     }
 }
 
+/// A small search box for the commit rail and the file tree; Esc clears it.
+struct ReviewFilterField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            TextField(placeholder, text: $text).textFieldStyle(.plain)
+                .onKeyPress(.escape) {
+                    if text.isEmpty { return .ignored }
+                    text = ""
+                    return .handled
+                }
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+            }
+        }
+        .font(Typo.ui(size: 12))
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal, 10).padding(.bottom, 6)
+    }
+}
+
 // MARK: - Rail: every repo's commits
 
 struct ReviewRail: View {
@@ -354,9 +380,13 @@ struct ReviewRail: View {
                     .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
             }
             .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
+            if !state.railCollapsed { ReviewFilterField(placeholder: "Filter commits", text: $state.commitFilter) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(state.repos) { r in
+                        let shown = r.commits.reversed().filter { state.commitFilter.isEmpty || state.matchesCommit($0) }
+                        // While filtering, repos with no matching commit drop out.
+                        if state.commitFilter.isEmpty || !shown.isEmpty {
                         let folded = state.railFolds.contains(r.root)
                         let done = r.commits.filter { state.commitState(r, $0) == .reviewed }.count
                         RepoGroupHeader(state: state, repo: r, folded: folded, done: done, total: r.commits.count,
@@ -370,11 +400,16 @@ struct ReviewRail: View {
                             if let e = r.error, !state.railCollapsed {
                                 Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
                             }
-                            ForEach(r.commits.reversed()) { c in RailCommitRow(state: state, repo: r, commit: c) }
+                            ForEach(shown) { c in RailCommitRow(state: state, repo: r, commit: c) }
                             if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
                                 Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
                             }
                         }
+                        }
+                    }
+                    if !state.commitFilter.isEmpty, !state.railCollapsed,
+                       !state.repos.contains(where: { $0.commits.contains { state.matchesCommit($0) } }) {
+                        Text("No matching commits").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14).padding(.top, 8)
                     }
                 }
                 .padding(.horizontal, 6)
@@ -502,6 +537,7 @@ struct FileTree: View {
         VStack(alignment: .leading, spacing: 0) {
             ScopeHeader(state: state)
             Divider()
+            ReviewFilterField(placeholder: "Filter files", text: $state.treeFilter).padding(.top, 6)
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     if state.tree.count > 1 {
@@ -524,7 +560,7 @@ struct FileTree: View {
                         if !folded { ForEach(group.files) { f in TreeFileRow(state: state, file: f) } }
                     }
                     if state.tree.isEmpty {
-                        Text(state.loading ? "Loading…" : "No files in this scope").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(12)
+                        Text(state.loading ? "Loading…" : state.treeFilter.isEmpty ? "No files in this scope" : "No matching files").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(12)
                     }
                 }
                 .padding(.horizontal, 6)
