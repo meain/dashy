@@ -1,0 +1,161 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+@MainActor
+private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
+    let store = AgentStore(persistence: nil)
+    let sessions = titles.map { AgentSession(record: AgentRecord(title: $0, cwd: "/tmp", projectPath: "/tmp")) }
+    store.load(fixtures: sessions)
+    return (store, sessions)
+}
+
+@Suite(.serialized) @MainActor struct AgentToolsTests {
+    @Test func statusAndWidgetsThroughTheHandler() async throws {
+        let (store, sessions) = makeStore(["One"])
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+
+        _ = try await h.handle("status", me.setting("text", "Running tests").setting("progress", 0.25))
+        // Idle agents don't show a status that wasn't kept.
+        #expect(sessions[0].record.statusLine?.text == "Running tests")
+        #expect(sessions[0].visibleStatus == nil)
+        _ = try await h.handle("status", me.setting("text", "Done").setting("keep", true))
+        #expect(sessions[0].visibleStatus?.text == "Done")
+        _ = try await h.handle("status", me.setting("text", ""))
+        #expect(sessions[0].record.statusLine == nil)
+
+        let blocks: JSONValue = [
+            ["type": "progress", "label": "Orgs", "value": 0.5],
+            ["type": "table", "columns": ["org", "state"], "rows": [["acme", "failed"], ["globex", 3]]],
+            ["type": "buttons", "buttons": [["label": "Retry", "action": "retry the failed ones"]]],
+        ]
+        _ = try await h.handle("widget.set", me.setting("id", "mig").setting("title", "Migration").setting("blocks", blocks))
+        let w = try #require(sessions[0].record.widgets?.first)
+        #expect(w.blocks.count == 3)
+        #expect(w.blocks[0].fraction == 0.5)
+        #expect(w.blocks[1].rows?[1] == ["globex", "3"])
+
+        _ = try await h.handle("widget.patch", me.setting("id", "mig").setting("blocks", [["index": 0, "block": ["type": "progress", "value": 0.9]]]))
+        #expect(sessions[0].record.widgets?.first?.blocks[0].fraction == 0.9)
+        await #expect(throws: ControlError.self) {
+            _ = try await h.handle("widget.patch", me.setting("id", "mig").setting("blocks", [["index": 7, "block": ["type": "markdown", "text": "x"]]]))
+        }
+
+        let listed = try await h.handle("widget.ls", me)
+        #expect(listed.arrayValue?.count == 1)
+        _ = try await h.handle("widget.rm", me.setting("id", "mig"))
+        #expect(sessions[0].record.widgets == nil)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("widget.rm", me.setting("id", "mig")) }
+    }
+
+    @Test func widgetInputIsValidated() async throws {
+        let (store, sessions) = makeStore(["One"])
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+        for bad: JSONValue in [
+            [["type": "script", "text": "x"]],
+            [["type": "progress", "label": "no value"]],
+            [["type": "buttons", "buttons": [["label": "x"]]]],
+            [["type": "markdown", "text": .string(String(repeating: "a", count: WidgetLimits.textLength + 1))]],
+            [],
+        ] {
+            await #expect(throws: ControlError.self) { _ = try await h.handle("widget.set", me.setting("id", "w").setting("blocks", bad)) }
+        }
+        for i in 0..<WidgetLimits.widgetsPerAgent {
+            _ = try await h.handle("widget.set", me.setting("id", .string("w\(i)")).setting("blocks", [["type": "markdown", "text": "hi"]]))
+        }
+        await #expect(throws: ControlError.self) {
+            _ = try await h.handle("widget.set", me.setting("id", "extra").setting("blocks", [["type": "markdown", "text": "hi"]]))
+        }
+        // Replacing an existing id still works at the limit.
+        _ = try await h.handle("widget.set", me.setting("id", "w0").setting("blocks", [["type": "markdown", "text": "again"]]))
+    }
+
+    @Test func showFileAddsAFileWidget() async throws {
+        let (store, sessions) = makeStore(["One"])
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+        let path = "/tmp/dashy-tools-\(UUID().uuidString.prefix(6)).md"
+        try "# Report".write(toFile: path, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var opened: String?
+        store.onOpen = { _, t in opened = t }
+        _ = try await h.handle("file.show", me.setting("path", .string(path)))
+        #expect(sessions[0].record.widgets?.first?.blocks.first?.path == path)
+        #expect(opened == "widgets")
+        await #expect(throws: ControlError.self) { _ = try await h.handle("file.show", me.setting("path", "/tmp/definitely-missing-file.md")) }
+    }
+
+    @Test func notifyAndOpenReachTheApp() async throws {
+        let (store, sessions) = makeStore(["One"])
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+        var got: (String, String, String)?
+        store.onNotify = { _, t, b, l in got = (t, b, l) }
+        _ = try await h.handle("notify", me.setting("body", "Look").setting("level", "warn"))
+        #expect(got?.0 == "One" && got?.1 == "Look" && got?.2 == "warn")
+        await #expect(throws: ControlError.self) { _ = try await h.handle("notify", me) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("open", me.setting("target", "settings")) }
+    }
+
+    // MARK: MCP server
+
+    private func server(_ log: LockedLog) -> MCPServer {
+        MCPServer(agentId: "AGENT-1") { cmd, args in
+            log.add(cmd, args)
+            return ["ok": true]
+        }
+    }
+
+    @Test func mcpInitializeAndList() async throws {
+        let s = server(LockedLog())
+        let ini = try #require(await s.handle(["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-06-18"]]))
+        #expect(ini["result"]?["serverInfo"]?["name"]?.stringValue == "dashy")
+        #expect(await s.handle(["jsonrpc": "2.0", "method": "notifications/initialized"]) == nil)
+        let list = try #require(await s.handle(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]))
+        let names = list["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue } ?? []
+        #expect(names.contains("widget_set") && names.contains("set_status") && names.count == MCPServer.tools.count)
+        // Nothing that grants permissions or deletes.
+        #expect(!names.contains { ["approve", "deny", "delete", "archive"].contains($0) })
+        #expect(try #require(await s.handle(["jsonrpc": "2.0", "id": 3, "method": "nope"]))["error"]?["code"]?.intValue == -32601)
+    }
+
+    @Test func mcpToolCallsAreScopedToTheAgent() async throws {
+        let log = LockedLog()
+        let s = server(log)
+        func call(_ name: String, _ args: JSONValue) async throws -> JSONValue {
+            try #require(await s.handle(["jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": ["name": .string(name), "arguments": args]]))
+        }
+        // A model can't aim a self tool at another agent by passing an `agent` argument.
+        let r = try await call("set_status", ["text": "hi", "agent": "someone-else"])
+        #expect(r["result"]?["isError"]?.boolValue == false)
+        let (cmd, args) = try #require(log.last)
+        #expect(cmd == "status" && args["agent"]?.stringValue == "AGENT-1" && args["text"]?.stringValue == "hi")
+
+        _ = try await call("show_agent", ["agent": "other", "tail": 500])
+        #expect(log.last?.1["agent"]?.stringValue == "other" && log.last?.1["tail"]?.intValue == 20)
+
+        let bad = try await call("unknown_tool", [:])
+        #expect(bad["result"]?["isError"]?.boolValue == true)
+    }
+
+    @Test func toolsConfigNamesTheAgentAndSocket() {
+        let id = UUID()
+        let t = DashyMCP.tools(agentId: id, cli: "/x/dashy-cli", socket: "/tmp/s.sock")
+        #expect(t.servers.count == 1)
+        #expect(t.servers[0]["command"]?.stringValue == "/x/dashy-cli")
+        #expect(t.servers[0]["args"]?[0]?.stringValue == "mcp")
+        let env = t.servers[0]["env"]?.arrayValue?.reduce(into: [String: String]()) { $0[$1["name"]?.stringValue ?? ""] = $1["value"]?.stringValue } ?? [:]
+        #expect(env["DASHY_AGENT_ID"] == id.uuidString && env["DASHY_CONTROL_SOCKET"] == "/tmp/s.sock")
+        #expect(t.meta?["jetbrains"]?["air"]?["customInstructions"]?.stringValue?.contains("set_status") == true)
+        #expect(DashyMCP.tools(agentId: id, cli: nil).servers.isEmpty)
+    }
+}
+
+private final class LockedLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [(String, JSONValue)] = []
+    func add(_ c: String, _ a: JSONValue) { lock.lock(); items.append((c, a)); lock.unlock() }
+    var last: (String, JSONValue)? { lock.lock(); defer { lock.unlock() }; return items.last }
+}

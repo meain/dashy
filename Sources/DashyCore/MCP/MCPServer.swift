@@ -1,0 +1,171 @@
+import Foundation
+
+/// A minimal MCP server (stdio, newline-delimited JSON-RPC) for the `dashy` tools. It holds no state:
+/// every tool call becomes one control-socket command for the agent named by `agentId`.
+public final class MCPServer: @unchecked Sendable {
+    public typealias Call = @Sendable (String, JSONValue) async throws -> JSONValue
+
+    let agentId: String
+    let call: Call
+    static let protocolVersion = "2025-06-18"
+
+    public init(agentId: String, call: @escaping Call = { try await ControlClient.call($0, $1) }) {
+        self.agentId = agentId
+        self.call = call
+    }
+
+    // MARK: Tools
+
+    struct Tool {
+        var name: String
+        var description: String
+        var properties: JSONValue
+        var required: [String] = []
+        var readOnly = false
+    }
+
+    static let blockSchema: JSONValue = [
+        "type": "object",
+        "description": "One block. type=markdown: text. progress: label, value (0 to 1), detail. metric: label, value, detail, tone. checklist: items [{text, done}]. table: columns [..], rows [[..]]. links: items [{text, url, note}]. code: text. file: path. buttons: buttons [{label, action}], where action is the message sent to you when it is clicked.",
+        "properties": [
+            "type": ["type": "string", "enum": ["markdown", "progress", "metric", "checklist", "table", "links", "code", "file", "buttons"]],
+            "text": ["type": "string"], "label": ["type": "string"], "detail": ["type": "string"],
+            "value": ["description": "A number from 0 to 1 for progress; text or a number for metric."],
+            "tone": ["type": "string", "enum": ["ok", "warn", "error"]],
+            "items": ["type": "array", "items": ["type": "object"]],
+            "columns": ["type": "array", "items": ["type": "string"]],
+            "rows": ["type": "array", "items": ["type": "array"]],
+            "buttons": ["type": "array", "items": ["type": "object", "properties": ["label": ["type": "string"], "action": ["type": "string"]]]],
+            "path": ["type": "string"],
+        ],
+        "required": ["type"],
+    ]
+
+    static let tools: [Tool] = [
+        Tool(name: "whoami", description: "This agent as Dashy sees it: id, title, project, working directory, mode, schedule, state.", properties: [:], readOnly: true),
+        Tool(name: "list_agents", description: "Agents in Dashy with state, project and title. Use it to see what else is running before starting overlapping work.",
+             properties: ["state": ["type": "string", "description": "Only this state: needs-you, error, working, starting, done, idle, planned."]], readOnly: true),
+        Tool(name: "show_agent", description: "Another agent's status, pending requests and last few messages. Read-only.",
+             properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title."],
+                          "tail": ["type": "integer", "description": "How many recent messages (default 4, max 20)."]],
+             required: ["agent"], readOnly: true),
+        Tool(name: "set_status", description: "Set the one live status line on your card, for example \"Running tests 3/12\". It shows while you work and clears when the turn ends unless keep is true. Empty text clears it.",
+             properties: ["text": ["type": "string", "description": "Up to 120 characters."],
+                          "progress": ["type": "number", "description": "Optional 0 to 1."],
+                          "keep": ["type": "boolean", "description": "Keep showing after the turn ends."]], required: ["text"]),
+        Tool(name: "set_tag", description: "Label your card with a short tag (empty text removes it).",
+             properties: ["tag": ["type": "string"]], required: ["tag"]),
+        Tool(name: "notify", description: "Post a desktop notification. Clicking it opens you. Only for something a person should look at now.",
+             properties: ["body": ["type": "string"], "title": ["type": "string", "description": "Defaults to your title."],
+                          "level": ["type": "string", "enum": ["info", "warn", "error"]]], required: ["body"]),
+        Tool(name: "open", description: "Switch your own tab to thread, widgets or files (never moves the window), or select yourself in Dashy (agent) or open your Review (review), which do move it. Use agent and review sparingly.",
+             properties: ["target": ["type": "string", "enum": ["agent", "thread", "widgets", "files", "review"]]]),
+        Tool(name: "widget_set", description: "Create or replace a widget in your Widgets tab. Use it for structured results the user will look at or come back to: progress, tables, checklists, links, buttons. Up to 12 widgets and 30 blocks each.",
+             properties: ["id": ["type": "string", "description": "Stable id; setting the same id again replaces the widget."],
+                          "title": ["type": "string"],
+                          "blocks": ["type": "array", "items": blockSchema]], required: ["id", "blocks"]),
+        Tool(name: "widget_patch", description: "Change part of a widget without resending it: replace blocks by index (an index equal to the block count appends) and optionally retitle.",
+             properties: ["id": ["type": "string"], "title": ["type": "string"],
+                          "blocks": ["type": "array", "items": ["type": "object", "properties": ["index": ["type": "integer"], "block": blockSchema], "required": ["index", "block"]]]],
+             required: ["id"]),
+        Tool(name: "widget_remove", description: "Remove one of your widgets.", properties: ["id": ["type": "string"]], required: ["id"]),
+        Tool(name: "widget_list", description: "List the widgets you have up.", properties: [:], readOnly: true),
+        Tool(name: "show_file", description: "Show a local file in your Widgets tab: markdown or text rendered inline, images shown, HTML with a button to open it in the browser. For reports you wrote.",
+             properties: ["path": ["type": "string", "description": "Absolute path, or relative to your working directory."],
+                          "title": ["type": "string"], "focus": ["type": "boolean", "description": "Switch to the Widgets tab (default true)."]],
+             required: ["path"]),
+    ]
+
+    static func listJSON() -> JSONValue {
+        .array(tools.map { t in
+            var schema: JSONValue = ["type": "object", "properties": t.properties]
+            if !t.required.isEmpty { schema = schema.setting("required", .array(t.required.map { .string($0) })) }
+            return ["name": .string(t.name), "description": .string(t.description), "inputSchema": schema,
+                    "annotations": ["readOnlyHint": .bool(t.readOnly)]]
+        })
+    }
+
+    /// The control command and arguments for a tool call. The agent id is always ours, except for the
+    /// tools that look at other agents.
+    func command(_ name: String, _ a: JSONValue) throws -> (String, JSONValue) {
+        let me: JSONValue = ["agent": .string(agentId)]
+        func with(_ pairs: [(String, JSONValue?)]) -> JSONValue {
+            var o = me
+            for (k, v) in pairs { if let v, !v.isNull { o = o.setting(k, v) } }
+            return o
+        }
+        switch name {
+        case "whoami": return ("whoami", me)
+        case "list_agents": return ("agents", with([("state", a["state"])]))
+        case "show_agent":
+            guard let ref = a["agent"]?.stringValue else { throw ControlError("Missing agent") }
+            return ("show", ["agent": .string(ref), "tail": .int(min(20, max(1, a["tail"]?.intValue ?? 4)))])
+        case "set_status": return ("status", with([("text", a["text"]), ("progress", a["progress"]), ("keep", a["keep"])]))
+        case "set_tag": return ("tag", with([("tag", a["tag"])]))
+        case "notify": return ("notify", with([("body", a["body"]), ("title", a["title"]), ("level", a["level"])]))
+        case "open": return ("open", with([("target", a["target"])]))
+        case "widget_set": return ("widget.set", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
+        case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
+        case "widget_remove": return ("widget.rm", with([("id", a["id"])]))
+        case "widget_list": return ("widget.ls", me)
+        case "show_file": return ("file.show", with([("path", a["path"]), ("title", a["title"]), ("focus", a["focus"])]))
+        default: throw ControlError("Unknown tool \(name)")
+        }
+    }
+
+    /// Keep list output short: the full summary carries fields an agent has no use for.
+    static func trim(_ cmd: String, _ r: JSONValue) -> JSONValue {
+        guard cmd == "agents", let list = r.arrayValue else { return r }
+        let keys = ["id", "title", "state", "project", "tag", "schedule", "updated"]
+        return .array(list.map { a in
+            .object((a.objectValue ?? [:]).filter { keys.contains($0.key) })
+        })
+    }
+
+    // MARK: JSON-RPC
+
+    /// The reply to one message, or nil for a notification.
+    public func handle(_ msg: JSONValue) async -> JSONValue? {
+        guard let method = msg["method"]?.stringValue else { return nil }
+        guard let id = msg["id"], !id.isNull else { return nil }
+        func ok(_ result: JSONValue) -> JSONValue { ["jsonrpc": "2.0", "id": id, "result": result] }
+        func fail(_ code: Int, _ m: String) -> JSONValue { ["jsonrpc": "2.0", "id": id, "error": ["code": .int(code), "message": .string(m)]] }
+        switch method {
+        case "initialize":
+            let asked = msg["params"]?["protocolVersion"]?.stringValue
+            return ok(["protocolVersion": .string(asked ?? Self.protocolVersion), "capabilities": ["tools": [:]],
+                       "serverInfo": ["name": "dashy", "version": .string(Dashy.version)]])
+        case "ping": return ok([:])
+        case "tools/list": return ok(["tools": Self.listJSON()])
+        case "tools/call":
+            guard let name = msg["params"]?["name"]?.stringValue else { return fail(-32602, "Missing tool name") }
+            let args = msg["params"]?["arguments"] ?? [:]
+            do {
+                let (cmd, cargs) = try command(name, args)
+                let r = Self.trim(cmd, try await call(cmd, cargs))
+                return ok(["content": [["type": "text", "text": .string(Self.text(r))]], "isError": false])
+            } catch {
+                let m = (error as? ControlError)?.message ?? "\(error)"
+                return ok(["content": [["type": "text", "text": .string(m)]], "isError": true])
+            }
+        default: return fail(-32601, "Method not found: \(method)")
+        }
+    }
+
+    static func text(_ r: JSONValue) -> String {
+        if r.objectValue?.count == 1, r["ok"]?.boolValue == true { return "ok" }
+        if r.isNull { return "ok" }
+        return r.compactString
+    }
+
+    /// Serve stdin until it closes. stdout carries only protocol messages.
+    public func run() async {
+        while let line = readLine(strippingNewline: true) {
+            guard !line.isEmpty, let msg = try? JSONValue.parse(Data(line.utf8)) else { continue }
+            if let reply = await handle(msg), var data = try? reply.jsonData() {
+                data.append(0x0A)
+                FileHandle.standardOutput.write(data)
+            }
+        }
+    }
+}

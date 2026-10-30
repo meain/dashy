@@ -1,0 +1,54 @@
+import Foundation
+
+/// The MCP server Dashy hands to every agent it starts: `dashy-cli mcp`, run by the adapter per session
+/// and tied to its agent by `DASHY_AGENT_ID`. It forwards tool calls to the control socket.
+public struct SessionTools: Sendable {
+    public var servers: [JSONValue]
+    /// Session `_meta` (custom instructions) that tells the agent when to use the tools.
+    public var meta: JSONValue?
+
+    public static let none = SessionTools(servers: [], meta: nil)
+    public init(servers: [JSONValue], meta: JSONValue?) {
+        self.servers = servers
+        self.meta = meta
+    }
+}
+
+public enum DashyMCP {
+    public static let serverName = "dashy"
+
+    /// The `dashy-cli` next to the running app (the bundle or the build folder), else the linked copy.
+    public static func cliPath() -> String? {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let exe = Bundle.main.executableURL {
+            candidates.append(exe.deletingLastPathComponent().appendingPathComponent("dashy-cli").path)
+        }
+        candidates.append(NSHomeDirectory() + "/.local/bin/dashy-cli")
+        return candidates.first { fm.isExecutableFile(atPath: $0) }
+    }
+
+    /// The server entry and instructions for one agent; `.none` when the CLI can't be found.
+    public static func tools(agentId: UUID, cli: String? = cliPath(), socket: String = DashyPaths.controlSocket) -> SessionTools {
+        guard let cli else { return .none }
+        let server: JSONValue = [
+            "name": .string(serverName),
+            "command": .string(cli),
+            "args": ["mcp"],
+            "env": [
+                ["name": "DASHY_AGENT_ID", "value": .string(agentId.uuidString)],
+                ["name": "DASHY_CONTROL_SOCKET", "value": .string(socket)],
+            ],
+        ]
+        let meta: JSONValue = ["jetbrains": ["air": ["customInstructions": .string(instructions)]]]
+        return SessionTools(servers: [server], meta: meta)
+    }
+
+    public static let instructions = """
+    You are running inside Dashy, a macOS app that shows many agents side by side. The `dashy` MCP tools talk to it. \
+    Use `set_status` for a short live line on your card while a long task runs (for example "Running tests 3/12") and \
+    `notify` only when a person should look now. Use `widget_set` to show structured results (progress, tables, \
+    checklists, links, buttons) in your Widgets tab, and `show_file` to display a report or image you wrote. \
+    Prefer these over printing long tables into the chat. Don't call them for trivial work.
+    """
+}

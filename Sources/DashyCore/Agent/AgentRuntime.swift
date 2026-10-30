@@ -21,6 +21,8 @@ final class AgentRuntime {
     private(set) var initialize: InitializeResponse?
     /// Called once when the adapter process dies on its own (not through `shutdown`).
     var onExit: (() -> Void)?
+    /// The MCP servers an agent's sessions get. The store sets it (it knows the settings); the default is none.
+    var toolsProvider: @MainActor (UUID) -> SessionTools = { _ in .none }
 
     struct WeakSession { weak var session: AgentSession? }
 
@@ -63,7 +65,7 @@ final class AgentRuntime {
             await prev?.value
             creating = s
             defer { creating = nil }
-            let r = try await client.newSession(cwd: s.record.cwd)
+            let r = try await client.newSession(cwd: s.record.cwd, tools: toolsProvider(s.record.id))
             sessions[r.sessionId] = WeakSession(session: s)
             for n in orphans.removeValue(forKey: r.sessionId) ?? [] { s.handle(n.update) }
             return r

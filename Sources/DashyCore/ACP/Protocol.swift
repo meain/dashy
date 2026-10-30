@@ -195,6 +195,7 @@ public struct LoadSessionRequest: Codable, Sendable {
     public var sessionId: String
     public var cwd: String
     public var mcpServers: [JSONValue]
+    public var _meta: JSONValue?
 }
 
 /// Shared shape of session/load and session/resume results.

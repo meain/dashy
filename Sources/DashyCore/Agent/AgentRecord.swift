@@ -52,6 +52,10 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var pendingSummary: String?
     /// Directories added to this agent's review by hand, on top of the ones it touched.
     public var reviewDirectories: [String]?
+    /// Widgets the agent put up through the `dashy` MCP tools, shown in its Widgets tab.
+    public var widgets: [AgentWidget]?
+    /// The live status line the agent set (`set_status`).
+    public var statusLine: AgentStatusLine?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

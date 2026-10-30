@@ -898,6 +898,7 @@ struct OverviewCard: View {
     /// The last message you sent and the agent's last reply; a zero line count hides that half.
     @ViewBuilder private func exchange(userLines: Int, agentLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let status = agent.visibleStatus { AgentStatusView(status: status) }
             if userLines > 0, let sent = lastSent {
                 Text(MarkdownText.preview(sent)).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(userLines)
             }

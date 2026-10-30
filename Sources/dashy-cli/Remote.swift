@@ -30,6 +30,7 @@ dashy-cli — control the running Dashy app
       [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
   ping                                   is Dashy up?
+  mcp                                    MCP server on stdio for one agent (needs DASHY_AGENT_ID; Dashy starts it for its agents)
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
 --json prints the raw result. Exit codes: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out.
@@ -148,6 +149,15 @@ private func printWait(_ r: JSONValue) -> Int32 {
 
 func runRemote(_ argv: [String]) async -> Int32? {
     guard let cmd = argv.first else { return nil }
+    if cmd == "mcp" {
+        // The adapter runs this per agent session; stdout is the MCP stream, so print nothing else.
+        guard let id = ProcessInfo.processInfo.environment["DASHY_AGENT_ID"], !id.isEmpty else {
+            FileHandle.standardError.write(Data("dashy-cli mcp: DASHY_AGENT_ID is not set (the app sets it)\n".utf8))
+            return 2
+        }
+        await MCPServer(agentId: id).run()
+        return 0
+    }
     let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "pin", "tag", "schedule", "remote", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))

@@ -53,25 +53,27 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
             clientInfo: Implementation(name: "dashy", title: "Dashy", version: Dashy.version)))
     }
 
-    public func newSession(cwd: String, meta: JSONValue? = nil) async throws -> NewSessionResponse {
-        try await connection.request(ACPMethod.sessionNew, NewSessionRequest(cwd: cwd, mcpServers: [], _meta: meta))
+    /// `tools` is the MCP server set for the session. The adapter fixes it at session start, so every
+    /// new, load, resume and fork passes the same one.
+    public func newSession(cwd: String, meta: JSONValue? = nil, tools: SessionTools = .none) async throws -> NewSessionResponse {
+        try await connection.request(ACPMethod.sessionNew, NewSessionRequest(cwd: cwd, mcpServers: tools.servers, _meta: meta ?? tools.meta))
     }
 
-    public func resumeSession(id: String, cwd: String) async throws -> SessionStateResponse {
-        try await connection.request(ACPMethod.sessionResume, ResumeSessionRequest(sessionId: id, cwd: cwd, mcpServers: []))
+    public func resumeSession(id: String, cwd: String, tools: SessionTools = .none) async throws -> SessionStateResponse {
+        try await connection.request(ACPMethod.sessionResume, ResumeSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta))
     }
 
-    public func loadSession(id: String, cwd: String) async throws -> SessionStateResponse {
-        try await connection.request(ACPMethod.sessionLoad, LoadSessionRequest(sessionId: id, cwd: cwd, mcpServers: []))
+    public func loadSession(id: String, cwd: String, tools: SessionTools = .none) async throws -> SessionStateResponse {
+        try await connection.request(ACPMethod.sessionLoad, LoadSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta))
     }
 
     /// Copy a session up to the agent message `messageId` (inclusive). The fork point travels in `_meta`
     /// because the adapter reads it from there; without it the whole session is copied.
-    public func forkSession(id: String, cwd: String, messageId: String?) async throws -> ForkSessionResponse {
-        var params: JSONValue = ["sessionId": .string(id), "cwd": .string(cwd), "mcpServers": []]
-        if let messageId {
-            params = params.setting("_meta", ["jetbrains": ["air": ["fork": ["version": 1, "messageId": .string(messageId)]]]])
-        }
+    public func forkSession(id: String, cwd: String, messageId: String?, tools: SessionTools = .none) async throws -> ForkSessionResponse {
+        var params: JSONValue = ["sessionId": .string(id), "cwd": .string(cwd), "mcpServers": .array(tools.servers)]
+        var air: JSONValue = tools.meta?["jetbrains"]?["air"] ?? [:]
+        if let messageId { air = air.setting("fork", ["version": 1, "messageId": .string(messageId)]) }
+        if air.objectValue?.isEmpty == false { params = params.setting("_meta", ["jetbrains": ["air": air]]) }
         return try await connection.request(ACPMethod.sessionFork, params).decode(ForkSessionResponse.self)
     }
 

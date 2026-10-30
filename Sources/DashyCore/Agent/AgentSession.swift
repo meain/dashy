@@ -362,7 +362,7 @@ public final class AgentSession: Identifiable {
                 isReplaying = true
                 let r: SessionStateResponse
                 do {
-                    r = try await rt.client.loadSession(id: sid, cwd: record.cwd)
+                    r = try await rt.client.loadSession(id: sid, cwd: record.cwd, tools: rt.toolsProvider(record.id))
                 } catch {
                     isReplaying = false
                     throw error
@@ -625,7 +625,7 @@ public final class AgentSession: Identifiable {
         let subagents = children.compactMap(\.sessionId)
         let wantModel = record.model, wantMode = record.mode
         if let forkPoint {
-            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint)
+            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: rt.toolsProvider(record.id))
             rt.closeSession(old, subagents: subagents)
             record.sessionId = r.sessionId
             rt.register(self)

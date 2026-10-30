@@ -33,6 +33,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             previousEnd?(s, stop)
             self?.turnEnded(s, stop)
         }
+        store.onNotify = { [weak self] s, title, body, level in self?.agentNotification(s, title, body, level) }
         trackBadge()
         guard let center else { return }
         center.delegate = self
@@ -134,6 +135,19 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
         posted.insert(p.id)
         center.add(UNNotificationRequest(identifier: p.id, content: content, trigger: nil))
+    }
+
+    /// A notification the agent asked for through the `dashy` tools. Clicking it focuses the agent.
+    private func agentNotification(_ s: AgentSession, _ title: String, _ body: String, _ level: String) {
+        guard model.store.settings.notifications, !isWatching(s), let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.subtitle = level == "info" ? "" : level == "warn" ? "Warning" : "Error"
+        content.body = body
+        content.categoryIdentifier = "open"
+        content.userInfo = ["agent": s.id.uuidString, "root": (s.parent ?? s).id.uuidString]
+        if NotificationSound.usesDefault(model.store.settings.notificationSound) { content.sound = .default }
+        center.add(UNNotificationRequest(identifier: "agent-\(s.id)-\(UUID().uuidString)", content: content, trigger: nil))
     }
 
     private func turnEnded(_ s: AgentSession, _ stop: StopReason) {
@@ -430,6 +444,12 @@ struct SettingsView: View {
                                                                set: { store.settings.defaultIsolation = $0.rawValue })) {
                     ForEach(Isolation.allCases) { Text($0.label).tag($0) }
                 }
+            }
+            Section("Dashy tools") {
+                Toggle("Give agents the dashy tools (status line, widgets, notifications)", isOn: Binding(get: { store.settings.dashyTools != false },
+                                                                                                          set: { store.settings.dashyTools = $0 ? nil : false }))
+                Text("An MCP server named `dashy`. It is passed when an agent starts or resumes, so running agents get it the next time they are resumed.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Workspaces") {
                 TextField("Folder for new jj workspaces / git worktrees",

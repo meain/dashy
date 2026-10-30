@@ -103,6 +103,17 @@ final class AppModel {
             let existing = self.drafts[s.id] ?? ""
             self.drafts[s.id] = existing.isEmpty ? text : existing + "\n" + text
         }
+        store.onOpen = { [weak self] s, target in
+            guard let self else { return }
+            switch target {
+            case "agent": self.focus(s)
+            case "review": self.expand(s); self.reviewOpen = true
+            default:
+                // A tab switch only changes what the agent's own view shows; it never moves the window.
+                let tab: AgentTab = target == "widgets" ? .widgets : target == "files" ? .files : .thread
+                self.agentTabs[s.id] = tab
+            }
+        }
         store.onTurnEnd = { [weak self] s, _ in
             // A turn that ends while you're looking at it isn't "unread".
             guard let self else { return }

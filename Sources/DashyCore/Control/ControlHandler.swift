@@ -69,6 +69,7 @@ public final class ControlHandler {
             await store.archive(s, removeWorkspace: args["removeWorkspace"]?.boolValue ?? false)
             return ["archived": .string(s.id.uuidString)]
         default:
+            if let r = try agentToolCommand(cmd, args) { return r }
             if let r = try await scheduleCommand(cmd, args) { return r }
             throw ControlError("Unknown command \"\(cmd)\"")
         }

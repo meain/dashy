@@ -316,6 +316,10 @@ public final class AgentStore {
 
     /// Called when a message couldn't be delivered (the agent failed to start), so the UI can restore the draft.
     @ObservationIgnored public var onSendFailed: ((AgentSession, String) -> Void)?
+    /// An agent asked for a notification (title, body, level info|warn|error). The app posts it.
+    @ObservationIgnored public var onNotify: ((AgentSession, String, String, String) -> Void)?
+    /// An agent asked the UI to show something: "agent", "thread", "widgets", "files" or "review".
+    @ObservationIgnored public var onOpen: ((AgentSession, String) -> Void)?
     @ObservationIgnored private var starting: Set<UUID> = []
 
     /// Send a message, starting (resuming) the agent first if it isn't running yet.
@@ -399,6 +403,9 @@ public final class AgentStore {
                                                 adapterOverride: settings.adapterPath,
                                                 claudeOverride: settings.claudePath)
         let rt = AgentRuntime(config: config)
+        rt.toolsProvider = { [weak self] id in
+            self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
+        }
         rt.onExit = { [weak self, weak rt] in
             guard let self, let rt else { return }
             self.hostExited(rt)
@@ -784,6 +791,61 @@ extension AgentStore {
             return
         }
         save()
+    }
+
+    // MARK: Agent tools (the `dashy` MCP server)
+
+    /// Set (or, with empty text, clear) the live status line.
+    public func setStatus(_ s: AgentSession, text: String?, progress: Double?, keep: Bool) {
+        let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        s.record.statusLine = t.isEmpty ? nil : AgentStatusLine(text: String(t.prefix(120)), progress: progress.map { min(1, max(0, $0)) },
+                                                                keep: keep, at: Date())
+        save()
+    }
+
+    /// Create or replace a widget by id.
+    public func setWidget(_ s: AgentSession, _ w: AgentWidget) throws {
+        var list = s.record.widgets ?? []
+        if let i = list.firstIndex(where: { $0.id == w.id }) {
+            list[i] = w
+        } else {
+            guard list.count < WidgetLimits.widgetsPerAgent else {
+                throw ControlError("This agent already has \(WidgetLimits.widgetsPerAgent) widgets. Remove one first.")
+            }
+            list.append(w)
+        }
+        s.record.widgets = list
+        save()
+    }
+
+    /// Replace blocks by index (an index equal to the count appends) and optionally retitle.
+    public func patchWidget(_ s: AgentSession, id: String, title: String?, blocks: [(Int, WidgetBlock)]) throws {
+        guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }) else { throw ControlError("No widget \"\(id)\"") }
+        var w = list[i]
+        for (index, block) in blocks {
+            if index == w.blocks.count {
+                guard w.blocks.count < WidgetLimits.blocksPerWidget else { throw ControlError("Too many blocks (limit \(WidgetLimits.blocksPerWidget))") }
+                w.blocks.append(block)
+            } else if w.blocks.indices.contains(index) {
+                w.blocks[index] = block
+            } else {
+                throw ControlError("Block index \(index) is out of range (widget has \(w.blocks.count) blocks)")
+            }
+        }
+        if let title { w.title = title }
+        w.updatedAt = Date()
+        list[i] = w
+        s.record.widgets = list
+        save()
+    }
+
+    @discardableResult
+    public func removeWidget(_ s: AgentSession, id: String) -> Bool {
+        guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }) else { return false }
+        list.remove(at: i)
+        s.record.widgets = list.isEmpty ? nil : list
+        save()
+        return true
     }
 
     /// Bookmarked agents that are still open, and bookmarked ones that were archived.

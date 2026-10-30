@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What sits under an agent's title: the thread, and one tab for each kind of thing the agent has going on.
 enum AgentTab: String, Hashable {
-    case thread, background, subagents, files, links
+    case thread, widgets, background, subagents, files, links
 }
 
 struct AgentTabItem: Identifiable {
@@ -22,6 +22,9 @@ extension AgentSession {
         var items = [AgentTabItem(tab: .thread, title: "Thread")]
         // A resuming session replays its history, and processes and subagents come and go meanwhile.
         guard !isReplaying else { return items }
+        if let widgets = record.widgets, !widgets.isEmpty {
+            items.append(AgentTabItem(tab: .widgets, title: "Widgets", badge: "\(widgets.count)"))
+        }
         let processes = backgroundProcesses
         if !processes.isEmpty {
             let live = processes.filter(\.isLive).count
@@ -100,7 +103,17 @@ struct AgentTabContent: View {
 
     var body: some View {
         switch model.currentTab(agent) {
-        case .thread: TranscriptView(agent: agent, compact: compact)
+        case .thread:
+            VStack(spacing: 0) {
+                if let status = agent.visibleStatus {
+                    AgentStatusView(status: status)
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                }
+                TranscriptView(agent: agent, compact: compact)
+            }
+        case .widgets: WidgetsTab(agent: agent)
         case .background: BackgroundTab(agent: agent)
         case .subagents: SubagentsTab(agent: agent)
         case .files: FilesTab(agent: agent)
