@@ -496,7 +496,7 @@ struct RailCommitRow: View {
                 .help(commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
             if !state.railCollapsed {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Typo.ui(size: 12.5, weight: selected ? .semibold : .regular)).lineLimit(1)
+                    Text(title).font(Typo.ui(size: 12.5)).lineLimit(1)
                         .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
                     if !names.isEmpty {
                         HStack(spacing: 4) {
