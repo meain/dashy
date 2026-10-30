@@ -801,6 +801,8 @@ struct EntryDiff: View {
                         lineRow(l)
                         threads(after: l, comments: byLine[key(l)] ?? [])
                     }
+                case .gap(let g, let hidden):
+                    gapRow(g, hidden: hidden)
                 }
             }
             let orphans = folded ? [] : orphanComments(byLine)
@@ -830,19 +832,57 @@ struct EntryDiff: View {
     }
 
     struct Row {
-        enum Kind { case hunk(String), line(DiffLine) }
+        enum Kind { case hunk(String), line(DiffLine), gap(DiffGap, hidden: Int?) }
         var id: Int
         var kind: Kind
     }
 
+    /// The hunks, with the unchanged lines between them (and before and after) shown as far as they were expanded.
     private var rows: [Row] {
         var out: [Row] = []
         out.reserveCapacity(file.hunks.reduce(0) { $0 + $1.lines.count + 1 })
-        for h in file.hunks {
+        // Not for a "since review" view, a binary file, or one whose hunks already cover everything (added, deleted).
+        let expandable = !showingSince && !file.isBinary && file.status != .deleted && file.status != .added
+        let gaps = DiffExpansion.gaps(file.hunks)
+        let lines = state.fileLines[entry.id]
+        func addGap(_ g: DiffGap) {
+            guard expandable else { return }
+            let v = DiffExpansion.visible(g, file: lines, reveal: state.gapReveal["\(entry.id)#\(g.index)"] ?? GapReveal())
+            for l in v.top { out.append(Row(id: out.count, kind: .line(l))) }
+            if v.hidden != 0 { out.append(Row(id: out.count, kind: .gap(g, hidden: v.hidden))) }
+            for l in v.bottom { out.append(Row(id: out.count, kind: .line(l))) }
+        }
+        for (i, h) in file.hunks.enumerated() {
+            addGap(gaps[i])
             out.append(Row(id: out.count, kind: .hunk(h.title)))
             for l in h.lines { out.append(Row(id: out.count, kind: .line(l))) }
         }
+        if let last = gaps.last { addGap(last) }
         return out
+    }
+
+    /// "N lines hidden" with buttons to reveal more from either side of the gap, or all of it.
+    private func gapRow(_ g: DiffGap, hidden: Int?) -> some View {
+        let step = 10
+        let hasMore = hidden.map { $0 > step } ?? true
+        return HStack(spacing: 10) {
+            Text(hidden.map { "\($0) lines hidden" } ?? "more lines below").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            if !g.isFirst {
+                Button { Task { await state.reveal(entry, gap: g, top: step) } } label: { Image(systemName: "arrow.down") }
+                    .help("Show \(step) more lines below the change above")
+            }
+            if !g.isLast {
+                Button { Task { await state.reveal(entry, gap: g, bottom: step) } } label: { Image(systemName: "arrow.up") }
+                    .help("Show \(step) more lines above the change below")
+            }
+            if hasMore {
+                Button { Task { await state.reveal(entry, gap: g, top: 1_000_000) } } label: { Text(hidden == nil ? "Show rest of file" : "Show all") }
+            }
+        }
+        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+        .padding(.horizontal, 12).padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.subtle.opacity(0.4))
     }
 
     private func key(_ l: DiffLine) -> String { "\(lineNo(l) ?? -1)-\(l.newLine == nil)" }
@@ -865,6 +905,8 @@ struct EntryDiff: View {
     private func orphanComments(_ byLine: [String: [ReviewComment]]) -> [ReviewComment] {
         var present = Set<String>()
         for h in entry.file.hunks { for l in h.lines { present.insert(key(l)) } }
+        // Context lines expanded into view show their own threads.
+        for r in rows { if case .line(let l) = r.kind { present.insert(key(l)) } }
         // Only the commit's own diff lists them, so a "since review" view doesn't repeat them.
         guard !showingSince else { return [] }
         return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }

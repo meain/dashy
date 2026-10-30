@@ -61,6 +61,8 @@ public protocol VCS: Sendable {
     func resolve(_ change: String) async throws -> String?
     /// Every file in the working copy right now (tracked and untracked, minus ignored), repo-relative and sorted.
     func listFiles() async throws -> [String]
+    /// A file's contents as of a commit (a change id for jj, a sha for git); throws when it doesn't exist there.
+    func fileContent(_ path: String, at rev: String) async throws -> String
     var defaultRevset: String { get }
 }
 
@@ -200,6 +202,11 @@ public struct JJ: VCS {
         try await jj(["file", "list", "-r", "@"]).split(separator: "\n").map(String.init).sorted()
     }
 
+    public func fileContent(_ path: String, at rev: String) async throws -> String {
+        let quoted = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return try await jj(["file", "show", "-r", rev, "root-file:\"\(quoted)\""])
+    }
+
     public func evolution(of change: String) async throws -> [String] {
         try await jj(["evolog", "--no-graph", "-r", change, "-T", "commit.commit_id() ++ \"\\n\""])
             .split(separator: "\n").map(String.init)
@@ -245,6 +252,10 @@ public struct Git: VCS {
             a.insert(contentsOf: ["--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/"], at: 1)
         }
         return try await Shell.run("git", pinned + a, cwd: root, allowFailure: allowFailure)
+    }
+
+    public func fileContent(_ path: String, at rev: String) async throws -> String {
+        try await git(["show", "\(rev):\(path)"])
     }
 
     /// Merge base with the default branch (origin/HEAD, main, master), or the root commit.

@@ -227,6 +227,37 @@ final class ReviewState {
         r.commits.reduce(0) { n, c in fileCounts(r, c).map { n + $0.total - $0.done } ?? n }
     }
 
+    // MARK: Expanding diffs
+
+    /// Each entry's file as of its commit, loaded the first time one of its gaps is expanded.
+    var fileLines: [String: [String]] = [:]
+    /// How much of each gap ("entry id#gap index") is shown.
+    var gapReveal: [String: GapReveal] = [:]
+
+    func reveal(_ e: ReviewEntry, gap: DiffGap, top: Int = 0, bottom: Int = 0) async {
+        await loadLines(e)
+        guard fileLines[e.id] != nil else { return }
+        let key = "\(e.id)#\(gap.index)"
+        var r = gapReveal[key] ?? GapReveal()
+        r.top += top
+        r.bottom += bottom
+        gapReveal[key] = r
+    }
+
+    private func loadLines(_ e: ReviewEntry) async {
+        guard fileLines[e.id] == nil else { return }
+        var text: String?
+        if let vcs = e.repo.vcs, !(vcs.kind == .git && e.commit.isWorkingCopy) {
+            text = try? await vcs.fileContent(e.file.path, at: vcs.kind == .jj ? e.commit.id : e.commit.commitId)
+        } else {
+            // A plain directory, or git's working copy: the file as it is on disk.
+            let full = (e.repo.root as NSString).appendingPathComponent(e.file.path)
+            text = await Task.detached { FileManager.default.contents(atPath: full).flatMap { String(data: $0, encoding: .utf8) } }.value
+        }
+        guard let text else { error = "Couldn't read \(e.file.path) to expand the diff"; return }
+        fileLines[e.id] = DiffExpansion.splitLines(text)
+    }
+
     // MARK: Folding files
 
     func isFolded(_ e: ReviewEntry) -> Bool {
