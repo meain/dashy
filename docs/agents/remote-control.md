@@ -35,6 +35,10 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **UI:** a "Schedules" tab in Overview, exclusive like Archived (paused schedules show as a pill): it lists only the schedules (the Project filter applies; State and Sort don't). The runs are ordinary agents, so they show in the Agents tab like any other, marked with a clock. Selecting a schedule shows its detail and run history in the right pane. Create from the New Agent sheet (its Schedule section has an on/off switch; off means a one-off run) or the "New schedule" card; edit from the pane (Edit: name, prompt, timing, isolation, mode, model, effort). The missed-run choice is two pills.
 - **CLI:** `schedule edit` (like every schedule command, takes a name or an id prefix of 4+ characters; `schedule ls` shows ids) changes only the flags passed (name, prompt, when, project, isolation, model, mode, effort, catch-up; `default` clears model, mode or effort), `schedule runs NAME`, `agents --schedule NAME`.
 
+## Agent tools (`dashy` MCP)
+
+`MCPServer.swift` lists the tools and maps each to a control command (`AgentToolCommands.swift`); the agent id is always the caller's. Review tools: `list_comments` (`comment.ls`), `reply_to_comment` (`comment.reply`) and `comment_on_code` (`comment.add`: path, line, optional end_line and repo, text). A `comment_on_code` note is a `ReviewComment` with `author = "Claude"` and state `sent`, anchored to the working-copy file (quoted lines read from disk), so it shows in the reviewer's diff as a thread from the agent that you can reply to or resolve. Every notes tool is capped in length; a note outside the repo, on a missing file or past the last line is refused.
+
 ## Testing
 
 - **Unit:** `ControlTests` (handler and socket on fixture agents), `ScheduleTests` (specs, cron, due logic, persistence), `DeleteTests`.

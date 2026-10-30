@@ -68,6 +68,8 @@ public struct ReviewComment: Codable, Sendable, Hashable, Identifiable {
     /// The prompt that carried this comment asked the agent to answer through the `reply_to_comment` tool,
     /// so its answer is in `replies` and the transcript isn't scraped for one. Nil on older comments.
     public var repliesByTool: Bool?
+    /// Who wrote the comment: nil is you; "Claude" is a note the agent left itself through `comment_on_code`.
+    public var author: String?
 
     /// The id the agent sees and quotes back: the first 8 characters of the UUID.
     public var shortId: String { String(id.uuidString.prefix(8)).lowercased() }

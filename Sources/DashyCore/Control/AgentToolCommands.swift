@@ -84,6 +84,32 @@ extension ControlHandler {
             guard text.count <= 4000 else { throw ControlError("Reply is too long (limit 4000 characters)") }
             store.updateComment(c.id) { $0.replies.append(CommentReply(author: "Claude", text: text)) }
             return ["id": .string(c.shortId), "replies": .int(c.replies.count + 1)]
+        case "comment.add":
+            let s = try resolve(args)
+            guard let text = args["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+                throw ControlError("comment needs text")
+            }
+            guard text.count <= 2000 else { throw ControlError("Comment is too long (limit 2000 characters)") }
+            guard let raw = args["path"]?.stringValue, !raw.isEmpty, let start = args["line"]?.intValue, start >= 1 else {
+                throw ControlError("comment needs a path and a line (1-based)")
+            }
+            let end = max(start, args["end_line"]?.intValue ?? start)
+            let base = (args["repo"]?.stringValue).map { ($0 as NSString).expandingTildeInPath } ?? s.record.cwd
+            let abs = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: base)).standardized.path
+            let root = VCSDetector.root(of: abs)?.root ?? base
+            guard abs.hasPrefix(root + "/") else { throw ControlError("\(abs) is not inside \(root)") }
+            guard let content = try? String(contentsOfFile: abs, encoding: .utf8) else { throw ControlError("No text file at \(abs)") }
+            let lines = content.components(separatedBy: "\n")
+            guard end <= lines.count else { throw ControlError("\(raw) has only \(lines.count) lines") }
+            let rel = String(abs.dropFirst(root.count + 1))
+            var c = ReviewComment(agentId: s.id, anchor: CommentAnchor(path: rel, startLine: start, endLine: end,
+                                                                       quoted: Array(lines[(start - 1)..<end]), repoRoot: root),
+                                  body: text)
+            c.author = "Claude"
+            c.state = .sent
+            c.sentAt = Date()
+            store.addComment(c)
+            return ["id": .string(c.shortId)]
         default:
             return nil
         }

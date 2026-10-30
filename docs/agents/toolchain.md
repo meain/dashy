@@ -24,7 +24,7 @@ The machine has **only Apple CommandLineTools** (no Xcode): Swift 6.4, macOS 27 
 
 ## Keyboard
 
-- **Bare keys:** digits (answer questions), `m` (mark reviewed) and Esc (leave full window) go through `KeyRouter` (`NSEvent` local monitor). It steps aside when the first responder is an `NSText` or SwiftTerm `TerminalView`. A SwiftUI `.keyboardShortcut` with no modifiers would steal typed keys.
+- **Bare keys:** digits (answer questions), `m`, `c`, `r`, `n`, `j`, `k` (Review: mark file, mark commit, toggle file, next commit, next and previous file) and Esc (leave full window) go through `KeyRouter` (`NSEvent` local monitor). It steps aside when the first responder is an `NSText` or SwiftTerm `TerminalView`. A SwiftUI `.keyboardShortcut` with no modifiers would steal typed keys.
 - **Overview grid keys:** `.onKeyPress` handlers check `KeyRouter.textInputFocused`, for the same reason.
 
 ## User machine quirks the code must survive

@@ -75,6 +75,13 @@ public final class MCPServer: @unchecked Sendable {
         Tool(name: "reply_to_comment", description: "Answer a review comment. The text is attached to that comment's thread in the reviewer's diff. Use the id given in the review prompt (the one in brackets) or from list_comments. One short note: what you changed, or why you didn't.",
              properties: ["id": ["type": "string", "description": "The comment id, for example 3f2a9c1e."],
                           "text": ["type": "string", "description": "Your answer, up to 4000 characters."]], required: ["id", "text"]),
+        Tool(name: "comment_on_code", description: "Leave a note on a line or lines of a changed file; it shows in the reviewer's diff as a thread from you. Use it to flag something the reviewer should look at: a risky choice, a shortcut, a question. Use sparingly, only where it helps the review.",
+             properties: ["path": ["type": "string", "description": "File path, relative to the repo root or absolute."],
+                          "line": ["type": "integer", "description": "First line (1-based, in the current file)."],
+                          "end_line": ["type": "integer", "description": "Last line, if the note covers several."],
+                          "text": ["type": "string", "description": "The note, up to 2000 characters."],
+                          "repo": ["type": "string", "description": "Repo root, when the file isn't in your working directory."]],
+             required: ["path", "line", "text"]),
         Tool(name: "show_file", description: "Show a local file in your Widgets tab: markdown or text rendered inline, images shown, HTML with a button to open it in the browser. For reports you wrote.",
              properties: ["path": ["type": "string", "description": "Absolute path, or relative to your working directory."],
                           "title": ["type": "string"], "focus": ["type": "boolean", "description": "Switch to the Widgets tab (default true)."]],
@@ -115,6 +122,8 @@ public final class MCPServer: @unchecked Sendable {
         case "widget_list": return ("widget.ls", me)
         case "list_comments": return ("comment.ls", with([("all", a["all"])]))
         case "reply_to_comment": return ("comment.reply", with([("id", a["id"]), ("text", a["text"])]))
+        case "comment_on_code":
+            return ("comment.add", with([("path", a["path"]), ("line", a["line"]), ("end_line", a["end_line"]), ("text", a["text"]), ("repo", a["repo"])]))
         case "show_file": return ("file.show", with([("path", a["path"]), ("title", a["title"]), ("focus", a["focus"])]))
         default: throw ControlError("Unknown tool \(name)")
         }

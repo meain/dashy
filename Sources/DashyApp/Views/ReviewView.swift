@@ -941,7 +941,8 @@ struct CommentThread: View {
     private var full: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("You").font(Typo.ui(size: 12, weight: .semibold))
+                Text(comment.author ?? "You").font(Typo.ui(size: 12, weight: .semibold))
+                    .foregroundStyle(comment.author == nil ? Color.primary : Palette.done)
                 Pill(text: (comment.anchor.change.map { "\($0.prefix(4)) · " } ?? "") + comment.anchor.lineLabel)
                 statusPill
                 Spacer()
