@@ -235,13 +235,14 @@ struct ScriptView: View {
     @ViewState private var lines: [[CodeSpan]] = []
 
     var body: some View {
-        ScrollView([.vertical, .horizontal]) {
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { i, spans in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(i + 1)").font(Typo.mono(size: 10)).foregroundStyle(.quaternary)
                             .frame(width: 38, alignment: .trailing)
                         codeText(spans).font(Typo.mono(size: 11)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
