@@ -13,11 +13,11 @@ struct RemotePage: View {
     var body: some View {
         Form {
             Section("Phone") {
-                Toggle("Let paired phones connect", isOn: Binding(get: { enabled }, set: setEnabled))
+                Toggle("Let paired phones connect", isOn: Binding(get: { enabled }, set: { setEnabled($0) }))
                     .toggleStyle(DashyCheckboxStyle())
                 HStack {
                     Text("Port")
-                    TextField("", value: Binding(get: { port }, set: setPort), format: .number.grouping(.never))
+                    TextField("", value: Binding(get: { port }, set: { setPort($0) }), format: .number.grouping(.never))
                         .frame(width: 70)
                     Spacer()
                 }
