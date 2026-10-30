@@ -384,6 +384,12 @@ final class AppModel {
         }
     }
 
+    func setFontWeights(ui: FontWeightChoice? = nil, mono: FontWeightChoice? = nil) {
+        let fs = FontSettings.shared
+        if let ui { fs.uiWeight = ui; store.settings.uiFontWeight = ui.rawValue }
+        if let mono { fs.monoWeight = mono; store.settings.monoFontWeight = mono.rawValue }
+    }
+
     func bumpFontSize(_ delta: Double) {
         FontSettings.shared.bump(delta)
         store.settings.fontScale = FontSettings.shared.scale

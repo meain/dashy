@@ -18,6 +18,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var monoFontFamily: String?
     /// Code and terminals use the interface font (nil = off).
     public var monoFollowsUIFont: Bool?
+    /// Base weight of the interface and of code fonts: light, regular, medium or semibold (nil = regular).
+    public var uiFontWeight: String?
+    public var monoFontWeight: String?
     /// Multiplier applied to every text size (1 = default).
     public var fontScale: Double?
     /// Global hotkey that opens the menu bar message popover (Carbon key code and modifier mask; nil = default).

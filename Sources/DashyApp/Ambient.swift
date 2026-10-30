@@ -266,12 +266,19 @@ struct AppearanceSection: View {
             Toggle("Use the interface font for code and terminals too", isOn: Binding(get: { fs.monoFollowsUI },
                                                                                       set: { model.setFonts(follow: $0) }))
                 .toggleStyle(DashyCheckboxStyle())
+            Picker("Interface weight", selection: Binding(get: { fs.uiWeight }, set: { model.setFontWeights(ui: $0) })) {
+                ForEach(FontWeightChoice.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            Picker("Code & terminal weight", selection: Binding(get: { fs.monoWeight }, set: { model.setFontWeights(mono: $0) })) {
+                ForEach(FontWeightChoice.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(fs.monoFollowsUI)
             HStack {
                 Text("Text size")
                 Slider(value: Binding(get: { fs.scale }, set: { model.setFonts(scale: ($0 * 20).rounded() / 20) }),
                        in: FontSettings.scaleRange)
                 Text("\(Int((fs.scale * 100).rounded()))%").monospacedDigit().frame(width: 44, alignment: .trailing)
-                Button("Reset") { model.setFonts(ui: .some(nil), mono: .some(nil), scale: 1) }
+                Button("Reset") { model.setFonts(ui: .some(nil), mono: .some(nil), scale: 1); model.setFontWeights(ui: .regular, mono: .regular) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Two goroutines can both see the token as expired.").font(Typo.ui(size: 13))

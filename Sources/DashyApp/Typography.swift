@@ -3,6 +3,39 @@ import DashyCore
 import Observation
 import SwiftUI
 
+/// Base weight offered in Settings. Bold and semibold markup still sits on top of it.
+enum FontWeightChoice: String, CaseIterable {
+    case light, regular, medium, semibold
+
+    var title: String { rawValue.capitalized }
+    var nsWeight: NSFont.Weight {
+        switch self {
+        case .light: .light
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        }
+    }
+    /// NSFontManager's 0–15 scale (5 = regular).
+    var managerWeight: Int {
+        switch self {
+        case .light: 3
+        case .regular: 5
+        case .medium: 6
+        case .semibold: 8
+        }
+    }
+    /// nil for regular, so default text is left exactly as before.
+    var swiftUIOverride: Font.Weight? {
+        switch self {
+        case .light: .light
+        case .regular: nil
+        case .medium: .medium
+        case .semibold: .semibold
+        }
+    }
+}
+
 /// App-wide font choices. Views read these through `Typo`, so changing a setting re-renders live.
 @MainActor
 @Observable
@@ -14,11 +47,16 @@ final class FontSettings {
     /// Code and terminals use the interface font instead of their own.
     var monoFollowsUI = false
     var effectiveMonoFamily: String? { monoFollowsUI ? uiFamily : monoFamily }
+    var uiWeight: FontWeightChoice = .regular
+    var monoWeight: FontWeightChoice = .regular
+    var effectiveMonoWeight: FontWeightChoice { monoFollowsUI ? uiWeight : monoWeight }
     var scale: Double = 1
 
     static let scaleRange: ClosedRange<Double> = 0.8...1.5
 
     func load(_ s: AppSettings) {
+        uiWeight = s.uiFontWeight.flatMap(FontWeightChoice.init) ?? .regular
+        monoWeight = s.monoFontWeight.flatMap(FontWeightChoice.init) ?? .regular
         uiFamily = s.uiFontFamily
         monoFamily = s.monoFontFamily
         monoFollowsUI = s.monoFollowsUIFont ?? false
@@ -66,14 +104,15 @@ final class FontSettings {
 
     func nsMono(size: CGFloat) -> NSFont {
         let s = size * scale
-        if let f = effectiveMonoFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: 5, size: s) { return font }
-        return .monospacedSystemFont(ofSize: s, weight: .regular)
+        let w = effectiveMonoWeight
+        if let f = effectiveMonoFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: w.managerWeight, size: s) { return font }
+        return .monospacedSystemFont(ofSize: s, weight: w.nsWeight)
     }
 
     func nsUI(size: CGFloat) -> NSFont {
         let s = size * scale
-        if let f = uiFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: 5, size: s) { return font }
-        return .systemFont(ofSize: s)
+        if let f = uiFamily, let font = NSFontManager.shared.font(withFamily: f, traits: [], weight: uiWeight.managerWeight, size: s) { return font }
+        return .systemFont(ofSize: s, weight: uiWeight.nsWeight)
     }
 }
 
@@ -91,7 +130,8 @@ enum Typo {
         } else {
             font = .system(size: s, design: design ?? .default)
         }
-        if let weight { font = font.weight(weight) }
+        let isMono = design == .monospaced
+        if let w = weight ?? (isMono ? fs.effectiveMonoWeight : fs.uiWeight).swiftUIOverride { font = font.weight(w) }
         return font
     }
 
