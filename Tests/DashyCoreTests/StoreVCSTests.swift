@@ -298,3 +298,20 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     store.setReviewed(s.id, repoRoot: "/tmp", change: "abc", commitId: "111", reviewed: false)
     #expect(store.mark(for: s.id, repoRoot: "/tmp", change: "abc") == nil)
 }
+
+// MARK: - Generated files
+
+@Test func generatedNameHeuristics() {
+    #expect(GeneratedFiles.looksGenerated("go.sum"))
+    #expect(GeneratedFiles.looksGenerated("a/b/api.pb.go"))
+    #expect(GeneratedFiles.looksGenerated("web/__generated__/types.ts"))
+    #expect(!GeneratedFiles.looksGenerated("Sources/Store.swift"))
+}
+
+@Test func generatedFromGitAttributes() async throws {
+    let d = tempDir("gen")
+    try sh("git", ["init", "-q"], d)
+    try write(d, ".gitattributes", "out/** linguist-generated\nout/keep.txt -linguist-generated\n")
+    let got = await GeneratedFiles.detect(root: d, paths: ["out/a.txt", "out/keep.txt", "src/x.swift", "go.sum"])
+    #expect(got == ["out/a.txt", "go.sum"])
+}

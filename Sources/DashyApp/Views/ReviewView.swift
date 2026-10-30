@@ -651,6 +651,7 @@ struct TreeFileRow: View {
     var body: some View {
         let mark = state.status(of: file.entries)
         let selected = state.currentFile == file.ref
+        let generated = file.entries.first?.repo.generated.contains(file.ref.path) ?? false
         let open = state.openComments(file.ref.repo, path: file.ref.path)
         let name = (file.ref.path as NSString).lastPathComponent, dir = (file.ref.path as NSString).deletingLastPathComponent
         HStack(spacing: 7) {
@@ -665,11 +666,13 @@ struct TreeFileRow: View {
             }
             .help(file.ref.path)
             Spacer(minLength: 4)
+            if generated { Pill(text: "gen").fixedSize().help("Generated file") }
             if open > 0 { Text("\(open)").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor) }
             if mark == .changed { Pill(text: "changed", style: .need).fixedSize() }
             else if file.entries.count > 1 { Text("\(file.entries.count)×").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary) }
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
+        .opacity(generated && !selected ? 0.6 : 1)
         .background(selected ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .overlay(alignment: .leading) {
             if selected { RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3).padding(.vertical, 3) }
@@ -741,6 +744,7 @@ struct EntryDiff: View {
 
     private var showingSince: Bool { state.sinceReview.contains(entry.id) }
     private var file: FileDiff { showingSince ? (state.interdiffs[entry.id] ?? entry.file) : entry.file }
+    private var folded: Bool { entry.repo.generated.contains(entry.file.path) && !state.shownGenerated.contains(entry.id) }
 
     var body: some View {
         let mark = state.status(of: [entry])
@@ -767,7 +771,14 @@ struct EntryDiff: View {
             .background(Palette.subtle.opacity(0.5))
             Divider()
             if file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
-            ForEach(rows, id: \.id) { row in
+            if folded {
+                HStack(spacing: 8) {
+                    Text("Generated file, \(file.added + file.removed) lines changed").foregroundStyle(.secondary)
+                    Button("Show diff") { state.shownGenerated.insert(entry.id) }.buttonStyle(.dashyBorderless)
+                }
+                .font(Typo.ui(size: 12)).padding(.horizontal, 18).padding(.vertical, 10)
+            }
+            ForEach(folded ? [] : rows, id: \.id) { row in
                 switch row.kind {
                 case .hunk(let title):
                     Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)

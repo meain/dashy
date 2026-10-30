@@ -15,6 +15,8 @@ final class RepoReview: Identifiable {
     var commits: [Commit] = []
     /// Diffs by `key(_:)`, loaded when a commit is shown (or in the background for the counters).
     var diffs: [String: [FileDiff]] = [:]
+    /// Repo-relative paths of changed files that are generated (lockfiles, codegen), found as diffs load.
+    var generated: Set<String> = []
     var error: String?
     nonisolated var id: String { root }
     var name: String { (root as NSString).lastPathComponent }
@@ -99,6 +101,8 @@ final class ReviewState {
     var crossRepos = true
     /// Entries showing only what changed since they were reviewed, and what that is.
     var sinceReview: Set<String> = []
+    /// Generated entries whose diff was expanded; the others show a one-line fold.
+    var shownGenerated: Set<String> = []
     var interdiffs: [String: FileDiff] = [:]
     /// A one-line notice (crossed into another repo, nothing left to review).
     var notice: String?
@@ -260,6 +264,8 @@ final class ReviewState {
         guard let vcs = r.vcs, r.files(c) == nil else { return }
         do {
             let files = try await vcs.diff(.commit(c.id))
+            let fresh = files.map(\.path).filter { !r.generated.contains($0) }
+            if !fresh.isEmpty { r.generated.formUnion(await GeneratedFiles.detect(root: r.root, paths: fresh)) }
             r.diffs[r.key(c)] = files
         } catch {
             r.error = "\(error)"
@@ -334,7 +340,9 @@ final class ReviewState {
                     byPath[e.file.path, default: []].append(e)
                 }
             }
-            if !order.isEmpty { out.append((r, order.map { TreeFile(ref: FileRef(repo: r.root, path: $0), entries: byPath[$0]!) })) }
+            // Generated files go last; the sort is stable, so the rest keeps its order.
+            let sorted = order.filter { !r.generated.contains($0) } + order.filter { r.generated.contains($0) }
+            if !sorted.isEmpty { out.append((r, sorted.map { TreeFile(ref: FileRef(repo: r.root, path: $0), entries: byPath[$0]!) })) }
         }
         return out
     }
