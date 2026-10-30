@@ -83,7 +83,8 @@ struct TranscriptView: View {
         } else {
             let ids = matches
             let matchPos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
-            let all = agent.entries
+            // A subagent's session never contains the prompt it was given, so show it as the first user message.
+            let all = (agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] } ?? []) + agent.entries
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow

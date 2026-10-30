@@ -449,20 +449,7 @@ struct SubagentsTab: View {
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(Palette.subtle.opacity(0.4))
             Divider()
-            if let prompt = c.subagentPrompt {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Prompt").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
-                    ScrollView {
-                        Text(prompt).font(Typo.mono(size: 11.5)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 140)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Palette.subtle.opacity(0.25))
-                Divider()
-            }
-            if c.entries.isEmpty {
+            if c.entries.isEmpty && c.subagentPrompt == nil {
                 Text("No messages yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
