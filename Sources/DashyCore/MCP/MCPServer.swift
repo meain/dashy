@@ -82,6 +82,10 @@ public final class MCPServer: @unchecked Sendable {
                           "text": ["type": "string", "description": "The note, up to 2000 characters."],
                           "repo": ["type": "string", "description": "Repo root, when the file isn't in your working directory."]],
              required: ["path", "line", "text"]),
+        Tool(name: "review_commit", description: "Open your Review in Dashy on one commit, so the user looks at it next. Use it when you want them to review a particular commit of your work, for example the one that matters most or the one you just finished. It moves the user's window to the Review, so use it sparingly.",
+             properties: ["commit": ["type": "string", "description": "Change id (jj), commit id or a unique prefix of 4+ characters. \"@\" is the working copy."],
+                          "repo": ["type": "string", "description": "Repo root, when the commit isn't in your working directory."]],
+             required: ["commit"]),
         Tool(name: "show_file", description: "Show a local file in your Widgets tab: markdown or text rendered inline, images shown, HTML with a button to open it in the browser. For reports you wrote.",
              properties: ["path": ["type": "string", "description": "Absolute path, or relative to your working directory."],
                           "title": ["type": "string"], "focus": ["type": "boolean", "description": "Switch to the Widgets tab (default true)."]],
@@ -124,6 +128,7 @@ public final class MCPServer: @unchecked Sendable {
         case "reply_to_comment": return ("comment.reply", with([("id", a["id"]), ("text", a["text"])]))
         case "comment_on_code":
             return ("comment.add", with([("path", a["path"]), ("line", a["line"]), ("end_line", a["end_line"]), ("text", a["text"]), ("repo", a["repo"])]))
+        case "review_commit": return ("review.show", with([("commit", a["commit"]), ("repo", a["repo"])]))
         case "show_file": return ("file.show", with([("path", a["path"]), ("title", a["title"]), ("focus", a["focus"])]))
         default: throw ControlError("Unknown tool \(name)")
         }

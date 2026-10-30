@@ -120,6 +120,12 @@ struct ReviewContent: View {
             }
         }
         .task { await state.reload() }
+        // A commit the agent picked (through its review_commit tool), also when the review was already open.
+        .task(id: model.reviewPick?.token) {
+            guard let p = model.reviewPick, p.agent == state.agent.id else { return }
+            model.reviewPick = nil
+            state.pick(repo: p.repo, commit: p.commit)
+        }
         .task(id: model.reviewTab) { if model.reviewTab == .files { await state.loadFiles() } }
         .onChange(of: state.agent.inFlightPrompts) { _, n in if n == 0 { Task { await state.reload() } } }
         .onChange(of: state.notice) { _, n in

@@ -3,7 +3,7 @@ import Foundation
 /// Commands behind the `dashy` MCP tools. They act on one agent (`agent` is its id) and are small on
 /// purpose: an agent can show things and set its own status, nothing that grants permissions or deletes.
 extension ControlHandler {
-    func agentToolCommand(_ cmd: String, _ args: JSONValue) throws -> JSONValue? {
+    func agentToolCommand(_ cmd: String, _ args: JSONValue) async throws -> JSONValue? {
         switch cmd {
         case "whoami":
             let s = try resolve(args)
@@ -28,6 +28,27 @@ extension ControlHandler {
             }
             store.onOpen?(s, target)
             return ["ok": true]
+        case "review.show":
+            let s = try resolve(args)
+            guard let ref = args["commit"]?.stringValue?.trimmingCharacters(in: .whitespaces), !ref.isEmpty else { throw ControlError("Missing commit") }
+            let base = (args["repo"]?.stringValue).map { ($0 as NSString).expandingTildeInPath } ?? s.record.cwd
+            let root = VCSDetector.root(of: base)?.root ?? base
+            guard let vcs = await VCSDetector.detected(root) else { throw ControlError("\(root) is not a jj or git repository") }
+            let log = try await vcs.log(revset: nil)
+            let want = ref.lowercased()
+            let hits: [Commit]
+            if ref == "@" || want == "working-copy" {
+                hits = log.filter(\.isWorkingCopy)
+            } else {
+                // An exact id wins; otherwise a unique prefix of 4 or more characters.
+                let exact = log.filter { $0.id.lowercased() == want || $0.commitId.lowercased() == want }
+                hits = !exact.isEmpty || want.count < 4 ? exact : log.filter { $0.id.lowercased().hasPrefix(want) || $0.commitId.lowercased().hasPrefix(want) }
+            }
+            guard let c = hits.first, hits.count == 1 else {
+                throw ControlError(hits.isEmpty ? "No commit \"\(ref)\" in \(root)'s review range" : "\"\(ref)\" matches \(hits.count) commits; use more characters")
+            }
+            store.onShowCommit?(s, root, c.id)
+            return ["commit": .string(c.id), "subject": .string(c.subject), "repo": .string(root)]
         case "widget.set":
             let s = try resolve(args)
             let w = try AgentWidget.parse(id: args["id"]?.stringValue ?? "", title: args["title"]?.stringValue, blocks: args["blocks"])

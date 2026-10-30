@@ -11,6 +11,37 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
 }
 
 @Suite(.serialized) @MainActor struct AgentToolsTests {
+    @Test func reviewCommitPicksAKnownCommitOnly() async throws {
+        let dir = tempDir("review-pick")
+        try sh("jj", ["git", "init"], dir)
+        try write(dir, "a.txt", "1\n")
+        try sh("jj", ["describe", "-m", "first"], dir)
+        try sh("jj", ["new"], dir)
+        try write(dir, "b.txt", "2\n")
+        try sh("jj", ["describe", "-m", "second"], dir)
+        try sh("jj", ["new"], dir)
+        let store = AgentStore(persistence: nil)
+        let s = AgentSession(record: AgentRecord(title: "A", cwd: dir, projectPath: dir))
+        store.load(fixtures: [s])
+        var shown: (String, String)?
+        store.onShowCommit = { _, repo, commit in shown = (repo, commit) }
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(s.id.uuidString)]
+        let log = try await JJ(root: dir).log(revset: nil)
+        let first = try #require(log.first { $0.subject == "first" })
+
+        // A prefix of the change id is enough.
+        let r = try await h.handle("review.show", me.setting("commit", .string(String(first.id.prefix(6)))))
+        #expect(r["subject"]?.stringValue == "first")
+        #expect(shown?.1 == first.id)
+        #expect(shown?.0 == (VCSDetector.root(of: dir)?.root ?? dir))
+
+        shown = nil
+        await #expect(throws: ControlError.self) { _ = try await h.handle("review.show", me.setting("commit", "zzzzzz")) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("review.show", me.setting("commit", "")) }
+        #expect(shown == nil)
+    }
+
     @Test func statusAndWidgetsThroughTheHandler() async throws {
         let (store, sessions) = makeStore(["One"])
         let h = ControlHandler(store: store)

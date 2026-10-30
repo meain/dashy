@@ -139,6 +139,7 @@ final class ReviewState {
     // Comment composition
     var selection: LineSelection?
     var draftText = ""
+    @ObservationIgnored private var pendingPick: (repo: String, commit: String)?
 
     /// Bumped on every reload; results from an older reload are dropped.
     @ObservationIgnored private var generation = 0
@@ -301,12 +302,29 @@ final class ReviewState {
             let kept = ids.filter(live.contains)
             scope = kept.isEmpty ? .all : .commits(repo: repo, ids: kept)
         }
+        applyPendingPick()
         // The rail shows one repo at a time, so there is always a repo in scope.
         if case .all = scope, let r = chipRepo, let last = r.commits.last { scope = .commits(repo: r.root, ids: [last.id]) }
         await ensureScopeLoaded()
         guard gen == generation else { return }
         loading = false
         prefetchAll()
+    }
+
+    /// The agent chose a commit to show. Reloads first, so a commit made a moment ago is in the rail.
+    func pick(repo: String, commit: String) {
+        pendingPick = (repo, commit)
+        Task { await reload() }
+    }
+
+    private func applyPendingPick() {
+        guard let p = pendingPick else { return }
+        pendingPick = nil
+        guard let r = repos.first(where: { $0.root == p.repo }), let c = r.commits.first(where: { $0.id == p.commit }) else {
+            notice = "The commit the agent picked isn't in the review"
+            return
+        }
+        selectCommit(r, c)
     }
 
     private func loadCommits(_ r: RepoReview) async {

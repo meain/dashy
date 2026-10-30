@@ -92,6 +92,16 @@ final class AppModel {
     var isActive = true
     /// Unsent composer text per agent, kept across agent switches.
     let drafts = Drafts()
+    /// A commit an agent asked the Review to show; the review state takes it (and clears it) once it is on screen.
+    var reviewPick: ReviewPick?
+
+    struct ReviewPick: Equatable {
+        var agent: UUID
+        var repo: String
+        var commit: String
+        var token: Int
+    }
+
     /// Unsent attachments per agent, kept alongside the draft.
     var attachments: [UUID: [Attachment]] = [:]
 
@@ -113,6 +123,14 @@ final class AppModel {
                 let tab: AgentTab = target == "widgets" ? .widgets : target == "files" ? .files : .thread
                 self.agentTabs[s.id] = tab
             }
+        }
+        store.onShowCommit = { [weak self] s, repo, commit in
+            // The agent picked a commit for you to review: open its Review and let the review state select it.
+            guard let self else { return }
+            self.expand(s)
+            self.reviewOpen = true
+            self.reviewTab = .review
+            self.reviewPick = ReviewPick(agent: s.id, repo: repo, commit: commit, token: (self.reviewPick?.token ?? 0) + 1)
         }
         store.onTurnEnd = { [weak self] s, _ in
             // A turn that ends while you're looking at it isn't "unread".

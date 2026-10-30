@@ -320,6 +320,8 @@ public final class AgentStore {
     @ObservationIgnored public var onNotify: ((AgentSession, String, String, String) -> Void)?
     /// An agent asked the UI to show something: "agent", "thread", "widgets", "files" or "review".
     @ObservationIgnored public var onOpen: ((AgentSession, String) -> Void)?
+    /// An agent asked the Review to show one commit: the repo root and the commit's change id (a sha for git).
+    @ObservationIgnored public var onShowCommit: ((AgentSession, String, String) -> Void)?
     @ObservationIgnored private var starting: Set<UUID> = []
 
     /// Send a message, starting (resuming) the agent first if it isn't running yet.

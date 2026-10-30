@@ -50,6 +50,6 @@ public enum DashyMCP {
     `notify` only when a person should look now. Use `widget_set` to show structured results (progress, tables, \
     checklists, links, buttons) in your Widgets tab, and `show_file` to display a report or image you wrote. \
     Prefer these over printing long tables into the chat. Don't call them for trivial work. When a prompt contains \
-    review comments with ids in brackets, answer each one with `reply_to_comment`. Use `comment_on_code` sparingly, to flag a line the reviewer should look at.
+    review comments with ids in brackets, answer each one with `reply_to_comment`. Use `comment_on_code` sparingly, to flag a line the reviewer should look at, and `review_commit` to open the Review on the commit they should look at next.
     """
 }
