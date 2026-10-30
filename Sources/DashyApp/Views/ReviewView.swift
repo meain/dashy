@@ -318,10 +318,16 @@ struct RepoChips: View {
     @Bindable var state: ReviewState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            ForEach(state.repos) { r in chip(r) }
+        // Three rows show at a time; more scroll.
+        let rowHeight = 26 * max(1, FontSettings.shared.scale)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(state.repos) { r in chip(r).frame(height: rowHeight) }
+            }
+            .padding(.horizontal, 6)
         }
-        .padding(.horizontal, 6).padding(.bottom, 6)
+        .frame(height: (rowHeight + 1) * CGFloat(min(3, state.repos.count)))
+        .padding(.bottom, 6)
     }
 
     private func chip(_ r: RepoReview) -> some View {
