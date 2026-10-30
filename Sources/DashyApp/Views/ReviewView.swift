@@ -766,17 +766,22 @@ struct EntryDiff: View {
                 if generated { Pill(text: "generated").fixedSize() }
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
-                RepoTag(state: state, repo: entry.repo)
-                Pill(text: entry.commit.isWorkingCopy ? "working copy" : (entry.commit.subject.isEmpty ? "(no description)" : entry.commit.subject), style: .mono)
-                    .lineLimit(1)
                 if mark == .changed { Pill(text: "amended since reviewed", style: .need).fixedSize() }
                 Spacer()
                 if state.canShowSinceReview(entry) {
                     Button(showingSince ? "Full diff" : "Only what changed") { state.toggleSinceReview(entry) }
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
-                Button("Open in editor") { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) }
-                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                Button {
+                    state.showFullFile(repo: entry.repo.root, path: entry.file.path)
+                    model.reviewTab = .files
+                } label: { Image(systemName: "doc.text") }
+                    .buttonStyle(.dashyBorderless).help("View the full file (working copy)")
+                    .disabled(file.status == .deleted)
+                Button { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) } label: {
+                    Image(systemName: "arrow.up.forward.square")
+                }
+                .buttonStyle(.dashyBorderless).help("Open in editor")
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             .background(Palette.subtle.opacity(0.5))

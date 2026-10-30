@@ -673,6 +673,14 @@ final class ReviewState {
         Task { await loadFiles() }
     }
 
+    /// Open a file from the review in the Files tab (the working copy's version of it).
+    func showFullFile(repo: String, path: String) {
+        filesRepoRoot = repo
+        selectedRepoFile = path
+        fileText = nil; editText = nil; selection = nil; reveal = nil
+        Task { await loadFiles() }
+    }
+
     func loadFiles() async {
         loading = true
         error = nil
