@@ -2,7 +2,7 @@ import DashyCore
 import SwiftUI
 
 /// ⌘K: find an agent by name and either go to it or send it a line without leaving where you are.
-/// Type to narrow, Tab locks the highlighted agent in as a chip and the field becomes its message.
+/// Type to narrow, ⌘↩ on the highlighted row turns the field into a message for it (as in the menu bar popover).
 struct SwitcherView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
@@ -78,7 +78,7 @@ struct SwitcherView: View {
                     row(a, highlighted: a.id == pick?.id, previous: model.switcherQuery.isEmpty && a.id == model.previousAgent?.id)
                 }
             }
-            hints("↩ go", "Tab message", "esc close")
+            hints("↩ go", "⌘↩ message", "esc close")
         }
     }
 
@@ -91,7 +91,12 @@ struct SwitcherView: View {
             Text(URL(fileURLWithPath: a.record.projectPath).lastPathComponent)
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1)
             Spacer(minLength: 8)
-            if previous {
+            if highlighted {
+                HStack(spacing: 6) {
+                    pill("Message ⌘↩", filled: false) { model.switcherCursor = a.id; model.lockSwitcherTarget() }
+                    pill("Go ↩", filled: true) { model.switcherCursor = a.id; model.commitSwitcher(.go) }
+                }
+            } else if previous {
                 Text("previous").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)
             } else if !detail.isEmpty {
                 Text(detail).font(Typo.ui(size: 11.5, weight: needs ? .semibold : .regular))
@@ -104,6 +109,17 @@ struct SwitcherView: View {
         .contentShape(Rectangle())
         .onTapGesture { model.switcherCursor = a.id; model.commitSwitcher(.go) }
         .onHover { if $0 { model.switcherCursor = a.id } }
+    }
+
+    private func pill(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(Typo.ui(size: 10.5, weight: .semibold))
+                .foregroundStyle(filled ? Color.white : Color.primary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(filled ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(filled ? Color.clear : Palette.line))
+        }
+        .buttonStyle(.plain)
     }
 
     private func lockedHint(_ a: AgentSession) -> some View {
@@ -140,10 +156,12 @@ private struct SwitcherKeys: ViewModifier {
                 model.moveSwitcherCursor(press.characters == "n" ? 1 : -1)
                 return .handled
             }
-            .onKeyPress(.tab) { model.lockSwitcherTarget(); return .handled }
             .onKeyPress(.escape) { model.switcherBack(); return .handled }
             .onKeyPress(.return, phases: .down) { press in
-                if press.modifiers.contains(.command) { model.commitSwitcher(.stay) }
+                // As in the menu bar popover: ⌘↩ on a row turns the field into a message for it.
+                if press.modifiers.contains(.command) {
+                    if model.switcherTarget == nil { model.lockSwitcherTarget() } else { model.commitSwitcher(.stay) }
+                }
                 else if press.modifiers.contains(.option) { model.commitSwitcher(.composer) }
                 else { model.commitSwitcher(.go) }
                 return .handled

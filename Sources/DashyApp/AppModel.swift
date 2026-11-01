@@ -314,7 +314,7 @@ final class AppModel {
     var switcherQuery = ""
     /// The row ↩ would pick; nil means the first.
     var switcherCursor: UUID?
-    /// The agent locked in with Tab: the field then holds the message for it.
+    /// The agent picked with ⌘↩: the field then holds the message for it.
     private(set) var switcherTarget: UUID?
     /// Bump to put the cursor in the switcher's field (on open, and when Esc steps back from the message).
     var switcherFocusToken = 0
@@ -378,7 +378,7 @@ final class AppModel {
         switcherCursor = rows[min(rows.count - 1, max(0, i + delta))].id
     }
 
-    /// Tab: lock the highlighted agent in; the field becomes the message for it.
+    /// ⌘↩: lock the highlighted agent in; the field becomes the message for it.
     func lockSwitcherTarget() {
         guard switcherTarget == nil, let a = switcherPick else { return }
         switcherTarget = a.id

@@ -13,7 +13,7 @@ struct ShortcutsSheet: View {
             ("⌘[  ⌘]", "Previous and next card"),
             ("⌥⌘←  ⌥⌘→", "Back and forward through agents you visited"),
             ("⌘J", "Next agent needing you"),
-            ("⌘K", "Go to an agent: type, ↩ go, Tab message, ⌘↩ send and stay"),
+            ("⌘K", "Go to an agent: type, ↩ go, ⌘↩ message it (then ↩ send and go, ⌘↩ send and stay)"),
             ("⇧⌘F", "Filter the grid"),
             ("⇧⌘1–⇧⌘4", "Agents, Schedules, Bookmarks, Archived"),
             ("⇧⌘P", "Pin or unpin the selected agent"),
