@@ -92,7 +92,8 @@ Notes for this toolchain:
 |---|---|
 | ⌘N | New agent |
 | ⌘J | Highlight the next agent that needs you |
-| ⌘K | Filter agents |
+| ⌘K | Go to an agent: type, ↩ goes, Tab locks it and the field becomes a message (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
+| ⇧⌘F | Filter agents |
 | double-click / space | Open the highlighted agent full-window; esc or ⌘[ goes back |
 | ⌥⌘I | Toggle the side pane (Overview) / inspector (full window) |
 | ⌘D | Review changes |

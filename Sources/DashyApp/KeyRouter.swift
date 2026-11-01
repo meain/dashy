@@ -8,6 +8,9 @@ import SwiftTerm
 final class KeyRouter {
     static let shared = KeyRouter()
 
+    /// A floating panel (the ⌘K switcher) has the keyboard: ⌘W must not archive the agent behind it.
+    static var modalOpen = false
+
     private var digit: (owner: UUID, handler: (Int) -> Void)?
     /// Esc outside text inputs (leaves the full-window agent view). Returns whether it handled it.
     private var escape: (() -> Bool)?
@@ -26,6 +29,8 @@ final class KeyRouter {
             let handled = MainActor.assumeIsolated {
                 // ⌘W archives and ⇧⌘W undoes it. Taken here, ahead of the menu, so the window isn't closed;
                 // sheets, Settings and pop-out terminals keep ⌘W as their close.
+                // Menu chords (⌘J, ⌘], ⌘W, …) would change the selection under the panel. Text editing, ⌘K, ⌘Q and ⌘↩ stay.
+                if KeyRouter.modalOpen, mods.contains(.command), e.keyCode != 36, !"kvcxazq".contains(chars?.lowercased() ?? "") { return true }
                 if chars?.lowercased() == "w", mods == .command, let h = self.archive, !KeyRouter.keyWindowClosesWithCommandW {
                     h(e.modifierFlags.contains(.shift))
                     return true

@@ -478,7 +478,7 @@ struct OverviewView: View {
     }
 }
 
-/// Search agents by title, project or directory (⌘K).
+/// Search agents by title, project or directory (⇧⌘F).
 struct FilterField: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
@@ -496,7 +496,7 @@ struct FilterField: View {
                     if model.filter.isEmpty { model.overviewFocusToken += 1 } else { model.filter = "" }
                     return .handled
                 }
-            if model.filter.isEmpty { Kbd("⌘K") } else {
+            if model.filter.isEmpty { Kbd("⇧⌘F") } else {
                 Button { model.filter = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
             }

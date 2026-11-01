@@ -254,7 +254,7 @@ final class AppModel {
         composerFocusToken += 1
     }
 
-    /// Enter in the ⌘K filter: focus the composer of the highlighted card, or the first match.
+    /// Enter in the ⇧⌘F filter: focus the composer of the highlighted card, or the first match.
     func focusFilteredAgent() {
         let id = visibleAgentIds.first { $0 == overviewCursor } ?? visibleAgentIds.first
         guard let a = store.agent(id) else { overviewFocusToken += 1; return }
@@ -307,6 +307,123 @@ final class AppModel {
         a.matches(query: filter)
     }
 
+    // MARK: ⌘K switcher
+
+    /// The ⌘K switcher is open. It floats over the window; nothing behind it changes until you commit.
+    private(set) var switcherOpen = false
+    var switcherQuery = ""
+    /// The row ↩ would pick; nil means the first.
+    var switcherCursor: UUID?
+    /// The agent locked in with Tab: the field then holds the message for it.
+    private(set) var switcherTarget: UUID?
+    /// Bump to put the cursor in the switcher's field (on open, and when Esc steps back from the message).
+    var switcherFocusToken = 0
+    /// What had focus before the switcher opened, so Esc and "send, stay" give it back.
+    @ObservationIgnored private var switcherReturnFocus: NSResponder?
+    static let switcherLimit = 8
+
+    func toggleSwitcher() {
+        if switcherOpen { closeSwitcher(restoreFocus: true) } else { openSwitcher() }
+    }
+
+    func openSwitcher() {
+        // Sheets own the keyboard while they are up.
+        guard !switcherOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        switcherReturnFocus = NSApp.keyWindow?.firstResponder
+        switcherQuery = ""
+        switcherCursor = nil
+        switcherTarget = nil
+        switcherOpen = true
+        KeyRouter.modalOpen = true
+        switcherFocusToken += 1
+    }
+
+    func closeSwitcher(restoreFocus: Bool) {
+        guard switcherOpen else { return }
+        switcherOpen = false
+        switcherTarget = nil
+        KeyRouter.modalOpen = false
+        let back = switcherReturnFocus
+        switcherReturnFocus = nil
+        guard restoreFocus else { return }
+        DispatchQueue.main.async { [self] in
+            if let back, let w = NSApp.keyWindow, back.acceptsFirstResponder { w.makeFirstResponder(back) } else if expandedId == nil { overviewFocusToken += 1 }
+        }
+    }
+
+    /// The agent you were on before this one, like ⌘Tab's last window.
+    var previousAgent: AgentSession? {
+        navBack.reversed().lazy.compactMap { [store] in store.agent($0) }
+            .first { $0.id != self.store.selectedId && !$0.isSubagent }
+    }
+
+    /// The rows: matches for the query. With nothing typed, the previous agent leads so ⌘K ↩ swaps back.
+    var switcherRows: [AgentSession] {
+        let ranked = rankedAgents(matching: switcherQuery)
+        guard switcherQuery.isEmpty, let prev = previousAgent else { return Array(ranked.prefix(Self.switcherLimit)) }
+        return Array(([prev] + ranked.filter { $0.id != prev.id }).prefix(Self.switcherLimit))
+    }
+
+    /// The agent ↩ acts on: the locked one, else the highlighted row.
+    var switcherPick: AgentSession? {
+        if let t = switcherTarget { return store.agent(t) }
+        let rows = switcherRows
+        return rows.first { $0.id == switcherCursor } ?? rows.first
+    }
+
+    func moveSwitcherCursor(_ delta: Int) {
+        let rows = switcherRows
+        guard !rows.isEmpty else { return }
+        let i = rows.firstIndex { $0.id == switcherCursor } ?? 0
+        switcherCursor = rows[min(rows.count - 1, max(0, i + delta))].id
+    }
+
+    /// Tab: lock the highlighted agent in; the field becomes the message for it.
+    func lockSwitcherTarget() {
+        guard switcherTarget == nil, let a = switcherPick else { return }
+        switcherTarget = a.id
+        switcherFocusToken += 1
+    }
+
+    /// Esc: from the message back to the search, from the search out.
+    func switcherBack() {
+        if switcherTarget != nil {
+            switcherTarget = nil
+            switcherFocusToken += 1
+        } else {
+            closeSwitcher(restoreFocus: true)
+        }
+    }
+
+    enum SwitcherCommit {
+        /// ↩: send what you typed, then go to the agent.
+        case go
+        /// ⌘↩: send and stay where you were.
+        case stay
+        /// ⌥↩: go to the agent with the text still in its composer.
+        case composer
+    }
+
+    func commitSwitcher(_ how: SwitcherCommit) {
+        guard let a = switcherPick else { closeSwitcher(restoreFocus: true); return }
+        let text = (drafts[a.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only a locked agent has a message to send; a draft you left in someone else's composer stays put.
+        let sending = switcherTarget != nil && !text.isEmpty && how != .composer
+        let stay = how == .stay && sending
+        closeSwitcher(restoreFocus: stay)
+        if sending {
+            store.send(text, to: a, interrupt: false)
+            drafts[a.id] = nil
+        }
+        guard !stay else { return }
+        // After the overlay is gone, so the composer isn't fighting its field for focus.
+        DispatchQueue.main.async { [self] in
+            if expandedId == nil, overviewMode != .agents { overviewMode = .agents }
+            if !filter.isEmpty, !a.matches(query: filter) { filter = "" }
+            focus(a)
+        }
+    }
+
     // MARK: Menu bar popover
 
     /// Search text, keyboard cursor and compose target of the menu bar popover. Separate from the
@@ -325,14 +442,18 @@ final class AppModel {
     /// Agents the popover offers, in display order, at most `menuLimit`: type to narrow down.
     /// Subagents and archived agents are left out.
     var menuAgents: [AgentSession] {
-        let all = store.ordered.filter { !$0.isSubagent && $0.matches(query: menuQuery) }
-        let sections = MenuSection.allCases.flatMap { s -> [AgentSession] in
+        Array(rankedAgents(matching: menuQuery).prefix(Self.menuLimit))
+    }
+
+    /// Every agent matching `query`, grouped by `MenuSection`. Shared by the menu bar popover and the ⌘K switcher.
+    func rankedAgents(matching query: String) -> [AgentSession] {
+        let all = store.ordered.filter { !$0.isSubagent && $0.matches(query: query) }
+        return MenuSection.allCases.flatMap { s -> [AgentSession] in
             let inSection = all.filter { menuSection($0) == s }
             // Completed work reads newest first; running and waiting agents keep their own order.
             return s == .finished || s == .idle || s == .quiet
                 ? inSection.sorted { $0.record.lastActivityAt > $1.record.lastActivityAt } : inSection
         }
-        return Array(sections.prefix(Self.menuLimit))
     }
     static let menuLimit = 10
 

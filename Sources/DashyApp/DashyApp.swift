@@ -147,8 +147,9 @@ struct DashyCommands: Commands {
             Divider()
         }
         CommandMenu("Agents") {
+            Button("Go to Agent…") { model.toggleSwitcher() }.keyboardShortcut("k")
+            Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
-            Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("k")
             // The system's Close ⌘W is stripped from the menu (AppDelegate.freeCommandW); sheets, Settings and
             // pop-out terminals still close with it.
             Button("Archive Agent") {
