@@ -14,11 +14,7 @@ struct SwitcherView: View {
                 .onTapGesture { model.closeSwitcher(restoreFocus: true) }
             VStack(alignment: .leading, spacing: 6) {
                 field
-                if let locked = model.store.agent(model.switcherTarget) {
-                    lockedHint(locked)
-                } else {
-                    rows
-                }
+                if model.switcherTarget == nil { rows }
             }
             .padding(8)
             .frame(width: 520)
@@ -33,17 +29,10 @@ struct SwitcherView: View {
     // MARK: Field
 
     @ViewBuilder private var field: some View {
-        HStack(spacing: 8) {
-            if let a = model.store.agent(model.switcherTarget) {
-                HStack(spacing: 5) {
-                    StateDot(state: a.state)
-                    Text(a.title).font(Typo.ui(size: 12.5, weight: .semibold)).lineLimit(1)
-                }
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(Palette.subtle, in: Capsule())
-                .frame(maxWidth: 220)
-                messageField(a)
-            } else {
+        if let a = model.store.agent(model.switcherTarget) {
+            messageBlock(a)
+        } else {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
                 TextField("Find an agent…", text: Bindable(model).switcherQuery)
                     .textFieldStyle(.plain).font(Typo.ui(size: 14))
@@ -51,17 +40,33 @@ struct SwitcherView: View {
                     .onChange(of: model.switcherQuery) { model.switcherCursor = nil }
                     .modifier(SwitcherKeys())
             }
+            .padding(.horizontal, 8).padding(.vertical, 6)
         }
-        .padding(.horizontal, 8).padding(.vertical, 6)
     }
 
-    private func messageField(_ a: AgentSession) -> some View {
+    /// Two lines, as in the menu bar popover: who it goes to (with the keys), then the message.
+    private func messageBlock(_ a: AgentSession) -> some View {
         let text = Binding(get: { model.drafts[a.id] ?? "" },
                            set: { model.drafts[a.id] = $0.isEmpty ? nil : $0 })
-        return TextField(a.messagePlaceholder, text: text)
-            .textFieldStyle(.plain).font(Typo.ui(size: 14))
-            .focused($focused)
-            .modifier(SwitcherKeys())
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                StateDot(state: a.state)
+                Text("To \(a.title)").font(Typo.ui(size: 11.5, weight: .medium)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 8)
+                Text("\(a.isWorking ? "↩ queue, go" : "↩ send, go") · ⌘↩ stay · ⌥↩ composer · ⎋ back")
+                    .font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
+            }
+            .padding(.horizontal, 4)
+            TextField(a.messagePlaceholder, text: text)
+                .textFieldStyle(.plain).font(Typo.ui(size: 14))
+                .focused($focused)
+                .modifier(SwitcherKeys())
+                .padding(.horizontal, 9).padding(.vertical, 7)
+                .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+        }
+        .padding(.horizontal, 4).padding(.vertical, 2)
+        // The search field is replaced by this one, so the focus has to be asked for again once it is on screen.
+        .onAppear { DispatchQueue.main.async { focused = true } }
     }
 
     // MARK: Rows
@@ -120,18 +125,6 @@ struct SwitcherView: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(filled ? Color.clear : Palette.line))
         }
         .buttonStyle(.plain)
-    }
-
-    private func lockedHint(_ a: AgentSession) -> some View {
-        let needs = AgentStore.group(for: a.state) == .needsYou
-        return VStack(alignment: .leading, spacing: 4) {
-            if needs || a.isWorking {
-                Text(a.activityLine).font(Typo.ui(size: 11.5, weight: .semibold))
-                    .foregroundStyle(needs ? Palette.need : Color.secondary).lineLimit(1)
-                    .padding(.horizontal, 10)
-            }
-            hints(a.isWorking ? "↩ queue, go" : "↩ send, go", "⌘↩ send, stay", "⌥↩ open in composer", "esc back")
-        }
     }
 
     private func hints(_ items: String...) -> some View {
