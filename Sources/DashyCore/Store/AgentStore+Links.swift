@@ -10,7 +10,9 @@ extension AgentStore {
         guard settings.linkLookupsEnabled else { return nil }
         return LinkLookupConfig(ghPath: ToolDiscovery.gh(override: settings.ghPath),
                                 jiraPath: ToolDiscovery.jira(override: settings.jiraPath),
-                                jiraSite: settings.jiraSite ?? "", web: settings.lookupWeb ?? true)
+                                jiraSite: settings.jiraSite ?? "",
+                                confluencePath: ToolDiscovery.confluence(override: settings.confluencePath),
+                                web: settings.lookupWeb ?? true)
     }
 
     /// Queue lookups for the links that want one and don't have a fresh answer. `force` also retries fresh failures

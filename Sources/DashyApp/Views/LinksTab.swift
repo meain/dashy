@@ -222,7 +222,7 @@ struct LinksTab: View {
             case "to do", "backlog", "open", "new": return ("circle.dashed", Color.secondary, help)
             default: return ("circle.lefthalf.filled", Palette.need, help)
             }
-        case .web:
+        case .confluence, .web:
             return plain
         }
     }

@@ -10,6 +10,9 @@ import Testing
         #expect(LinkLookup.kind(of: "https://acme.atlassian.net/browse/DP-42") == .jira(key: "DP-42"))
         #expect(LinkLookup.kind(of: "https://acme.atlassian.net/browse/DP-42", jiraSite: "acme.atlassian.net") == .jira(key: "DP-42"))
         #expect(LinkLookup.kind(of: "https://other.example/browse/DP-42", jiraSite: "acme.atlassian.net") == .web)
+        #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/pages/123/Some+Page") == .confluence(id: "123"))
+        #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/folder/456") == .confluence(id: "456"))
+        #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/overview") == .web)
     }
 
     @Test func onlyTitlelessWebLinksNeedAFetch() {
@@ -28,6 +31,10 @@ import Testing
         #expect(jira?.title == "DP-1 Add retry")
         #expect(jira?.status == "In Progress")
         #expect(LinkLookup.parseGitHub("not json") == nil)
+        let page = LinkLookup.parseConfluence("note\n{\"id\":\"1\",\"title\":\"Oncall Investigations\"}")
+        #expect(page?.title == "Oncall Investigations")
+        #expect(page?.source == "confluence")
+        #expect(LinkLookup.parseConfluence("{}") == nil)
     }
 
     @Test func parsesPageTitlesAndRejectsSignIn() {

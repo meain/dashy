@@ -114,6 +114,7 @@ public enum ToolDiscovery {
     public static func claude(override: String? = nil) -> String? { tool("claude", override: override) }
     public static func gh(override: String? = nil) -> String? { tool("gh", override: override) }
     public static func jira(override: String? = nil) -> String? { tool("jira", override: override) }
+    public static func confluence(override: String? = nil) -> String? { tool("confluence", override: override) }
 
     /// An explicit path if it's executable, else `name` on the login PATH.
     public static func tool(_ name: String, override: String? = nil) -> String? {

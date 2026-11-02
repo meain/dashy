@@ -55,12 +55,13 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// How links in the conversation are grouped, in group order (nil = the built-ins).
     public var linkRules: [LinkRule]?
     public var effectiveLinkRules: [LinkRule] { linkRules ?? LinkRule.builtIns }
-    /// Look up titles and status for links through `gh`, `jira` and the web (nil = on).
+    /// Look up titles and status for links through `gh`, `jira`, `confluence` and the web (nil = on).
     public var lookupLinks: Bool?
     public var linkLookupsEnabled: Bool { lookupLinks ?? true }
-    /// Path overrides for the GitHub and Jira CLIs (nil = find them on PATH).
+    /// Path overrides for the GitHub, Jira and Confluence CLIs (nil = find them on PATH).
     public var ghPath: String?
     public var jiraPath: String?
+    public var confluencePath: String?
     /// Host of the Jira site; only its `/browse/KEY-1` links go to the Jira CLI (empty = any host).
     public var jiraSite: String?
     /// Fetch titles of other pages over HTTP (nil = on).

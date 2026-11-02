@@ -4,7 +4,7 @@ import Foundation
 public struct LinkMeta: Codable, Sendable, Hashable {
     public var title: String?
     public var status: String?
-    /// "gh", "jira" or "web".
+    /// "gh", "jira", "confluence" or "web".
     public var source: String
     public var fetchedAt: Date
     /// The lookup found nothing (CLI missing, no access, login page). Retried after a while or on request.
@@ -25,12 +25,15 @@ public struct LinkLookupConfig: Sendable, Equatable {
     public var jiraPath: String?
     /// Host of the Jira site (`acme.atlassian.net`); empty = any host with a `/browse/KEY-1` link.
     public var jiraSite: String
+    public var confluencePath: String?
     public var web: Bool
 
-    public init(ghPath: String? = nil, jiraPath: String? = nil, jiraSite: String = "", web: Bool = true) {
+    public init(ghPath: String? = nil, jiraPath: String? = nil, jiraSite: String = "",
+                confluencePath: String? = nil, web: Bool = true) {
         self.ghPath = ghPath
         self.jiraPath = jiraPath
         self.jiraSite = jiraSite
+        self.confluencePath = confluencePath
         self.web = web
     }
 }
@@ -39,6 +42,7 @@ public enum LinkLookup {
     public enum Kind: Sendable, Equatable {
         case githubPull, githubIssue
         case jira(key: String)
+        case confluence(id: String)
         case web
     }
 
@@ -56,6 +60,12 @@ public enum LinkLookup {
         {
             return .jira(key: parts[1])
         }
+        // https://acme.atlassian.net/wiki/spaces/DP/pages/123/Title (or .../folder/123)
+        if host.hasSuffix(".atlassian.net"), parts.count >= 5, parts[0] == "wiki", parts[1] == "spaces",
+           ["pages", "folder"].contains(parts[3]), Int(parts[4]) != nil
+        {
+            return .confluence(id: parts[4])
+        }
         return .web
     }
 
@@ -72,6 +82,7 @@ public enum LinkLookup {
         switch kind(of: url, jiraSite: config.jiraSite) {
         case .githubPull, .githubIssue: return config.ghPath != nil
         case .jira: return config.jiraPath != nil
+        case .confluence: return config.confluencePath != nil
         case .web: return config.web && !hasTitle
         }
     }
@@ -89,6 +100,11 @@ public enum LinkLookup {
             guard let jira = config.jiraPath,
                   let out = try? await Shell.run(jira, ["issue", "view", key, "--raw"], cwd: NSTemporaryDirectory()),
                   let meta = parseJira(out, key: key) else { return LinkMeta(title: nil, source: "jira", failed: true) }
+            return meta
+        case let .confluence(id):
+            guard let confluence = config.confluencePath,
+                  let out = try? await Shell.run(confluence, ["--json", "info", id], cwd: NSTemporaryDirectory()),
+                  let meta = parseConfluence(out) else { return LinkMeta(title: nil, source: "confluence", failed: true) }
             return meta
         case .web:
             guard config.web, let title = await webTitle(url) else { return failure }
@@ -111,6 +127,14 @@ public enum LinkLookup {
               !summary.isEmpty else { return nil }
         let status = (fields["status"] as? [String: Any])?["name"] as? String
         return LinkMeta(title: "\(key) \(summary)", status: status, source: "jira")
+    }
+
+    /// `confluence --json info <id>`: the page `title`; no status, since pages have none worth a chip.
+    public static func parseConfluence(_ json: String) -> LinkMeta? {
+        // The CLI may print notices before the JSON; start at the first brace.
+        guard let start = json.firstIndex(of: "{"), let o = object(String(json[start...])),
+              let title = o["title"] as? String, !title.isEmpty else { return nil }
+        return LinkMeta(title: title, source: "confluence")
     }
 
     /// The page's `<title>`, tidied, unless it looks like a sign-in page.

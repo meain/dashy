@@ -331,7 +331,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "font text size scale code terminal"
         case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder"
         case .ai: "quick reply chips prompts on-device summaries names apple intelligence"
-        case .links: "rules groups regex title lookup gh github jira cli status chips fetch hide"
+        case .links: "rules groups regex title lookup gh github jira confluence cli status chips fetch hide"
         case .notifications: "notify sound alert"
         case .remote: "phone android mobile pair qr tailscale port devices revoke"
         case .system: "menu bar hotkey shortcut keep awake power sleep"
@@ -562,6 +562,10 @@ struct SettingsView: View {
                                                            set: { store.settings.jiraPath = $0.isEmpty ? nil : $0 }),
                           detected: ToolDiscovery.jira(override: store.settings.jiraPath),
                           missing: "Not found — Jira links fall back to their ticket key")
+                pathField("Confluence CLI (confluence)", text: Binding(get: { store.settings.confluencePath ?? "" },
+                                                                       set: { store.settings.confluencePath = $0.isEmpty ? nil : $0 }),
+                          detected: ToolDiscovery.confluence(override: store.settings.confluencePath),
+                          missing: "Not found — Confluence links fall back to fetching the page")
                 TextField("Jira site", text: Binding(get: { store.settings.jiraSite ?? "" },
                                                      set: { store.settings.jiraSite = $0.isEmpty ? nil : $0 }),
                           prompt: Text("any host with /browse/KEY-123"))
@@ -575,7 +579,7 @@ struct SettingsView: View {
                                                                set: { store.settings.linkHideRegex = $0.isEmpty ? nil : $0 }),
                           prompt: Text(#"^https?://localhost"#))
                     .font(Typo.mono(size: 12))
-                Text("GitHub and Jira titles come from your own gh and jira logins; only the link is passed to them. Other pages are fetched over HTTP, so switch that off to keep links from being visited.")
+                Text("GitHub, Jira and Confluence titles come from your own gh, jira and confluence logins; only the link is passed to them. Other pages are fetched over HTTP, so switch that off to keep links from being visited.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
