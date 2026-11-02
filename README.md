@@ -86,7 +86,7 @@ swift build --build-system native                   # everything
 ```
 
 Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `newagent`, `newagent-message`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
-`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `bookmark`, `pin`, `tag`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
+`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
 Notes for this toolchain:

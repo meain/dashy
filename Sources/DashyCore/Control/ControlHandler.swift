@@ -19,6 +19,7 @@ public final class ControlHandler {
             let s = try resolve(args)
             s.cancel()
             return summary(s)
+        case "env": return try await env(args)
         case "approve": return try answer(args, allow: true)
         case "deny": return try answer(args, allow: false)
         case "begin": // start a planned agent
@@ -149,6 +150,7 @@ public final class ControlHandler {
         if let t = s.record.tag { o["tag"] = .string(t) }
         if let m = s.record.model { o["model"] = .string(m) }
         if let m = s.record.mode { o["mode"] = .string(m) }
+        o["env"] = .string(s.envState.label)
         if let t = s.lastAgentSnippet { o["lastMessage"] = .string(t) }
         if let e = s.lastError { o["error"] = .string(e) }
         if let sid = s.record.scheduleId, let name = store.schedules.first(where: { $0.id == sid })?.name { o["schedule"] = .string(name) }
@@ -195,6 +197,30 @@ public final class ControlHandler {
             list = list.filter { $0["schedule"]?.stringValue?.lowercased() == sched }
         }
         return .array(list)
+    }
+
+    /// `env`: the agent's direnv state, optionally after `allow` (runs `direnv allow`), `reload` or `skip`
+    /// (turn direnv off for the project). Each action restarts the agent and waits until it is up again.
+    func env(_ args: JSONValue) async throws -> JSONValue {
+        let s = try resolve(args)
+        switch args["action"]?.stringValue {
+        case nil, "": break
+        case "allow":
+            try await store.allowDirenv(s)
+        case "reload": store.reloadEnv(s)
+        case "skip": store.disableDirenv(s)
+        case let other?: throw ControlError("Unknown env action \(other) (allow, reload, skip)")
+        }
+        if args["action"]?.stringValue?.isEmpty == false {
+            let deadline = Date().addingTimeInterval(330)
+            try await Task.sleep(for: .milliseconds(300))
+            while Date() < deadline {
+                if s.status == .ready { break }
+                if case .failed = s.status { break }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+        }
+        return summary(s)
     }
 
     func show(_ s: AgentSession, tail: Int) -> JSONValue {

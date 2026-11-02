@@ -20,6 +20,7 @@ dashy-cli — control the running Dashy app
   remote [pair]                           phone remote: status, or a fresh pairing code and link
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   pin AGENT [--off]                       show it in the Pinned section at the top of Overview
+  env AGENT [--allow|--reload|--skip]   direnv environment: state, run direnv allow, reload it, or skip direnv for the project
   tag AGENT ["text"]                    label shown on the card, coloured by its hash; no text removes it
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
@@ -43,7 +44,7 @@ struct RemoteArgs {
     var switches: Set<String> = []
     var attachments: [String] = []
 
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked"]
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip"]
 
     init(_ args: [String]) {
         var i = 0
@@ -124,6 +125,7 @@ private func printAgent(_ a: JSONValue) {
     out("project: \(a["project"]?.stringValue ?? "")  cwd: \(a["cwd"]?.stringValue ?? "")")
     out("model: \(a["model"]?.stringValue ?? "-")  mode: \(a["mode"]?.stringValue ?? "-")  turn: \(a["turn"]?.intValue ?? 0)  cost: \(money(a["cost"]))")
     if let e = a["error"]?.stringValue { out("error: \(e)") }
+    if let e = a["env"]?.stringValue, e != "off" { out("env: \(e)") }
     if let p = a["plannedPrompt"]?.stringValue { out("planned: \(p)") }
     let files = a["changedFiles"]?.arrayValue ?? []
     if !files.isEmpty { out("changed: \(files.compactMap(\.stringValue).joined(separator: ", "))") }
@@ -158,7 +160,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
         await MCPServer(agentId: id).run()
         return 0
     }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "pin", "tag", "schedule", "remote", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "pin", "tag", "env", "schedule", "remote", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -238,6 +240,12 @@ func runRemote(_ argv: [String]) async -> Int32? {
             for u in r["urls"]?.arrayValue ?? [] { out("  \(u.stringValue ?? "")") }
             if let c = r["code"]?.stringValue { out("pair code \(c) (5 minutes)"); out("pair link \(r["link"]?.stringValue ?? "")") }
             for d in r["devices"]?.arrayValue ?? [] { out("  phone \(d["name"]?.stringValue ?? "") \(d["connected"]?.boolValue == true ? "connected" : "")") }
+        case "env":
+            guard let ref = agentRef() else { return usage("env AGENT [--allow|--reload|--skip]") }
+            var args: JSONValue = ["agent": .string(ref)]
+            for k in ["allow", "reload", "skip"] where a.has(k) { args = args.setting("action", .string(k)) }
+            let r = try await ControlClient.call("env", args)
+            if json { printJSON(r) } else { out("env: \(r["env"]?.stringValue ?? "off")  state: \(r["state"]?.stringValue ?? "")") }
         case "bookmark":
             guard let ref = agentRef() else { return usage("bookmark AGENT [--off]") }
             let r = try await ControlClient.call("bookmark", ["agent": .string(ref), "on": .bool(!a.has("off"))])

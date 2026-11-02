@@ -8,6 +8,12 @@ import Testing
     #expect(ProjectEnv.parse(json: Data("nope".utf8)) == nil)
 }
 
+@Test func projectEnvRecognisesADeniedEnvrc() {
+    #expect(ProjectEnv.isDenied(watched: ["/h/.local/share/direnv/deny/abc": 1_700_000_000, "/p/.envrc": 5]))
+    #expect(!ProjectEnv.isDenied(watched: ["/h/.local/share/direnv/deny/abc": 0, "/p/.envrc": 5]))
+    #expect(!ProjectEnv.isDenied(watched: [:]))
+}
+
 @Test func projectEnvFilterDropsShellStateAndMergesPath() {
     let vars = ["FOO": "1", "SHELL": "/nix/bash", "HOME": "/x", "TMPDIR": "/t", "DIRENV_DIFF": "zz",
                 "NIX_BUILD_TOP": "/b", "PATH": "/nix/a/bin:/usr/bin"]

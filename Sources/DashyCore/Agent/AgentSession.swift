@@ -44,6 +44,18 @@ public enum EnvState: Sendable, Equatable {
         default: return nil
         }
     }
+
+    /// One line for `dashy-cli`.
+    public var label: String {
+        switch self {
+        case .off: return "off"
+        case .loading: return "loading"
+        case .loaded(let n): return "loaded (\(n) variables)"
+        case .blocked(let r): return "blocked (.envrc in \(r) needs direnv allow)"
+        case .failed(_, let m): return "failed: \(m)"
+        case .stale: return "stale (a watched file changed; reload)"
+        }
+    }
 }
 
 public enum ConnectionStatus: Sendable, Equatable {

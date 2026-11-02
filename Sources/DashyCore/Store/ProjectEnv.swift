@@ -163,6 +163,8 @@ public final class ProjectEnv: @unchecked Sendable {
             // `direnv export` also prints a failing .envrc's error to stderr but still exits 0.
             if vars.isEmpty, err.contains("error") { return .failed(root: root, message: lastLine(err) ?? "direnv error") }
             let watched = watchedFiles(from: vars["DIRENV_WATCHES"]) ?? fallbackWatched(root: root)
+            // A denied .envrc is silent: no stderr, only direnv's own variables, and its deny marker file exists.
+            if isDenied(watched: watched) { return .blocked(root: root) }
             let filtered = filter(vars, base: ShellEnvironment.shared.base)
             let snap = ProjectEnvSnapshot(root: root, env: filtered, watched: watched, loadedAt: Date())
             return .loaded(snap, cached: false)
@@ -174,6 +176,11 @@ public final class ProjectEnv: @unchecked Sendable {
     /// Variables that must not travel from direnv's shell to the agent's.
     static let dropped: Set<String> = ["SHELL", "TMPDIR", "HOME", "PWD", "OLDPWD", "TERM", "SHLVL", "NIX_BUILD_TOP",
                                        "TEMP", "TEMPDIR", "TMP", "_", "USER", "LOGNAME"]
+
+    /// `direnv deny` leaves a marker under `direnv/deny/`; direnv lists it in the watches (mtime 0 = absent).
+    static func isDenied(watched: [String: Int]) -> Bool {
+        watched.contains { $0.key.contains("/direnv/deny/") && $0.value != 0 }
+    }
 
     /// `direnv export json`: `{"VAR": "value" | null}`. Nulls are unsets, which we ignore.
     static func parse(json: Data) -> [String: String]? {

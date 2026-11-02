@@ -395,12 +395,11 @@ public final class AgentStore {
     public func skipEnvLoad(_ s: AgentSession) { ProjectEnv.shared.cancel(cwd: s.record.cwd) }
 
     /// Run `direnv allow` for a blocked `.envrc` (the user asked for it), then reload the agent.
-    public func allowDirenv(_ s: AgentSession) {
-        guard case .blocked(let root) = s.envState, let direnv = ShellEnvironment.shared.which("direnv") else { return }
-        Task {
-            _ = try? await Shell.run(direnv, ["allow", root], cwd: root, allowFailure: true)
-            reloadEnv(s)
-        }
+    public func allowDirenv(_ s: AgentSession) async throws {
+        guard case .blocked(let root) = s.envState else { throw ControlError("\(s.title) has no blocked .envrc") }
+        guard let direnv = ShellEnvironment.shared.which("direnv") else { throw ControlError("direnv isn't on the PATH") }
+        _ = try await Shell.run(direnv, ["allow", root], cwd: root)
+        reloadEnv(s)
     }
 
     /// Skip direnv for this agent's project from now on, and reload without it.

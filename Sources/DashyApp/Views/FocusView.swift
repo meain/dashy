@@ -166,7 +166,11 @@ struct StatusBanner: View {
             switch agent.envState {
             case .blocked:
                 banner(icon: "lock.shield", color: Palette.need, text: "This project's .envrc is blocked, so the agent runs without its environment.") {
-                    Button("Allow") { model.store.allowDirenv(agent) }
+                    Button("Allow") {
+                        Task {
+                            do { try await model.store.allowDirenv(agent) } catch { model.store.lastError = "direnv allow failed: \(error)" }
+                        }
+                    }
                     Button("Skip for project") { model.store.disableDirenv(agent) }
                 }
             case .failed(_, let message):
