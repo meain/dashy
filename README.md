@@ -29,10 +29,18 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 
   <img src="https://github.com/user-attachments/assets/46ec9bfe-57b0-4f56-bdbb-cb22df839755" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
 
-- **A terminal per session**, bookmarks that survive archiving, scheduled agents, images and files (paperclip, paste or drop), rewind, summarize from here and fork.
+- **⌘K switcher** jumps to any agent by typing, swaps back to the previous one on an empty ↩, and ⌘↩ turns the field into a message to the highlighted agent.
+- **Agent tabs** under the title appear once there is something to show: Widgets, Background (running shells with live output), Subagents (read-only threads), Files (changed files, plus a syntax-highlighted editor with line comments) and Links (PRs, tickets and URLs from the chat, with titles and status looked up through `gh` and `jira`).
+- **Agents can talk back through the `dashy` MCP server**: a live status line and tag on their card, desktop notifications, widgets (progress, tables, checklists, buttons) and rendered reports in the Widgets tab, review comments on your diff, and a request to open a commit in Review.
+- **Multi-repo review**: Review covers every directory an agent touched, with per-file and per-commit "reviewed" marks that go stale when the diff changes, syntax highlighting, wrap toggle, expand beyond hunks, and generated files dimmed.
+- **Pins and tags**: pin agents to a section at the top of Overview, and label cards with a coloured tag.
+- **On-device AI** (Apple Intelligence, optional): one-line card summaries, notification text, suggested replies and workspace names. Nothing leaves your Mac.
+- **Keep awake** while agents or their background tasks work, with the display kept on if you like.
+- **Phone remote**: an Android app and a web client over WebSocket (Settings → Remote, `dashy-cli remote pair`), also usable away from home over Tailscale. See [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md).
+- **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here and fork.
 - **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `schedule` and more.
 
-Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md).
+Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md). Notes for contributors and agents: [AGENTS.md](AGENTS.md) and [docs/agents/](docs/agents/).
 
 ## Install
 
@@ -76,8 +84,8 @@ swift build --build-system native                   # everything
 .build/debug/dashy-cli session "Reply with ok" --cwd /tmp/scratch   # drive a real agent headlessly
 ```
 
-Snapshot scenes: `overview`, `narrow`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `summary`, `question`, `plan`, `newagent`, `review`, `history`, `terminal`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
-`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `fork`, `bookmark`, `archive`, `delete`, `schedule`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
+Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `newagent`, `newagent-message`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
+`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `bookmark`, `pin`, `tag`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
 Notes for this toolchain:
