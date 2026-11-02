@@ -575,7 +575,17 @@ final class AppModel {
         attachments[a.id] = nil
         if expandedId == a.id { collapse() }
         // The highlighted neighbour's message box in the right pane takes focus.
-        if overviewPaneOpen, expandedId == nil, store.selectedId != nil { composerFocusToken += 1 }
+        // The pane's composer is rebuilt for the new agent (and AppKit hands focus to the first field, the filter,
+        // as the old one goes away), so ask again once that has settled.
+        if overviewPaneOpen, expandedId == nil, store.selectedId != nil {
+            composerFocusToken += 1
+            Task { [weak self] in
+                for ms in [60, 200] {
+                    try? await Task.sleep(for: .milliseconds(ms))
+                    self?.composerFocusToken += 1
+                }
+            }
+        }
         let id = a.id, title = a.record.title
         Task {
             await store.archive(a, removeWorkspace: removeWorkspace, waitForRemoval: false)
