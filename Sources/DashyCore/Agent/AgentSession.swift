@@ -81,8 +81,16 @@ public final class AgentSession: Identifiable {
     public var unread = false
     public private(set) var status: ConnectionStatus = .notStarted
     public private(set) var isReplaying = false {
-        didSet { if oldValue, !isReplaying { refreshCardText() } }
+        didSet {
+            if oldValue, !isReplaying { replayBackdrop = nil; refreshCardText() }
+        }
     }
+    /// The log preview that was on screen when the real replay began; the chat keeps showing it (with a
+    /// loading bar) until the replay finishes, instead of going blank.
+    public private(set) var replayBackdrop: (entries: [TranscriptEntry], tools: [String: ToolCallState])?
+    /// What the chat shows: the preview while a replay is loading, otherwise the live transcript.
+    public var shownEntries: [TranscriptEntry] { isReplaying ? (replayBackdrop?.entries ?? []) : entries }
+    public var shownTools: [String: ToolCallState] { isReplaying ? (replayBackdrop?.tools ?? [:]) : tools }
     /// Error from the last prompt (cleared on the next send).
     public private(set) var lastError: String?
     /// Last time each path was read or edited, for overlap warnings.
@@ -378,7 +386,11 @@ public final class AgentSession: Identifiable {
                 await rt.awaitClosed(sid)
                 rt.register(self)
                 // session/load replays the whole history, so drop the log preview first.
-                if isPreview { resetTranscript() }
+                if isPreview {
+                    let shown = (entries: entries, tools: tools)
+                    resetTranscript()
+                    replayBackdrop = shown
+                }
                 isReplaying = true
                 let r: SessionStateResponse
                 do {

@@ -24,7 +24,7 @@ struct TranscriptView: View {
     private var matches: [String] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard finding, !q.isEmpty else { return [] }
-        return agent.entries.filter { e in
+        return agent.shownEntries.filter { e in
             switch e.kind {
             case .user, .agent, .thought, .notice, .summary: return e.text.localizedCaseInsensitiveContains(q)
             default: return false
@@ -36,7 +36,7 @@ struct TranscriptView: View {
         guard !ids.isEmpty else { return }
         matchIndex = (matchIndex + delta + ids.count) % ids.count
         let id = ids[matchIndex]
-        let entries = agent.entries
+        let entries = agent.shownEntries
         if let i = entries.firstIndex(where: { $0.id == id }), entries.count - i > windowSize {
             // The match is above the window: show it, then scroll once it has been laid out.
             windowSize = entries.count - i + 10
@@ -72,19 +72,13 @@ struct TranscriptView: View {
     }
 
     var body: some View {
-        // A resumed session replays its whole history. Showing it as it streams in leaves you scrolling
-        // through a moving target, so wait and show the finished transcript, already at the bottom.
-        if agent.isReplaying {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text("Loading history…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
+        // A resumed session replays its whole history. The replay isn't shown as it streams in; the log
+        // preview stays visible (see `shownEntries`) under a loading bar until the finished transcript lands.
+        do {
             let ids = matches
             let matchPos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
             // A subagent's session never contains the prompt it was given, so show it as the first user message.
-            let all = (agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] } ?? []) + agent.entries
+            let all = (agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] } ?? []) + agent.shownEntries
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
@@ -104,7 +98,7 @@ struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
-                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { agent.tools[$0] },
+                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { agent.shownTools[$0] },
                                   canRewind: canRewind, canSummarize: summarizable.contains(e.id))
                             .equatable()
                             .id(e.id)
@@ -141,6 +135,12 @@ struct TranscriptView: View {
                 }
             }
             .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
+            .overlay(alignment: .top) {
+                if agent.isReplaying {
+                    ProgressView().progressViewStyle(.linear).controlSize(.small)
+                        .help("Loading session…")
+                }
+            }
             .onChange(of: model.findToken) { _, _ in
                 // Only the chat on screen answers; a sheet's transcript would otherwise open one too.
                 guard model.isShowing(agent) else { return }

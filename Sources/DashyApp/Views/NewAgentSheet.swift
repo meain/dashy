@@ -709,7 +709,13 @@ struct NewAgentSheet: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: ProjectIndex.defaultRoot)
-        if panel.runModal() == .OK, let url = panel.url { pickProject(url.path) }
+        // Not runModal: this runs inside a SwiftUI update, and a modal loop there leaves the panel behind the sheet.
+        let done: (NSApplication.ModalResponse) -> Void = { r in
+            if r == .OK, let url = panel.url { pickProject(url.path) }
+        }
+        DispatchQueue.main.async {
+            if let w = NSApp.keyWindow { panel.beginSheetModal(for: w, completionHandler: done) } else { panel.begin(completionHandler: done) }
+        }
     }
 
     private func start(planOnly: Bool = false) {
