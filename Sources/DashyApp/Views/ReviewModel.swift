@@ -15,6 +15,12 @@ final class RepoReview: Identifiable {
     var commits: [Commit] = []
     /// Diffs by `key(_:)`, loaded when a commit is shown (or in the background for the counters).
     var diffs: [String: [FileDiff]] = [:]
+    /// Recent commits at and behind the workspace base (oldest first), shown dimmed under the session's commits so the
+    /// rail is never empty. Browsable like any commit but left out of the review counters.
+    var history: [Commit] = []
+    var historyLimit = 6
+    /// History first, then the session's commits: everything a scope can point at.
+    var browsable: [Commit] { history + commits }
     /// Repo-relative paths of changed files that are generated (lockfiles, codegen), found as diffs load.
     var generated: Set<String> = []
     var error: String?
@@ -85,6 +91,10 @@ final class ReviewState {
     /// Pane widths the user dragged to, kept across openings and launches (shared by every agent).
     var railWidth: CGFloat = ReviewState.savedWidth("reviewRailWidth", 230) {
         didSet { UserDefaults.standard.set(Double(railWidth), forKey: "reviewRailWidth") }
+    }
+    /// Height of the file list under the commits in the rail.
+    var filesHeight: CGFloat = ReviewState.savedWidth("reviewFilesHeight", 220) {
+        didSet { UserDefaults.standard.set(Double(filesHeight), forKey: "reviewFilesHeight") }
     }
     var chatWidth: CGFloat = ReviewState.savedWidth("reviewChatWidth", 380) {
         didSet { UserDefaults.standard.set(Double(chatWidth), forKey: "reviewChatWidth") }
@@ -213,7 +223,7 @@ final class ReviewState {
 
     /// Switching repo (a chip) starts at its newest commit.
     func selectRepoLatest(_ r: RepoReview) {
-        scope = r.commits.last.map { .commits(repo: r.root, ids: [$0.id]) } ?? .all
+        scope = (r.commits.last ?? r.history.last).map { .commits(repo: r.root, ids: [$0.id]) } ?? .all
         stay()
     }
 
@@ -336,13 +346,13 @@ final class ReviewState {
         }
         if filesRepoRoot == nil || !repos.contains(where: { $0.root == filesRepoRoot }) { filesRepoRoot = primaryRoot }
         if case .commits(let repo, let ids) = scope {
-            let live = repos.first { $0.root == repo }?.commits.map(\.id) ?? []
+            let live = repos.first { $0.root == repo }?.browsable.map(\.id) ?? []
             let kept = ids.filter(live.contains)
             scope = kept.isEmpty ? .all : .commits(repo: repo, ids: kept)
         }
         applyPendingPick()
         // The rail shows one repo at a time, so there is always a repo in scope.
-        if case .all = scope, let r = chipRepo, let last = r.commits.last { scope = .commits(repo: r.root, ids: [last.id]) }
+        if case .all = scope, let r = chipRepo, let last = r.commits.last ?? r.history.last { scope = .commits(repo: r.root, ids: [last.id]) }
         await ensureScopeLoaded()
         guard gen == generation else { return }
         loading = false
@@ -358,7 +368,7 @@ final class ReviewState {
     private func applyPendingPick() {
         guard let p = pendingPick else { return }
         pendingPick = nil
-        guard let r = repos.first(where: { $0.root == p.repo }), let c = r.commits.first(where: { $0.id == p.commit }) else {
+        guard let r = repos.first(where: { $0.root == p.repo }), let c = r.browsable.first(where: { $0.id == p.commit }) else {
             notice = "The commit the agent picked isn't in the review"
             return
         }
@@ -387,12 +397,26 @@ final class ReviewState {
             r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }
             r.error = nil
             // Forget diffs of commits that no longer exist in this form.
-            let live = Set(r.commits.map { r.key($0) })
+            await loadHistory(r)
+            let live = Set(r.browsable.map { r.key($0) })
             r.diffs = r.diffs.filter { live.contains($0.key) }
         } catch {
             r.error = "\(error)"
             r.commits = []
+            r.history = []
         }
+    }
+
+    private func loadHistory(_ r: RepoReview) async {
+        guard let vcs = r.vcs else { r.history = []; return }
+        let seen = Set(r.commits.map(\.id))
+        r.history = ((try? await vcs.history(limit: r.historyLimit)) ?? []).reversed().filter { !seen.contains($0.id) && !$0.isWorkingCopy }
+    }
+
+    /// The rail's "Show more": ten more commits of history.
+    func showMoreHistory(_ r: RepoReview) {
+        r.historyLimit += 10
+        Task { await loadHistory(r) }
     }
 
     /// Fallback for directories without a repository: rebuild diffs from the agent's own edit tool calls.
@@ -449,7 +473,7 @@ final class ReviewState {
         case .all: return repos.flatMap { r in r.commits.map { (r, $0) } }
         case .commits(let repo, let ids):
             guard let r = repos.first(where: { $0.root == repo }) else { return [] }
-            return r.commits.filter { ids.contains($0.id) }.map { (r, $0) }
+            return r.browsable.filter { ids.contains($0.id) }.map { (r, $0) }
         }
     }
 
@@ -508,10 +532,10 @@ final class ReviewState {
     }
 
     func selectCommit(_ r: RepoReview, _ c: Commit, extend: Bool = false) {
-        if extend, case .commits(let repo, let ids) = scope, repo == r.root, let anchor = ids.first.flatMap({ id in r.commits.firstIndex { $0.id == id } }),
-           let to = r.commits.firstIndex(where: { $0.id == c.id })
+        if extend, case .commits(let repo, let ids) = scope, repo == r.root, let anchor = ids.first.flatMap({ id in r.browsable.firstIndex { $0.id == id } }),
+           let to = r.browsable.firstIndex(where: { $0.id == c.id })
         {
-            scope = .commits(repo: r.root, ids: r.commits[min(anchor, to)...max(anchor, to)].map(\.id))
+            scope = .commits(repo: r.root, ids: r.browsable[min(anchor, to)...max(anchor, to)].map(\.id))
         } else {
             scope = .commits(repo: r.root, ids: [c.id])
         }
@@ -521,13 +545,13 @@ final class ReviewState {
     /// The segmented control: one commit, two (shift-click for more), or everything.
     func setMode(range: Bool) {
         guard case .commits(let repo, let ids) = scope, let r = repos.first(where: { $0.root == repo }),
-              let last = ids.last.flatMap({ id in r.commits.firstIndex { $0.id == id } })
+              let last = ids.last.flatMap({ id in r.browsable.firstIndex { $0.id == id } })
         else {
             if let (r, c) = firstPending ?? repos.first.flatMap({ r in r.commits.first.map { (r, $0) } }) { selectCommit(r, c) }
             return
         }
-        scope = range && last > 0 ? .commits(repo: repo, ids: [r.commits[last - 1].id, r.commits[last].id])
-            : .commits(repo: repo, ids: [r.commits[last].id])
+        scope = range && last > 0 ? .commits(repo: repo, ids: [r.browsable[last - 1].id, r.browsable[last].id])
+            : .commits(repo: repo, ids: [r.browsable[last].id])
         stay()
     }
 
@@ -622,7 +646,7 @@ final class ReviewState {
     }
 
     /// Make a file current, unfolding its repo in the tree.
-    private func show(_ file: TreeFile) {
+    func show(_ file: TreeFile) {
         if file.ref.repo != currentFile?.repo, let r = repos.first(where: { $0.root == file.ref.repo }) { notice = "Moved on to \(r.name)" }
         treeFolds.unfold(file.ref.repo)
         currentFile = file.ref
@@ -662,7 +686,7 @@ final class ReviewState {
 
     var currentCommit: (RepoReview, Commit)? {
         guard case .commits(let repo, let ids) = scope, let r = repos.first(where: { $0.root == repo }),
-              let id = ids.last, let c = r.commits.first(where: { $0.id == id }) else { return nil }
+              let id = ids.last, let c = r.browsable.first(where: { $0.id == id }) else { return nil }
         return (r, c)
     }
 
@@ -883,7 +907,7 @@ final class ReviewState {
 
     /// The commit a comment was made on, as it is now (to spot a rewrite).
     func commit(change: String, repoRoot: String?) -> Commit? {
-        repos.first { $0.root == (repoRoot ?? primaryRoot) }?.commits.first { $0.id == change }
+        repos.first { $0.root == (repoRoot ?? primaryRoot) }?.browsable.first { $0.id == change }
     }
 
     func select(line: DiffLine, entry e: ReviewEntry, extend: Bool) {

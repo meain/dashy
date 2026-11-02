@@ -50,6 +50,8 @@ public protocol VCS: Sendable {
     var kind: VCSKind { get }
     var root: String { get }
     func log(revset: String?) async throws -> [Commit]
+    /// The last `limit` commits at and behind the workspace base (newest first), for context when the session made none.
+    func history(limit: Int) async throws -> [Commit]
     func diff(_ base: DiffBase) async throws -> [FileDiff]
     /// Opaque marker of the current working state, used as a "last turn" base.
     func snapshot() async throws -> String
@@ -167,6 +169,10 @@ public struct JJ: VCS {
         try await Shell.run("jj", ["--no-pager", "--color=never"] + args, cwd: root)
     }
 
+    public func history(limit: Int) async throws -> [Commit] {
+        try await log(revset: "latest(::\(base), \(limit))")
+    }
+
     public func log(revset: String?) async throws -> [Commit] {
         let out = try await jj(["log", "--no-graph", "-r", revset ?? defaultRevset, "-T", JJ.template])
         return out.split(separator: "\u{1e}").compactMap { rec in
@@ -267,20 +273,14 @@ public struct Git: VCS {
         return try await git(["rev-list", "--max-parents=0", "HEAD"]).split(separator: "\n").last.map(String.init) ?? "HEAD"
     }
 
+    public func history(limit: Int) async throws -> [Commit] {
+        try await commits(["-n", String(limit), try await base()])
+    }
+
     public func log(revset: String?) async throws -> [Commit] {
         var range = revset ?? defaultRevset
         if range.contains("@base") { range = range.replacingOccurrences(of: "@base", with: try await base()) }
-        let fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1f%D%x1f%b%x1e"
-        let out = try await git(["log", "--format=\(fmt)", range])
-        var commits: [Commit] = out.split(separator: "\u{1e}").compactMap { rec in
-            let f = rec.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1f}")
-            guard f.count >= 6 else { return nil }
-            return Commit(id: f[0], commitId: f[0], shortId: f[1], subject: f[2], author: f[3],
-                          date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
-                          parents: f[5].split(separator: " ").map(String.init),
-                          bookmarks: f.count > 6 ? Git.branches(fromDecorations: f[6]) : [],
-                          body: f.count > 7 ? f[7].trimmingCharacters(in: .whitespacesAndNewlines) : "")
-        }
+        var commits = try await self.commits([range])
         // Represent uncommitted changes as a pseudo working-copy node, like jj's @.
         let status = try await git(["status", "--porcelain"])
         if !status.isEmpty {
@@ -290,6 +290,20 @@ public struct Git: VCS {
                                   author: "", date: Date(), parents: [head ?? ""], isWorkingCopy: true), at: 0)
         }
         return commits
+    }
+
+    private func commits(_ rangeArgs: [String]) async throws -> [Commit] {
+        let fmt = "%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P%x1f%D%x1f%b%x1e"
+        let out = try await git(["log", "--format=\(fmt)"] + rangeArgs)
+        return out.split(separator: "\u{1e}").compactMap { rec in
+            let f = rec.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1f}")
+            guard f.count >= 6 else { return nil }
+            return Commit(id: f[0], commitId: f[0], shortId: f[1], subject: f[2], author: f[3],
+                          date: Date(timeIntervalSince1970: TimeInterval(f[4]) ?? 0),
+                          parents: f[5].split(separator: " ").map(String.init),
+                          bookmarks: f.count > 6 ? Git.branches(fromDecorations: f[6]) : [],
+                          body: f.count > 7 ? f[7].trimmingCharacters(in: .whitespacesAndNewlines) : "")
+        }
     }
 
     /// Branch names from `%D` ("HEAD -> main, origin/main, tag: v1, feature"). Remote branches that also exist locally,

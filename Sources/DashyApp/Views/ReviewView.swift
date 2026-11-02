@@ -430,17 +430,32 @@ struct ReviewRail: View {
                         }
                         if !state.railCollapsed && r.commits.count > 1 && state.commitFilter.isEmpty { WholeRepoRow(state: state, repo: r) }
                         ForEach(shown) { c in RailCommitRow(state: state, repo: r, commit: c) }
-                        if r.commits.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
+                        let earlier = r.history.reversed().filter { state.commitFilter.isEmpty || state.matchesCommit($0) }
+                        if !state.railCollapsed, !earlier.isEmpty {
+                            Text(r.commits.isEmpty ? "No commits from this session" : "Earlier")
+                                .font(Typo.ui(size: 10, weight: .semibold)).foregroundStyle(.tertiary).textCase(.uppercase)
+                                .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
+                        }
+                        ForEach(earlier) { c in RailCommitRow(state: state, repo: r, commit: c, dimmed: true) }
+                        if !state.railCollapsed, state.commitFilter.isEmpty, r.history.count >= r.historyLimit {
+                            Button("Show more…") { state.showMoreHistory(r) }
+                                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11)).padding(.horizontal, 8).padding(.vertical, 4)
+                        }
+                        if r.commits.isEmpty, r.history.isEmpty, r.error == nil, !state.loading, !state.railCollapsed {
                             Text("No commits yet").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14)
                         }
-                        if !state.commitFilter.isEmpty, !state.railCollapsed, shown.isEmpty {
+                        if !state.commitFilter.isEmpty, !state.railCollapsed, shown.isEmpty, earlier.isEmpty {
                             Text("No matching commits").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14).padding(.top, 8)
                         }
                     }
                 }
                 .padding(.horizontal, 6)
             }
-            if !state.railCollapsed { AddDirectoryButton(state: state).padding(10) }
+            if !state.railCollapsed {
+                RowResizeHandle(height: $state.filesHeight, range: 80...520)
+                RailFileList(state: state).frame(height: state.filesHeight)
+                AddDirectoryButton(state: state).padding(10)
+            }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
     }
@@ -488,10 +503,92 @@ struct AddDirectoryButton: View {
     }
 }
 
+/// The files of the selected commits under the rail's commit list: tick one, or click to scroll the diff to it.
+struct RailFileList: View {
+    @Bindable var state: ReviewState
+
+    var body: some View {
+        let groups = state.tree
+        let files = groups.flatMap(\.files)
+        let done = files.filter { state.status(of: $0.entries) == .reviewed }.count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionHeader("Files")
+                Spacer(minLength: 4)
+                Text("\(done) of \(files.count) reviewed").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups, id: \.repo.root) { g in
+                        if groups.count > 1 { RepoTag(state: state, repo: g.repo, prominent: true).padding(.horizontal, 8).padding(.top, 4) }
+                        ForEach(g.files) { f in RailFileRow(state: state, file: f) }
+                    }
+                    if files.isEmpty {
+                        Text(state.loading ? "Loading…" : state.treeFilter.isEmpty ? "No files in this scope" : "No matching files")
+                            .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14).padding(.top, 4)
+                    }
+                }
+                .padding(.horizontal, 6)
+            }
+        }
+    }
+}
+
+private struct RailFileRow: View {
+    @Bindable var state: ReviewState
+    let file: TreeFile
+
+    var body: some View {
+        let selected = state.currentFile == file.ref
+        let path = file.ref.path as NSString
+        let dir = path.deletingLastPathComponent
+        let added = file.entries.reduce(0) { $0 + $1.file.added }, removed = file.entries.reduce(0) { $0 + $1.file.removed }
+        HStack(spacing: 6) {
+            Button { state.toggleFile(file) } label: { MarkBox(state: state.status(of: file.entries), size: 12) }.buttonStyle(.plain)
+            HStack(spacing: 0) {
+                if !dir.isEmpty { Text(dir + "/").foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head).layoutPriority(-1) }
+                Text(path.lastPathComponent).lineLimit(1).fixedSize()
+            }
+            .font(Typo.ui(size: 11.5)).frame(maxWidth: .infinity, alignment: .leading).clipped()
+            if added > 0 { Text("+\(added)").foregroundStyle(Palette.added) }
+            if removed > 0 { Text("−\(removed)").foregroundStyle(Palette.removed) }
+        }
+        .font(Typo.ui(size: 10, design: .monospaced))
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onTapGesture { state.show(file) }
+        .help(file.ref.path)
+    }
+}
+
+/// The horizontal twin of `ColumnResizeHandle`: drag up to give the file list more room.
+struct RowResizeHandle: View {
+    @Binding var height: CGFloat
+    let range: ClosedRange<CGFloat>
+    @ViewState private var start: CGFloat?
+
+    var body: some View {
+        Rectangle().fill(Palette.line).frame(height: 1)
+            .overlay {
+                Color.clear.frame(height: 9).contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
+                        let s = start ?? height
+                        start = s
+                        height = min(range.upperBound, max(range.lowerBound, s - g.translation.height))
+                    }.onEnded { _ in start = nil })
+            }
+    }
+}
+
 struct RailCommitRow: View {
     @Bindable var state: ReviewState
     let repo: RepoReview
     let commit: Commit
+    /// An earlier commit of the repo, not from this session.
+    var dimmed = false
 
     var body: some View {
         let mark = state.commitState(repo, commit)
@@ -506,7 +603,7 @@ struct RailCommitRow: View {
                     .help(mark == .changed ? "Amended since you reviewed it" : commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
-                        .foregroundStyle(mark == .reviewed && !selected ? .secondary : .primary)
+                        .foregroundStyle((mark == .reviewed && !selected) || dimmed ? .secondary : .primary)
                     Spacer(minLength: 4)
                     let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
                     if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
