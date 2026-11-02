@@ -157,9 +157,7 @@ struct StatusBanner: View {
             PlannedBanner(agent: agent)
         case .notStarted, .stopped:
             banner(icon: agent.isPreview ? "doc.text" : "pause.circle", color: .secondary,
-                   text: agent.isPreview
-                       ? "Preview from the session log — not running. Send a message or resume to continue."
-                       : "Not running. Send a message or resume to continue.") {
+                   text: "Session is currently paused") {
                 Button("Resume") { model.store.restart(agent) }
             }
         case .ready:
