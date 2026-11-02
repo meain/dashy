@@ -1,0 +1,17 @@
+[package]
+name = "dashy-iroh"
+version = "0.1.0"
+edition = "2021"
+description = "Byte pipe between an iroh stream and a local TCP socket, for the Dashy phone remote"
+
+[dependencies]
+iroh = "1.4.1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "signal"] }
+anyhow = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
