@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Cross-compile dashy-iroh for the phone (arm64) and put it where Gradle packs it as libdashy_iroh.so.
 # Needs the Rust target (aarch64-linux-android, e.g. from the iroh/flake.nix shell) and an Android NDK
-# (ANDROID_NDK_HOME, or the newest one under $ANDROID_HOME/ndk).
+# (ANDROID_NDK_HOME, or the newest one under ~/Android/sdk-dashy/ndk).
 set -euo pipefail
 cd "$(dirname "$0")/../iroh"
 
-sdk="${ANDROID_HOME:-$HOME/Android/sdk-edo}"
+sdk="${DASHY_ANDROID_SDK:-$HOME/Android/sdk-dashy}"
 ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk"/ndk/* 2>/dev/null | sort -V | tail -1)}"
 [ -d "$ndk" ] || { echo "No Android NDK found (set ANDROID_NDK_HOME)" >&2; exit 1; }
 case "$(uname -s)" in Darwin) host=darwin-x86_64 ;; *) host=linux-x86_64 ;; esac
