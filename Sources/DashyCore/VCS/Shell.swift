@@ -76,6 +76,9 @@ public enum Shell {
         p.arguments = args
         p.currentDirectoryURL = URL(fileURLWithPath: cwd)
         var e = ShellEnvironment.shared.base
+        // Hooks and scripts the tool runs see the project's direnv env once an agent there has loaded it.
+        // The tool itself was resolved on the login PATH above, so its version doesn't change.
+        if let project = ProjectEnv.shared.cachedEnv(forCwd: cwd) { for (k, v) in project { e[k] = v } }
         e["NO_COLOR"] = "1"
         e["GIT_PAGER"] = "cat"
         e["JJ_PAGER"] = ""

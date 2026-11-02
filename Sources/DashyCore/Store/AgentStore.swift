@@ -385,6 +385,34 @@ public final class AgentStore {
         Task { await start(s, initialPrompt: nil, effort: nil) }
     }
 
+    /// Reload the agent so it picks up the project's current direnv environment.
+    public func reloadEnv(_ s: AgentSession) {
+        if let root = s.envState.root ?? s.envSnapshot?.root { ProjectEnv.shared.forget(root: root) }
+        restart(s)
+    }
+
+    /// Give up waiting for the project's environment: the agent starts without it.
+    public func skipEnvLoad(_ s: AgentSession) { ProjectEnv.shared.cancel(cwd: s.record.cwd) }
+
+    /// Run `direnv allow` for a blocked `.envrc` (the user asked for it), then reload the agent.
+    public func allowDirenv(_ s: AgentSession) {
+        guard case .blocked(let root) = s.envState, let direnv = ShellEnvironment.shared.which("direnv") else { return }
+        Task {
+            _ = try? await Shell.run(direnv, ["allow", root], cwd: root, allowFailure: true)
+            reloadEnv(s)
+        }
+    }
+
+    /// Skip direnv for this agent's project from now on, and reload without it.
+    public func disableDirenv(_ s: AgentSession) {
+        if let root = s.envState.root ?? s.envSnapshot?.root {
+            var roots = settings.direnvOffRoots ?? []
+            if !roots.contains(root) { roots.append(root) }
+            settings.direnvOffRoots = roots
+        }
+        restart(s)
+    }
+
     // MARK: Adapter host
 
     /// Process id of the running shared adapter (the e2e check kills it).
@@ -408,6 +436,7 @@ public final class AgentStore {
         rt.toolsProvider = { [weak self] id in
             self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
         }
+        rt.envEnabled = { [weak self] cwd in self?.settings.direnvEnabled(forCwd: cwd) ?? false }
         rt.onExit = { [weak self, weak rt] in
             guard let self, let rt else { return }
             self.hostExited(rt)

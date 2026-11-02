@@ -83,6 +83,7 @@ public actor AgentTerminals {
         let e = Entry(snapshot: TerminalSnapshot(id: id, command: display, cwd: cwd, output: "", exit: nil, startedAt: Date()))
         e.limit = r.outputByteLimit
         var env = ShellEnvironment.shared.base
+        if let project = ProjectEnv.shared.cachedEnv(forCwd: cwd) { for (k, v) in project { env[k] = v } }
         for v in r.env ?? [] { env[v.name] = v.value }
         if let args = r.args, !args.isEmpty {
             if r.command.contains("/") {

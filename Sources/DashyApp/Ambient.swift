@@ -452,6 +452,21 @@ struct SettingsView: View {
                     ForEach(Isolation.allCases) { Text($0.label).tag($0) }
                 }
             }
+            Section("Project environment") {
+                Toggle("Start agents in the project's direnv environment", isOn: Binding(get: { store.settings.direnvEnv != false },
+                                                                                          set: { store.settings.direnvEnv = $0 ? nil : false }))
+                Text("Runs `direnv export json` in the agent's folder (nix flakes, `use nix`, anything in the `.envrc`) and gives the result to the agent's commands. Dashy's own git and jj calls use it too once an agent in that project has loaded it. A blocked `.envrc` needs your `direnv allow`, which the agent card offers.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let off = store.settings.direnvOffRoots, !off.isEmpty {
+                    ForEach(off, id: \.self) { root in
+                        HStack {
+                            Text(root).font(Typo.mono(size: 11)).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button("Use direnv again") { let rest = off.filter { $0 != root }; store.settings.direnvOffRoots = rest.isEmpty ? nil : rest }
+                        }
+                    }
+                }
+            }
             Section("Dashy tools") {
                 Toggle("Give agents the dashy tools (status line, widgets, notifications)", isOn: Binding(get: { store.settings.dashyTools != false },
                                                                                                           set: { store.settings.dashyTools = $0 ? nil : false }))

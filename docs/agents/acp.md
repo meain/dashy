@@ -7,6 +7,7 @@ Verified against `@agentclientprotocol/claude-agent-acp` 0.94.0. Code: `Sources/
 - **Install:** `make adapter` installs it to `~/Library/Application Support/dashy/adapter/node_modules/.bin/claude-agent-acp`.
 - **Lookup order:** Settings path, then `DASHY_ADAPTER`, then that path, then PATH. It's a node script, so node must be on the login PATH.
 - **Child env:** we set `CLAUDE_CODE_EXECUTABLE` to the user's `claude`, so the agent uses their CLI and login. We strip `ANTHROPIC_API_KEY`, `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT`.
+- **Project env:** each session gets the project's direnv env as `_meta.claudeCode.options.env` on `session/new`, `load` and `fork` (`ProjectEnv`, `AgentRuntime.sessionTools`). The adapter merges it over its own env for that session only, so one adapter serves projects with different shells. Checked live: Claude Code's Bash tool keeps that PATH (nix paths first) and the extra variables. See "Project environment" in architecture.md.
 - **Logs:** adapter stderr goes to `~/Library/Logs/dashy/adapter.log`, shared by all agents.
 
 ## Transport

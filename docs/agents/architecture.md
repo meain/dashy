@@ -17,6 +17,7 @@ Sources/DashyCore/          no UI; testable headless
   Store/ScheduleDraft.swift The Repeat choices (once, hourly, daily, weekdays, custom) as a spec string, and back
   Control/                  Unix-socket server, client and the command handler (see remote-control.md)
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
+  Store/ProjectEnv.swift    per-project direnv environment (below)
   VCS/                      Shell, DiffParser, LineDiff (Myers), JJ/Git
   Review/ReviewModel.swift  comments (draft/sent/resolved), marks, ReviewPrompt
 Sources/DashyApp/           SwiftUI app, executable "dashy"
@@ -74,3 +75,13 @@ Sources/dashy-cli/main.swift headless harness
 - **Overview modes:** `AppModel.overviewMode` is agents, schedules, archived or bookmarks (the tabs). Agents started by a schedule (`record.scheduleId`) are ordinary agents in the agents mode; the schedules mode lists only the schedules (filterable by project); the runs of the selected one are in its pane. `selectedScheduleId` drives the right pane in that mode.
 - **Archived agents** are `AgentRecord`s in `store.archived`. Overview shows them behind the "Archived" pill, and they count towards the toolbar total.
 - **Subagents** are child `AgentSession`s (`isSubagent`). Their requests bubble up to the parent's `allPending`.
+
+## Project environment (direnv)
+
+- **Source:** `ProjectEnv` runs `direnv export json` in the agent's folder when an `.envrc` exists at or above it. Only direnv is supported, so `use flake` and `use nix` come for free. stdin is `/dev/null` and inherited `DIRENV_*` is stripped first, because a leaked `DIRENV_DIFF` makes direnv report only a delta.
+- **Filtering:** unsets, `DIRENV_*`, `SHELL`, `HOME`, `TMPDIR`, `PWD`, `TERM` and `NIX_BUILD_TOP` are dropped. The project's PATH goes in front of the login PATH, so `claude`, `jj` and `gh` still resolve.
+- **Where it applies:** every `session/new`, `load` and `fork` (`AgentRuntime.sessionTools`), resolved before the serialised `session/new` queue so a cold build doesn't hold up other agents. Also `Shell.run` and agent terminals, from the cache only (they never wait), so Dashy's own git and jj hooks see it once an agent in that project has loaded it. The tool binary itself is still found on the login PATH.
+- **Cache:** per `.envrc` folder, valid until a file in `DIRENV_WATCHES` (base64url of zlib JSON) changes mtime. Concurrent loads share one direnv run. A cold nix shell took 77s in testing; the timeout is 300s.
+- **State on the agent:** `AgentSession.envState` (`off`, `loading`, `loaded`, `blocked`, `failed`, `stale`). The Focus banner offers Skip while loading, Allow (runs `direnv allow`, never automatic) when blocked, Retry on failure and Reload when stale. Staleness is checked at each turn end. A failure or block never stops the agent: it starts without the env.
+- **Settings:** `direnvEnv` (nil = on) and `direnvOffRoots`, under Settings → Project environment.
+- **Check:** `dashy-cli session "<prompt>" --cwd <project>` prints `env: loaded(vars: N)`, `blocked(...)` or `off`.

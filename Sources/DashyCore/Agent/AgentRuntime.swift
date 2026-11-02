@@ -24,6 +24,37 @@ final class AgentRuntime {
     /// The MCP servers an agent's sessions get. The store sets it (it knows the settings); the default is none.
     var toolsProvider: @MainActor (UUID) -> SessionTools = { _ in .none }
 
+    /// Whether an agent in this folder gets the project's direnv environment. The store sets it (settings).
+    var envEnabled: @MainActor (String) -> Bool = { _ in true }
+
+    /// The `dashy` MCP server plus the project's direnv environment for a session call. The env can take a
+    /// while on a cold nix shell, so call this before anything serialised (`createSession`) is started.
+    func sessionTools(for s: AgentSession) async -> SessionTools {
+        let tools = toolsProvider(s.record.id)
+        guard envEnabled(s.record.cwd) else {
+            s.envState = .off
+            s.envSnapshot = nil
+            return tools
+        }
+        s.envState = .loading
+        let outcome = await ProjectEnv.shared.resolve(cwd: s.record.cwd)
+        switch outcome {
+        case .none:
+            s.envState = .off
+            s.envSnapshot = nil
+        case .loaded(let snap, _):
+            s.envState = .loaded(vars: snap.env.count)
+            s.envSnapshot = snap
+        case .blocked(let root):
+            s.envState = .blocked(root: root)
+            s.envSnapshot = nil
+        case .failed(let root, let message):
+            s.envState = .failed(root: root, message: message)
+            s.envSnapshot = nil
+        }
+        return outcome.snapshot.map { ProjectEnv.apply($0.env, to: tools) } ?? tools
+    }
+
     struct WeakSession { weak var session: AgentSession? }
 
     init(config: AdapterConfig) {
@@ -60,12 +91,13 @@ final class AgentRuntime {
 
     /// `session/new`, one at a time. The session is registered before the next call starts.
     func createSession(for s: AgentSession) async throws -> NewSessionResponse {
+        // Resolved first and outside the queue: a cold nix shell must not hold up other agents' starts.
+        let tools = await sessionTools(for: s)
         let prev = newTail
         let task = Task { @MainActor () throws -> NewSessionResponse in
             await prev?.value
             creating = s
             defer { creating = nil }
-            let tools = toolsProvider(s.record.id)
             let r = try await client.newSession(cwd: s.record.cwd, tools: tools)
             s.hasDashyTools = !tools.servers.isEmpty
             sessions[r.sessionId] = WeakSession(session: s)

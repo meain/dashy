@@ -187,6 +187,7 @@ func runSession(_ o: Options) async -> Int32 {
     }
     await s.start(config: config)
     out("status: \(s.status) session=\(s.sessionId ?? "-") mode=\(s.currentModeId ?? "-") model=\(s.modelOption?.currentString ?? "-")")
+    out("env: \(s.envState)")
     out("options: \(s.configOptions.map { "\($0.id)=\($0.currentString ?? "?")" }.joined(separator: " ")) notices=\(s.notices)")
     guard s.status == .ready else { return 1 }
     var done = false

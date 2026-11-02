@@ -26,6 +26,26 @@ public enum AgentState: Int, Sendable, Comparable, CaseIterable {
     }
 }
 
+/// Where an agent's direnv environment stands.
+public enum EnvState: Sendable, Equatable {
+    /// Not used: the setting is off, there is no `.envrc`, or direnv isn't installed.
+    case off
+    case loading
+    case loaded(vars: Int)
+    /// The `.envrc` needs `direnv allow` first.
+    case blocked(root: String)
+    case failed(root: String, message: String)
+    /// A watched file changed since the session started; a reload picks it up.
+    case stale(root: String)
+
+    public var root: String? {
+        switch self {
+        case .blocked(let r), .failed(let r, _), .stale(let r): return r
+        default: return nil
+        }
+    }
+}
+
 public enum ConnectionStatus: Sendable, Equatable {
     case notStarted
     case connecting
@@ -163,6 +183,10 @@ public final class AgentSession: Identifiable {
     public var isSubagent: Bool { parent != nil }
     /// This session was started or loaded with the `dashy` MCP server, so the agent can use its tools.
     public internal(set) var hasDashyTools = false
+    /// The project's direnv environment for this session (see `ProjectEnv`).
+    public internal(set) var envState: EnvState = .off
+    /// What was loaded, to tell when a watched file has changed since.
+    var envSnapshot: ProjectEnvSnapshot?
     /// What to call a subagent: its task description, since the adapter's title is only the agent type ("Explore").
     public var subagentLabel: String {
         if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
@@ -394,7 +418,7 @@ public final class AgentSession: Identifiable {
                 isReplaying = true
                 let r: SessionStateResponse
                 do {
-                    let tools = rt.toolsProvider(record.id)
+                    let tools = await rt.sessionTools(for: self)
                     r = try await rt.client.loadSession(id: sid, cwd: record.cwd, tools: tools)
                     hasDashyTools = !tools.servers.isEmpty
                 } catch {
@@ -552,12 +576,19 @@ public final class AgentSession: Identifiable {
         return [.text(ConversationSummary.block(for: summary))] + blocks
     }
 
+    /// Flag the env as out of date when a file direnv watches changed since it was loaded.
+    func refreshEnvStale() {
+        guard case .loaded = envState, let snap = envSnapshot, ProjectEnv.isStale(snap) else { return }
+        envState = .stale(root: snap.root)
+    }
+
     private func finishPrompt(_ stop: StopReason, turn: Int) {
         flushChunks()
         inFlightPrompts = max(0, inFlightPrompts - 1)
         // The adapter starts the oldest queued message now; its output goes after it.
         if !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
         lastStopReason = stop
+        refreshEnvStale()
         if inFlightPrompts == 0 {
             turnStartedAt = nil
             if stop != .cancelled { unread = true }
@@ -659,7 +690,7 @@ public final class AgentSession: Identifiable {
         let subagents = children.compactMap(\.sessionId)
         let wantModel = record.model, wantMode = record.mode
         if let forkPoint {
-            let tools = rt.toolsProvider(record.id)
+            let tools = await rt.sessionTools(for: self)
             let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: tools)
             hasDashyTools = !tools.servers.isEmpty
             rt.closeSession(old, subagents: subagents)

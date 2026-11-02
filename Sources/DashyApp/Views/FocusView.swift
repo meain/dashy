@@ -143,8 +143,15 @@ struct StatusBanner: View {
                 Button("Open Log") { model.openLog(agent) }
             }
         case .connecting:
-            banner(icon: "hourglass", color: .secondary, text: agent.record.sessionId == nil ? "Starting agent…" : "Loading session…") {
-                ProgressView().controlSize(.small)
+            if agent.envState == .loading {
+                banner(icon: "shippingbox", color: .secondary, text: "Loading the project's direnv environment… (a cold nix shell can take minutes)") {
+                    ProgressView().controlSize(.small)
+                    Button("Skip") { model.store.skipEnvLoad(agent) }
+                }
+            } else {
+                banner(icon: "hourglass", color: .secondary, text: agent.record.sessionId == nil ? "Starting agent…" : "Loading session…") {
+                    ProgressView().controlSize(.small)
+                }
             }
         case .notStarted where agent.record.plannedPrompt != nil, .stopped where agent.record.plannedPrompt != nil:
             PlannedBanner(agent: agent)
@@ -156,6 +163,23 @@ struct StatusBanner: View {
                 Button("Resume") { model.store.restart(agent) }
             }
         case .ready:
+            switch agent.envState {
+            case .blocked:
+                banner(icon: "lock.shield", color: Palette.need, text: "This project's .envrc is blocked, so the agent runs without its environment.") {
+                    Button("Allow") { model.store.allowDirenv(agent) }
+                    Button("Skip for project") { model.store.disableDirenv(agent) }
+                }
+            case .failed(_, let message):
+                banner(icon: "exclamationmark.triangle.fill", color: Palette.need, text: "direnv failed, so the agent runs without it: \(message)") {
+                    Button("Retry") { model.store.reloadEnv(agent) }
+                    Button("Skip for project") { model.store.disableDirenv(agent) }
+                }
+            case .stale:
+                banner(icon: "arrow.triangle.2.circlepath", color: .secondary, text: "The project's direnv environment changed since this agent started.") {
+                    Button("Reload") { model.store.reloadEnv(agent) }
+                }
+            default: EmptyView()
+            }
             if let e = agent.lastError {
                 banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: e) { EmptyView() }
             }

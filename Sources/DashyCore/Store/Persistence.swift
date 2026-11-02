@@ -34,6 +34,16 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var keepScreenOnWhileWorking: Bool?
     /// Give agents the `dashy` MCP tools (status, widgets, notifications) when they start or resume (nil = on).
     public var dashyTools: Bool?
+    /// Start agents with the project's direnv environment, so their commands see the same tools as your
+    /// shell (nil = on).
+    public var direnvEnv: Bool?
+    /// Project folders (the `.envrc` directories) where direnv is skipped even when it's on.
+    public var direnvOffRoots: [String]?
+    public func direnvEnabled(forCwd cwd: String) -> Bool {
+        guard direnvEnv != false else { return false }
+        guard let root = ProjectEnv.envrcRoot(for: cwd) else { return true }
+        return !(direnvOffRoots ?? []).contains(root)
+    }
     /// Phone remote control: nil = off. Port defaults to `RemoteHost.defaultPort`.
     public var remoteEnabled: Bool?
     public var remotePort: Int?
