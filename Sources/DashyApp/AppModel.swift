@@ -574,6 +574,8 @@ final class AppModel {
         drafts[a.id] = nil
         attachments[a.id] = nil
         if expandedId == a.id { collapse() }
+        // The highlighted neighbour's message box in the right pane takes focus.
+        if overviewPaneOpen, expandedId == nil, store.selectedId != nil { composerFocusToken += 1 }
         let id = a.id, title = a.record.title
         Task {
             await store.archive(a, removeWorkspace: removeWorkspace, waitForRemoval: false)
