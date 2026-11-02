@@ -58,7 +58,7 @@ Review tools: `list_comments` (`comment.ls`), `reply_to_comment` (`comment.reply
 
 ## Phone remote
 
-A second server inside the app serves the Android app and a web client over a WebSocket (Settings → Remote, `dashy-cli remote pair`). It runs a small allowlist of the commands above plus review, repo browsing and file editing. See [remote-protocol.md](remote-protocol.md) for the protocol and security rules, and [remote-tailscale.md](remote-tailscale.md) for using it away from home.
+A second server inside the app serves the Android app and a web client over a WebSocket (Settings → Remote, `dashy-cli remote pair`). It runs a small allowlist of the commands above plus review, repo browsing and file editing. Away from home it goes over iroh through the bundled `dashy-iroh` sidecar (`dashy-cli remote pair` prints the `iroh link`). See [remote-protocol.md](remote-protocol.md) for the protocol and security rules, and [remote-tailscale.md](remote-tailscale.md) for using it away from home.
 
 ## Bookmarks and archive order
 

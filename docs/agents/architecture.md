@@ -17,6 +17,7 @@ Sources/DashyCore/          no UI; testable headless
   Store/Schedule.swift      Schedule (+ per-schedule event history), cron and interval specs; Scheduler.swift runs the due ones and lists a schedule's runs
   Store/ScheduleDraft.swift The Repeat choices (once, hourly, daily, weekdays, custom) as a spec string, and back
   Control/                  Unix-socket server, client and the command handler (see remote-control.md)
+  Remote/                   phone remote server, devices and the `dashy-iroh` sidecar runner (see remote-protocol.md); the Rust sidecar lives in `iroh/`
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
   Store/ProjectEnv.swift    per-project direnv environment (below)
   VCS/                      Shell, DiffParser, LineDiff (Myers), JJ/Git
