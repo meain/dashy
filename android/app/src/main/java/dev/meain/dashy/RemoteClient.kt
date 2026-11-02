@@ -42,6 +42,10 @@ interface Credentials {
     var host: String?
     var token: String?
     var deviceName: String
+    /** The Mac's iroh endpoint id, when it was paired through one (reachable away from the LAN). */
+    var node: String?
+        get() = null
+        set(_) {}
 }
 
 sealed interface ConnectionState {
@@ -81,7 +85,15 @@ class RemoteClient(
     private val backoffMs: List<Long> = listOf(1000, 2000, 4000, 8000, 15000),
     private val pingEveryMs: Long = 20_000,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val tunnel: IrohTunnel? = null,
+    private val lanTimeoutMs: Long = 3000,
+    private val irohTimeoutMs: Long = 30_000,
 ) {
+    /** How the current (or last) connection reaches the Mac: "lan" or "iroh". */
+    private val _route = MutableStateFlow<String?>(null)
+    val route: StateFlow<String?> = _route
+    @Volatile private var preferIroh = false
+
     private val _state = MutableStateFlow<ConnectionState>(
         if (creds.token == null) ConnectionState.Unpaired else ConnectionState.Connecting,
     )
@@ -172,11 +184,38 @@ class RemoteClient(
 
     private enum class Outcome { FAILED, WAS_CONNECTED, UNAUTHORIZED }
 
+    /** Waits for a socket to open; a failed attempt returns false instead of throwing. */
+    private suspend fun Conn.becameOpen(timeoutMs: Long): Boolean =
+        try { withTimeoutOrNull(timeoutMs) { opened.await() } != null } catch (e: IOException) { false }
+
+    /**
+     * Opens a socket to the Mac: the LAN address first (quick to fail when away), then iroh through the local
+     * tunnel. The route that worked last time goes first.
+     */
+    private suspend fun open(dispatch: Boolean, base: String? = creds.host, node: String? = creds.node): Conn? {
+        val hasIroh = tunnel != null && node != null
+        suspend fun lan(): Conn? {
+            val b = base ?: return null
+            val c = Conn(wsUrl(b), dispatch)
+            if (c.becameOpen(if (hasIroh) lanTimeoutMs else 8000)) { _route.value = "lan"; preferIroh = false; return c }
+            c.close()
+            return null
+        }
+        suspend fun iroh(): Conn? {
+            if (!hasIroh) return null
+            val port = tunnel!!.ensure(node!!) ?: return null
+            val c = Conn("ws://127.0.0.1:$port/ws", dispatch)
+            if (c.becameOpen(irohTimeoutMs)) { _route.value = "iroh"; preferIroh = true; return c }
+            c.close()
+            return null
+        }
+        return if (preferIroh) iroh() ?: lan() else lan() ?: iroh()
+    }
+
     private suspend fun session(token: String): Outcome {
-        val host = creds.host ?: return Outcome.FAILED
-        val c = Conn(wsUrl(host), dispatch = true)
+        if (creds.host == null && creds.node == null) return Outcome.FAILED
+        val c = open(dispatch = true) ?: return Outcome.FAILED
         try {
-            withTimeoutOrNull(8000) { c.opened.await() } ?: return Outcome.FAILED
             val r = try {
                 c.call("hello", buildJsonObject { put("protocol", PROTOCOL_VERSION); put("token", token) }, 8000)
             } catch (e: RemoteException) {
@@ -287,21 +326,26 @@ class RemoteClient(
         return c.callRaw(cmd, args, timeoutMs)
     }
 
-    /** Pairs with the Mac at [base] using the code shown there, stores the token and connects. */
-    suspend fun pair(base: String, code: String, name: String) {
+    /**
+     * Pairs with the Mac at [base] (a LAN address) and/or its iroh endpoint [node], using the code shown there,
+     * stores the token and connects. Either may be missing; the LAN is tried first, then iroh.
+     */
+    suspend fun pair(base: String?, code: String, name: String, node: String? = null) {
         stop()
-        val c = Conn(wsUrl(base), dispatch = false)
+        val lanBase = base?.takeIf { it.isNotBlank() }
+        val c = try {
+            open(dispatch = false, base = lanBase, node = node?.takeIf { tunnel != null })
+        } catch (e: IOException) {
+            null
+        } ?: run {
+            start()
+            throw IOException("Can't reach the Mac")
+        }
         try {
-            try {
-                withTimeoutOrNull(8000) { c.opened.await() } ?: throw IOException("Can't reach the Mac")
-            } catch (e: RemoteException) {
-                throw e
-            } catch (e: IOException) {
-                throw IOException("Can't reach the Mac", e)
-            }
             val r = c.call("pair", buildJsonObject { put("code", code.trim().uppercase()); put("name", name) }, 10_000)
             val token = r["token"]?.jsonPrimitive?.contentOrNull ?: throw RemoteException("No token in pair reply")
-            creds.host = normalizeBase(base)
+            creds.host = lanBase?.let(::normalizeBase)
+            creds.node = node
             creds.token = token
             creds.deviceName = name
             _hostName.value = r["host"]?.jsonPrimitive?.contentOrNull
@@ -313,8 +357,11 @@ class RemoteClient(
 
     fun forget() {
         stop()
+        tunnel?.stop()
         creds.token = null
         creds.host = null
+        creds.node = null
+        _route.value = null
         _hostName.value = null
         _state.value = ConnectionState.Unpaired
     }

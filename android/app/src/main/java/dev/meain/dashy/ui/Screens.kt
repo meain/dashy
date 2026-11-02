@@ -71,7 +71,8 @@ import dev.meain.dashy.StartParams
 import dev.meain.dashy.ValueName
 import dev.meain.dashy.UNENCRYPTED_WARNING
 import dev.meain.dashy.isUnencryptedExposed
-import dev.meain.dashy.parsePairLink
+import dev.meain.dashy.isNodeId
+import dev.meain.dashy.parsePairTarget
 import dev.meain.dashy.pastChats
 import dev.meain.dashy.startOptions
 import androidx.compose.foundation.horizontalScroll
@@ -237,15 +238,16 @@ internal fun OptionPicker(label: String, options: List<ValueName>, current: Stri
 fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> Unit) {
     val ctx = LocalContext.current
     var host by rememberSaveable { mutableStateOf(vm.prefs.host.orEmpty()) }
+    var node by rememberSaveable { mutableStateOf(vm.prefs.node.orEmpty()) }
     var code by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    fun pair(h: String, c: String) {
+    fun pair(h: String, n: String, c: String) {
         busy = true
         error = null
-        vm.pair(h, c, name.ifBlank { vm.prefs.deviceName }) { err ->
+        vm.pair(h.ifBlank { null }, c, name.ifBlank { vm.prefs.deviceName }, n.trim().lowercase().ifBlank { null }) { err ->
             busy = false
             if (err == null) onPaired() else error = err
         }
@@ -258,11 +260,13 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
                 onClick = {
                     GmsBarcodeScanning.getClient(ctx as Activity).startScan()
                         .addOnSuccessListener { b ->
-                            val parsed = b.rawValue?.let(::parsePairLink)
+                            val parsed = b.rawValue?.let(::parsePairTarget)
                             if (parsed != null) {
-                                host = parsed.first
-                                code = parsed.second
-                                pair(parsed.first, parsed.second)
+                                host = parsed.lan.orEmpty()
+                                node = parsed.node.orEmpty()
+                                code = parsed.code
+                                parsed.name?.let { if (name.isBlank()) name = it }
+                                pair(host, node, code)
                             } else error = "That QR code is not a Dashy pairing code"
                         }
                         .addOnFailureListener { error = "Scanner unavailable: ${it.message}. Enter the details below." }
@@ -273,15 +277,21 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
                 Text("  Scan QR code")
             }
             Text("Or enter it by hand", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-            OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Mac address, e.g. 192.168.1.6:7878") }, singleLine = true)
+            OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Mac address on this network, e.g. 192.168.1.6:7878") }, singleLine = true)
             if (isUnencryptedExposed(host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
+            OutlinedTextField(node, { node = it.trim() }, Modifier.fillMaxWidth(), label = { Text("iroh endpoint id (optional, works anywhere)") }, singleLine = true)
+            if (node.isNotBlank() && !isNodeId(node)) Text("An endpoint id is 64 hex characters.", fontSize = 12.sp, color = DC.err)
             OutlinedTextField(
                 code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Pairing code") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("This phone's name") }, singleLine = true)
             error?.let { Text(it, color = DC.err) }
-            OutlinedButton(onClick = { pair(host, code) }, enabled = !busy && host.isNotBlank() && code.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+            OutlinedButton(
+                onClick = { pair(host, node, code) },
+                enabled = !busy && (host.isNotBlank() || isNodeId(node)) && code.isNotBlank() && (node.isBlank() || isNodeId(node)),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
                 Text(if (busy) "Pairing…" else "Pair")
             }
         }

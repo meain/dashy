@@ -15,6 +15,7 @@ android {
         targetSdk = 34
         versionCode = 2
         versionName = "0.2.0"
+        ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {
         release { isMinifyEnabled = false }
@@ -25,7 +26,11 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    // dashy-iroh ships as libdashy_iroh.so and is executed from the native library directory, so it must be extracted.
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        jniLibs { useLegacyPackaging = true }
+    }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 

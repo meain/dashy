@@ -63,6 +63,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
     val s by vm.settings.collectAsState()
     val mac by vm.hostName.collectAsState()
     val conn by vm.connection.collectAsState()
+    val route by vm.route.collectAsState()
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var confirm by remember { mutableStateOf(false) }
     fun say(m: String) = scope.launch { snackbar.showSnackbar(m) }
@@ -99,6 +100,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
             Group("Mac status")
             Info("Mac", mac ?: "-")
             Info("Address", vm.prefs.host ?: "-")
+            vm.prefs.node?.let { Info("iroh", it.take(12) + "…" + if (route == "iroh") " (in use)" else "") }
             if (isUnencryptedExposed(vm.prefs.host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
             Info("Protocol", "dashy-remote/$PROTOCOL_VERSION")
             Info("Connection", when (conn) {

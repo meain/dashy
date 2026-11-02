@@ -36,7 +36,7 @@ private const val CONNECTION_ID = 100
 class DashyApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val prefs by lazy { Prefs(this) }
-    val client by lazy { RemoteClient(scope, prefs) }
+    val client by lazy { RemoteClient(scope, prefs, tunnel = IrohProcess(this)) }
     val notifier by lazy { Notifier(this) }
 
     /** True while the activity is started; [viewing] is the thread currently on screen. */

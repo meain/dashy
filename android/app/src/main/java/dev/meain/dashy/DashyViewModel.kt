@@ -42,6 +42,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     val client = dashy.client
     val connection: StateFlow<ConnectionState> = client.state
     val hostName: StateFlow<String?> = client.hostName
+    val route: StateFlow<String?> = client.route
 
     private val _agents = MutableStateFlow<List<AgentCard>>(emptyList())
     val agents: StateFlow<List<AgentCard>> = _agents
@@ -390,10 +391,10 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // Pairing and settings
 
-    fun pair(base: String, code: String, name: String, done: (String?) -> Unit) {
+    fun pair(base: String?, code: String, name: String, node: String? = null, done: (String?) -> Unit) {
         viewModelScope.launch {
             try {
-                client.pair(base, code, name)
+                client.pair(base, code, name, node)
                 done(null)
             } catch (e: Exception) {
                 done(e.message ?: "Pairing failed")

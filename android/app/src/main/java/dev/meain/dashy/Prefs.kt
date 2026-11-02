@@ -40,6 +40,9 @@ class Prefs(ctx: Context) : Credentials {
     /** Random per-install secret that notification PendingIntents carry so only they can open a thread. */
     val openNonce: String
         get() = sp.getString("openNonce", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("openNonce", it).apply() }
+    override var node: String?
+        get() = sp.getString("node", null)
+        set(v) = sp.edit().putString("node", v).apply()
     override var deviceName: String
         get() = sp.getString("device", null) ?: Build.MODEL
         set(v) = sp.edit().putString("device", v).apply()
