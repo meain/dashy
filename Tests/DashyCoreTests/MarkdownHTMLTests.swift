@@ -1,0 +1,41 @@
+import Testing
+@testable import DashyCore
+
+@Suite struct MarkdownHTMLTests {
+    @Test func headingAndInline() {
+        let h = MarkdownHTML.html("## Cause\n\nThe lock is **early**, see `refresh.go` and [docs](https://x.io).")
+        #expect(h.contains("<h2>Cause</h2>"))
+        #expect(h.contains("<b>early</b>"))
+        #expect(h.contains("refresh.go</code>"))
+        #expect(h.contains("<a href=\"https://x.io\">docs</a>"))
+    }
+
+    @Test func nestedLists() {
+        let h = MarkdownHTML.html("- a\n  - b\n- c\n\n1. one\n2. two")
+        #expect(h.contains("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"))
+        #expect(h.contains("<ol><li>one</li><li>two</li></ol>"))
+    }
+
+    @Test func codeBlockIsEscapedAndNotParsed() {
+        let h = MarkdownHTML.html("```go\nif a < b && **x** {\n}\n```")
+        #expect(h.contains("<pre"))
+        #expect(h.contains("a &lt; b &amp;&amp; **x** {"))
+    }
+
+    @Test func table() {
+        let h = MarkdownHTML.html("| a | b |\n|---|---|\n| 1 | **2** |")
+        #expect(h.contains("<table"))
+        #expect(h.contains("<th"))
+        #expect(h.contains("<b>2</b>"))
+    }
+
+    @Test func escapesPlainText() {
+        #expect(MarkdownHTML.html("1 < 2 & 3").contains("1 &lt; 2 &amp; 3"))
+    }
+
+    @Test func quoteAndRule() {
+        let h = MarkdownHTML.html("> quoted\n\n---")
+        #expect(h.contains("<blockquote"))
+        #expect(h.contains("<hr>"))
+    }
+}

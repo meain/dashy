@@ -8,6 +8,7 @@ Sources/DashyCore/          no UI; testable headless
   Agent/AgentSession.swift  @MainActor @Observable per agent: transcript, tools, plan, usage, config, pending requests, state, preview
   Agent/AgentRuntime.swift  the one shared adapter process + connection; routes by sessionId; subagents become children
   Agent/Transcript.swift    TranscriptEntry, ToolCallState (diffs cached when content changes)
+  Agent/MarkdownHTML.swift  markdown to inline-styled HTML for the rich-text clipboard (Views/CopyActions.swift sets string, HTML and RTF flavours)
   Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm
   Agent/SessionLog.swift    Claude Code session-log previews
   Agent/ClientHandlers.swift fs/* and terminal/* for the agent

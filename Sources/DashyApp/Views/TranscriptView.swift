@@ -200,7 +200,10 @@ struct EntryView: View, Equatable {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
-                    rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
+                    HStack(spacing: 10) {
+                        copyButton
+                        rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
+                    }
                 }
             }
             .onHover { hovering = $0 }
@@ -210,6 +213,7 @@ struct EntryView: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if entry.messageId != nil {
                     HStack(spacing: 10) {
+                        copyButton
                         rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
                         summarizeButton
                     }
@@ -245,6 +249,14 @@ struct EntryView: View, Equatable {
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
         }
+    }
+
+    /// Hover action that copies the message as markdown (plain text) and as rich text (HTML and RTF).
+    /// Always laid out, like the others, so hovering never moves the message.
+    private var copyButton: some View {
+        CopyButton(help: "Copy as markdown and rich text") { NSPasteboard.general.setMarkdown(entry.text) }
+            .opacity(hovering ? 1 : 0)
+            .allowsHitTesting(hovering)
     }
 
     /// Messages after this one. O(n), so only read it when a button is armed or clicked, never per row per render.

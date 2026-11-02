@@ -38,7 +38,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **On-device AI** (Apple Intelligence, optional): one-line card summaries, notification text, suggested replies and workspace names. Nothing leaves your Mac.
 - **Keep awake** while agents or their background tasks work, with the display kept on if you like.
 - **Phone remote**: an Android app and a web client over WebSocket (Settings → Remote, `dashy-cli remote pair`), also usable away from home over Tailscale. See [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md).
-- **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here and fork.
+- **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here and fork, and a Copy button on every message (markdown plus rich text on the clipboard) and on code blocks.
 - **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `schedule` and more.
 
 Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md). Notes for contributors and agents: [AGENTS.md](AGENTS.md) and [docs/agents/](docs/agents/).

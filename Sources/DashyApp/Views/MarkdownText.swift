@@ -21,14 +21,7 @@ struct MarkdownText: View {
                 case .heading(let level, let h):
                     rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold)
                 case .code(_, let body):
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        Text(body)
-                            .font(Typo.ui(size: 12, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(10)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.subtle.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                    CodeBlockView(code: body)
                 case .table(let header, let rows):
                     Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                         GridRow {
