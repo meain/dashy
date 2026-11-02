@@ -88,6 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.isActive = true
         // A turn that finished while you were away is read once you're looking at it.
         if let s = model.expanded ?? (model.overviewPaneOpen ? model.selected : nil) { s.markRead() }
+        // Coming back lands in the active agent's message box, unless a sheet or the switcher is up.
+        if model.selected != nil, !model.switcherOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
+            model.composerFocusToken += 1
+        }
     }
     func applicationDidResignActive(_ notification: Notification) { model.isActive = false }
 
