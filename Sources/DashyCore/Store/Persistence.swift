@@ -47,6 +47,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Phone remote control: nil = off. Port defaults to `RemoteHost.defaultPort`.
     public var remoteEnabled: Bool?
     public var remotePort: Int?
+    /// Also reach the phone remote over iroh, away from the local network (nil = on whenever the remote is).
+    public var remoteIroh: Bool?
+    public var irohEnabled: Bool { remoteIroh ?? true }
     /// Sound for "needs you" notifications: nil = system default, "none" = silent,
     /// a name from /System/Library/Sounds, or an absolute path to an audio file.
     public var notificationSound: String?

@@ -70,9 +70,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         // DASHY_REMOTE_PORT starts it regardless of Settings (a debug instance, tests).
         if let p = ProcessInfo.processInfo.environment["DASHY_REMOTE_PORT"].flatMap(Int.init) {
-            remote.start(port: p)
+            remote.start(port: p, iroh: model.store.settings.irohEnabled)
         } else if model.store.settings.remoteEnabled == true {
-            remote.start(port: model.store.settings.remotePort ?? RemoteHost.defaultPort)
+            remote.start(port: model.store.settings.remotePort ?? RemoteHost.defaultPort, iroh: model.store.settings.irohEnabled)
         }
         menuBar = MenuBarController(model: model)
         if let first = model.store.ordered.first, model.store.selectedId == nil { model.select(first.id) }

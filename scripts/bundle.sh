@@ -21,6 +21,14 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/dashy"
 cp "$(dirname "$bin")/dashy-cli" "$app/Contents/MacOS/dashy-cli"
 cp scripts/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# The iroh sidecar (phone remote away from the local network). Skipped with a warning when cargo is missing.
+if command -v cargo >/dev/null 2>&1; then
+  profile_flag=(); [ "$config" = release ] && profile_flag=(--release)
+  (cd iroh && cargo build ${profile_flag[@]+"${profile_flag[@]}"} >&2) && cp "iroh/target/$config/dashy-iroh" "$app/Contents/MacOS/dashy-iroh" || echo "warning: dashy-iroh not built; the remote works on the local network only" >&2
+else
+  echo "warning: cargo not found; the remote works on the local network only" >&2
+fi
+
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

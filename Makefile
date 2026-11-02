@@ -5,10 +5,11 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus summary question plan newagent newagent-message review review-multi review-fold files terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
-.PHONY: help build cli app debug-app debug-open link open test snapshot snapshots e2e adapter clean
+.PHONY: iroh help build cli app debug-app debug-open link open test snapshot snapshots e2e adapter clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
+	@echo "make iroh        build the dashy-iroh sidecar (cargo)"
 	@echo "make app          release build/Dashy.app"
 	@echo "make debug-open   build and start a separate Dashy Debug next to the running one"
 	@echo "make open         build and open build/Dashy.app"
@@ -78,3 +79,7 @@ adapter:
 
 clean:
 	rm -rf .build build
+
+# The iroh sidecar only (release); `make app` builds and bundles it too.
+iroh:
+	cd iroh && cargo build --release

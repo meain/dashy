@@ -238,7 +238,14 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if json { printJSON(r); return 0 }
             out(r["running"]?.boolValue == true ? "remote on, port \(r["port"]?.intValue ?? 0)" : "remote off\(r["error"]?.stringValue.map { ": \($0)" } ?? "")")
             for u in r["urls"]?.arrayValue ?? [] { out("  \(u.stringValue ?? "")") }
-            if let c = r["code"]?.stringValue { out("pair code \(c) (5 minutes)"); out("pair link \(r["link"]?.stringValue ?? "")") }
+            if let i = r["iroh"] {
+                out(i["online"]?.boolValue == true ? "iroh online, endpoint \(i["id"]?.stringValue ?? "")" : "iroh \(i["error"]?.stringValue ?? "starting")")
+            }
+            if let c = r["code"]?.stringValue {
+                out("pair code \(c) (5 minutes)")
+                out("pair link \(r["link"]?.stringValue ?? "")")
+                if let l = r["irohLink"]?.stringValue { out("iroh link \(l)") }
+            }
             for d in r["devices"]?.arrayValue ?? [] { out("  phone \(d["name"]?.stringValue ?? "") \(d["connected"]?.boolValue == true ? "connected" : "")") }
         case "env":
             guard let ref = agentRef() else { return usage("env AGENT [--allow|--reload|--skip]") }

@@ -22,18 +22,25 @@ struct RemotePage: View {
                     Spacer()
                 }
                 status
-                Text("Phones on this network or your Tailscale network only. The connection isn't encrypted, so use Tailscale away from home. Every approve, send and start from a phone is written to remote-audit.log.")
+                Toggle("Also reach it from anywhere (iroh)", isOn: Binding(get: { irohOn }, set: { setIroh($0) }))
+                    .toggleStyle(DashyCheckboxStyle())
+                irohStatus
+                Text("On the local network or Tailscale the phone connects directly, unencrypted. Over iroh it is end-to-end encrypted, hole punched or relayed by the public n0 servers, and the phone still needs its pairing token. Every approve, send and start from a phone is written to remote-audit.log.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if remote.isRunning {
                 Section("Pair a phone") {
                     if let c = remote.pairCode, let url = remote.urls().first {
+                        let link = remote.irohLink() ?? "\(url)/#pair=\(c.code)"
                         HStack(alignment: .top, spacing: 18) {
-                            QRView(text: "\(url)/#pair=\(c.code)").frame(width: 168, height: 168)
+                            QRView(text: link).frame(width: 168, height: 168)
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Scan with the phone camera, or open this address and type the code.")
+                                Text(remote.irohLink() != nil ? "Scan with the Dashy app: it connects on this network or over iroh. Or type the code." : "Scan with the phone camera, or open this address and type the code.")
                                     .font(.caption).foregroundStyle(.secondary)
                                 Text(url).font(Typo.mono(size: 12)).textSelection(.enabled)
+                                if let id = remote.irohId, remote.irohOnline {
+                                    Text("iroh \(id)").font(Typo.mono(size: 10)).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
+                                }
                                 Text(c.code).font(Typo.mono(size: 26, weight: .semibold)).textSelection(.enabled)
                                 Text("Expires \(c.expires.formatted(date: .omitted, time: .shortened)) and works once.")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -78,6 +85,25 @@ struct RemotePage: View {
         }
     }
 
+    private var irohOn: Bool { model.store.settings.irohEnabled }
+
+    @ViewBuilder private var irohStatus: some View {
+        if !irohOn || !remote.isRunning {
+            EmptyView()
+        } else if let e = remote.irohError {
+            Text("iroh: \(e)").font(.caption).foregroundStyle(Palette.error)
+        } else if remote.irohOnline {
+            Text("iroh is online.").font(.caption).foregroundStyle(.secondary)
+        } else {
+            Text("iroh is connecting to the relay…").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func setIroh(_ on: Bool) {
+        model.store.settings.remoteIroh = on
+        if enabled { remote.start(port: port, iroh: on) }
+    }
+
     private func detail(_ d: RemoteDevice) -> String {
         let seen = d.lastSeen.map { "last seen \($0.formatted(.relative(presentation: .named)))" } ?? "never connected"
         return "Paired \(d.pairedAt.formatted(date: .abbreviated, time: .omitted)), \(seen)"
@@ -85,13 +111,13 @@ struct RemotePage: View {
 
     private func setEnabled(_ on: Bool) {
         model.store.settings.remoteEnabled = on
-        if on { remote.start(port: port) } else { remote.stop(); remote.clearPairCode() }
+        if on { remote.start(port: port, iroh: irohOn) } else { remote.stop(); remote.clearPairCode() }
     }
 
     private func setPort(_ p: Int) {
         let clamped = min(max(p, 1024), 65535)
         model.store.settings.remotePort = clamped
-        if enabled { remote.start(port: clamped) }
+        if enabled { remote.start(port: clamped, iroh: irohOn) }
     }
 }
 

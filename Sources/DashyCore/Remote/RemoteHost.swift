@@ -18,7 +18,13 @@ public final class RemoteHost {
     /// Names of the phones connected right now.
     public private(set) var connected: [String] = []
     public private(set) var pairCode: (code: String, expires: Date)?
+    /// Reach over iroh (off the local network): the sidecar's state and this Mac's endpoint id.
+    public private(set) var irohOnline = false
+    public private(set) var irohStarting = false
+    public private(set) var irohError: String?
+    public private(set) var irohId: String?
 
+    @ObservationIgnored private var irohSidecar: RemoteIroh?
     @ObservationIgnored private var server: RemoteServer?
     @ObservationIgnored private var sessions: [UUID: RemoteSession] = [:]
     @ObservationIgnored private var ticker: Task<Void, Never>?
@@ -34,9 +40,14 @@ public final class RemoteHost {
 
     public var hostName: String { Host.current().localizedName ?? ProcessInfo.processInfo.hostName }
 
-    public func start(port: Int) {
+    public func start(port: Int, iroh: Bool = true) {
         stop()
         self.port = port
+        if iroh {
+            let side = RemoteIroh { [weak self] in self?.irohChanged() }
+            irohSidecar = side
+            side.start(port: port)
+        }
         error = nil
         guard let p = UInt16(exactly: port) else { error = "Bad port \(port)"; return }
         let srv = RemoteServer(port: p, pages: { path in RemoteHost.page(path) }, onChannel: { [weak self] ch in
@@ -57,7 +68,32 @@ public final class RemoteHost {
         }
     }
 
+    private func irohChanged() {
+        guard let s = irohSidecar else { return }
+        irohId = s.endpointId
+        irohOnline = s.state == .online
+        irohStarting = s.state == .starting
+        if case .failed(let m) = s.state { irohError = m } else { irohError = nil }
+    }
+
+    /// The link a phone opens to pair over iroh: the Mac's endpoint id and the one-time code, plus the LAN
+    /// address so the phone can prefer it when it is on the same network.
+    public func irohLink() -> String? {
+        guard irohOnline, let id = irohId, let c = pairCode else { return nil }
+        var comps = URLComponents()
+        comps.scheme = "dashy"
+        comps.host = "pair"
+        comps.queryItems = [URLQueryItem(name: "node", value: id), URLQueryItem(name: "code", value: c.code)]
+            + (urls().first.map { [URLQueryItem(name: "lan", value: $0)] } ?? [])
+            + [URLQueryItem(name: "name", value: hostName)]
+        return comps.string
+    }
+
     public func stop() {
+        irohSidecar?.stop()
+        irohSidecar = nil
+        irohChanged()
+        irohOnline = false; irohStarting = false; irohError = nil; irohId = nil
         ticker?.cancel()
         ticker = nil
         server?.stop()
@@ -109,9 +145,11 @@ public final class RemoteHost {
             "devices": .array(devices.all.map { ["id": .string($0.id), "name": .string($0.name), "connected": .bool(connected.contains($0.name))] }),
         ]
         if let e = error { o["error"] = .string(e) }
-        if newCode, let c = pairCode, let u = urls().first {
+        o["iroh"] = .object(["online": .bool(irohOnline), "id": irohId.map { .string($0) } ?? .null, "error": irohError.map { .string($0) } ?? .null])
+        if newCode, let c = pairCode {
             o["code"] = .string(c.code)
-            o["link"] = .string("\(u)/#pair=\(c.code)")
+            if let u = urls().first { o["link"] = .string("\(u)/#pair=\(c.code)") }
+            if let l = irohLink() { o["irohLink"] = .string(l) }
         }
         return .object(o)
     }
