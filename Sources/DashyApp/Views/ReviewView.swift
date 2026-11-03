@@ -116,7 +116,9 @@ struct ReviewContent: View {
                     if model.reviewTab == .review { ReviewBar(state: state, sending: $sending) }
                 }
                 // The chat stays beside the review, so a thread's answer and the agent's work are both in view.
-                ReviewChat(agent: state.agent, width: $state.chatWidth)
+                if !state.chatHidden {
+                    ReviewChat(agent: state.agent, width: $state.chatWidth)
+                }
             }
         }
         .task { await state.reload() }
@@ -169,6 +171,8 @@ struct ReviewContent: View {
             Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
+            Button { state.chatHidden.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(.dashyBorderless).help(state.chatHidden ? "Show chat" : "Hide chat")
             Button { model.reviewOpen = false } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
