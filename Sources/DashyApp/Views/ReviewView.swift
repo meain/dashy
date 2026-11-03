@@ -635,6 +635,9 @@ struct RailCommitRow: View {
                 Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(mark == .changed ? "Amended since you reviewed it" : commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
+                    if commit.isWorkingCopy {
+                        Image(systemName: "pencil.circle.fill").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                    }
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle((mark == .reviewed && !selected) || dimmed ? .secondary : .primary)
                     Spacer(minLength: 4)
@@ -656,7 +659,8 @@ struct RailCommitRow: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { state.selectCommit(repo, commit, extend: NSEvent.modifierFlags.contains(.shift)) }
-        .help(state.turn(for: commit).map { "\(title) · turn \($0)" } ?? title)
+        .help({ let t = commit.isWorkingCopy && !commit.subject.isEmpty ? "Working copy: \(title)" : title
+                return state.turn(for: commit).map { "\(t) · turn \($0)" } ?? t }())
         .contextMenu {
             Button(mark == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleCommit(repo, commit) }
             Button("Copy Change ID") {
@@ -667,7 +671,8 @@ struct RailCommitRow: View {
     }
 
     private var title: String {
-        if commit.isWorkingCopy { return commit.subject.isEmpty ? "Working copy" : "Working copy: \(commit.subject)" }
+        // The working copy is marked by an icon in the row, so its text is just the subject.
+        if commit.isWorkingCopy && commit.subject.isEmpty { return "Working copy" }
         return commit.subject.isEmpty ? "(no description)" : commit.subject
     }
 
