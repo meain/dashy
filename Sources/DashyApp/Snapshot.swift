@@ -136,7 +136,6 @@ enum SnapshotRunner {
             }
         case "quickstart":
             model.openQuickStart()
-            model.quickStartText = "review https://github.com/cli/cli/pull/14846"
         case "menubar", "menubar-compose", "menubar-search":
             size = NSSize(width: 380, height: 680)
             if scene == "menubar-compose", let a = model.menuAgents.first {

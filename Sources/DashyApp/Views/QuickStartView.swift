@@ -15,9 +15,17 @@ struct QuickStartView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "sparkles").foregroundStyle(.tertiary).padding(.top, 3)
-                    TextField(model.quickStartAnswer == nil ? "Ask or start a task, e.g. review https://github.com/…/pull/42" : "Ask something else, or ⌘↩ to make it an agent",
-                              text: Bindable(model).quickStartText, axis: .vertical)
+                    TextField("", text: Bindable(model).quickStartText, axis: .vertical)
                         .lineLimit(1...6)
+                        .overlay(alignment: .topLeading) {
+                            // Drawn here, not as the field's prompt, so it is always the faded colour.
+                            if model.quickStartText.isEmpty {
+                                Text(verbatim: model.quickStartAnswer == nil ? "Ask or start a task, e.g. review https://github.com/…/pull/42"
+                                     : "Ask something else, or ⌘↩ to make it an agent")
+                                    .font(Typo.ui(size: 14)).foregroundStyle(.tertiary).lineLimit(1)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .textFieldStyle(.plain).font(Typo.ui(size: 14))
                         .focused($focused)
                         .disabled(model.quickStartThinking)
