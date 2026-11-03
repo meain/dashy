@@ -789,6 +789,16 @@ struct ScopeHeader: View {
                         if repo.vcs?.kind == .jj { idChip("jj", value: c.id) }
                         idChip("git", value: c.commitId)
                     }
+                    let es = state.entries(repo, c)
+                    let added = es.reduce(0) { $0 + $1.file.added }, removed = es.reduce(0) { $0 + $1.file.removed }
+                    if added > 0 || removed > 0 {
+                        HStack(spacing: 4) {
+                            Text("+\(added)").foregroundStyle(Palette.added)
+                            Text("−\(removed)").foregroundStyle(Palette.removed)
+                        }
+                        .font(Typo.mono(size: 11))
+                        .help("\(added + removed) lines changed in \(es.count) files")
+                    }
                 }
                 Spacer(minLength: 8)
                 Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
