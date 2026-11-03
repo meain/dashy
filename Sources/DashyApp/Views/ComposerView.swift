@@ -11,7 +11,18 @@ struct ComposerView: View {
 
     @ViewState private var commandIndex = 0
 
-    private var commandMatches: [AvailableCommand] { SlashMenu.matches(text, in: agent.availableCommands) }
+    /// Dashy's own command, offered next to the agent's.
+    static let btwCommand = AvailableCommand(name: "btw", description: "Ask a side question without interrupting the agent")
+
+    private var commandMatches: [AvailableCommand] {
+        SlashMenu.matches(text, in: agent.availableCommands + [Self.btwCommand])
+    }
+
+    /// The question after `/btw `, or nil when the text isn't a /btw command.
+    static func btwQuestion(_ text: String) -> String? {
+        guard text == "/btw" || text.hasPrefix("/btw ") || text.hasPrefix("/btw\n") else { return nil }
+        return String(text.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -101,6 +112,11 @@ struct ComposerView: View {
     private func submit(_ interrupt: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !attached.isEmpty else { return }
+        if let q = Self.btwQuestion(t) {
+            model.askSideQuestion(agent, q)
+            text = ""
+            return
+        }
         let msg = Attachment.compose(t, attached)
         // Starts (resumes) the agent first when it isn't running.
         model.store.send(blocks: msg.blocks, display: msg.display, to: agent, interrupt: interrupt)

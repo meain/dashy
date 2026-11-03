@@ -112,6 +112,35 @@ final class AppModel {
     /// Unsent attachments per agent, kept alongside the draft.
     var attachments: [UUID: [Attachment]] = [:]
 
+    /// Open /btw side chats by agent id, and the question of one that is still forking.
+    var sideChats: [UUID: SideChat] = [:]
+    var sideChatOpening: [UUID: String] = [:]
+
+    /// `/btw question`: ask a throwaway fork of the agent. Reuses the open chat for a follow-up.
+    func askSideQuestion(_ a: AgentSession, _ question: String) {
+        if let chat = sideChats[a.id] {
+            Task { await chat.ask(question) }
+            return
+        }
+        guard sideChatOpening[a.id] == nil else { return }
+        sideChatOpening[a.id] = question
+        Task {
+            defer { sideChatOpening[a.id] = nil }
+            do {
+                let chat = try await store.openSideChat(a)
+                sideChats[a.id] = chat
+                if !question.isEmpty { await chat.ask(question) }
+            } catch {
+                store.lastError = "Couldn't ask: \((error as? ControlError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
+    func closeSideChat(_ id: UUID) {
+        sideChatOpening[id] = nil
+        sideChats.removeValue(forKey: id)?.close()
+    }
+
     init(store: AgentStore) {
         self.store = store
         store.onSendFailed = { [weak self] s, text in

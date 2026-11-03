@@ -24,6 +24,7 @@ struct AgentPane: View {
                     .frame(height: model.terminalHeight)
             }
         }
+        .overlay { BtwOverlay(agent: agent) }
         .onAppear { agent.markRead() }
     }
 

@@ -30,6 +30,7 @@ struct FocusView: View {
                 .ignoresSafeArea(.container, edges: .top)
                 .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
         }
+        .overlay { BtwOverlay(agent: agent) }
         .onAppear { agent.markRead() }
     }
 }

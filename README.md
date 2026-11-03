@@ -39,8 +39,8 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **On-device AI** (Apple Intelligence, optional): one-line card summaries, notification text, suggested replies and workspace names. Nothing leaves your Mac.
 - **Keep awake** while agents or their background tasks work, with the display kept on if you like.
 - **Phone remote**: an Android app and a web client over WebSocket (Settings → Remote, `dashy-cli remote pair`), reachable away from home over iroh (end-to-end encrypted, public relays, no setup; `iroh/`) or Tailscale. See [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md).
-- **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here and fork, and a Copy button on every message (markdown plus rich text on the clipboard) and on code blocks.
-- **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `schedule` and more.
+- **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here fork and `/btw` side questions, and a Copy button on every message (markdown plus rich text on the clipboard) and on code blocks.
+- **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `btw`, `schedule` and more.
 
 Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md). Notes for contributors and agents: [AGENTS.md](AGENTS.md) and [docs/agents/](docs/agents/).
 
@@ -87,7 +87,7 @@ swift build --build-system native                   # everything
 ```
 
 Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `newagent`, `newagent-message`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
-`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
+`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `btw`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
 Notes for this toolchain:
@@ -111,6 +111,7 @@ Notes for this toolchain:
 | ⌘+ / ⌘− / ⌘0 | Text size (fonts are in Settings → Appearance) |
 | ⌃\` | Terminal drawer (drag its grip to resize; the height is remembered; the Review header's terminal button opens it too); ⌘T new tab, ⇧⌘T pop out |
 | ↩ / ⇧↩ / ⌘↩ / esc | Send / newline / interrupt / cancel turn (composer) |
+| `/btw question` (composer) | Ask a side question in a modal; a throwaway fork answers, follow-ups work, esc closes, "Send to agent" shares the thread |
 | ⇧⌘↩ / ⌥⌘↩ / ⇧⌘⌫ | Allow once / always / deny the pending permission |
 | 1–9 | Pick an answer to Claude's question (when not typing) |
 | m | Mark the selected commit reviewed (History) |

@@ -7,6 +7,7 @@ Sources/DashyCore/          no UI; testable headless
   ACP/                      JSONValue, Protocol (v1 types + adapter extensions), Connection (actor), ACPClient, AdapterProcess
   Agent/AgentSession.swift  @MainActor @Observable per agent: transcript, tools, plan, usage, config, pending requests, state, preview
   Agent/AgentRuntime.swift  the one shared adapter process + connection; routes by sessionId; subagents become children
+  Agent/SideChat.swift  /btw: a throwaway fork of an agent's session that answers side questions (no tools, permissions refused, closed on dismiss); registered in AgentRuntime.sideChats, shown by Views/BtwModal.swift
   Agent/Transcript.swift    TranscriptEntry, ToolCallState (diffs cached when content changes)
   Agent/MarkdownHTML.swift  markdown to inline-styled HTML for the rich-text clipboard (Views/CopyActions.swift sets string, HTML and RTF flavours)
   Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm

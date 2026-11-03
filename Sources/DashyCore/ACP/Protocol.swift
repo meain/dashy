@@ -422,6 +422,10 @@ public struct PlanEntry: Codable, Sendable, Hashable {
 public struct AvailableCommand: Codable, Sendable, Hashable {
     public var name: String
     public var description: String
+    public init(name: String, description: String) {
+        self.name = name
+        self.description = description
+    }
 }
 
 public struct Cost: Codable, Sendable, Hashable {
