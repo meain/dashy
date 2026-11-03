@@ -195,6 +195,9 @@ public final class AgentSession: Identifiable {
     public var isSubagent: Bool { parent != nil }
     /// This session was started or loaded with the `dashy` MCP server, so the agent can use its tools.
     public internal(set) var hasDashyTools = false
+    /// Replaces the `dashy` MCP server and direnv env for this session's `session/new`: a quick-start helper
+    /// (`AgentStore.quickAsk`) gets only its own tool limits.
+    @ObservationIgnored var toolsOverride: SessionTools?
     /// The project's direnv environment for this session (see `ProjectEnv`).
     public internal(set) var envState: EnvState = .off
     /// What was loaded, to tell when a watched file has changed since.

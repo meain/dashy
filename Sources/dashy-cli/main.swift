@@ -487,6 +487,7 @@ func run() async -> Int32 {
     if CommandLine.arguments.dropFirst().first == "control" { return await runControlE2E(parse()) }
     if let code = await runRemote(Array(CommandLine.arguments.dropFirst())) { return code }
     let o = parse()
+    if o.command == "quickask" { return await runQuickAsk(o) }
     if o.command == "rewind" { return await runRewind(o) }
     if o.command == "summarize" { return await runSummarize(o) }
     if o.command == "session" { return await runSession(o) }
@@ -581,3 +582,27 @@ func run() async -> Int32 {
 
 let code = await run()
 exit(code)
+
+/// `dashy-cli quickask "text" [--mode agent]`: run the ⇧⌘N helper once through ACP and print what it streams and returns.
+@MainActor
+func runQuickAsk(_ o: Options) async -> Int32 {
+    let text = o.positional.joined(separator: " ")
+    let base = "/tmp/dashy-quickask-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    let force = o.mode == "agent"
+    let prepared = QuickStart.prepare(text: text, recents: [], scanned: ProjectIndex.scan(), forceAgent: force)
+    var last = ""
+    let began = Date()
+    do {
+        let outcome = try await store.quickAsk(prepared) { p in
+            let line = "\(p.activity) | \(p.answer.map { String($0.suffix(60)) } ?? "-")"
+            if line != last { out(String(format: "[%.1fs] ", Date().timeIntervalSince(began)) + line); last = line }
+        }
+        out("outcome: \(outcome)")
+        return 0
+    } catch {
+        out("FAIL: \(error)")
+        return 1
+    }
+}

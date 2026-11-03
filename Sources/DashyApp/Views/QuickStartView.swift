@@ -61,11 +61,7 @@ struct QuickStartView: View {
 
     @ViewBuilder private var status: some View {
         if model.quickStartThinking {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text("Thinking… · esc stop").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10).padding(.bottom, 2)
+            live
         } else if let e = model.quickStartError {
             Text(e).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.need).lineLimit(3)
                 .padding(.horizontal, 10).padding(.bottom, 2)
@@ -75,6 +71,33 @@ struct QuickStartView: View {
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 .padding(.horizontal, 10).padding(.bottom, 2)
         }
+    }
+
+    /// The small streaming window: what the helper is doing, and the answer as it is written. It collapses into the
+    /// finished answer (or away, for an agent) when the helper is done.
+    private var live: some View {
+        let p = model.quickStartLive
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(p?.activity ?? "Starting…").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                Text("esc stop").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            }
+            if let text = p?.answer, !text.isEmpty {
+                ScrollView {
+                    Text(Self.markdown(text)).font(Typo.ui(size: 13))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 140)
+                .fixedSize(horizontal: false, vertical: true)
+                .defaultScrollAnchor(.bottom)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Palette.subtle.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 2).padding(.bottom, 2)
+        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
     }
 
     /// Inline markdown with line breaks kept; falls back to the plain text.
@@ -119,7 +142,12 @@ struct QuickStartCard: View {
     @ViewBuilder private var content: some View {
         switch job.phase {
         case .picking:
-            Text("Picking a project and settings…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Picking a project and settings…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                if !job.activity.isEmpty, job.activity != "Working…" {
+                    Text(job.activity).font(Typo.mono(size: 11)).foregroundStyle(.tertiary).lineLimit(2)
+                }
+            }
         case .starting:
             Text("Starting…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
         case .failed(let message):

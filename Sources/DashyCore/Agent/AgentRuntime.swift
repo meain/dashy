@@ -30,6 +30,10 @@ final class AgentRuntime {
     /// The `dashy` MCP server plus the project's direnv environment for a session call. The env can take a
     /// while on a cold nix shell, so call this before anything serialised (`createSession`) is started.
     func sessionTools(for s: AgentSession) async -> SessionTools {
+        if let o = s.toolsOverride {
+            s.envState = .off
+            return o
+        }
         let tools = toolsProvider(s.record.id)
         guard envEnabled(s.record.cwd) else {
             s.envState = .off

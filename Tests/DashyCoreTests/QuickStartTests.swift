@@ -56,3 +56,24 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     let agent = try QuickStart.outcome(#"{"kind":"agent","project":"/a","model":"opus"}"#, candidates: all, linked: [])
     #expect(agent == .agent(QuickStartPlan(projectPath: "/a", model: "opus")))
 }
+
+@Test func readsTheAnswerWhileItIsStillBeingWritten() {
+    #expect(QuickStart.partialAnswer(in: #"{"kind":"agent","project":"/a"#) == nil)
+    #expect(QuickStart.partialAnswer(in: #"{"kind":"answer","answer":"About **1.4"#) == "About **1.4")
+    #expect(QuickStart.partialAnswer(in: #"{"kind":"answer","answer":"a \"b\"\nc é","sources":["x"]}"#) == "a \"b\"\nc é")
+}
+
+@Test func skipsChatterBeforeTheJSON() throws {
+    let all = [cand("/a")]
+    let raw = #"Let me look that up. {not json} {"kind":"answer","answer":"ok"}"#
+    #expect(try QuickStart.outcome(raw, candidates: all, linked: []) == .answer("ok", sources: []))
+}
+
+@Test func helperMetaNarrowsTheTools() {
+    let m = QuickStart.sessionMeta(system: "s", forceAgent: false)
+    #expect(m["claudeCode"]?["options"]?["tools"]?.arrayValue?.compactMap(\.stringValue) == ["Bash", "WebSearch", "WebFetch"])
+    #expect(m["claudeCode"]?["options"]?["persistSession"]?.boolValue == false)
+    #expect(m["systemPrompt"]?.stringValue == "s")
+    let agent = QuickStart.sessionMeta(system: "s", forceAgent: true)
+    #expect(agent["claudeCode"]?["options"]?["tools"]?.arrayValue?.compactMap(\.stringValue) == ["Bash"])
+}

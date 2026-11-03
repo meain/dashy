@@ -328,6 +328,8 @@ final class AppModel {
     /// The helper is working on a ↩ from the panel (the panel stays open for it).
     private(set) var quickStartThinking = false
     private(set) var quickStartError: String?
+    /// What the helper is writing and doing while it works; the panel shows it in a small live area.
+    private(set) var quickStartLive: AgentStore.QuickProgress?
     @ObservationIgnored private var quickStartAsk: Task<Void, Never>?
 
     /// A quick start in flight: the placeholder card in Overview. The helper picks (`picking`), then the card counts
@@ -340,6 +342,8 @@ final class AppModel {
         var plan = QuickStartPlan(projectPath: "")
         /// Added after the text in the prompt (an answer the helper gave before you made it an agent).
         var note: String?
+        /// What the helper is doing while it picks ("Running gh pr view…").
+        var activity = ""
         /// Whole seconds left; stops moving once `paused`.
         var secondsLeft = 5
         /// An edit pauses the countdown until Start.
@@ -371,6 +375,7 @@ final class AppModel {
         quickStartAsk?.cancel()
         quickStartAsk = nil
         quickStartThinking = false
+        quickStartLive = nil
         quickStartOpen = false
         KeyRouter.modalOpen = false
         let back = quickStartReturnFocus
@@ -410,29 +415,34 @@ final class AppModel {
         guard !text.isEmpty, !quickStartThinking else { return }
         if forceAgent { addQuickStartJob(text: text); return }
         let previous = quickStartAnswer.map { (question: $0.question, answer: $0.text) }
-        let s = store.settings
         let defaults = quickStartDefaults
         let recents = store.recentProjects
         quickStartThinking = true
         quickStartError = nil
+        quickStartLive = nil
         quickStartAsk = Task { [self] in
             do {
                 let scanned = await Task.detached { ProjectIndex.scan() }.value
-                let outcome = try await QuickStart.resolve(text: text, defaults: defaults, recents: recents, scanned: scanned,
-                                                           claudePath: s.claudePath, previous: previous)
+                let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: recents, scanned: scanned, previous: previous)
+                let outcome = try await store.quickAsk(prepared) { [weak self] in self?.quickStartLive = $0 }
                 try Task.checkCancellation()
-                quickStartThinking = false
+                // The streaming area collapses into the finished answer (or the panel closes for an agent).
+                withAnimation(.easeOut(duration: 0.2)) {
+                    quickStartThinking = false
+                    quickStartLive = nil
+                    if case .answer(let answer, let sources) = outcome {
+                        quickStartAnswer = QuickAnswer(question: text, text: answer, sources: sources)
+                        quickStartText = ""
+                    }
+                }
                 switch outcome {
-                case .answer(let answer, let sources):
-                    quickStartAnswer = QuickAnswer(question: text, text: answer, sources: sources)
-                    quickStartText = ""
-                    quickStartFocusToken += 1
-                case .agent(let plan):
-                    addQuickStartJob(text: text, resolved: plan)
+                case .answer: quickStartFocusToken += 1
+                case .agent(let plan): addQuickStartJob(text: text, resolved: plan)
                 }
             } catch is CancellationError {
             } catch {
                 quickStartThinking = false
+                quickStartLive = nil
                 quickStartError = "\(error)"
                 quickStartFocusToken += 1
             }
@@ -454,8 +464,9 @@ final class AppModel {
                     job.plan = resolved
                 } else {
                     let scanned = await Task.detached { ProjectIndex.scan() }.value
-                    guard case .agent(let plan) = try await QuickStart.resolve(text: job.text, defaults: defaults, recents: recents,
-                                                                              scanned: scanned, claudePath: s.claudePath, forceAgent: true)
+                    let prepared = QuickStart.prepare(text: job.text, defaults: defaults, recents: recents, scanned: scanned,
+                                                      forceAgent: true)
+                    guard case .agent(let plan) = try await store.quickAsk(prepared, onProgress: { job.activity = $0.activity })
                     else { throw QuickStart.Failure.unreadable }
                     job.plan = plan
                 }
@@ -517,6 +528,7 @@ final class AppModel {
             quickStartAsk?.cancel()
             quickStartAsk = nil
             quickStartThinking = false
+            quickStartLive = nil
             quickStartFocusToken += 1
         } else {
             closeQuickStart(restoreFocus: true)

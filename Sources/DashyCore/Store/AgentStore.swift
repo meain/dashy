@@ -508,6 +508,53 @@ public final class AgentStore {
         }
     }
 
+    // MARK: Quick start helper
+
+    /// What a helper run shows while it works: the answer so far (nil until it starts, or for an agent outcome)
+    /// and a short line for what it is doing.
+    public struct QuickProgress: Equatable, Sendable {
+        public var answer: String?
+        public var activity: String
+    }
+
+    /// Run the quick-start helper as a hidden haiku session on the shared adapter: it is never in `agents`, is
+    /// told to save nothing, and any permission it asks for is refused (what it may do is already allowed through
+    /// the session options). `onProgress` gets the streamed text every ~150 ms.
+    public func quickAsk(_ p: QuickStart.Prepared, timeout: TimeInterval = 90,
+                         onProgress: @escaping @MainActor (QuickProgress) -> Void) async throws -> QuickStart.Outcome
+    {
+        let rt = try await ensureHost()
+        let dir = NSTemporaryDirectory()
+        let s = AgentSession(record: AgentRecord(title: "Quick helper", cwd: dir, projectPath: dir, model: "haiku"))
+        s.toolsOverride = SessionTools(servers: [], meta: p.meta)
+        s.onPending = { session, pending in
+            Task { @MainActor in
+                switch pending.kind {
+                case .permission: session.rejectPermission(pending.id)
+                case .question, .form, .url: session.cancelElicitation(pending.id)
+                }
+            }
+        }
+        // However this ends (answer, cancel, timeout), drop the session so nothing lingers on the adapter.
+        defer { Task { @MainActor in _ = s.cancel(); s.stop(closing: true) } }
+        await s.start(runtime: rt)
+        if case .failed(let m) = s.status { throw QuickStart.Failure.failed(m) }
+        guard s.status == .ready else { throw QuickStart.Failure.failed("The helper didn't start") }
+        s.send(p.input)
+        let began = Date()
+        func reply() -> String { s.entries.last { $0.kind == .agent }?.text ?? "" }
+        while s.turn < 1 || s.isWorking {
+            try Task.checkCancellation()
+            if case .failed(let m) = s.status { throw QuickStart.Failure.failed(m) }
+            if Date().timeIntervalSince(began) > timeout { throw QuickStart.Failure.timedOut }
+            onProgress(QuickProgress(answer: QuickStart.partialAnswer(in: reply()), activity: s.activityLine))
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        let text = reply()
+        guard !text.isEmpty else { throw QuickStart.Failure.unreadable }
+        return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent)
+    }
+
     private func makeSession(_ r: AgentRecord) -> AgentSession {
         let s = AgentSession(record: r)
         wire(s)

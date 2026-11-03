@@ -34,7 +34,7 @@ public struct QuickStartPlan: Equatable, Sendable {
 }
 
 /// A one-off helper that picks the folder, model and the rest for a typed line, so a task can start with no
-/// forms. It runs `claude -p` headless on haiku (no tools, no saved session), so nothing shows up as an agent.
+/// forms. It runs as a hidden haiku session on the shared adapter (ACP; `AgentStore.quickAsk`), so nothing shows up as an agent.
 public enum QuickStart {
     public struct Candidate: Equatable, Sendable {
         public var path: String
@@ -217,9 +217,12 @@ public enum QuickStart {
     }
 
     /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway.
-    public static func outcome(_ raw: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
+    public static func outcome(_ reply: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
                                forceAgent: Bool = false) throws -> Outcome
     {
+        // A session can talk before the JSON ("Let me look that up…"): start at the last `{"kind"`.
+        var raw = reply
+        if let r = reply.range(of: #"\{\s*"kind""#, options: [.regularExpression, .backwards]) { raw = String(reply[r.lowerBound...]) }
         if !forceAgent, let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close,
            let json = try? JSONValue.parse(Data(raw[open ... close].utf8)), json["kind"]?.stringValue == "answer"
         {
@@ -271,35 +274,75 @@ public enum QuickStart {
                               effort: pick("effort", from: efforts), isolation: isolation, context: context.map { String($0.prefix(600)) })
     }
 
-    /// Ask the helper. `timeout` covers the whole call; the usual answer takes about three seconds.
-    public static func resolve(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
-                               claudePath: String? = nil, forceAgent: Bool = false,
-                               previous: (question: String, answer: String)? = nil,
-                               timeout: TimeInterval = 90) async throws -> Outcome
+    /// Everything one helper run needs: its system prompt, the task text, the checking data and the session limits.
+    public struct Prepared: Sendable {
+        public var system: String
+        public var input: String
+        public var candidates: [Candidate]
+        public var linked: [Candidate]
+        public var defaults: Defaults
+        public var forceAgent: Bool
+        /// `_meta` for `session/new`: the system prompt and the tool limits.
+        public var meta: JSONValue
+    }
+
+    public static func prepare(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
+                               forceAgent: Bool = false, previous: (question: String, answer: String)? = nil) -> Prepared
     {
         let all = candidates(recents: recents, scanned: scanned)
         let linked = matches(for: text, in: all)
-        guard let claude = ToolDiscovery.claude(override: claudePath) else { throw Failure.noClaude }
-        // Bash (only the read-only gh commands above) and, unless an agent was asked for, the web tools; headless,
-        // anything else is refused.
-        let tools = forceAgent ? "Bash" : "Bash,WebSearch,WebFetch"
-        let args = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", tools, "--allowedTools"]
-            + allowedTools + (forceAgent ? [] : webTools)
-            + ["--max-budget-usd", "0.25", "--setting-sources", "", "--output-format", "text",
-               "--system-prompt", (forceAgent ? agentOnly : decide) + instructions,
-               input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous)]
-        let raw: String = try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask {
-                do { return try await Shell.run(claude, args, cwd: NSTemporaryDirectory()) }
-                catch let e as ShellError { throw Failure.failed(String(e.stderr.prefix(200))) }
+        let system = (forceAgent ? agentOnly : decide) + instructions
+        return Prepared(system: system, input: input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous),
+                        candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent,
+                        meta: sessionMeta(system: system, forceAgent: forceAgent))
+    }
+
+    /// The helper is an ordinary haiku session on the shared adapter, narrowed to Bash (read-only `gh` only) and,
+    /// unless an agent was asked for, the web tools. It saves nothing and ignores the user's settings and hooks;
+    /// anything else it asks for is refused (`AgentStore.quickAsk`).
+    static func sessionMeta(system: String, forceAgent: Bool) -> JSONValue {
+        let tools = forceAgent ? ["Bash"] : ["Bash"] + webTools
+        let allowed = allowedTools + (forceAgent ? [] : webTools)
+        let options: JSONValue = [
+            "tools": .array(tools.map { .string($0) }),
+            "allowedTools": .array(allowed.map { .string($0) }),
+            "settingSources": .array([]),
+            "persistSession": false,
+            "maxBudgetUsd": 0.25,
+        ]
+        return ["systemPrompt": .string(system), "claudeCode": ["options": options]]
+    }
+
+    /// The answer text so far, from a reply that is still being written as `{"kind":"answer","answer":"…`. Nil
+    /// until the answer starts, so the panel shows nothing for an agent outcome.
+    public static func partialAnswer(in raw: String) -> String? {
+        guard let key = raw.range(of: #""answer"\s*:\s*""#, options: .regularExpression) else { return nil }
+        var out = ""
+        var escaped = false
+        var unicode: String?
+        for c in raw[key.upperBound...] {
+            if let u = unicode {
+                let u2 = u + String(c)
+                if u2.count == 4 {
+                    if let v = UInt32(u2, radix: 16), let s = Unicode.Scalar(v) { out.unicodeScalars.append(s) }
+                    unicode = nil
+                } else { unicode = u2 }
+            } else if escaped {
+                escaped = false
+                switch c {
+                case "n": out.append("\n")
+                case "t": out.append("\t")
+                case "u": unicode = ""
+                default: out.append(c)
+                }
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "\"" {
+                break
+            } else {
+                out.append(c)
             }
-            group.addTask {
-                try await Task.sleep(for: .seconds(timeout))
-                throw Failure.timedOut
-            }
-            defer { group.cancelAll() }
-            return try await group.next() ?? ""
         }
-        return try outcome(raw, defaults: defaults, candidates: all, linked: linked, forceAgent: forceAgent)
+        return out
     }
 }
