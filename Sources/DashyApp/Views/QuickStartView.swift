@@ -51,7 +51,16 @@ struct QuickStartView: View {
             .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
             .padding(.top, 84)
         }
-        .task(id: model.quickStartFocusToken) { focused = true }
+        // The field may not be in the window yet (or the Overview list still holds focus) on the first try, so ask
+        // again after the layout pass and once more shortly after.
+        .task(id: model.quickStartFocusToken) {
+            focused = true
+            for delay in [30, 120] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if Task.isCancelled { return }
+                focused = true
+            }
+        }
     }
 
     private func answer(_ a: AppModel.QuickAnswer) -> some View {
