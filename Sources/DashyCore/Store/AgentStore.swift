@@ -546,7 +546,7 @@ public final class AgentStore {
         while s.turn < 1 || s.isWorking {
             try Task.checkCancellation()
             if case .failed(let m) = s.status { throw QuickStart.Failure.failed(m) }
-            if Date().timeIntervalSince(began) > timeout { throw QuickStart.Failure.timedOut }
+            if Date().timeIntervalSince(began) > (p.forceAnswer ? max(timeout, 300) : timeout) { throw QuickStart.Failure.timedOut }
             onProgress(QuickProgress(answer: QuickStart.partialAnswer(in: reply()), activity: s.activityLine))
             try await Task.sleep(for: .milliseconds(150))
         }

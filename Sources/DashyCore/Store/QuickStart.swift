@@ -172,11 +172,12 @@ public enum QuickStart {
         """
 
     static let answerOnly = """
-        The user wants a quick answer here, never an agent. Reply {"kind": "answer", "answer": "<markdown>", "sources": ["<url or name>"]} \
-        and nothing else. Look things up if needed: your own knowledge; WebSearch or WebFetch for anything that may have changed; \
-        up to three read-only `gh` commands (`gh pr view <url> --json state,mergedAt,title,reviewDecision,statusCheckRollup`, \
-        `gh pr checks`, `gh issue view`, `gh repo view`, `gh run list`). If the task asks for changes, say briefly what you \
-        found or how you would approach it. List what you used in sources. Keep the answer short.
+        You are a full coding agent, but the user asked for the answer right here in a small panel. Do the work yourself \
+        with any of your tools (read code, search, run read-only commands, fetch the web, use `gh`), but do not start a \
+        new agent, session, worktree, jj workspace or branch, and leave the working tree as you found it unless the task \
+        itself asks for a change. When done, reply with one JSON object and nothing else: \
+        {"kind": "answer", "answer": "<markdown>", "sources": ["<url, file or name>"]}. Keep the answer short and list what \
+        you used in sources.
 
         """
 
@@ -314,13 +315,18 @@ public enum QuickStart {
         let system = forceAnswer ? answerOnly : (forceAgent ? agentOnly : decide) + instructions
         return Prepared(system: system, input: input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous),
                         candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent, forceAnswer: forceAnswer,
-                        meta: sessionMeta(system: system, forceAgent: forceAgent))
+                        meta: sessionMeta(system: system, forceAgent: forceAgent, forceAnswer: forceAnswer))
     }
 
     /// The helper is an ordinary haiku session on the shared adapter, narrowed to Bash (read-only `gh` only) and,
     /// unless an agent was asked for, the web tools. It saves nothing and ignores the user's settings and hooks;
     /// anything else it asks for is refused (`AgentStore.quickAsk`).
-    static func sessionMeta(system: String, forceAgent: Bool) -> JSONValue {
+    static func sessionMeta(system: String, forceAgent: Bool, forceAnswer: Bool = false) -> JSONValue {
+        // ⌘⇧↩: no tool limits and the user's own settings; the system prompt is the only control.
+        if forceAnswer {
+            let options: JSONValue = ["settingSources": .array([.string("user")]), "persistSession": false]
+            return ["systemPrompt": .string(system), "claudeCode": ["options": options]]
+        }
         let tools = forceAgent ? ["Bash"] : ["Bash"] + webTools
         let allowed = allowedTools + (forceAgent ? [] : webTools)
         let options: JSONValue = [

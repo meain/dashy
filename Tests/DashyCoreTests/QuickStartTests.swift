@@ -79,4 +79,7 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     #expect(m["systemPrompt"]?.stringValue == "s")
     let agent = QuickStart.sessionMeta(system: "s", forceAgent: true)
     #expect(agent["claudeCode"]?["options"]?["tools"]?.arrayValue?.compactMap(\.stringValue) == ["Bash"])
+    let open = QuickStart.sessionMeta(system: "s", forceAgent: false, forceAnswer: true)
+    #expect(open["claudeCode"]?["options"]?["tools"] == nil)
+    #expect(open["claudeCode"]?["options"]?["allowedTools"] == nil)
 }
