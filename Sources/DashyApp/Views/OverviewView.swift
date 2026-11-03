@@ -1027,10 +1027,10 @@ struct HeaderCapsule: View {
     }
 }
 
-/// Shows while Dashy is holding the Mac awake for working agents. Just a label: turning it off is in Settings → Power.
+/// Shows while an agent is working or has background tasks or subagents running (the keep-awake condition, even if the setting is off). Just a label: turning it off is in Settings → Power.
 struct AwakePill: View {
     var body: some View {
-        if let awake = AppDelegate.shared?.awake, awake.isHolding {
+        if let awake = AppDelegate.shared?.awake, awake.working > 0 {
             HStack(spacing: 4) {
                 Image(systemName: "moon.fill").font(Typo.ui(size: 10))
                 Text("awake")
