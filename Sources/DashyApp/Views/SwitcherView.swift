@@ -10,6 +10,7 @@ struct SwitcherView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.14)
+                .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeSwitcher(restoreFocus: true) }
             VStack(alignment: .leading, spacing: 6) {
@@ -23,7 +24,14 @@ struct SwitcherView: View {
             .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
             .padding(.top, 84)
         }
-        .task(id: model.switcherFocusToken) { focused = true }
+        .task(id: model.switcherFocusToken) {
+            focused = true
+            for delay in [30, 120] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if Task.isCancelled { return }
+                focused = true
+            }
+        }
     }
 
     // MARK: Field

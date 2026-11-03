@@ -10,6 +10,7 @@ struct QuickStartView: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.opacity(0.14)
+                .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeQuickStart(restoreFocus: true) }
             VStack(alignment: .leading, spacing: 6) {
