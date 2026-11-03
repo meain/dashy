@@ -146,7 +146,8 @@ public final class AgentSession: Identifiable {
     }
     /// Bumped whenever the runtime changes, so prompts from a dead runtime don't touch state.
     @ObservationIgnored private var runtimeGeneration = 0
-    @ObservationIgnored private var isRewinding = false
+    /// A rewind is in flight (forking the session takes a while). Observed so the UI can show it and hide the buttons.
+    public private(set) var isRewinding = false
     /// Callers of `summarize(from:)` waiting for the running turn to end.
     @ObservationIgnored private var idleWaiters: [CheckedContinuation<StopReason, Never>] = []
     /// True while "Summarize from here" is writing or applying a summary.
@@ -670,7 +671,7 @@ public final class AgentSession: Identifiable {
     }
 
     /// `canRewind(at:)` for an entry known to be in the transcript (a row on screen), without the scan.
-    public var canRewindNow: Bool { status == .ready && !isWorking && !isSubagent }
+    public var canRewindNow: Bool { status == .ready && !isWorking && !isSubagent && !isRewinding }
 
     /// Every entry `canSummarize(from:)` accepts, in one pass. Asking per row made each transcript
     /// render O(n²).
@@ -721,6 +722,9 @@ public final class AgentSession: Identifiable {
             if let m = wantMode { await setOption(categoryOrId: "mode", value: m) }
         }
         children = []
+        // The old session is closed, and its shells with it.
+        asyncTasks = []
+        sawAsyncTasks = false
         entries.removeSubrange(cut...)
         let kept = Set(entries.compactMap(\.toolCallId))
         toolOrder = toolOrder.filter { kept.contains($0) }

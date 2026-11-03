@@ -241,10 +241,22 @@ extension AgentSession {
         Task { [weak self] in
             do {
                 if try await rt.client.stopAsyncTask(sessionId: sid, taskId: taskId) == false { self?.stopRefused(taskId) }
+                else { self?.stopConfirmed(taskId) }
             } catch {
                 self?.stopRefused(taskId)
             }
         }
+    }
+
+    /// The adapter said it stopped the task but doesn't always follow with a state update, which left the row on
+    /// "stopping…" forever. Mark it stopped here; a later real update still overrides this.
+    private func stopConfirmed(_ taskId: String) {
+        guard let i = asyncTasks.firstIndex(where: { $0.id == taskId }) else { return }
+        if asyncTasks[i].isLive {
+            asyncTasks[i].state = "stopped"
+            asyncTasks[i].endedAt = Date()
+        }
+        asyncTasks[i].stopping = false
     }
 
     private func stopRefused(_ taskId: String) {

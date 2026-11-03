@@ -177,6 +177,7 @@ final class AppModel {
 
     /// Cut an agent's conversation back at a transcript entry. A rewound user message returns to its composer.
     func rewind(_ s: AgentSession, at entryId: String) {
+        guard !s.isRewinding else { return }
         Task {
             do {
                 if let text = try await store.rewind(s, at: entryId), !text.isEmpty {

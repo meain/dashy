@@ -112,6 +112,12 @@ struct TranscriptView: View {
                     if agent.isWorking && agent.pending.isEmpty {
                         WorkingIndicator(agent: agent)
                     }
+                    if agent.isRewinding {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("Rewinding the conversation…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .padding(.horizontal, compact ? 14 : 20)
                 .padding(.vertical, compact ? 10 : 16)
