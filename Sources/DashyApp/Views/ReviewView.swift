@@ -423,6 +423,7 @@ struct ReviewFilterField: View {
         }
         .font(Typo.ui(size: 12))
         .padding(.horizontal, 10).padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
         .padding(.horizontal, 10).padding(.bottom, 6)
     }
