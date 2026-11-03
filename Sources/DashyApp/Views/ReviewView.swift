@@ -436,8 +436,9 @@ struct ReviewRail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                if !state.railCollapsed { SectionHeader("Commits").help("Newest first") }
+                if !state.railCollapsed { SectionHeader("Repos") }
                 Spacer(minLength: 0)
+                if !state.railCollapsed { AddDirectoryButton(state: state) }
                 Button { state.railCollapsed.toggle() } label: { Image(systemName: state.railCollapsed ? "chevron.right.2" : "chevron.left.2") }
                     .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
             }
@@ -478,7 +479,6 @@ struct ReviewRail: View {
             if !state.railCollapsed {
                 RowResizeHandle(height: $state.filesHeight, range: 80...520)
                 RailFileList(state: state).frame(height: state.filesHeight)
-                AddDirectoryButton(state: state).padding(10)
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
@@ -491,13 +491,9 @@ struct AddDirectoryButton: View {
 
     var body: some View {
         Button { open = true } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "plus")
-                Text("Add directory")
-            }
-            .font(Typo.ui(size: 12))
+            Image(systemName: "plus")
         }
-        .buttonStyle(.dashyBorderless)
+        .buttonStyle(.dashyBorderless).help("Add directory")
         .popover(isPresented: $open, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(state.readOnlyDirectories) { d in
@@ -536,12 +532,7 @@ struct RailFileList: View {
         let files = groups.flatMap(\.files)
         let done = files.filter { state.status(of: $0.entries) == .reviewed }.count
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SectionHeader("Files")
-                Spacer(minLength: 4)
-                Text("\(done) of \(files.count) reviewed").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
+            ReviewFilterField(placeholder: "Filter files (\(done)/\(files.count) reviewed)", text: $state.treeFilter)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups, id: \.repo.root) { g in
