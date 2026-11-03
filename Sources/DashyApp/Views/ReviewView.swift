@@ -534,6 +534,7 @@ struct RailFileList: View {
         let done = files.filter { state.status(of: $0.entries) == .reviewed }.count
         VStack(alignment: .leading, spacing: 0) {
             ReviewFilterField(placeholder: "Filter files (\(done)/\(files.count) reviewed)", text: $state.treeFilter)
+                .padding(.top, 6)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups, id: \.repo.root) { g in
