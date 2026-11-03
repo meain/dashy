@@ -139,6 +139,21 @@ struct ReviewContent: View {
             guard n != nil else { return }
             Task { try? await Task.sleep(for: .seconds(3)); state.notice = nil }
         }
+        .sheet(isPresented: $state.filePopup) {
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    Button("Close") { state.filePopup = false }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        .keyboardShortcut(.cancelAction)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 6)
+                Divider()
+                RepoFileViewer(state: state)
+            }
+            .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 760)
+            .dashyControls()
+        }
         .onAppear { registerKeys() }
         .onChange(of: model.reviewTab) { _, _ in registerKeys() }
         .onDisappear { for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.agent.id) } }
@@ -894,6 +909,12 @@ struct EntryDiff: View {
                 Button { state.toggleEntry(entry) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(mark == .changed ? "Amended since you reviewed it" : mark == .reviewed ? "Mark unreviewed" : "Mark reviewed and fold")
                 Text(entry.file.path).font(Typo.ui(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(entry.file.path, forType: .string)
+                    state.notice = "Copied \(entry.file.path)"
+                } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.dashyBorderless).help("Copy file path")
                 if generated { Pill(text: "generated").fixedSize() }
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
@@ -904,7 +925,7 @@ struct EntryDiff: View {
                 }
                 Button {
                     state.showFullFile(repo: entry.repo.root, path: entry.file.path)
-                    model.reviewTab = .files
+                    state.filePopup = true
                 } label: { Image(systemName: "doc.text") }
                     .buttonStyle(.dashyBorderless).help("View the full file (working copy)")
                     .disabled(file.status == .deleted)

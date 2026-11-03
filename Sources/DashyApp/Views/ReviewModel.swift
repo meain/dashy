@@ -147,6 +147,8 @@ final class ReviewState {
     var collapsedDirs: Set<String> = []
     var fileFilter = ""
     var selectedRepoFile: String?
+    /// Shows the selected file in a popup over the review instead of switching to the Files tab.
+    var filePopup = false
     var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
     var editText: String?          // the editor's buffer; differs from fileText while there are unsaved edits
     var saveError: String?
