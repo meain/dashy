@@ -120,6 +120,12 @@ struct ReviewContent: View {
                     ReviewChat(agent: state.agent, width: $state.chatWidth)
                 }
             }
+            if model.terminalOpen.contains(state.agent.id) && !model.poppedOut.contains(state.agent.id) {
+                Divider()
+                TerminalDrawer(agent: state.agent)
+                    .frame(height: 300)
+                    .transition(.move(edge: .bottom))
+            }
         }
         .task { await state.reload() }
         // A commit the agent picked (through its review_commit tool), also when the review was already open.
@@ -168,7 +174,8 @@ struct ReviewContent: View {
             }
             Button { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.dashyBorderless).help("Reload")
-            Button { model.openInTerminalApp(state.agent) } label: { Image(systemName: "terminal") }.buttonStyle(.dashyBorderless)
+            Button { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } } label: { Image(systemName: "terminal") }
+                .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Button { state.chatHidden.toggle() } label: { Image(systemName: "sidebar.right") }
