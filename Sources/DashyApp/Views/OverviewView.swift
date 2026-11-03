@@ -1033,7 +1033,7 @@ struct AwakePill: View {
         if let awake = AppDelegate.shared?.awake, awake.isHolding {
             HStack(spacing: 4) {
                 Image(systemName: "moon.fill").font(Typo.ui(size: 10))
-                Text("awake · \(awake.working)")
+                Text("awake")
             }
             .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
             .padding(.horizontal, 8).padding(.vertical, 2.5)
