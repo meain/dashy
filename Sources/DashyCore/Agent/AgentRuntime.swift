@@ -12,6 +12,8 @@ final class AgentRuntime {
     /// traffic ahead of its `subagent_update`). Flushed when the id is registered.
     private var orphans: [String: [SessionNotification]] = [:]
     private var closing: [String: Task<Void, Never>] = [:]
+    /// Open /btw forks by session id. They are not agents, so `sessions` doesn't know them.
+    private var sideChats: [String: SideChat] = [:]
     /// Only one `session/new` is in flight at a time: its session id is unknown until it returns,
     /// so overlapping calls couldn't tell whose early updates are whose.
     private var newTail: Task<Void, Never>?
@@ -128,6 +130,22 @@ final class AgentRuntime {
         await closing[sid]?.value
     }
 
+    /// Fork the agent's session into a side chat. It is registered before it can be prompted, so its
+    /// traffic never reaches the subagent fallback in `session(for:)`.
+    func openSideChat(for s: AgentSession) async throws -> SideChat {
+        guard let sid = s.record.sessionId else { throw ControlError("\(s.title) has no session yet") }
+        let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil)
+        let chat = SideChat(agentId: s.record.id, agentTitle: s.title, sessionId: r.sessionId, runtime: self)
+        sideChats[r.sessionId] = chat
+        orphans[r.sessionId] = nil
+        return chat
+    }
+
+    func closeSideChat(_ chat: SideChat) {
+        sideChats[chat.sessionId] = nil
+        closeSession(chat.sessionId, subagents: [])
+    }
+
     /// Agents that own a session here (subagents excluded).
     var rootSessions: [AgentSession] {
         sessions.values.compactMap(\.session).filter { !$0.isSubagent }
@@ -167,7 +185,9 @@ final class AgentRuntime {
     // MARK: Routed from the bridge
 
     func update(_ n: SessionNotification) {
-        if let s = session(for: n.sessionId) {
+        if let side = sideChats[n.sessionId] {
+            side.handle(n.update)
+        } else if let s = session(for: n.sessionId) {
             if let queued = orphans.removeValue(forKey: n.sessionId) { for q in queued { s.handle(q.update) } }
             s.handle(n.update)
         } else if orphans[n.sessionId] != nil || orphans.count < 20 {
@@ -177,12 +197,14 @@ final class AgentRuntime {
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
+        if sideChats[r.sessionId] != nil { return .cancelled }  // a side question never gets to act
         guard let s = session(for: r.sessionId) else { return .cancelled }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled
     }
 
     func elicit(_ r: ElicitationRequest) async -> ElicitationResponse {
+        if let sid = r.sessionId, sideChats[sid] != nil { return .cancel }
         guard let s = r.sessionId.flatMap({ session(for: $0) }) else { return .cancel }
         let kind: PendingRequest.Kind
         if r.mode == "url", let url = r.url {

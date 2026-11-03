@@ -37,6 +37,19 @@ public final class ControlHandler {
             if before != nil, store.agent(before) != nil { store.selectedId = before }
             if args["prompt"]?.stringValue?.isEmpty == false { try await waitForTurn(f, after: 0) }
             return summary(f)
+        case "btw":
+            let s = try resolve(args)
+            let questions = (args["questions"]?.arrayValue ?? []).compactMap(\.stringValue)
+            guard !questions.isEmpty else { throw ControlError("btw needs a question") }
+            let chat: SideChat
+            do { chat = try await store.openSideChat(s) } catch {
+                throw ControlError((error as? ControlError)?.message ?? "Couldn't ask: \(error)")
+            }
+            defer { chat.close() }
+            for q in questions { await chat.ask(q) }
+            return ["turns": .array(chat.turns.map {
+                ["question": .string($0.question), "answer": .string($0.answer), "error": $0.error.map { .string($0) } ?? .null]
+            })]
         case "bookmark":
             let on = args["on"]?.boolValue ?? true
             if let s = try? resolve(args) {

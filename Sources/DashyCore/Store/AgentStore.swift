@@ -731,6 +731,15 @@ public final class AgentStore {
         return f
     }
 
+    /// Open a /btw side chat on this agent: a throwaway fork that answers from the conversation so far.
+    /// The agent is started first when it isn't running (the fork needs its session).
+    public func openSideChat(_ s: AgentSession) async throws -> SideChat {
+        guard !s.isSubagent else { throw ControlError("Can't ask a side question of a subagent") }
+        if s.status != .ready { await start(s, initialPrompt: nil, effort: nil) }
+        guard s.status == .ready else { throw ControlError("Couldn't start \(s.title) for a side question") }
+        return try await ensureHost().openSideChat(for: s)
+    }
+
     public func shutdown() {
         schedulerTask?.cancel()
         for a in agents { a.stop(closing: false) }

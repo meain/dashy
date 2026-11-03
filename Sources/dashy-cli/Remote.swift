@@ -25,6 +25,7 @@ dashy-cli — control the running Dashy app
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
+  btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
@@ -160,7 +161,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
         await MCPServer(agentId: id).run()
         return 0
     }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "bookmark", "pin", "tag", "env", "schedule", "remote", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -220,6 +221,16 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let w = try await ControlClient.call("wait", args)
             if json { printJSON(w); return 0 }
             return printWait(w)
+        case "btw":
+            guard a.positional.count >= 2 else { return usage("btw AGENT \"question\" [\"follow-up\" ...]") }
+            let qs = a.positional.dropFirst().map { JSONValue.string(readText($0)) }
+            let r = try await ControlClient.call("btw", ["agent": .string(a.positional[0]), "questions": .array(Array(qs))])
+            if json { printJSON(r); return 0 }
+            for t in r["turns"]?.arrayValue ?? [] {
+                out("Q: \(t["question"]?.stringValue ?? "")")
+                out(t["error"]?.stringValue.map { "error: \($0)" } ?? t["answer"]?.stringValue ?? "")
+            }
+            return 0
         case "fork":
             guard (1...2).contains(a.positional.count) else { return usage("fork AGENT [\"prompt\"] [--title T] [--wait]") }
             var args: JSONValue = ["agent": .string(a.positional[0])]
