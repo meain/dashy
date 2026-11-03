@@ -20,6 +20,7 @@
 Build it with `make cli`, then run `.build/debug/dashy-cli <command>`:
 - **`handshake --cwd DIR`:** lists the modes, models and effort options.
 - **`prompt "…" [--mode default] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace]`:** raw ACP. `--trace` prints the JSON to stderr.
+- **`quickask "…" [--mode agent]`:** one pass of the ⇧⌘N helper through `AgentStore.quickAsk` (a throwaway store, real adapter): prints the activity line and answer as they stream, then the outcome (`answer(…)` or `agent(plan)`). `--mode agent` forces an agent, like ⌘↩. Costs a few cents.
 - **`session "…"`:** drives `AgentSession` exactly as the app does, and prints entries and subagent children.
 - **Remote commands** (`agents`, `new`, `send`, `wait`, `fork`, `delete`, `schedule`…): see remote-control.md.
 - **`list` and `resume ID "…"`:** session listing and resume.

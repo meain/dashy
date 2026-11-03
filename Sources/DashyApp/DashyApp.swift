@@ -139,7 +139,7 @@ struct DashyCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
-            Button("Quick Start…") { model.toggleQuickStart() }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Quick Agent…") { model.toggleQuickStart() }.keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.showShortcuts = true }.keyboardShortcut("/")
