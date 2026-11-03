@@ -552,7 +552,11 @@ public final class AgentStore {
         }
         let text = reply()
         guard !text.isEmpty else { throw QuickStart.Failure.unreadable }
-        return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent)
+        do {
+            return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent)
+        } catch QuickStart.Failure.unreadable {
+            throw QuickStart.Failure.failed("Unreadable reply: \(text.prefix(300))")
+        }
     }
 
     private func makeSession(_ r: AgentRecord) -> AgentSession {

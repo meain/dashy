@@ -145,8 +145,8 @@ public enum QuickStart {
     }
 
     /// The only commands the helper may run: read-only GitHub lookups.
-    static let allowedTools = ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh issue view:*)",
-                               "Bash(gh repo view:*)"]
+    static let allowedTools = ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr checks:*)", "Bash(gh issue view:*)",
+                               "Bash(gh issue list:*)", "Bash(gh repo view:*)", "Bash(gh run list:*)", "Bash(gh run view:*)"]
 
     /// What the helper returns: a plain answer shown in the panel, or the picks for an agent.
     public enum Outcome: Equatable, Sendable {
@@ -159,12 +159,15 @@ public enum QuickStart {
 
     static let decide = """
         First decide "kind". Reply {"kind": "answer", "answer": "<markdown>", "sources": ["<url or name>"]} when the \
-        task is a question you can answer from general knowledge or a quick web lookup: no repo, files, code changes \
-        or several steps involved. Use WebSearch or WebFetch for anything that may have changed (populations, \
-        prices, versions, news) and list what you used in sources. Keep the answer to a few sentences. Otherwise \
-        reply {"kind": "agent", ...} with the fields below. Anything that mentions a repo, pull request, issue, \
-        file or code link, or asks to change, review, run, investigate or write something, is an agent. When unsure, \
-        it is an agent.
+        task is a question that a few quick lookups settle, and nothing has to be changed, written, run or studied in \
+        depth. Three ways to look things up: your own knowledge; WebSearch or WebFetch for anything that may have \
+        changed (populations, prices, versions, news); and up to three read-only `gh` commands for GitHub questions \
+        (`gh pr view <url> --json state,mergedAt,mergedBy,title,reviewDecision,statusCheckRollup`, `gh pr checks`, \
+        `gh issue view`, `gh repo view`, `gh run list`). A question that has a pull request, issue or repo link in it \
+        ("is this PR merged?", "what's the status of #123?", "did CI pass?") is an answer: look it up and say. List \
+        what you used in sources. Keep the answer to a few sentences. Otherwise reply {"kind": "agent", ...} with the \
+        fields below: it asks to change, write, run, review, investigate or debug something, or needs reading code or \
+        several steps. When unsure, it is an agent.
 
         """
 
