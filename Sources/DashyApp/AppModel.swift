@@ -314,6 +314,92 @@ final class AppModel {
         a.matches(query: filter)
     }
 
+    // MARK: ⌘⇧N quick start
+
+    /// The quick-start panel is open: one line goes to a helper that picks folder and settings, then an agent starts.
+    private(set) var quickStartOpen = false
+    var quickStartText = ""
+    var quickStartFocusToken = 0
+    /// What the panel shows under the field: the helper's work, the started agent, or why it failed.
+    enum QuickStartPhase: Equatable { case idle, picking, started(String), failed(String) }
+    private(set) var quickStartPhase: QuickStartPhase = .idle
+    @ObservationIgnored private var quickStartTask: Task<Void, Never>?
+    @ObservationIgnored private var quickStartReturnFocus: NSResponder?
+
+    func toggleQuickStart() {
+        if quickStartOpen { closeQuickStart(restoreFocus: true) } else { openQuickStart() }
+    }
+
+    func openQuickStart() {
+        guard !quickStartOpen, !switcherOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        quickStartReturnFocus = NSApp.keyWindow?.firstResponder
+        quickStartText = ""
+        quickStartPhase = .idle
+        quickStartOpen = true
+        KeyRouter.modalOpen = true
+        quickStartFocusToken += 1
+    }
+
+    func closeQuickStart(restoreFocus: Bool) {
+        guard quickStartOpen else { return }
+        quickStartTask?.cancel()
+        quickStartTask = nil
+        quickStartOpen = false
+        KeyRouter.modalOpen = false
+        let back = quickStartReturnFocus
+        quickStartReturnFocus = nil
+        guard restoreFocus else { return }
+        DispatchQueue.main.async { [self] in
+            if let back, let w = NSApp.keyWindow, back.acceptsFirstResponder { w.makeFirstResponder(back) } else if expandedId == nil { overviewFocusToken += 1 }
+        }
+    }
+
+    /// Esc: stop the helper if it is working, else close.
+    func quickStartBack() {
+        if quickStartPhase == .picking {
+            quickStartTask?.cancel()
+            quickStartTask = nil
+            quickStartPhase = .idle
+            quickStartFocusToken += 1
+        } else {
+            closeQuickStart(restoreFocus: true)
+        }
+    }
+
+    /// ↩: let the helper pick, then start the agent where it says. The window's selection doesn't move.
+    func commitQuickStart() {
+        let text = quickStartText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, quickStartPhase != .picking else { return }
+        quickStartPhase = .picking
+        let s = store.settings
+        let defaults = QuickStart.Defaults(model: s.defaultModel, mode: s.defaultMode, effort: s.defaultEffort,
+                                           isolation: s.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory)
+        let recents = store.recentProjects
+        quickStartTask = Task { [self] in
+            do {
+                let scanned = await Task.detached { ProjectIndex.scan() }.value
+                let plan = try await QuickStart.resolve(text: text, defaults: defaults, recents: recents, scanned: scanned,
+                                                        claudePath: s.claudePath)
+                try Task.checkCancellation()
+                let prompt = plan.context.map { "\(text)\n\nContext from a quick look:\n\($0)" } ?? text
+                let before = store.selectedId
+                store.lastError = nil
+                let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
+                                                                 mode: plan.mode, model: plan.model, effort: plan.effort,
+                                                                 display: text))
+                if before != nil, store.agent(before) != nil { store.selectedId = before }
+                guard created != nil else { quickStartPhase = .failed(store.lastError ?? "Couldn't start the agent"); return }
+                quickStartPhase = .started(plan.summary)
+                try await Task.sleep(for: .milliseconds(900))
+                closeQuickStart(restoreFocus: true)
+            } catch is CancellationError {
+            } catch {
+                quickStartPhase = .failed("\(error)")
+                quickStartFocusToken += 1
+            }
+        }
+    }
+
     // MARK: ⌘K switcher
 
     /// The ⌘K switcher is open. It floats over the window; nothing behind it changes until you commit.
@@ -335,7 +421,7 @@ final class AppModel {
 
     func openSwitcher() {
         // Sheets own the keyboard while they are up.
-        guard !switcherOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !switcherOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         switcherReturnFocus = NSApp.keyWindow?.firstResponder
         switcherQuery = ""
         switcherCursor = nil

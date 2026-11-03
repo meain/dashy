@@ -89,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A turn that finished while you were away is read once you're looking at it.
         if let s = model.expanded ?? (model.overviewPaneOpen ? model.selected : nil) { s.markRead() }
         // Coming back lands in the active agent's message box, unless a sheet or the switcher is up.
-        if model.selected != nil, !model.switcherOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
+        if model.selected != nil, !model.switcherOpen, !model.quickStartOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
             model.composerFocusToken += 1
         }
     }
@@ -139,6 +139,7 @@ struct DashyCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
+            Button("Quick Start…") { model.toggleQuickStart() }.keyboardShortcut("n", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.showShortcuts = true }.keyboardShortcut("/")

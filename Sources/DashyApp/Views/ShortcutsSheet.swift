@@ -7,6 +7,7 @@ struct ShortcutsSheet: View {
     private let groups: [(String, [(String, String)])] = [
         ("Agents", [
             ("⌘N", "New agent"),
+            ("⇧⌘N", "Quick start: type a task (a link works), a helper picks the folder and settings, ↩ starts it"),
             ("⌘W", "Archive the agent on screen"),
             ("⇧⌘W", "Undo archive (repeat for earlier ones)"),
             ("⌘1–⌘9", "Go to the nth card"),

@@ -34,6 +34,7 @@ struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) { if DashyPaths.isDebugInstance { DebugPill() } }
         .overlay { if model.switcherOpen { SwitcherView() } }
+        .overlay { if model.quickStartOpen { QuickStartView() } }
         .dashyControls()
         // Every view draws its own header (and traffic lights), so the system toolbar stays hidden.
         .toolbar(.hidden, for: .windowToolbar)

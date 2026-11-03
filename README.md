@@ -30,6 +30,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
   <img src="https://github.com/user-attachments/assets/46ec9bfe-57b0-4f56-bdbb-cb22df839755" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
 
 - **⌘K switcher** jumps to any agent by typing, swaps back to the previous one on an empty ↩, and ⌘↩ turns the field into a message to the highlighted agent.
+- **⇧⌘N quick start**: type a task (a GitHub link works), a one-off helper (`claude -p` on haiku, no saved session) picks the folder from your recent and scanned repos (matching the link to a repo's remote), keeps your defaults unless the task asks for more (opus for search-heavy work, plan mode, a jj workspace for a review) and may make one or two read-only `gh` lookups to add a few lines of context. Then it starts a normal agent without moving the highlight.
 - **Agent tabs** under the title appear once there is something to show: Widgets, Background (running shells with live output), Subagents (read-only threads), Files (changed files, plus a syntax-highlighted editor with line comments) and Links (PRs, tickets and URLs from the chat, with titles and status looked up through `gh`, `jira` and `confluence`).
 - **Agents can talk back through the `dashy` MCP server**: a live status line and tag on their card, desktop notifications, widgets (progress, tables, checklists, buttons) and rendered reports in the Widgets tab, review comments on your diff, and a request to open a commit in Review.
 - **Project environment**: agents start inside the project's direnv environment (nix flakes, `use nix`, anything in the `.envrc`), so their commands see the same tools as your shell. A blocked `.envrc` is offered an "Allow", a changed one a "Reload", and Settings can turn it off globally or per project.
@@ -85,7 +86,7 @@ swift build --build-system native                   # everything
 .build/debug/dashy-cli session "Reply with ok" --cwd /tmp/scratch   # drive a real agent headlessly
 ```
 
-Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `newagent`, `newagent-message`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
+Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `newagent`, `newagent-message`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
 `dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
@@ -100,6 +101,7 @@ Notes for this toolchain:
 | Keys | Action |
 |---|---|
 | ⌘N | New agent |
+| ⇧⌘N | Quick start: type a task, a helper picks folder and settings, ↩ starts the agent |
 | ⌘J | Highlight the next agent that needs you |
 | ⌘K | Go to an agent: type, ↩ goes, ⌘↩ turns the field into a message for the highlighted agent (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
 | ⇧⌘F | Filter agents |

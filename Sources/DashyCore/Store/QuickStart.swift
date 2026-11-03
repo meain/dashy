@@ -1,0 +1,257 @@
+import Foundation
+
+/// What ⌘⇧N's one-line prompt turns into: where the agent runs and with which settings. The prompt itself is
+/// passed on as typed.
+public struct QuickStartPlan: Equatable, Sendable {
+    public var projectPath: String
+    public var model: String?
+    public var mode: String?
+    public var effort: String?
+    public var isolation: Isolation
+    /// A few lines the helper found while looking (a pull request's size and files, say), added after the prompt.
+    public var context: String?
+
+    public init(projectPath: String, model: String? = nil, mode: String? = nil, effort: String? = nil,
+                isolation: Isolation = .sameDirectory, context: String? = nil)
+    {
+        self.context = context
+        self.projectPath = projectPath
+        self.model = model
+        self.mode = mode
+        self.effort = effort
+        self.isolation = isolation
+    }
+
+    /// "opus · plan · high · new jj workspace", for the line under the field.
+    public var summary: String {
+        var parts = [(projectPath as NSString).lastPathComponent]
+        if let model { parts.append(model) }
+        if let mode, mode != "default" { parts.append(mode) }
+        if let effort { parts.append(effort) }
+        if isolation != .sameDirectory { parts.append(isolation.label.lowercased()) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A one-off helper that picks the folder, model and the rest for a typed line, so a task can start with no
+/// forms. It runs `claude -p` headless on haiku (no tools, no saved session), so nothing shows up as an agent.
+public enum QuickStart {
+    public struct Candidate: Equatable, Sendable {
+        public var path: String
+        /// `owner/repo` of each git remote, lowercased.
+        public var slugs: [String]
+        public var hasJJ: Bool
+        public var hasGit: Bool
+    }
+
+    public enum Failure: Error, CustomStringConvertible {
+        case noClaude
+        case failed(String)
+        case unreadable
+        case noProject
+        case timedOut
+
+        public var description: String {
+            switch self {
+            case .noClaude: return "Couldn't find the claude CLI"
+            case .failed(let m): return "The helper failed: \(m)"
+            case .unreadable: return "The helper's answer wasn't usable"
+            case .noProject: return "Couldn't tell which project this is for"
+            case .timedOut: return "The helper took too long"
+            }
+        }
+    }
+
+    public static let models = ["opus", "sonnet", "haiku"]
+    public static let modes = ["default", "acceptEdits", "plan", "auto"]
+    public static let efforts = ["low", "medium", "high", "xhigh", "max"]
+
+    // MARK: Candidates
+
+    /// `recents` first, then the scan, without repeats.
+    public static func candidates(recents: [String], scanned: [String]) -> [Candidate] {
+        var seen = Set<String>()
+        return (recents + scanned).filter { seen.insert($0).inserted }.compactMap { path in
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: path) else { return nil }
+            return Candidate(path: path, slugs: remoteSlugs(of: path), hasJJ: fm.fileExists(atPath: path + "/.jj"),
+                             hasGit: fm.fileExists(atPath: path + "/.git"))
+        }
+    }
+
+    /// The git config of a repo: `.git/config`, or the one jj keeps for a repo that isn't colocated.
+    static func remoteSlugs(of path: String) -> [String] {
+        let files = [path + "/.git/config", path + "/.jj/repo/store/git/config"]
+        for f in files {
+            guard let text = try? String(contentsOfFile: f, encoding: .utf8) else { continue }
+            let slugs = text.split(whereSeparator: \.isNewline).compactMap { line -> String? in
+                let t = line.trimmingCharacters(in: .whitespaces)
+                guard t.hasPrefix("url") , let eq = t.firstIndex(of: "=") else { return nil }
+                return slug(fromRemote: String(t[t.index(after: eq)...]).trimmingCharacters(in: .whitespaces))
+            }
+            if !slugs.isEmpty { return Array(Set(slugs)).sorted() }
+        }
+        return []
+    }
+
+    /// `owner/repo` from `https://github.com/o/r(.git)`, `git@github.com:o/r.git` or a web URL with a path after it.
+    public static func slug(fromRemote url: String) -> String? {
+        var s = url
+        if let r = s.range(of: "://") { s = String(s[r.upperBound...]) }
+        // host:owner/repo (scp style) or host/owner/repo
+        guard let sep = s.firstIndex(where: { $0 == ":" || $0 == "/" }) else { return nil }
+        let host = s[..<sep]
+        guard host.contains(".") else { return nil }
+        let parts = s[s.index(after: sep)...].split(separator: "/").map(String.init)
+        guard parts.count >= 2, !parts[0].isEmpty else { return nil }
+        var repo = parts[1]
+        if repo.hasSuffix(".git") { repo.removeLast(4) }
+        guard !repo.isEmpty else { return nil }
+        return "\(parts[0])/\(repo)".lowercased()
+    }
+
+    /// The `owner/repo` of every GitHub-style URL in `text`.
+    public static func slugs(in text: String) -> [String] {
+        var out: [String] = []
+        for word in text.split(whereSeparator: { $0.isWhitespace }) where word.contains("://") || word.contains("github.com") {
+            let w = String(word).trimmingCharacters(in: CharacterSet(charactersIn: "<>()[]\"',."))
+            if let s = slug(fromRemote: w), !out.contains(s) { out.append(s) }
+        }
+        return out
+    }
+
+    /// The candidates whose remote is one the text links to.
+    public static func matches(for text: String, in candidates: [Candidate]) -> [Candidate] {
+        let wanted = Set(slugs(in: text))
+        guard !wanted.isEmpty else { return [] }
+        return candidates.filter { !wanted.isDisjoint(with: $0.slugs) }
+    }
+
+    // MARK: Asking
+
+    /// The user's own defaults (Settings), which the helper keeps unless the task gives a reason.
+    public struct Defaults: Equatable, Sendable {
+        public var model: String?
+        public var mode: String?
+        public var effort: String?
+        public var isolation: Isolation
+        public init(model: String? = nil, mode: String? = nil, effort: String? = nil, isolation: Isolation = .sameDirectory) {
+            self.model = model; self.mode = mode; self.effort = effort; self.isolation = isolation
+        }
+        var description: String {
+            "model \(model ?? "default"), mode \(mode ?? "default"), effort \(effort ?? "default"), "
+                + "isolation \(isolation == .jjWorkspace ? "jj" : isolation == .gitWorktree ? "git" : "same")"
+        }
+    }
+
+    /// The only commands the helper may run: read-only GitHub lookups.
+    static let allowedTools = ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh issue view:*)",
+                               "Bash(gh repo view:*)"]
+
+    static let instructions = """
+        You route a short task to a coding agent in Dashy. Reply with one JSON object and nothing else:
+        {"project": "<path from the list>", "model": "opus|sonnet|haiku|default", "mode": "default|acceptEdits|plan|auto", \
+        "effort": "low|medium|high|xhigh|max|default", "isolation": "same|jj|git|default", "context": "<optional>"}
+
+        The user has defaults (given below). "default" keeps them, and that is the right answer unless the task gives \
+        a reason to change one. Change only what the task calls for.
+
+        project: copy one path from the list exactly. Prefer the "matches the link" repo, then a repo whose name or \
+        owner/repo the task mentions, then the first repos listed (the most recent).
+        model: opus for search-heavy or hard work (design, debugging, hunting through a big codebase, big refactors, \
+        reviews of large changes), sonnet for ordinary coding, haiku for lookups and small chores.
+        mode: plan if the task asks for a plan or design first; auto only if it says to just do it unattended.
+        effort: low for trivial chores, high for reviews and debugging, xhigh or max only if the task asks for deep thinking.
+        isolation: jj or git (matching the repo, only if it has that) when the task changes files and shouldn't disturb \
+        the main checkout, such as reviewing a pull request or a branch.
+        context: at most three short lines for the agent that will do the task, only things you found out that help it \
+        start (a pull request's branch, size and main files, the issue's gist). Leave it out if you found nothing.
+
+        You may look something up before answering, but only a very little: at most two read-only `gh` commands \
+        (`gh pr view <url> --json title,additions,deletions,changedFiles,headRefName`, `gh issue view`, `gh repo view`), just enough to pick the model and \
+        write the context. Never investigate the code, and never run anything else. Skip the lookup when the task is \
+        clear without it.
+        """
+
+    /// The text the helper gets: the task, the defaults, the link match if any, and the repos it can pick from.
+    static func input(text: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate]) -> String {
+        var s = "Task:\n\(text)\n\nUser defaults: \(defaults.description)\n\n"
+        if !linked.isEmpty {
+            s += "Repos matching the link in the task (matches the link):\n"
+            s += linked.map { "- \($0.path)" }.joined(separator: "\n") + "\n\n"
+        }
+        s += "Repos (most recent first), as path | remotes | vcs:\n"
+        for c in candidates.prefix(200) {
+            let vcs = c.hasJJ ? "jj" : c.hasGit ? "git" : "-"
+            s += "\(c.path) | \(c.slugs.joined(separator: ",")) | \(vcs)\n"
+        }
+        return s
+    }
+
+    /// Check the helper's answer against the real folders and settings. Anything it got wrong falls back to the
+    /// default (or to the link match for the folder), so a sloppy answer still starts something sensible.
+    public static func parse(_ raw: String, defaults: Defaults = Defaults(), candidates: [Candidate],
+                             linked: [Candidate]) throws -> QuickStartPlan
+    {
+        guard let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close,
+              let json = try? JSONValue.parse(Data(raw[open ... close].utf8)) else { throw Failure.unreadable }
+        let byPath = Dictionary(candidates.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        var chosen: Candidate?
+        if let p = json["project"]?.stringValue {
+            let expanded = (p as NSString).expandingTildeInPath
+            chosen = byPath[expanded]
+            if chosen == nil, FileManager.default.fileExists(atPath: expanded) {
+                chosen = Candidate(path: expanded, slugs: [], hasJJ: FileManager.default.fileExists(atPath: expanded + "/.jj"),
+                                   hasGit: FileManager.default.fileExists(atPath: expanded + "/.git"))
+            }
+        }
+        if chosen == nil, linked.count == 1 { chosen = linked[0] }
+        guard let project = chosen else { throw Failure.noProject }
+
+        func pick(_ key: String, from allowed: [String]) -> String? {
+            guard let v = json[key]?.stringValue, v != "default", allowed.contains(v) else { return nil }
+            return v
+        }
+        var isolation = defaults.isolation
+        switch json["isolation"]?.stringValue {
+        case "same": isolation = .sameDirectory
+        case "jj" where project.hasJJ: isolation = .jjWorkspace
+        case "git" where project.hasGit && !project.hasJJ: isolation = .gitWorktree
+        // jj is asked for on a repo that only has git, or the other way round: use what is there.
+        case "jj" where project.hasGit, "git" where project.hasGit: isolation = .gitWorktree
+        default: break
+        }
+        var context = json["context"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let c = context, c.isEmpty { context = nil }
+        // Where it wasn't told to change anything, the plan carries no value, so the app's own default applies.
+        return QuickStartPlan(projectPath: project.path, model: pick("model", from: models), mode: pick("mode", from: modes),
+                              effort: pick("effort", from: efforts), isolation: isolation, context: context.map { String($0.prefix(600)) })
+    }
+
+    /// Ask the helper. `timeout` covers the whole call; the usual answer takes about three seconds.
+    public static func resolve(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
+                               claudePath: String? = nil, timeout: TimeInterval = 60) async throws -> QuickStartPlan
+    {
+        let all = candidates(recents: recents, scanned: scanned)
+        let linked = matches(for: text, in: all)
+        guard let claude = ToolDiscovery.claude(override: claudePath) else { throw Failure.noClaude }
+        // Bash is the one tool, and only the read-only gh commands above are allowed; headless, anything else is refused.
+        let args = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "Bash", "--allowedTools"]
+            + allowedTools + ["--max-budget-usd", "0.25", "--setting-sources", "", "--output-format", "text",
+                              "--system-prompt", instructions,
+                              input(text: text, defaults: defaults, candidates: all, linked: linked)]
+        let raw: String = try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                do { return try await Shell.run(claude, args, cwd: NSTemporaryDirectory()) }
+                catch let e as ShellError { throw Failure.failed(String(e.stderr.prefix(200))) }
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(timeout))
+                throw Failure.timedOut
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? ""
+        }
+        return try parse(raw, candidates: all, linked: linked)
+    }
+}
