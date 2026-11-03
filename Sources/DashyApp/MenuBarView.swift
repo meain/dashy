@@ -207,13 +207,14 @@ struct MenuBarContent: View {
         }
         .buttonStyle(.plain)
         .modifier(OptionalShortcut(key: KeyEquivalent(shortcut?.first ?? " "), modifiers: .command, enabled: shortcut != nil))
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
+            // Bottom, not top: the title is the context you need most.
             if hl {
                 HStack(spacing: 6) {
                     pill(messageLabel(a), filled: false) { compose(a) }
                     pill("Open ↩", filled: true) { open(a) }
                 }
-                .padding(.top, 5).padding(.trailing, 8)
+                .padding(.bottom, 6).padding(.trailing, 8)
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 2)
