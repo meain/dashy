@@ -123,7 +123,7 @@ struct ReviewContent: View {
             if model.terminalOpen.contains(state.agent.id) && !model.poppedOut.contains(state.agent.id) {
                 Divider()
                 TerminalDrawer(agent: state.agent)
-                    .frame(height: 300)
+                    .frame(height: model.terminalHeight)
                     .transition(.move(edge: .bottom))
             }
         }

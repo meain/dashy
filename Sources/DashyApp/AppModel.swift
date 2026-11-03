@@ -72,6 +72,13 @@ final class AppModel {
     var openProcess: [UUID: String] = [:]
     var reviewTab: ReviewTab = .review
     var terminalOpen: Set<UUID> = []
+    /// Height of the bottom terminal drawer, dragged by its grip and kept across launches.
+    var terminalHeight: CGFloat = {
+        let v = UserDefaults.standard.double(forKey: "terminalHeight")
+        return v >= 120 ? CGFloat(v) : 300
+    }() {
+        didSet { UserDefaults.standard.set(Double(terminalHeight), forKey: "terminalHeight") }
+    }
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.
     var overviewCursor: UUID? {
         get { store.selectedId }

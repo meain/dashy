@@ -133,6 +133,7 @@ struct TerminalDrawer: View {
     var popped = false
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @ViewState private var dragStart: CGFloat?
     private var manager: TerminalManager { TerminalManager.shared }
 
     /// Recent Bash tool calls become read-only "agent" tabs.
@@ -145,7 +146,16 @@ struct TerminalDrawer: View {
         let selection = manager.selected[agent.id] ?? shells.first.map { "shell:\($0.id)" } ?? ""
         VStack(spacing: 0) {
             if !popped {
-                Capsule().fill(Palette.line).frame(width: 40, height: 4).padding(.top, 5)
+                Capsule().fill(Palette.line).frame(width: 40, height: 4).padding(.vertical, 5)
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
+                    // Global coordinates: the handle moves with the height, so a local translation would jitter.
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
+                        let s = dragStart ?? model.terminalHeight
+                        dragStart = s
+                        model.terminalHeight = min(900, max(140, s - g.translation.height))
+                    }.onEnded { _ in dragStart = nil })
             }
             HStack(spacing: 2) {
                 ForEach(shells) { t in

@@ -19,7 +19,7 @@ struct FocusView: View {
             ComposerView(agent: agent)
             if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
                 TerminalDrawer(agent: agent)
-                    .frame(height: 320)
+                    .frame(height: model.terminalHeight)
                     .transition(.move(edge: .bottom))
             }
         }

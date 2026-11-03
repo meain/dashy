@@ -21,7 +21,7 @@ struct AgentPane: View {
             ComposerView(agent: agent)
             if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
                 TerminalDrawer(agent: agent)
-                    .frame(height: 260)
+                    .frame(height: model.terminalHeight)
             }
         }
         .onAppear { agent.markRead() }
