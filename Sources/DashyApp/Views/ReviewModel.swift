@@ -393,8 +393,15 @@ final class ReviewState {
         do {
             let log = try await vcs.log(revset: nil)
             // The working copy changes without its id changing (git's has a fixed one), so its diff is always read again.
+            // The old diff stays on screen until the new one is read, so the page doesn't blank (a comment landing
+            // from the agent ends its turn, which reloads).
+            var fresh: [(Commit, [FileDiff])] = []
             for c in r.commits where c.isWorkingCopy {
-                r.diffs[r.key(c)] = nil
+                if let files = try? await vcs.diff(.commit(c.id)) { fresh.append((c, files)) }
+            }
+            for (c, files) in fresh {
+                if let old = r.diffs[r.key(c)], old == files { continue }
+                r.diffs[r.key(c)] = files
                 let prefix = "\(r.root)|\(c.id)|"
                 fileLines = fileLines.filter { !$0.key.hasPrefix(prefix) }
                 fileSpans = fileSpans.filter { !$0.key.hasPrefix(prefix) }

@@ -328,7 +328,7 @@ private struct LinkText: NSViewRepresentable {
             if intent.contains(.emphasized) { traits.insert(.italicFontMask) }
             if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
             var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
-            if intent.contains(.code) { attrs[.backgroundColor] = NSColor(Palette.codeBackground) }
+            if intent.contains(.code) { attrs[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.08) }
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attrs[.link] = link }
             out.append(NSAttributedString(string: s, attributes: attrs))
