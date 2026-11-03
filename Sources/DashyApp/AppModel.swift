@@ -444,7 +444,8 @@ final class AppModel {
 
     /// ↩: the helper decides. A task becomes a card; a question is answered in the panel, which stays open.
     /// ⌘↩ (`forceAgent`): always a card. With an answer showing, ⌘↩ turns it into an agent that knows the answer.
-    func commitQuickStart(forceAgent: Bool = false) {
+    /// ⌘⇧↩ (`forceAnswer`): always answered in the panel, never a card.
+    func commitQuickStart(forceAgent: Bool = false, forceAnswer: Bool = false) {
         let text = quickStartText.trimmingCharacters(in: .whitespacesAndNewlines)
         if let a = quickStartAnswer, forceAgent, text.isEmpty {
             addQuickStartJob(text: a.question, note: "A quick answer was already given:\n\(a.text)")
@@ -461,7 +462,7 @@ final class AppModel {
         quickStartAsk = Task { [self] in
             do {
                 let scanned = await Task.detached { ProjectIndex.scan() }.value
-                let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: recents, scanned: scanned, previous: previous)
+                let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: recents, scanned: scanned, forceAnswer: forceAnswer, previous: previous)
                 let outcome = try await store.quickAsk(prepared) { [weak self] in self?.quickStartLive = $0 }
                 try Task.checkCancellation()
                 // The streaming area collapses into the finished answer (or the panel closes for an agent).

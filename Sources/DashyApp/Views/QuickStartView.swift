@@ -31,8 +31,12 @@ struct QuickStartView: View {
                         .disabled(model.quickStartThinking)
                         .onKeyPress(.escape) { model.quickStartBack(); return .handled }
                         .onKeyPress(.return, phases: .down) { press in
-                            if press.modifiers.contains(.shift) { model.quickStartText += "\n"; return .handled }
-                            model.commitQuickStart(forceAgent: press.modifiers.contains(.command))
+                            let cmd = press.modifiers.contains(.command)
+                            if press.modifiers.contains(.shift) {
+                                if cmd { model.commitQuickStart(forceAnswer: true) } else { model.quickStartText += "\n" }
+                                return .handled
+                            }
+                            model.commitQuickStart(forceAgent: cmd)
                             return .handled
                         }
                 }

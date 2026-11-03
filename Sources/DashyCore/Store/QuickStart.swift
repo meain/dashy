@@ -171,6 +171,15 @@ public enum QuickStart {
 
         """
 
+    static let answerOnly = """
+        The user wants a quick answer here, never an agent. Reply {"kind": "answer", "answer": "<markdown>", "sources": ["<url or name>"]} \
+        and nothing else. Look things up if needed: your own knowledge; WebSearch or WebFetch for anything that may have changed; \
+        up to three read-only `gh` commands (`gh pr view <url> --json state,mergedAt,title,reviewDecision,statusCheckRollup`, \
+        `gh pr checks`, `gh issue view`, `gh repo view`, `gh run list`). If the task asks for changes, say briefly what you \
+        found or how you would approach it. List what you used in sources. Keep the answer short.
+
+        """
+
     static let agentOnly = "The user asked for an agent: reply with \"kind\": \"agent\" and the fields below, always.\n\n"
 
     static let instructions = """
@@ -219,9 +228,10 @@ public enum QuickStart {
         return s
     }
 
-    /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway.
+    /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway; `forceAnswer`
+    /// never starts an agent and takes a reply that isn't JSON as the answer itself.
     public static func outcome(_ reply: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
-                               forceAgent: Bool = false) throws -> Outcome
+                               forceAgent: Bool = false, forceAnswer: Bool = false) throws -> Outcome
     {
         // A session can talk before the JSON ("Let me look that up…"): start at the last `{"kind"`.
         var raw = reply
@@ -233,6 +243,11 @@ public enum QuickStart {
             else { throw Failure.unreadable }
             let sources = json["sources"]?.arrayValue?.compactMap(\.stringValue).filter { !$0.isEmpty } ?? []
             return .answer(answer, sources: Array(sources.prefix(4)))
+        }
+        if forceAnswer {
+            let plain = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !plain.isEmpty else { throw Failure.unreadable }
+            return .answer(plain, sources: [])
         }
         return .agent(try parse(raw, defaults: defaults, candidates: candidates, linked: linked))
     }
@@ -285,18 +300,20 @@ public enum QuickStart {
         public var linked: [Candidate]
         public var defaults: Defaults
         public var forceAgent: Bool
+        public var forceAnswer: Bool
         /// `_meta` for `session/new`: the system prompt and the tool limits.
         public var meta: JSONValue
     }
 
     public static func prepare(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
-                               forceAgent: Bool = false, previous: (question: String, answer: String)? = nil) -> Prepared
+                               forceAgent: Bool = false, forceAnswer: Bool = false,
+                               previous: (question: String, answer: String)? = nil) -> Prepared
     {
-        let all = candidates(recents: recents, scanned: scanned)
+        let all = forceAnswer ? [] : candidates(recents: recents, scanned: scanned)
         let linked = matches(for: text, in: all)
-        let system = (forceAgent ? agentOnly : decide) + instructions
+        let system = forceAnswer ? answerOnly : (forceAgent ? agentOnly : decide) + instructions
         return Prepared(system: system, input: input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous),
-                        candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent,
+                        candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent, forceAnswer: forceAnswer,
                         meta: sessionMeta(system: system, forceAgent: forceAgent))
     }
 

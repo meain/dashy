@@ -553,7 +553,7 @@ public final class AgentStore {
         let text = reply()
         guard !text.isEmpty else { throw QuickStart.Failure.unreadable }
         do {
-            return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent)
+            return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent, forceAnswer: p.forceAnswer)
         } catch QuickStart.Failure.unreadable {
             throw QuickStart.Failure.failed("Unreadable reply: \(text.prefix(300))")
         }

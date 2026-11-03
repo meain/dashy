@@ -54,6 +54,9 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     // ⌘↩: an answer is ignored and the agent fields are used (here missing, so it falls to the only link match).
     #expect(throws: QuickStart.Failure.self) { try QuickStart.outcome(raw, candidates: all, linked: [], forceAgent: true) }
     let agent = try QuickStart.outcome(#"{"kind":"agent","project":"/a","model":"opus"}"#, candidates: all, linked: [])
+    // ⌘⇧↩: never an agent; a reply that is not JSON is the answer.
+    #expect(try QuickStart.outcome("Just text.", candidates: all, linked: [], forceAnswer: true) == .answer("Just text.", sources: []))
+    #expect(try QuickStart.outcome(raw, candidates: all, linked: [], forceAnswer: true) == .answer("About **1.4 billion**.", sources: ["https://x.org"]))
     #expect(agent == .agent(QuickStartPlan(projectPath: "/a", model: "opus")))
 }
 
