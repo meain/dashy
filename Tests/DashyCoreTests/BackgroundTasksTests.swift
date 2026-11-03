@@ -131,3 +131,15 @@ private func asyncUpdate(_ kind: String, _ fields: [String: JSONValue]) -> Sessi
         #expect(p[0].endedAt != nil)
     }
 }
+
+@MainActor
+@Suite struct StoppedSessionBackgroundTests {
+    @Test func aStoppedSessionHasNoBackgroundWork() {
+        let s = AgentSession.fixture(record: rec(), updates: [asyncUpdate("async_task_spawned", [
+            "asyncTaskId": "x1", "name": "Sleep", "taskType": "shell", "canStop": true,
+        ])])
+        #expect(!s.backgroundTasks.isEmpty)
+        s.stop(closing: false)
+        #expect(s.backgroundTasks.isEmpty && !s.hasBackgroundWork)
+    }
+}

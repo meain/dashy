@@ -78,13 +78,17 @@ extension AgentSession {
 
     /// Cheap check for the state dot: a subagent or an adapter-reported task is still running.
     public var hasBackgroundWork: Bool {
-        asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.asyncTasks.contains { $0.isLive } }
+        guard status == .ready else { return false }
+        return asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.asyncTasks.contains { $0.isLive } }
     }
 
     /// Background work for this agent, oldest first. Shell completion is inferred: the adapter only
     /// reports the spawn, so a shell counts as finished once it reports an exit code, or a later
     /// BashOutput/TaskOutput call reports it completed, or a KillShell/TaskStop call targets it.
     public var backgroundTasks: [BackgroundItem] {
+        // A stopped, not started or previewed session has nothing alive: its shells died with the adapter, and what the
+        // transcript left open (subagents, shells with no exit) is only history.
+        guard status == .ready else { return [] }
         let ordered = orderedTools
         var shells: [String: ToolCallState] = [:]
         var shellOrder: [String] = []
