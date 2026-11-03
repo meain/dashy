@@ -629,7 +629,7 @@ struct RailCommitRow: View {
                     .help(mark == .changed ? "Amended since you reviewed it" : commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
                     if commit.isWorkingCopy {
-                        Image(systemName: "pencil.circle.fill").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                        Image(systemName: "pencil.line").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
                     }
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle((mark == .reviewed && !selected) || dimmed ? .secondary : .primary)
