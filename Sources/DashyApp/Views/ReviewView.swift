@@ -607,12 +607,24 @@ struct RailCommitRow: View {
         // In "All", the commits that change the file being viewed are tinted, so you can see where it came from.
         let touchesFile = state.scope == .all && (state.currentTreeFile?.entries.contains { $0.repo.root == repo.root && $0.commit.id == commit.id } ?? false)
         let names = branchNames
-        // The tick sits on the message's line; the line under it (progress, bookmarks, turn) uses the full width.
+        // Tick, bookmark glyph, message and counts all share one dense line.
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
                 Button { state.toggleCommit(repo, commit) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(mark == .changed ? "Amended since you reviewed it" : commit.isWorkingCopy ? "Mark the working copy's files reviewed" : "Mark this commit reviewed")
                 if !state.railCollapsed {
+                    // Bookmarks stay on the message's line: a glyph, plus the names while the commit is selected.
+                    if !names.isEmpty {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.triangle.branch").font(Typo.ui(size: 9, weight: .semibold))
+                            if selected {
+                                Text(names.joined(separator: ", ")).font(Typo.ui(size: 10.5)).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                        .foregroundStyle(.secondary).fixedSize(horizontal: !selected, vertical: false)
+                        .layoutPriority(selected ? 0 : 1)
+                        .help(names.joined(separator: ", "))
+                    }
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle((mark == .reviewed && !selected) || dimmed ? .secondary : .primary)
                     Spacer(minLength: 4)
@@ -622,14 +634,6 @@ struct RailCommitRow: View {
                         Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary).fixedSize()
                             .help("\(n.done) of \(n.total) files reviewed")
                     }
-                }
-            }
-            // A second line only when there are bookmarks to show.
-            if !state.railCollapsed && !names.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(names.prefix(2), id: \.self) { BranchPill(name: $0) }
-                    if names.count > 2 { Text("+\(names.count - 2)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary) }
-                    Spacer(minLength: 0)
                 }
             }
         }
