@@ -156,6 +156,7 @@ struct OverviewView: View {
                         SectionHeader("Agents", trailing: "\(listed.rest.count)").padding(.bottom, 8)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                        if model.overviewMode == .agents { ForEach(model.quickStartJobs) { QuickStartCard(job: $0) } }
                         ForEach(listed.rest) { a in card(a, current: current) }
                     }
                     .padding(.bottom, 20)

@@ -320,11 +320,27 @@ final class AppModel {
     private(set) var quickStartOpen = false
     var quickStartText = ""
     var quickStartFocusToken = 0
-    /// What the panel shows under the field: the helper's work, the started agent, or why it failed.
-    enum QuickStartPhase: Equatable { case idle, picking, started(String), failed(String) }
-    private(set) var quickStartPhase: QuickStartPhase = .idle
-    @ObservationIgnored private var quickStartTask: Task<Void, Never>?
     @ObservationIgnored private var quickStartReturnFocus: NSResponder?
+
+    /// A quick start in flight: the placeholder card in Overview. The helper picks (`picking`), then the card counts
+    /// down so the pick can be changed (`countdown`), then the agent starts (`starting`) and the card goes away.
+    @Observable @MainActor final class QuickStartJob: Identifiable {
+        enum Phase: Equatable { case picking, countdown, starting, failed(String) }
+        let id = UUID()
+        let text: String
+        var phase: Phase = .picking
+        var plan = QuickStartPlan(projectPath: "")
+        /// Whole seconds left; stops moving once `paused`.
+        var secondsLeft = 5
+        /// An edit pauses the countdown until Start.
+        var paused = false
+        @ObservationIgnored var task: Task<Void, Never>?
+        init(text: String) { self.text = text }
+        /// Any change to the pick stops the clock.
+        func edit(_ change: (inout QuickStartPlan) -> Void) { change(&plan); paused = true }
+    }
+
+    private(set) var quickStartJobs: [QuickStartJob] = []
 
     func toggleQuickStart() {
         if quickStartOpen { closeQuickStart(restoreFocus: true) } else { openQuickStart() }
@@ -333,8 +349,6 @@ final class AppModel {
     func openQuickStart() {
         guard !quickStartOpen, !switcherOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         quickStartReturnFocus = NSApp.keyWindow?.firstResponder
-        quickStartText = ""
-        quickStartPhase = .idle
         quickStartOpen = true
         KeyRouter.modalOpen = true
         quickStartFocusToken += 1
@@ -342,8 +356,6 @@ final class AppModel {
 
     func closeQuickStart(restoreFocus: Bool) {
         guard quickStartOpen else { return }
-        quickStartTask?.cancel()
-        quickStartTask = nil
         quickStartOpen = false
         KeyRouter.modalOpen = false
         let back = quickStartReturnFocus
@@ -354,51 +366,86 @@ final class AppModel {
         }
     }
 
-    /// Esc: stop the helper if it is working, else close.
-    func quickStartBack() {
-        if quickStartPhase == .picking {
-            quickStartTask?.cancel()
-            quickStartTask = nil
-            quickStartPhase = .idle
-            quickStartFocusToken += 1
-        } else {
-            closeQuickStart(restoreFocus: true)
-        }
-    }
-
-    /// ↩: let the helper pick, then start the agent where it says. The window's selection doesn't move.
+    /// ↩: the panel closes at once and a placeholder card takes over (see `QuickStartJob`).
     func commitQuickStart() {
         let text = quickStartText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, quickStartPhase != .picking else { return }
-        quickStartPhase = .picking
+        guard !text.isEmpty else { return }
+        quickStartText = ""
+        closeQuickStart(restoreFocus: true)
+        if overviewMode != .agents { overviewMode = .agents }
+        let job = QuickStartJob(text: text)
+        quickStartJobs.insert(job, at: 0)
+        runQuickStart(job)
+    }
+
+    /// Ask the helper, then count down (unless the setting is 0) and start.
+    private func runQuickStart(_ job: QuickStartJob) {
+        job.phase = .picking
+        job.paused = false
         let s = store.settings
         let defaults = QuickStart.Defaults(model: s.defaultModel, mode: s.defaultMode, effort: s.defaultEffort,
                                            isolation: s.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory)
         let recents = store.recentProjects
-        quickStartTask = Task { [self] in
+        let wait = max(0, s.quickStartCountdown ?? 5)
+        job.task?.cancel()
+        job.task = Task { [self] in
             do {
                 let scanned = await Task.detached { ProjectIndex.scan() }.value
-                let plan = try await QuickStart.resolve(text: text, defaults: defaults, recents: recents, scanned: scanned,
+                job.plan = try await QuickStart.resolve(text: job.text, defaults: defaults, recents: recents, scanned: scanned,
                                                         claudePath: s.claudePath)
                 try Task.checkCancellation()
-                let prompt = plan.context.map { "\(text)\n\nContext from a quick look:\n\($0)" } ?? text
-                let before = store.selectedId
-                store.lastError = nil
-                let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
-                                                                 mode: plan.mode, model: plan.model, effort: plan.effort,
-                                                                 display: text))
-                if before != nil, store.agent(before) != nil { store.selectedId = before }
-                guard created != nil else { quickStartPhase = .failed(store.lastError ?? "Couldn't start the agent"); return }
-                quickStartPhase = .started(plan.summary)
-                try await Task.sleep(for: .milliseconds(900))
-                closeQuickStart(restoreFocus: true)
+                job.secondsLeft = wait
+                job.phase = .countdown
+                // The clock only runs while nothing has been edited; Start now ends the wait early.
+                while job.secondsLeft > 0 {
+                    try await Task.sleep(for: .seconds(1))
+                    if !job.paused { job.secondsLeft -= 1 }
+                }
+                await startQuickStart(job)
             } catch is CancellationError {
             } catch {
-                quickStartPhase = .failed("\(error)")
-                quickStartFocusToken += 1
+                job.phase = .failed("\(error)")
             }
         }
     }
+
+    /// Start the agent now (the button, or the clock reaching zero). The window's selection doesn't move.
+    func startQuickStart(_ job: QuickStartJob) async {
+        guard job.phase == .countdown else { return }
+        job.phase = .starting
+        let plan = job.plan
+        let prompt = plan.context.map { "\(job.text)\n\nContext from a quick look:\n\($0)" } ?? job.text
+        let before = store.selectedId
+        store.lastError = nil
+        let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
+                                                         mode: plan.mode, model: plan.model, effort: plan.effort, display: job.text))
+        if before != nil, store.agent(before) != nil { store.selectedId = before }
+        if created != nil {
+            quickStartJobs.removeAll { $0.id == job.id }
+        } else {
+            job.phase = .failed(store.lastError ?? "Couldn't start the agent")
+        }
+    }
+
+    /// Start now: skip what is left of the wait.
+    func startQuickStartNow(_ job: QuickStartJob) {
+        guard job.phase == .countdown else { return }
+        job.task?.cancel()
+        job.task = Task { await startQuickStart(job) }
+    }
+
+    /// Cancel or dismiss. The typed text goes back to the panel so nothing is lost.
+    func cancelQuickStart(_ job: QuickStartJob, reopen: Bool = true) {
+        guard job.phase != .starting else { return }
+        job.task?.cancel()
+        quickStartJobs.removeAll { $0.id == job.id }
+        if reopen { openQuickStart(); quickStartText = job.text }
+    }
+
+    func retryQuickStart(_ job: QuickStartJob) { runQuickStart(job) }
+
+    /// Esc in the panel: close it.
+    func quickStartBack() { closeQuickStart(restoreFocus: true) }
 
     // MARK: ⌘K switcher
 

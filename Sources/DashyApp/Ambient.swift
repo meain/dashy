@@ -447,6 +447,11 @@ struct SettingsView: View {
                                                             set: { store.settings.defaultEffort = $0 == "default" ? nil : $0 })) {
                     ForEach(NewAgentSheet.efforts, id: \.self) { Text($0).tag($0) }
                 }
+                Picker("Quick start waits", selection: Binding(get: { store.settings.quickStartCountdown ?? 5 },
+                                                               set: { store.settings.quickStartCountdown = $0 })) {
+                    Text("Starts at once").tag(0)
+                    ForEach([3, 5, 10, 15], id: \.self) { Text("\($0) seconds").tag($0) }
+                }
                 Picker("Default isolation", selection: Binding(get: { store.settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory },
                                                                set: { store.settings.defaultIsolation = $0.rawValue })) {
                     ForEach(Isolation.allCases) { Text($0.label).tag($0) }

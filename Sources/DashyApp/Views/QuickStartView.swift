@@ -1,7 +1,8 @@
 import DashyCore
 import SwiftUI
 
-/// ⌘⇧N: type a task, a helper picks the folder and settings, an agent starts. See `AppModel.commitQuickStart`.
+/// ⌘⇧N: type a task and press ↩. The panel closes and a placeholder card in Overview takes over
+/// (`AppModel.QuickStartJob`, `QuickStartCard`).
 struct QuickStartView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
@@ -17,12 +18,13 @@ struct QuickStartView: View {
                     TextField("What should an agent do? e.g. review https://github.com/…/pull/42", text: Bindable(model).quickStartText)
                         .textFieldStyle(.plain).font(Typo.ui(size: 14))
                         .focused($focused)
-                        .disabled(model.quickStartPhase == .picking)
                         .onKeyPress(.escape) { model.quickStartBack(); return .handled }
                         .onKeyPress(.return, phases: .down) { _ in model.commitQuickStart(); return .handled }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
-                status
+                Text("↩ a card picks the project and settings, then starts · esc close")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    .padding(.horizontal, 10).padding(.bottom, 2)
             }
             .padding(8)
             .frame(width: 560)
@@ -33,22 +35,134 @@ struct QuickStartView: View {
         }
         .task(id: model.quickStartFocusToken) { focused = true }
     }
+}
 
-    @ViewBuilder private var status: some View {
-        switch model.quickStartPhase {
-        case .idle:
-            line("↩ pick a project and start · esc close", color: .secondary)
-        case .picking:
-            line("Picking a project and settings… · esc cancel", color: .secondary)
-        case .started(let summary):
-            line("Started in \(summary)", color: Palette.work)
-        case .failed(let message):
-            line(message, color: Palette.need)
+/// The placeholder in the grid while a quick start picks (spinner), counts down (chips you can change, Start now,
+/// Cancel) or has failed (Retry). It is the same size as an agent card and turns into one when the agent starts.
+struct QuickStartCard: View {
+    let job: AppModel.QuickStartJob
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                lead
+                Text(job.text).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2)
+                Spacer(minLength: 4)
+            }
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(height: 210 * max(1, FontSettings.shared.scale))
+        .background(Palette.card.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+    }
+
+    @ViewBuilder private var lead: some View {
+        switch job.phase {
+        case .picking, .starting: ProgressView().controlSize(.small)
+        case .countdown:
+            Text(job.paused ? "⏸" : "\(job.secondsLeft)")
+                .font(Typo.ui(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Color.accentColor)
+                .frame(width: 20, height: 20).background(Palette.accentSoft, in: Circle())
+        case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.need)
         }
     }
 
-    private func line(_ text: String, color: Color) -> some View {
-        Text(text).font(Typo.ui(size: 11.5)).foregroundStyle(color).lineLimit(2)
-            .padding(.horizontal, 10).padding(.bottom, 2)
+    @ViewBuilder private var content: some View {
+        switch job.phase {
+        case .picking:
+            Text("Picking a project and settings…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+        case .starting:
+            Text("Starting…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 8) {
+                Text(message).font(Typo.ui(size: 12)).foregroundStyle(Palette.need).lineLimit(4)
+                HStack(spacing: 8) {
+                    Button("Retry") { model.retryQuickStart(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                    Button("Dismiss") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
+                }
+            }
+        case .countdown:
+            VStack(alignment: .leading, spacing: 8) {
+                chips
+                if let c = job.plan.context {
+                    Text(c).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                    Button("Cancel") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
+                    Text(job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
+                        .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+
+    // MARK: Chips
+
+    private var chips: some View {
+        FlowRow(spacing: 6) {
+            menu("folder", name(job.plan.projectPath), changed: false) {
+                ForEach(projects, id: \.self) { p in
+                    Button { job.edit { $0.projectPath = p; if !hasVCS(p, $0.isolation) { $0.isolation = .sameDirectory } } } label: {
+                        Label(name(p), systemImage: p == job.plan.projectPath ? "checkmark" : "folder")
+                    }
+                }
+            }
+            menu("cpu", job.plan.model ?? "model", changed: job.plan.model != nil) {
+                option("default", job.plan.model == nil) { job.edit { $0.model = nil } }
+                ForEach(QuickStart.models, id: \.self) { m in option(m, job.plan.model == m) { job.edit { $0.model = m } } }
+            }
+            menu("hand.raised", job.plan.mode ?? "mode", changed: job.plan.mode != nil) {
+                option("default", job.plan.mode == nil) { job.edit { $0.mode = nil } }
+                ForEach(NewAgentSheet.modes.filter { $0.0 != "default" }, id: \.0) { m in
+                    option(m.1, job.plan.mode == m.0) { job.edit { $0.mode = m.0 } }
+                }
+            }
+            menu("gauge.with.dots.needle.50percent", job.plan.effort ?? "effort", changed: job.plan.effort != nil) {
+                option("default", job.plan.effort == nil) { job.edit { $0.effort = nil } }
+                ForEach(QuickStart.efforts, id: \.self) { e in option(e, job.plan.effort == e) { job.edit { $0.effort = e } } }
+            }
+            menu("square.on.square", job.plan.isolation.label, changed: job.plan.isolation != defaultIsolation) {
+                ForEach(Isolation.allCases.filter { hasVCS(job.plan.projectPath, $0) }) { i in
+                    option(i.label, job.plan.isolation == i) { job.edit { $0.isolation = i } }
+                }
+            }
+        }
+    }
+
+    /// A chip that opens a menu. A blue one is where the helper (or you) moved off the default.
+    private func menu<M: View>(_ icon: String, _ title: String, changed: Bool, @ViewBuilder _ items: () -> M) -> some View {
+        Menu(content: items) {
+            Pill(text: title, style: changed ? .accent : .plain, systemImage: icon, trailingImage: "chevron.down")
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+    }
+
+    private func option(_ title: String, _ on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: on ? "checkmark" : "circle") }
+    }
+
+    private var projects: [String] {
+        var seen = Set<String>()
+        return ([job.plan.projectPath] + model.store.recentProjects).filter { seen.insert($0).inserted }
+    }
+
+    private func name(_ p: String) -> String { (p as NSString).lastPathComponent }
+
+    private var defaultIsolation: Isolation {
+        model.store.settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
+    }
+
+    private func hasVCS(_ path: String, _ iso: Isolation) -> Bool {
+        let fm = FileManager.default
+        switch iso {
+        case .sameDirectory: return true
+        case .jjWorkspace: return fm.fileExists(atPath: path + "/.jj")
+        case .gitWorktree: return fm.fileExists(atPath: path + "/.git")
+        }
     }
 }

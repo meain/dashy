@@ -25,7 +25,7 @@ struct RootView: View {
                 } else {
                     FocusView(agent: a).id(a.id)
                 }
-            } else if model.store.agents.isEmpty && model.store.archived.isEmpty {
+            } else if model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty {
                 EmptyStateView()
             } else {
                 OverviewView()
