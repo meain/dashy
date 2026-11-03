@@ -169,6 +169,7 @@ struct QuickStartCard: View {
         case .countdown:
             VStack(alignment: .leading, spacing: 8) {
                 chips
+                Text(pathLine).font(Typo.mono(size: 11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
                 if let c = job.plan.context {
                     Text(c).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
                 }
@@ -194,21 +195,21 @@ struct QuickStartCard: View {
                     }
                 }
             }
-            menu("cpu", job.plan.model ?? "model", changed: job.plan.model != nil) {
-                option("default", job.plan.model == nil) { job.edit { $0.model = nil } }
+            menu("cpu", "Model: \(modelLabel)", changed: job.plan.model != nil) {
+                option("Your default (\(defaultModelLabel))", job.plan.model == nil) { job.edit { $0.model = nil } }
                 ForEach(QuickStart.models, id: \.self) { m in option(m, job.plan.model == m) { job.edit { $0.model = m } } }
             }
-            menu("hand.raised", job.plan.mode ?? "mode", changed: job.plan.mode != nil) {
-                option("default", job.plan.mode == nil) { job.edit { $0.mode = nil } }
+            menu("hand.raised", "Mode: \(modeLabel)", changed: job.plan.mode != nil) {
+                option("Your default (\(defaultModeLabel))", job.plan.mode == nil) { job.edit { $0.mode = nil } }
                 ForEach(NewAgentSheet.modes.filter { $0.0 != "default" }, id: \.0) { m in
                     option(m.1, job.plan.mode == m.0) { job.edit { $0.mode = m.0 } }
                 }
             }
-            menu("gauge.with.dots.needle.50percent", job.plan.effort ?? "effort", changed: job.plan.effort != nil) {
-                option("default", job.plan.effort == nil) { job.edit { $0.effort = nil } }
+            menu("gauge.with.dots.needle.50percent", "Effort: \(effortLabel)", changed: job.plan.effort != nil) {
+                option("Your default (\(defaultEffortLabel))", job.plan.effort == nil) { job.edit { $0.effort = nil } }
                 ForEach(QuickStart.efforts, id: \.self) { e in option(e, job.plan.effort == e) { job.edit { $0.effort = e } } }
             }
-            menu("square.on.square", job.plan.isolation.label, changed: job.plan.isolation != defaultIsolation) {
+            menu("square.on.square", "Where: \(job.plan.isolation.label.lowercased())", changed: job.plan.isolation != defaultIsolation) {
                 ForEach(Isolation.allCases.filter { hasVCS(job.plan.projectPath, $0) }) { i in
                     option(i.label, job.plan.isolation == i) { job.edit { $0.isolation = i } }
                 }
@@ -234,6 +235,26 @@ struct QuickStartCard: View {
     }
 
     private func name(_ p: String) -> String { (p as NSString).lastPathComponent }
+
+    // What will really be used: the pick, or your Settings default where the helper left it alone.
+    private var settings: AppSettings { model.store.settings }
+    private var defaultModelLabel: String { Self.label(settings.defaultModel ?? "default", in: NewAgentSheet.models) }
+    private var defaultModeLabel: String { Self.label(settings.defaultMode ?? "acceptEdits", in: NewAgentSheet.modes) }
+    private var defaultEffortLabel: String { settings.defaultEffort ?? "default" }
+    private var modelLabel: String { job.plan.model.map { Self.label($0, in: NewAgentSheet.models) } ?? defaultModelLabel }
+    private var modeLabel: String { job.plan.mode.map { Self.label($0, in: NewAgentSheet.modes) } ?? defaultModeLabel }
+    private var effortLabel: String { job.plan.effort ?? defaultEffortLabel }
+
+    private static func label(_ id: String, in options: [(String, String)]) -> String {
+        (options.first { $0.0 == id }?.1 ?? id).lowercased()
+    }
+
+    /// `~/dev/…` form of the folder the agent will run in.
+    private var pathLine: String {
+        let p = job.plan.projectPath
+        let home = NSHomeDirectory()
+        return p.hasPrefix(home) ? "~" + p.dropFirst(home.count) : p
+    }
 
     private var defaultIsolation: Isolation {
         model.store.settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory

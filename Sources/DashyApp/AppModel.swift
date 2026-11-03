@@ -345,7 +345,7 @@ final class AppModel {
         /// What the helper is doing while it picks ("Running gh pr view…").
         var activity = ""
         /// Whole seconds left; stops moving once `paused`.
-        var secondsLeft = 5
+        var secondsLeft = 10
         /// An edit pauses the countdown until Start.
         var paused = false
         @ObservationIgnored var task: Task<Void, Never>?
@@ -390,6 +390,15 @@ final class AppModel {
         let s = store.settings
         return QuickStart.Defaults(model: s.defaultModel, mode: s.defaultMode, effort: s.defaultEffort,
                                    isolation: s.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory)
+    }
+
+    /// A job already in its countdown, for the snapshot scene.
+    func addQuickStartDemo(text: String, plan: QuickStartPlan, secondsLeft: Int) {
+        let job = QuickStartJob(text: text)
+        job.plan = plan
+        job.secondsLeft = secondsLeft
+        job.phase = .countdown
+        quickStartJobs.insert(job, at: 0)
     }
 
     /// A card for a task: the panel closes and the placeholder takes over (see `QuickStartJob`).
@@ -456,7 +465,7 @@ final class AppModel {
         let s = store.settings
         let defaults = quickStartDefaults
         let recents = store.recentProjects
-        let wait = max(0, s.quickStartCountdown ?? 5)
+        let wait = max(0, s.quickStartCountdown ?? 10)
         job.task?.cancel()
         job.task = Task { [self] in
             do {

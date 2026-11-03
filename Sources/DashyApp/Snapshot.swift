@@ -136,6 +136,12 @@ enum SnapshotRunner {
             }
         case "quickstart":
             model.openQuickStart()
+        case "quickstart-card":
+            model.addQuickStartDemo(text: "review https://github.com/meain/dashy/pull/42",
+                                    plan: QuickStartPlan(projectPath: NSHomeDirectory() + "/dev/src/dashy", model: "opus", effort: "high",
+                                                         isolation: .jjWorkspace,
+                                                         context: "PR +420/−12 across 9 files on branch quick-start. Mostly Swift."),
+                                    secondsLeft: 8)
         case "menubar", "menubar-compose", "menubar-search":
             size = NSSize(width: 380, height: 680)
             if scene == "menubar-compose", let a = model.menuAgents.first {

@@ -11,7 +11,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var defaultIsolation: String?
     /// Effort level (nil = adapter default).
     public var defaultEffort: String?
-    /// Seconds a ⇧⌘N quick start waits, once the helper has picked, before the agent starts (nil = 5, 0 = at once).
+    /// Seconds a ⇧⌘N quick start waits, once the helper has picked, before the agent starts (nil = 10, 0 = at once).
     public var quickStartCountdown: Int?
     public var notifications: Bool
     /// UI font family (nil = system font).
