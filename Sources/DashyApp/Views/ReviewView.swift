@@ -81,7 +81,6 @@ struct ExpandedTopBar<Center: View>: View {
 struct ReviewContent: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
-    @ViewState private var sending = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -113,7 +112,7 @@ struct ReviewContent: View {
                             }
                         }
                     }
-                    if model.reviewTab == .review { ReviewBar(state: state, sending: $sending) }
+                    if model.reviewTab == .review { ReviewBar(state: state) }
                 }
                 // The chat stays beside the review, so a thread's answer and the agent's work are both in view.
                 if !state.chatHidden {
@@ -143,7 +142,6 @@ struct ReviewContent: View {
         .onAppear { registerKeys() }
         .onChange(of: model.reviewTab) { _, _ in registerKeys() }
         .onDisappear { for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.agent.id) } }
-        .sheet(isPresented: $sending) { SendReviewSheet(state: state, close: { sending = false }, done: { model.reviewOpen = false }) }
     }
 
     private var banners: some View {
@@ -1264,7 +1262,6 @@ struct CommentThread: View {
 
 struct ReviewBar: View {
     @Bindable var state: ReviewState
-    @Binding var sending: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1279,12 +1276,12 @@ struct ReviewBar: View {
             Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd("n") } }
             Button("Discard") { for d in state.drafts { state.store.deleteComment(d.id) } }
                 .disabled(state.drafts.isEmpty)
-            Button { sending = true } label: {
+            Button { state.sendDrafts() } label: {
                 HStack(spacing: 5) { Text("Send review to agent"); Kbd("⇧⌘↩") }
             }
             .buttonStyle(.dashyProminent)
             .keyboardShortcut(.return, modifiers: [.command, .shift])
-            .disabled(state.drafts.isEmpty || state.agent.status != .ready)
+            .disabled(state.drafts.isEmpty)
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
@@ -1292,70 +1289,3 @@ struct ReviewBar: View {
     }
 }
 
-/// Every draft grouped by repo and commit, and the exact prompt the agent will get.
-struct SendReviewSheet: View {
-    @Bindable var state: ReviewState
-    let close: () -> Void
-    let done: () -> Void
-
-    var body: some View {
-        let drafts = state.drafts
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Send review to \(state.agent.title)").font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
-                Spacer()
-                Pill(text: "\(drafts.count) comment\(drafts.count == 1 ? "" : "s") · \(Set(drafts.map { $0.anchor.repoRoot ?? state.primaryRoot }).count) repos").fixedSize()
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(groups(drafts), id: \.key) { g in
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text(Format.tildify(g.repo)).font(Typo.ui(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(.secondary)
-                                if let s = g.subject { Text(s).font(Typo.ui(size: 12, weight: .medium)) }
-                            }
-                            ForEach(g.comments) { c in
-                                Text("\(c.anchor.path):\(c.anchor.startLine) — \(c.body)").font(Typo.ui(size: 11.5, design: .monospaced))
-                                    .foregroundStyle(.secondary).lineLimit(2)
-                            }
-                        }
-                    }
-                    Text("What the agent receives").font(Typo.ui(size: 11.5, weight: .semibold)).padding(.top, 4)
-                    Text(ReviewPrompt.build(drafts, replyTool: state.store.canReplyByTool(state.agent))).font(Typo.ui(size: 11, design: .monospaced)).textSelection(.enabled)
-                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            .frame(height: 360)
-            HStack {
-                Spacer()
-                Button("Cancel") { close() }.keyboardShortcut(.cancelAction)
-                Button { state.sendDrafts(); close(); done() } label: { HStack(spacing: 5) { Text("Send"); Kbd("⌘↩") } }
-                    .buttonStyle(.dashyProminent)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(drafts.isEmpty)
-            }
-        }
-        .padding(18)
-        .frame(width: 640)
-        .dashyControls()
-    }
-
-    private struct Group {
-        var key: String
-        var repo: String
-        var subject: String?
-        var comments: [ReviewComment]
-    }
-
-    private func groups(_ drafts: [ReviewComment]) -> [Group] {
-        var out: [Group] = []
-        for c in drafts {
-            let repo = c.anchor.repoRoot ?? state.primaryRoot
-            let key = repo + "|" + (c.anchor.change ?? "@")
-            if let i = out.firstIndex(where: { $0.key == key }) { out[i].comments.append(c) }
-            else { out.append(Group(key: key, repo: repo, subject: c.anchor.change == nil ? "working copy" : c.anchor.changeSubject, comments: [c])) }
-        }
-        return out
-    }
-}
