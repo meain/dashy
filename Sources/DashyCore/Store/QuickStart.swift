@@ -148,9 +148,31 @@ public enum QuickStart {
     static let allowedTools = ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh issue view:*)",
                                "Bash(gh repo view:*)"]
 
+    /// What the helper returns: a plain answer shown in the panel, or the picks for an agent.
+    public enum Outcome: Equatable, Sendable {
+        case answer(String, sources: [String])
+        case agent(QuickStartPlan)
+    }
+
+    /// Read-only web tools, for answers that may have changed (populations, prices, versions).
+    static let webTools = ["WebSearch", "WebFetch"]
+
+    static let decide = """
+        First decide "kind". Reply {"kind": "answer", "answer": "<markdown>", "sources": ["<url or name>"]} when the \
+        task is a question you can answer from general knowledge or a quick web lookup: no repo, files, code changes \
+        or several steps involved. Use WebSearch or WebFetch for anything that may have changed (populations, \
+        prices, versions, news) and list what you used in sources. Keep the answer to a few sentences. Otherwise \
+        reply {"kind": "agent", ...} with the fields below. Anything that mentions a repo, pull request, issue, \
+        file or code link, or asks to change, review, run, investigate or write something, is an agent. When unsure, \
+        it is an agent.
+
+        """
+
+    static let agentOnly = "The user asked for an agent: reply with \"kind\": \"agent\" and the fields below, always.\n\n"
+
     static let instructions = """
         You route a short task to a coding agent in Dashy. Reply with one JSON object and nothing else:
-        {"project": "<path from the list>", "model": "opus|sonnet|haiku|default", "mode": "default|acceptEdits|plan|auto", \
+        {"kind": "agent", "project": "<path from the list>", "model": "opus|sonnet|haiku|default", "mode": "default|acceptEdits|plan|auto", \
         "effort": "low|medium|high|xhigh|max|default", "isolation": "same|jj|git|default", "context": "<optional>"}
 
         The user has defaults (given below). "default" keeps them, and that is the right answer unless the task gives \
@@ -174,8 +196,14 @@ public enum QuickStart {
         """
 
     /// The text the helper gets: the task, the defaults, the link match if any, and the repos it can pick from.
-    static func input(text: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate]) -> String {
-        var s = "Task:\n\(text)\n\nUser defaults: \(defaults.description)\n\n"
+    static func input(text: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
+                      previous: (question: String, answer: String)? = nil) -> String
+    {
+        var s = ""
+        if let previous {
+            s += "Earlier in this conversation (for follow-ups like \"and China?\"):\nQ: \(previous.question)\nA: \(previous.answer.prefix(800))\n\n"
+        }
+        s += "Task:\n\(text)\n\nUser defaults: \(defaults.description)\n\n"
         if !linked.isEmpty {
             s += "Repos matching the link in the task (matches the link):\n"
             s += linked.map { "- \($0.path)" }.joined(separator: "\n") + "\n\n"
@@ -186,6 +214,21 @@ public enum QuickStart {
             s += "\(c.path) | \(c.slugs.joined(separator: ",")) | \(vcs)\n"
         }
         return s
+    }
+
+    /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway.
+    public static func outcome(_ raw: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
+                               forceAgent: Bool = false) throws -> Outcome
+    {
+        if !forceAgent, let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close,
+           let json = try? JSONValue.parse(Data(raw[open ... close].utf8)), json["kind"]?.stringValue == "answer"
+        {
+            guard let answer = json["answer"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty
+            else { throw Failure.unreadable }
+            let sources = json["sources"]?.arrayValue?.compactMap(\.stringValue).filter { !$0.isEmpty } ?? []
+            return .answer(answer, sources: Array(sources.prefix(4)))
+        }
+        return .agent(try parse(raw, defaults: defaults, candidates: candidates, linked: linked))
     }
 
     /// Check the helper's answer against the real folders and settings. Anything it got wrong falls back to the
@@ -230,16 +273,21 @@ public enum QuickStart {
 
     /// Ask the helper. `timeout` covers the whole call; the usual answer takes about three seconds.
     public static func resolve(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
-                               claudePath: String? = nil, timeout: TimeInterval = 60) async throws -> QuickStartPlan
+                               claudePath: String? = nil, forceAgent: Bool = false,
+                               previous: (question: String, answer: String)? = nil,
+                               timeout: TimeInterval = 90) async throws -> Outcome
     {
         let all = candidates(recents: recents, scanned: scanned)
         let linked = matches(for: text, in: all)
         guard let claude = ToolDiscovery.claude(override: claudePath) else { throw Failure.noClaude }
-        // Bash is the one tool, and only the read-only gh commands above are allowed; headless, anything else is refused.
-        let args = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", "Bash", "--allowedTools"]
-            + allowedTools + ["--max-budget-usd", "0.25", "--setting-sources", "", "--output-format", "text",
-                              "--system-prompt", instructions,
-                              input(text: text, defaults: defaults, candidates: all, linked: linked)]
+        // Bash (only the read-only gh commands above) and, unless an agent was asked for, the web tools; headless,
+        // anything else is refused.
+        let tools = forceAgent ? "Bash" : "Bash,WebSearch,WebFetch"
+        let args = ["-p", "--model", "haiku", "--no-session-persistence", "--tools", tools, "--allowedTools"]
+            + allowedTools + (forceAgent ? [] : webTools)
+            + ["--max-budget-usd", "0.25", "--setting-sources", "", "--output-format", "text",
+               "--system-prompt", (forceAgent ? agentOnly : decide) + instructions,
+               input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous)]
         let raw: String = try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
                 do { return try await Shell.run(claude, args, cwd: NSTemporaryDirectory()) }
@@ -252,6 +300,6 @@ public enum QuickStart {
             defer { group.cancelAll() }
             return try await group.next() ?? ""
         }
-        return try parse(raw, candidates: all, linked: linked)
+        return try outcome(raw, defaults: defaults, candidates: all, linked: linked, forceAgent: forceAgent)
     }
 }

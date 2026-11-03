@@ -1,8 +1,8 @@
 import DashyCore
 import SwiftUI
 
-/// ⌘⇧N: type a task and press ↩. The panel closes and a placeholder card in Overview takes over
-/// (`AppModel.QuickStartJob`, `QuickStartCard`).
+/// ⌘⇧N: type a task or a question. ↩ lets the helper decide: a question is answered here, a task becomes a card in
+/// Overview (`AppModel.QuickStartJob`, `QuickStartCard`). ⌘↩ always makes a card, ⇧↩ adds a line.
 struct QuickStartView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
@@ -13,18 +13,24 @@ struct QuickStartView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeQuickStart(restoreFocus: true) }
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles").foregroundStyle(.tertiary)
-                    TextField("What should an agent do? e.g. review https://github.com/…/pull/42", text: Bindable(model).quickStartText)
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "sparkles").foregroundStyle(.tertiary).padding(.top, 3)
+                    TextField(model.quickStartAnswer == nil ? "Ask or start a task, e.g. review https://github.com/…/pull/42" : "Ask something else, or ⌘↩ to make it an agent",
+                              text: Bindable(model).quickStartText, axis: .vertical)
+                        .lineLimit(1...6)
                         .textFieldStyle(.plain).font(Typo.ui(size: 14))
                         .focused($focused)
+                        .disabled(model.quickStartThinking)
                         .onKeyPress(.escape) { model.quickStartBack(); return .handled }
-                        .onKeyPress(.return, phases: .down) { _ in model.commitQuickStart(); return .handled }
+                        .onKeyPress(.return, phases: .down) { press in
+                            if press.modifiers.contains(.shift) { model.quickStartText += "\n"; return .handled }
+                            model.commitQuickStart(forceAgent: press.modifiers.contains(.command))
+                            return .handled
+                        }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
-                Text("↩ a card picks the project and settings, then starts · esc close")
-                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                    .padding(.horizontal, 10).padding(.bottom, 2)
+                if let a = model.quickStartAnswer { answer(a) }
+                status
             }
             .padding(8)
             .frame(width: 560)
@@ -34,6 +40,46 @@ struct QuickStartView: View {
             .padding(.top, 84)
         }
         .task(id: model.quickStartFocusToken) { focused = true }
+    }
+
+    private func answer(_ a: AppModel.QuickAnswer) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(a.question).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+            ScrollView {
+                Text(Self.markdown(a.text)).font(Typo.ui(size: 13)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            if !a.sources.isEmpty {
+                Text(a.sources.joined(separator: " · ")).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    @ViewBuilder private var status: some View {
+        if model.quickStartThinking {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Thinking… · esc stop").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10).padding(.bottom, 2)
+        } else if let e = model.quickStartError {
+            Text(e).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.need).lineLimit(3)
+                .padding(.horizontal, 10).padding(.bottom, 2)
+        } else {
+            Text(model.quickStartAnswer == nil ? "↩ answer or start · ⌘↩ start an agent · ⇧↩ new line · esc close"
+                 : "↩ ask · ⌘↩ make it an agent · esc close")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                .padding(.horizontal, 10).padding(.bottom, 2)
+        }
+    }
+
+    /// Inline markdown with line breaks kept; falls back to the plain text.
+    static func markdown(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
     }
 }
 

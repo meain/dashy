@@ -45,3 +45,14 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     let plain = [cand("/p", git: false)]
     #expect(try QuickStart.parse(#"{"project": "/p", "isolation": "jj"}"#, candidates: plain, linked: []).isolation == .sameDirectory)
 }
+
+@Test func answersAreReturnedUnlessAnAgentWasForced() throws {
+    let all = [cand("/a")]
+    let raw = #"{"kind":"answer","answer":" About **1.4 billion**. ","sources":["https://x.org",""]}"#
+    #expect(try QuickStart.outcome(raw, candidates: all, linked: []) == .answer("About **1.4 billion**.", sources: ["https://x.org"]))
+    #expect(throws: QuickStart.Failure.self) { try QuickStart.outcome(#"{"kind":"answer","answer":""}"#, candidates: all, linked: []) }
+    // ⌘↩: an answer is ignored and the agent fields are used (here missing, so it falls to the only link match).
+    #expect(throws: QuickStart.Failure.self) { try QuickStart.outcome(raw, candidates: all, linked: [], forceAgent: true) }
+    let agent = try QuickStart.outcome(#"{"kind":"agent","project":"/a","model":"opus"}"#, candidates: all, linked: [])
+    #expect(agent == .agent(QuickStartPlan(projectPath: "/a", model: "opus")))
+}
