@@ -34,6 +34,7 @@ struct PermissionCard: View {
     let compact: Bool
     let primary: Bool
     @ViewState private var moreOpen = false
+    @Environment(AppModel.self) private var model
 
     private var tool: ToolCallFields { permission.toolCall }
     private var existing: ToolCallState? { agent.tools[tool.toolCallId] }
@@ -163,7 +164,7 @@ struct PermissionCard: View {
                 .buttonStyle(DashyButtonStyle(isApprove(o) ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
             }
-            if !folded.isEmpty { moreButton }
+            if !folded.isEmpty || openablePlan != nil { moreButton }
             Spacer()
             if !compact {
                 Text("Next waiting agent").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
@@ -172,12 +173,22 @@ struct PermissionCard: View {
         }
     }
 
+    private var openablePlan: String? { request.isPlanApproval ? planText : nil }
+
     private var moreButton: some View {
         Button { moreOpen = true } label: { Text("More ▾") }
             .buttonStyle(.dashy)
             .controlSize(.small)
             .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
+                    if let plan = openablePlan {
+                        Button { moreOpen = false; model.openPlanInBrowser(plan, agent: agent) } label: {
+                            Text("Open plan in browser").font(Typo.ui(size: 12))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                        }
+                        .buttonStyle(.dashyBorderless)
+                    }
                     ForEach(folded) { o in
                         Button { moreOpen = false; choose(o) } label: {
                             Text(shortName(o)).font(Typo.ui(size: 12))

@@ -679,6 +679,23 @@ final class AppModel {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
+    /// Writes a plan to a temp `.md` file and opens it in Firefox (the default app for `.md` is an editor).
+    func openPlanInBrowser(_ text: String, agent a: AgentSession) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashy-plans", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("\(a.id.uuidString.prefix(8))-plan.md")
+        guard (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else {
+            showNotice("Couldn't write the plan file")
+            return
+        }
+        let firefox = URL(fileURLWithPath: "/Applications/Firefox.app")
+        if FileManager.default.fileExists(atPath: firefox.path) {
+            NSWorkspace.shared.open([url], withApplicationAt: firefox, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func revealInFinder(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
