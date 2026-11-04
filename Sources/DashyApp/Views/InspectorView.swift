@@ -199,7 +199,7 @@ struct InspectorView: View {
             }
             if log.context.count >= 2 {
                 caption("Context over the session")
-                Sparkline(values: log.context.map(Double.init), color: Color.accentColor.opacity(0.8))
+                LineChart(values: log.context.map(Double.init), color: Color.accentColor)
             }
         }
     }
@@ -348,6 +348,39 @@ private struct Sparkline: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)
+    }
+}
+
+/// A line with a faint fill under it for a short series, from zero to its largest value.
+private struct LineChart: View {
+    let values: [Double]
+    let color: Color
+
+    var body: some View {
+        GeometryReader { g in
+            let top = max(values.max() ?? 0, 0.0001)
+            let step = values.count > 1 ? g.size.width / CGFloat(values.count - 1) : 0
+            let points = values.enumerated().map {
+                CGPoint(x: CGFloat($0.offset) * step, y: g.size.height - g.size.height * CGFloat($0.element / top))
+            }
+            ZStack {
+                Path { p in
+                    guard let first = points.first, let last = points.last else { return }
+                    p.move(to: CGPoint(x: first.x, y: g.size.height))
+                    points.forEach { p.addLine(to: $0) }
+                    p.addLine(to: CGPoint(x: last.x, y: g.size.height))
+                    p.closeSubpath()
+                }
+                .fill(color.opacity(0.12))
+                Path { p in
+                    guard let first = points.first else { return }
+                    p.move(to: first)
+                    points.dropFirst().forEach { p.addLine(to: $0) }
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
     }
 }
 
