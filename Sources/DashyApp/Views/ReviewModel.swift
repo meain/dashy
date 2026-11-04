@@ -152,6 +152,8 @@ final class ReviewState {
 
     // Comment composition
     var selection: LineSelection?
+    /// True while a drag is picking lines; the comment box waits for the release.
+    var selecting = false
     var draftText = ""
     @ObservationIgnored private var pendingPick: (repo: String, commit: String)?
 

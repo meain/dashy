@@ -1015,13 +1015,14 @@ struct EntryDiff: View {
                     frames.items.first { $0.frame.minY <= p.y && p.y < $0.frame.maxY }?.line
                 }
                 guard let a = hit(g.startLocation), let b = hit(g.location) else { return }
+                state.selecting = true
                 if dragAnchor != a { dragAnchor = a; dragHead = nil; state.select(line: a, entry: entry) }
                 guard b != a, b != dragHead, (b.newLine == nil) == (a.newLine == nil) else { return }
                 dragHead = b
                 state.select(line: a, entry: entry)
                 state.select(line: b, entry: entry, extend: true)
             }
-            .onEnded { _ in dragAnchor = nil; dragHead = nil }
+            .onEnded { _ in dragAnchor = nil; dragHead = nil; state.selecting = false }
     }
 
     struct Row {
@@ -1111,7 +1112,7 @@ struct EntryDiff: View {
 
     @ViewBuilder private func threads(after l: DiffLine, comments: [ReviewComment]) -> some View {
         ForEach(comments) { c in CommentThread(state: state, comment: c) }
-        if let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
+        if !state.selecting, let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
            s.end == (lineNo(l) ?? -1), s.oldSide == (l.newLine == nil)
         {
             CommentComposer(state: state)
