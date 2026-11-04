@@ -28,7 +28,18 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomLeading) { if DashyPaths.isDebugInstance { DebugPill() } }
+        .overlay(alignment: .bottomLeading) {
+            HStack(spacing: 0) {
+                // Review has this button in its header, and its own bar in this corner.
+                if !model.reviewOpen {
+                    Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
+                        .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
+                        .padding(.leading, 8)
+                }
+                if DashyPaths.isDebugInstance { DebugPill() }
+            }
+            .padding(.bottom, 2)
+        }
         .overlay { if model.switcherOpen { SwitcherView() } }
         .overlay { if model.quickStartOpen { QuickStartView() } }
         .dashyControls()
