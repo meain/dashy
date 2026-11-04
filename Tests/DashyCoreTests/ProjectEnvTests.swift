@@ -53,6 +53,20 @@ import Testing
     #expect(ProjectEnv.isStale(snap))
 }
 
+@Test func projectEnvIgnoresMtimeOnlyChangeButNotContentChange() throws {
+    let f = FileManager.default.temporaryDirectory.appendingPathComponent("dashy-watch-\(UUID().uuidString)")
+    try "x".write(to: f, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: f) }
+    let m = ProjectEnv.mtimeOf(f.path)
+    let watched = [f.path: m - 10]  // recorded mtime differs from the file's, as after a touch
+    var snap = ProjectEnvSnapshot(root: "/r", env: [:], watched: watched, hashes: ProjectEnv.hashes(of: [f.path: m]), loadedAt: Date())
+    #expect(!ProjectEnv.isStale(snap))  // same content
+    try "y".write(to: f, atomically: true, encoding: .utf8)
+    #expect(ProjectEnv.isStale(snap))  // different content
+    snap.hashes = [:]
+    #expect(ProjectEnv.isStale(snap))  // no hash recorded: fall back to mtime
+}
+
 @Test func projectEnvAddsEnvToSessionMetaAndKeepsInstructions() {
     let tools = SessionTools(servers: [], meta: ["jetbrains": ["air": ["customInstructions": "hi"]]])
     let out = ProjectEnv.apply(["FOO": "1"], to: tools)

@@ -1,4 +1,5 @@
 import Compression
+import CryptoKit
 import Foundation
 
 /// A project's direnv environment, as `direnv export json` reports it.
@@ -9,7 +10,18 @@ public struct ProjectEnvSnapshot: Sendable, Equatable {
     public var env: [String: String]
     /// Files direnv watches, with the mtime they had when the env was loaded (0 = didn't exist).
     public var watched: [String: Int]
+    /// SHA-256 of each watched file that existed at load. An mtime change alone (jj rewriting a file,
+    /// nix-direnv regenerating a profile with the same content) isn't a change unless the hash differs.
+    public var hashes: [String: String]
     public var loadedAt: Date
+
+    public init(root: String, env: [String: String], watched: [String: Int], hashes: [String: String] = [:], loadedAt: Date) {
+        self.root = root
+        self.env = env
+        self.watched = watched
+        self.hashes = hashes
+        self.loadedAt = loadedAt
+    }
 }
 
 public enum ProjectEnvOutcome: Sendable, Equatable {
@@ -76,9 +88,15 @@ public final class ProjectEnv: @unchecked Sendable {
         return cache[root]?.env
     }
 
-    /// True when a watched file changed since `snapshot` was taken.
+    /// True when a watched file changed since `snapshot` was taken. A different mtime is only a candidate:
+    /// the file counts as changed when it appeared, vanished or its content hash differs.
     public static func isStale(_ snapshot: ProjectEnvSnapshot) -> Bool {
-        for (path, mtime) in snapshot.watched where mtimeOf(path) != mtime { return true }
+        for (path, mtime) in snapshot.watched {
+            let now = mtimeOf(path)
+            if now == mtime { continue }
+            if now == 0 || mtime == 0 { return true }
+            guard let was = snapshot.hashes[path], let h = hashOf(path), h == was else { return true }
+        }
         return false
     }
 
@@ -166,7 +184,7 @@ public final class ProjectEnv: @unchecked Sendable {
             // A denied .envrc is silent: no stderr, only direnv's own variables, and its deny marker file exists.
             if isDenied(watched: watched) { return .blocked(root: root) }
             let filtered = filter(vars, base: ShellEnvironment.shared.base)
-            let snap = ProjectEnvSnapshot(root: root, env: filtered, watched: watched, loadedAt: Date())
+            let snap = ProjectEnvSnapshot(root: root, env: filtered, watched: watched, hashes: hashes(of: watched), loadedAt: Date())
             return .loaded(snap, cached: false)
         }
     }
@@ -240,6 +258,20 @@ public final class ProjectEnv: @unchecked Sendable {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
               let d = attrs[.modificationDate] as? Date else { return 0 }
         return Int(d.timeIntervalSince1970)
+    }
+
+    /// Hex SHA-256 of a file's content, nil when it can't be read.
+    static func hashOf(_ path: String) -> String? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func hashes(of watched: [String: Int]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (path, mtime) in watched where mtime != 0 {
+            if let h = hashOf(path) { out[path] = h }
+        }
+        return out
     }
 
     private static func lastLine(_ s: String) -> String? {
