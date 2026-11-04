@@ -99,8 +99,6 @@ public final class AgentSession: Identifiable {
     public private(set) var tools: [String: ToolCallState] = [:]
     public private(set) var plan: [PlanEntry] = []
     public private(set) var usage: UsageInfo?
-    /// The cumulative cost when each turn last reported usage, for the Session tab's per-turn chart. Not saved.
-    public private(set) var costByTurn: [Int: Double] = [:]
     public private(set) var configOptions: [SessionConfigOption] = []
     public private(set) var availableCommands: [AvailableCommand] = []
     public private(set) var currentModeId: String?
@@ -111,6 +109,8 @@ public final class AgentSession: Identifiable {
     public private(set) var inFlightPrompts = 0
     public private(set) var turn = 0
     public private(set) var turnStartedAt: Date?
+    /// How long the last finished turn took (this run of the app only).
+    public private(set) var lastTurnDuration: TimeInterval?
     public private(set) var lastStopReason: StopReason?
     public var unread = false
     public private(set) var status: ConnectionStatus = .notStarted
@@ -608,6 +608,7 @@ public final class AgentSession: Identifiable {
         lastStopReason = stop
         refreshEnvStale()
         if inFlightPrompts == 0 {
+            if let start = turnStartedAt { lastTurnDuration = Date().timeIntervalSince(start) }
             turnStartedAt = nil
             if stop != .cancelled { unread = true }
             entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
@@ -980,7 +981,8 @@ public final class AgentSession: Identifiable {
             usage = u
             if let c = u.cost?.amount {
                 if record.cost != c { record.cost = c }
-                costByTurn[turn] = c
+                var costs = record.turnCosts ?? [:]
+                if costs[turn] != c { costs[turn] = c; record.turnCosts = costs }
             }
         case .notice(let severity, let title, let description):
             appendEntry(TranscriptEntry(kind: .notice(severity: severity),

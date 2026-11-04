@@ -37,6 +37,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var turnSnapshots: [Int: String]
     /// Cumulative cost reported by the adapter.
     public var cost: Double?
+    /// The cumulative cost when each turn last reported usage, for the Session tab's cost-per-turn chart.
+    public var turnCosts: [Int: Double]?
     /// A planned agent: the prompt (and effort) to send when the user starts it. Nil once started.
     public var plannedPrompt: String?
     public var plannedEffort: String?

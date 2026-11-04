@@ -64,14 +64,15 @@ struct InspectorView: View {
             tile("Cost", Format.cost(agent.cost)) {
                 Text("\(agent.turn) turn\(agent.turn == 1 ? "" : "s")").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
             }
-            tile("Turn time", agent.turnStartedAt == nil ? "—" : "") {
+            // Running: a live timer. Idle: how long the last turn took, when this run of the app saw one.
+            tile("Turn time", agent.turnStartedAt == nil ? agent.lastTurnDuration.map(Format.duration) ?? "—" : "") {
                 if let start = agent.turnStartedAt {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(Format.duration(ctx.date.timeIntervalSince(start))).font(Typo.ui(size: 16, weight: .semibold))
                     }
                     Text("running").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
                 } else {
-                    Text("idle").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                    Text(agent.lastTurnDuration == nil ? "idle" : "last turn").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
                 }
             }
         }
@@ -206,7 +207,7 @@ struct InspectorView: View {
     /// Cumulative cost differences between the turns that reported usage.
     private var costPerTurn: [Double] {
         var previous = 0.0
-        return agent.costByTurn.sorted { $0.key < $1.key }.map { _, total in
+        return (agent.record.turnCosts ?? [:]).sorted { $0.key < $1.key }.map { _, total in
             defer { previous = total }
             return max(0, total - previous)
         }

@@ -103,6 +103,7 @@ enum Fixtures {
             plan([("Reproduce the double refresh", "completed"), ("Guard refresh with singleflight", "completed"), ("Run race test", "in_progress"), ("Clean up old mutex", "pending")]),
             usage(144_000, 1.84),
         ], prompts: ["The refresh middleware sometimes issues two refreshes for the same token under load. Find the race and fix it, add a test."], working: true)
+        s.record.turnCosts = [1: 0.12, 2: 0.31, 3: 0.52, 4: 0.58, 5: 1.12, 6: 1.31, 7: 1.84]
         s.addFixturePending(.permission(RequestPermissionRequest(
             sessionId: "s", toolCall: ToolCallFields(toolCallId: "t4", title: "go test -race ./internal/auth/...", kind: .execute,
                                                      rawInput: ["command": "go test -race ./internal/auth/..."]),
