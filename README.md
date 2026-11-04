@@ -4,7 +4,7 @@ Run many Claude Code agents at once, and only look at the ones that need you.
 
 Dashy is a native macOS app (SwiftUI) that talks to Claude Code over the [Agent Client Protocol](https://agentclientprotocol.com) through [`@agentclientprotocol/claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), with one shared adapter process and one session per agent. Sessions are ordinary Claude Code sessions in `~/.claude`, so `claude --resume` keeps working.
 
-<img src="https://github.com/user-attachments/assets/d0832ede-c337-4fae-b922-d01e41e39a0f" alt="Dashy overview: a grid of agent cards with two waiting on a permission and a plan approval, and a focused chat with an inline diff on the right" />
+<img src="https://github.com/user-attachments/assets/05da8ce9-8f81-4848-8e06-00bf296d92cd" alt="Dashy overview: a grid of agent cards with two waiting on a permission and a plan approval, and a focused chat with an inline diff on the right" />
 
 ## Why
 
@@ -15,19 +15,19 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs, State / Project / Sort filters, and a compact chat pane on the right (double-click for full window).
 - **Answer in place**: allow or deny permissions, approve plans and answer Claude's multiple-choice questions straight from the card.
 
-  <img src="https://github.com/user-attachments/assets/0f718eee-e066-46ed-8593-ca7abba811ef" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
+  <img src="https://github.com/user-attachments/assets/8dc56026-0ef9-44e1-85dd-dfd2ea3e884b" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
 
 - **Plan mode**: start an agent in plan mode and approve, reject or tweak the plan before it writes code.
 
-  <img src="https://github.com/user-attachments/assets/6e200121-74d6-44da-b7e9-9d071f11eb86" alt="A plan awaiting approval in the focus pane" />
+  <img src="https://github.com/user-attachments/assets/0eeb5bba-2259-4bb9-899b-93cfece80dbf" alt="A plan awaiting approval in the focus pane" />
 
 - **Review**: diff with line comments you can send back to the agent, a commit-history review and a file browser, for both jj and git, including workspaces.
 
-  <img src="https://github.com/user-attachments/assets/e26b14dc-9f08-4b0f-bd30-cda9430e7fdd" alt="Full-window diff review with a pending inline comment and a Send review to agent button" />
+  <img src="https://github.com/user-attachments/assets/7c23fb43-b29f-4e06-9757-a708b730acb3" alt="Full-window diff review with a pending inline comment and a Send review to agent button" />
 
 - **Menu bar popup** (global hotkey ⌃⌥D) lists agents and sends messages without bringing Dashy forward.
 
-  <img src="https://github.com/user-attachments/assets/46ec9bfe-57b0-4f56-bdbb-cb22df839755" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
+  <img src="https://github.com/user-attachments/assets/ac8f028c-dcd6-4ede-a556-9afb12234e84" alt="Menu bar popup listing agents with their state and pending requests" width="240" />
 
 - **⌘K switcher** jumps to any agent by typing, swaps back to the previous one on an empty ↩, and ⌘↩ turns the field into a message to the highlighted agent.
 - **⇧⌘N quick agent**: type a question or a task (a GitHub link works) and press ↩. A small helper (a hidden haiku session on the shared adapter over ACP, nothing saved, read-only tools) decides. A simple question, including "is this PR merged?", is answered right in the panel with web and `gh` lookups and its sources, streaming into a small live area that collapses into the answer; ask again for a follow-up, or ⌘↩ to turn it into an agent. A task becomes a placeholder card in the grid: the helper picks the folder (matching a link to a repo's remote), keeps your defaults unless the task asks for more (opus for search-heavy work, plan mode, a jj workspace for a review) and adds a few lines of context, then the card counts down (Settings → "Quick agent waits", default 10s) with chips to change folder, model, mode, effort and isolation (an edit pauses the clock), Start now or Cancel, and starts a normal agent without moving the highlight. ⌘↩ always makes the card, ⌘⇧↩ always answers inline (never a card), ⇧↩ adds a line.
