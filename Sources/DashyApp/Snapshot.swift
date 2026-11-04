@@ -146,6 +146,8 @@ enum SnapshotRunner {
                                                          isolation: .jjWorkspace,
                                                          context: "PR +420/−12 across 9 files on branch quick-start. Mostly Swift."),
                                     secondsLeft: 8)
+        case "quickstart-link":
+            model.addQuickStartLinkDemo(text: "Review the PR locally: https://github.com/Veeam-VDC/control-plane-platform/pull/123 (a PR URL). Check it out in an isolated workspace and review for correctness and gaps. Read-only: don't edit the code and don't post comments anywhere.")
         case "menubar", "menubar-compose", "menubar-search":
             size = NSSize(width: 380, height: 680)
             if scene == "menubar-compose", let a = model.menuAgents.first {

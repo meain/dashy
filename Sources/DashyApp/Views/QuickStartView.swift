@@ -138,7 +138,8 @@ struct QuickStartCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 lead
-                Text(job.text).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2)
+                Text(job.phase == .confirm ? "From a link: check the prompt" : job.text)
+                    .font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 4)
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -153,6 +154,7 @@ struct QuickStartCard: View {
     @ViewBuilder private var lead: some View {
         switch job.phase {
         case .picking, .starting: ProgressView().controlSize(.small)
+        case .confirm: Image(systemName: "link").foregroundStyle(Color.accentColor)
         case .countdown:
             Text(job.paused ? "⏸" : "\(job.secondsLeft)")
                 .font(Typo.ui(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Color.accentColor)
@@ -163,6 +165,17 @@ struct QuickStartCard: View {
 
     @ViewBuilder private var content: some View {
         switch job.phase {
+        case .confirm:
+            VStack(alignment: .leading, spacing: 8) {
+                // The whole prompt, so a hostile link can't hide text. Nothing has run yet.
+                ScrollView { Text(job.text).font(Typo.ui(size: 12)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+                HStack(spacing: 8) {
+                    Button("Run") { model.confirmQuickStart(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                    Button("Cancel") { model.cancelQuickStart(job, reopen: false) }.buttonStyle(.dashy).controlSize(.small)
+                    Text("Dashy picks the folder next, then you get a few seconds to change it")
+                        .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(2)
+                }
+            }
         case .picking:
             VStack(alignment: .leading, spacing: 3) {
                 Text("Picking a project and settings…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
@@ -191,7 +204,7 @@ struct QuickStartCard: View {
                 HStack(spacing: 8) {
                     Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
                     Button("Cancel") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
-                    Text(job.fromLink ? "from a link: check it, then Start" : job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
+                    Text(job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
                         .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
             }

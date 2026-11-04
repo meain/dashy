@@ -77,12 +77,13 @@ final class AppModel {
                 linkStartsAtMessage = newAgentPrefillProject != nil
                 showNewAgent = true
             case .quick(let prompt):
-                // Same card as ⇧⌘N, made without touching the panel or what's typed in it. It waits for Start.
+                // Same card as ⇧⌘N, made without touching the panel or what's typed in it. It shows the full text and
+                // waits for Run: the helper doesn't see the text, and nothing starts, until you confirm.
                 if overviewMode != .agents { overviewMode = .agents }
                 let job = QuickStartJob(text: prompt)
                 job.fromLink = true
+                job.phase = .confirm
                 quickStartJobs.insert(job, at: 0)
-                runQuickStart(job)
             case .send(let ref, let text):
                 let a = try linkedAgent(ref)
                 let existing = drafts[a.id] ?? ""
@@ -419,7 +420,8 @@ final class AppModel {
     /// A quick start in flight: the placeholder card in Overview. The helper picks (`picking`), then the card counts
     /// down so the pick can be changed (`countdown`), then the agent starts (`starting`) and the card goes away.
     @Observable @MainActor final class QuickStartJob: Identifiable {
-        enum Phase: Equatable { case picking, countdown, starting, failed(String) }
+        /// `confirm`: a `dashy://quick` link's card, before the helper has seen the text (Run or Cancel).
+        enum Phase: Equatable { case confirm, picking, countdown, starting, failed(String) }
         let id = UUID()
         let text: String
         var phase: Phase = .picking
@@ -432,7 +434,7 @@ final class AppModel {
         var secondsLeft = 10
         /// An edit pauses the countdown until Start.
         var paused = false
-        /// Made by a `dashy://quick` link: the helper still picks, but the card never starts on its own.
+        /// Made by a `dashy://quick` link: nothing runs until you confirm, and the wait after the pick is at least 5s.
         var fromLink = false
         @ObservationIgnored var task: Task<Void, Never>?
         init(text: String) { self.text = text }
@@ -476,6 +478,14 @@ final class AppModel {
         let s = store.settings
         return QuickStart.Defaults(model: s.defaultModel, mode: s.defaultMode, effort: s.defaultEffort,
                                    isolation: s.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory)
+    }
+
+    /// A `dashy://quick` card waiting for Run, for the snapshot scene.
+    func addQuickStartLinkDemo(text: String) {
+        let job = QuickStartJob(text: text)
+        job.fromLink = true
+        job.phase = .confirm
+        quickStartJobs.insert(job, at: 0)
     }
 
     /// A job already in its countdown, for the snapshot scene.
@@ -548,8 +558,7 @@ final class AppModel {
     /// Ask the helper (unless it already answered), then count down (unless the setting is 0) and start.
     private func runQuickStart(_ job: QuickStartJob, resolved: QuickStartPlan? = nil) {
         job.phase = .picking
-        // A link's card waits for Start whatever "Quick agent waits" says, even 0.
-        job.paused = job.fromLink
+        job.paused = false
         let s = store.settings
         let defaults = quickStartDefaults
         let recents = store.recentProjects
@@ -568,7 +577,8 @@ final class AppModel {
                     job.plan = plan
                 }
                 try Task.checkCancellation()
-                job.secondsLeft = job.fromLink ? max(wait, 1) : wait
+                // The pick is something you haven't seen yet, so a link's card gives you at least 5s to look at it.
+                job.secondsLeft = job.fromLink ? max(wait, 5) : wait
                 job.phase = .countdown
                 // The clock only runs while nothing has been edited; Start now ends the wait early.
                 while job.secondsLeft > 0 {
@@ -617,6 +627,12 @@ final class AppModel {
     }
 
     func retryQuickStart(_ job: QuickStartJob) { runQuickStart(job) }
+
+    /// Run on a link's card: now the helper gets the text and picks.
+    func confirmQuickStart(_ job: QuickStartJob) {
+        guard job.phase == .confirm else { return }
+        runQuickStart(job)
+    }
 
     /// Esc in the panel: stop the helper if it is working, else close.
     func quickStartBack() {
