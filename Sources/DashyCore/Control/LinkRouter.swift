@@ -88,6 +88,40 @@ public enum LinkRouter {
         }
     }
 
+    /// The link for an action, with every value percent-encoded (`/`, `&`, `%` and spaces included). The result
+    /// always parses back to the same action; anything `parse` would refuse is refused here too.
+    public static func url(for action: LinkAction, scheme: String = "dashy") throws -> URL {
+        var host: String
+        var items: [(String, String)]
+        switch action {
+        case .new(let l):
+            host = "new"
+            items = [("project", l.project), ("isolation", l.isolation.map(isolationName)), ("mode", l.mode),
+                     ("model", l.model), ("effort", l.effort), ("title", l.title), ("prompt", l.prompt)]
+                .compactMap { k, v in v.map { (k, $0) } }
+        case .send(let agent, let text):
+            host = "send"
+            items = [("agent", agent), ("text", text)]
+        case .open(let agent, let tab):
+            host = "open"
+            items = [("agent", agent)] + (tab.map { [("tab", $0)] } ?? [])
+        }
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let query = items.map { k, v in "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)" }.joined(separator: "&")
+        guard let url = URL(string: "\(scheme)://\(host)?\(query)") else { throw LinkError("Couldn't build a link") }
+        let back = try parse(url)
+        guard back == action else { throw LinkError("A value was trimmed or empty; check the arguments") }
+        return url
+    }
+
+    private static func isolationName(_ i: Isolation) -> String {
+        switch i {
+        case .sameDirectory: "same"
+        case .jjWorkspace: "jj"
+        case .gitWorktree: "git"
+        }
+    }
+
     /// An agent by full id, id prefix (4+ characters), exact title or unique part of a title.
     public static func match(_ ref: String, in agents: [(id: UUID, title: String)]) throws -> UUID {
         if let id = UUID(uuidString: ref), agents.contains(where: { $0.id == id }) { return id }

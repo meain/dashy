@@ -42,6 +42,23 @@ import Testing
         #expect(try parse("dashy-debug://new?prompt=x") == .new(LinkNew(prompt: "x")))
     }
 
+    @Test func builtLinksRoundTrip() throws {
+        let actions: [LinkAction] = [
+            .new(LinkNew(prompt: "Fix CI & make it green: 100% 100%\nthen stop", project: "/Users/me/my app", isolation: .gitWorktree,
+                         mode: "plan", model: "opus", effort: "high", title: "CI → green")),
+            .new(LinkNew(prompt: "hi")),
+            .send(agent: "a1b2", text: "Picked: 1, 3\n\nNotes: use ?x=1&y=2"),
+            .open(agent: "oncall", tab: "files"),
+        ]
+        for a in actions {
+            let url = try LinkRouter.url(for: a)
+            #expect(try LinkRouter.parse(url) == a)
+        }
+        #expect(try LinkRouter.url(for: .send(agent: "a", text: "x"), scheme: "dashy-debug").scheme == "dashy-debug")
+        #expect(throws: LinkError.self) { try LinkRouter.url(for: .new(LinkNew(prompt: "x", mode: "bypass"))) }
+        #expect(throws: LinkError.self) { try LinkRouter.url(for: .send(agent: "a", text: "")) }
+    }
+
     @Test func agentMatching() throws {
         let a = UUID(), b = UUID()
         let agents = [(id: a, title: "PR report"), (id: b, title: "oncall triage")]
