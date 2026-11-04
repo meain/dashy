@@ -62,3 +62,46 @@ func writeLog(cwd: String, sessionId: String, lines: [JSONValue]) throws -> URL 
     #expect(!s.entries.contains { $0.text.contains("subagent chatter") })
     #expect(s.state == .idle)
 }
+
+@Test func sessionStatsCountUsagePerMessageOnce() throws {
+    let cwd = "/tmp/stats"
+    func assistant(_ id: String, input: Int, out: Int, read: Int, write: Int) -> JSONValue {
+        ["type": "assistant", "version": "2.4.1", "message": ["id": .string(id), "role": "assistant", "content": [],
+            "usage": ["input_tokens": .int(input), "output_tokens": .int(out), "cache_read_input_tokens": .int(read),
+                      "cache_creation_input_tokens": .int(write), "speed": "standard", "service_tier": "default"]]]
+    }
+    let root = try writeLog(cwd: cwd, sessionId: "s1", lines: [
+        assistant("m1", input: 10, out: 1, read: 100, write: 0),
+        assistant("m1", input: 10, out: 5, read: 100, write: 0), // second line of the same response
+        assistant("m2", input: 20, out: 7, read: 200, write: 50),
+        ["type": "user", "thinkingDurationMs": 4000, "attributionSkill": "jira"],
+    ])
+    let url = root.appendingPathComponent("projects").appendingPathComponent(SessionLog.encode(cwd)).appendingPathComponent("s1.jsonl")
+    let s = SessionStatsReader.read(url)
+    #expect(s.inputTokens == 30 && s.outputTokens == 12 && s.cacheRead == 300 && s.cacheWrite == 50)
+    #expect(s.context == [110, 270])
+    #expect(s.thinkingSeconds == 4 && s.skills == ["jira": 1] && s.version == "2.4.1" && s.speed == "standard")
+    #expect(abs((s.cacheHit ?? 0) - 300.0 / 380.0) < 0.001)
+}
+
+@Test func thinningKeepsTheLastValueOfEachBucket() {
+    #expect(SessionStatsReader.thin([1, 2, 3, 4], to: 2) == [2, 4])
+    #expect(SessionStatsReader.thin([1, 2], to: 5) == [1, 2])
+}
+
+@Test func toolStatsCountKindsMcpAndSkills() {
+    var read = ToolCallState(id: "1", kind: .read, status: .completed)
+    read.toolName = "Read"
+    var mcp = ToolCallState(id: "2", kind: .other, status: .failed)
+    mcp.toolName = "mcp__dashy__set_status"
+    var skill = ToolCallState(id: "3", kind: .other, status: .completed)
+    skill.toolName = "Skill"
+    skill.rawInput = ["skill": "jira"]
+    skill.finishedAt = skill.startedAt.addingTimeInterval(9)
+    let s = ToolStats.scan([read, mcp, skill])
+    #expect(s.total == 3 && s.failed == 1)
+    #expect(s.byKind.first?.kind == .read && s.byKind.first?.count == 1)
+    #expect(s.mcp.first?.server == "dashy" && s.mcp.first?.count == 1)
+    #expect(s.skills == ["jira": 1])
+    #expect(s.slowest.first?.seconds == 9)
+}

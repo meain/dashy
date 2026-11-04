@@ -99,6 +99,8 @@ public final class AgentSession: Identifiable {
     public private(set) var tools: [String: ToolCallState] = [:]
     public private(set) var plan: [PlanEntry] = []
     public private(set) var usage: UsageInfo?
+    /// The cumulative cost when each turn last reported usage, for the Session tab's per-turn chart. Not saved.
+    public private(set) var costByTurn: [Int: Double] = [:]
     public private(set) var configOptions: [SessionConfigOption] = []
     public private(set) var availableCommands: [AvailableCommand] = []
     public private(set) var currentModeId: String?
@@ -976,7 +978,10 @@ public final class AgentSession: Identifiable {
             if let title, !title.isEmpty, !isSubagent, record.title != title { record.title = title; onRecordChange?(self) }
         case .usage(let u):
             usage = u
-            if let c = u.cost?.amount, record.cost != c { record.cost = c }
+            if let c = u.cost?.amount {
+                if record.cost != c { record.cost = c }
+                costByTurn[turn] = c
+            }
         case .notice(let severity, let title, let description):
             appendEntry(TranscriptEntry(kind: .notice(severity: severity),
                                            text: [title, description].compactMap { $0 }.joined(separator: " — "), turn: turn))

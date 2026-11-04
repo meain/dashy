@@ -23,7 +23,7 @@ enum SnapshotRunner {
         case "overview":
             break
         case "focus":
-            // The right pane's Session tab (plan, changes, numbers).
+            // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
             if let id = model.store.selectedId { model.agentTabs[id] = .session }
         case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files":
             // Overview with an agent that has processes, subagents, files and links; each scene opens one tab.
