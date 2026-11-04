@@ -57,6 +57,47 @@ final class AppModel {
         overviewPaneOpen = true
     }
     var newAgentPrefillProject: String?
+    /// A `dashy://new` link waiting for the New Agent sheet to read it (the sheet clears it).
+    var linkPrefill: LinkNew?
+    /// The link named a folder that exists, so the sheet opens on the message step with it chosen.
+    var linkStartsAtMessage = false
+    /// Agents whose composer text came from a `dashy://send` link, so the composer can say so until it's sent or cleared.
+    var linkDrafts: Set<UUID> = []
+
+    /// Handle a `dashy://` link. Nothing starts or sends by itself: `new` opens the pre-filled sheet and
+    /// `send` fills the agent's composer, so you review it and press ↩. Problems show in the error alert.
+    func handleLink(_ url: URL) {
+        do {
+            switch try LinkRouter.parse(url) {
+            case .new(let l):
+                linkPrefill = l
+                // A folder that's gone is called out in the sheet, which then asks you to pick one.
+                let path = l.project.map { ($0 as NSString).expandingTildeInPath }
+                newAgentPrefillProject = path.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+                linkStartsAtMessage = newAgentPrefillProject != nil
+                showNewAgent = true
+            case .send(let ref, let text):
+                let a = try linkedAgent(ref)
+                let existing = drafts[a.id] ?? ""
+                drafts[a.id] = existing.isEmpty ? text : existing + "\n" + text
+                linkDrafts.insert(a.id)
+                focus(a)
+            case .open(let ref, let tab):
+                let a = try linkedAgent(ref)
+                focus(a)
+                if let tab { agentTabs[a.id] = tab == "widgets" ? .widgets : tab == "files" ? .files : .thread }
+            }
+        } catch {
+            store.lastError = "Couldn't use this link: \(error)"
+        }
+    }
+
+    private func linkedAgent(_ ref: String) throws -> AgentSession {
+        let roots = store.agents.filter { !$0.isSubagent }
+        let id = try LinkRouter.match(ref, in: roots.map { ($0.id, $0.title) })
+        guard let a = roots.first(where: { $0.id == id }) else { throw LinkError("No agent matches \"\(ref)\"") }
+        return a
+    }
     /// Review screen inside the full-window view.
     var reviewOpen = false {
         // Opening the review always lands on the review itself, not on whichever tab was left open last time.

@@ -95,6 +95,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationDidResignActive(_ notification: Notification) { model.isActive = false }
 
+    /// `dashy://` links. The store is restored in init, so a link that launched the app is safe to handle here.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { model.handleLink(url) }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {

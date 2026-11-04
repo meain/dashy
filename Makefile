@@ -2,7 +2,7 @@
 # The default swiftbuild backend fails with only CommandLineTools installed, so everything uses native.
 
 SWIFT_BUILD := swift build --build-system native
-SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus summary question plan newagent newagent-message review review-multi review-fold files terminal menubar menubar-compose menubar-search empty
+SCENES := overview narrow bookmarks schedules newschedule scheduleedit focus summary question plan newagent newagent-message newlink review review-multi review-fold files terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
 .PHONY: iroh help build cli app debug-app debug-open link open test snapshot snapshots e2e adapter clean
@@ -32,7 +32,7 @@ app:
 
 # A debug-config "Dashy Debug" app: own bundle id, own data folder, faintly warm window.
 debug-app:
-	APP_NAME="Dashy Debug" BUNDLE_ID=dev.meain.dashy.debug ./scripts/bundle.sh debug
+	APP_NAME="Dashy Debug" BUNDLE_ID=dev.meain.dashy.debug URL_SCHEME=dashy-debug ./scripts/bundle.sh debug
 
 # Build it and start it detached, next to the running Dashy (never quits anything, never takes focus).
 debug-open: debug-app

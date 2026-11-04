@@ -36,11 +36,16 @@ enum SnapshotRunner {
             // Agent whose review rounds were folded into a summary that waits for the next message.
             model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())
             model.store.selectedId = model.store.agents.first?.id
-        case "newagent", "newagent-message":
+        case "newagent", "newagent-message", "newlink":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
+            if scene == "newlink" {
+                // A `dashy://new` link: folder that exists but is new to you, and a permission mode worth a look.
+                model.linkPrefill = LinkNew(prompt: "Review my open PRs and list what blocks each one", project: "/tmp", mode: "auto", model: "sonnet", title: "PR review")
+                model.newAgentPrefillProject = "/tmp"
+            }
             content = AnyView(ZStack {
                 RootView().environment(model).blur(radius: 2).opacity(0.6)
-                NewAgentSheet(startAtMessage: scene == "newagent-message").environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
+                NewAgentSheet(startAtMessage: scene != "newagent").environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
                     .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
             })
         case "schedules", "newschedule", "scheduleedit":

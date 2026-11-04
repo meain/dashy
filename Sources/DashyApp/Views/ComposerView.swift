@@ -30,6 +30,16 @@ struct ComposerView: View {
                 SlashMenu(commands: commandMatches, selected: commandIndex) { text = "/\($0.name) " }
                     .padding(.bottom, 6)
             }
+            if model.linkDrafts.contains(agent.id), !text.isEmpty {
+                HStack(spacing: 8) {
+                    Text("From a link. Review the text, then press ↩ to send.").font(Typo.ui(size: 11.5, weight: .medium))
+                    Spacer()
+                    Button("Clear") { text = "" }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
+                .padding(.bottom, 6)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 if !attached.isEmpty {
                     AttachmentStrip(attachments: attached) { a in
@@ -81,8 +91,11 @@ struct ComposerView: View {
         .onAppear { text = model.drafts[agent.id] ?? "" }
         .onChange(of: text) { _, t in
             model.drafts[agent.id] = t.isEmpty ? nil : t
+            if t.isEmpty { model.linkDrafts.remove(agent.id) }
             commandIndex = 0
         }
+        // Text put in the draft from outside (a `dashy://send` link) shows up in an already open composer.
+        .onChange(of: model.drafts[agent.id] ?? "") { _, d in if d != text { text = d } }
     }
 
     private var placeholder: String {

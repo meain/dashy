@@ -1,0 +1,106 @@
+import Foundation
+
+/// What a `dashy://` link asks for. Links never act on their own: `new` pre-fills the New Agent sheet and
+/// `send` puts the text in the agent's composer, so you press ↩ yourself.
+public enum LinkAction: Equatable, Sendable {
+    case new(LinkNew)
+    case send(agent: String, text: String)
+    case open(agent: String, tab: String?)
+}
+
+/// The fields of a `dashy://new` link. Everything is optional except the prompt.
+public struct LinkNew: Equatable, Sendable {
+    public var prompt: String
+    public var project: String?
+    public var isolation: Isolation?
+    public var mode: String?
+    public var model: String?
+    public var effort: String?
+    public var title: String?
+
+    public init(prompt: String, project: String? = nil, isolation: Isolation? = nil, mode: String? = nil,
+                model: String? = nil, effort: String? = nil, title: String? = nil) {
+        self.prompt = prompt; self.project = project; self.isolation = isolation
+        self.mode = mode; self.model = model; self.effort = effort; self.title = title
+    }
+}
+
+public struct LinkError: Error, CustomStringConvertible, Sendable {
+    public var description: String
+    public init(_ d: String) { description = d }
+}
+
+public enum LinkRouter {
+    /// `dashy` for the release app, `dashy-debug` for Dashy Debug (so the two never fight over links).
+    public static let schemes: Set<String> = ["dashy", "dashy-debug"]
+    public static let maxText = 8000
+    public static let maxField = 500
+
+    static let modes: Set<String> = ["default", "acceptEdits", "plan", "auto"]
+    static let models: Set<String> = ["default", "opus", "sonnet", "haiku"]
+    static let efforts: Set<String> = ["default", "low", "medium", "high", "xhigh", "max"]
+    static let tabs: Set<String> = ["thread", "widgets", "files"]
+
+    public static func parse(_ url: URL) throws -> LinkAction {
+        guard let scheme = url.scheme?.lowercased(), schemes.contains(scheme) else { throw LinkError("Not a Dashy link") }
+        guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw LinkError("Malformed link") }
+        var q: [String: String] = [:]
+        for item in comps.queryItems ?? [] where q[item.name] == nil { q[item.name] = item.value ?? "" }
+
+        func text(_ key: String, limit: Int = maxField) throws -> String? {
+            guard let v = q[key]?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty else { return nil }
+            guard v.count <= limit else { throw LinkError("“\(key)” is too long (\(limit) characters at most)") }
+            return v
+        }
+        func choice(_ key: String, _ allowed: Set<String>) throws -> String? {
+            guard let v = try text(key) else { return nil }
+            guard allowed.contains(v) else {
+                throw LinkError("Unknown \(key) “\(v)” (\(allowed.sorted().joined(separator: ", ")))")
+            }
+            return v
+        }
+
+        switch (comps.host ?? "").lowercased() {
+        case "new":
+            guard let prompt = try text("prompt", limit: maxText) else { throw LinkError("This link has no prompt") }
+            var iso: Isolation?
+            switch try text("isolation") {
+            case nil: iso = nil
+            case "same", "sameDirectory": iso = .sameDirectory
+            case "jj", "jjWorkspace": iso = .jjWorkspace
+            case "git", "gitWorktree": iso = .gitWorktree
+            case let other?: throw LinkError("Unknown isolation “\(other)” (same, jj, git)")
+            }
+            return .new(LinkNew(prompt: prompt, project: try text("project"), isolation: iso,
+                                mode: try choice("mode", modes), model: try choice("model", models),
+                                effort: try choice("effort", efforts), title: try text("title")))
+        case "send":
+            guard let agent = try text("agent") else { throw LinkError("This link has no agent") }
+            guard let body = try text("text", limit: maxText) else { throw LinkError("This link has no text") }
+            return .send(agent: agent, text: body)
+        case "open":
+            guard let agent = try text("agent") else { throw LinkError("This link has no agent") }
+            return .open(agent: agent, tab: try choice("tab", tabs))
+        case "pair":
+            throw LinkError("Pairing links are for the Android app")
+        case let other:
+            throw LinkError("Unknown link action “\(other)” (new, send, open)")
+        }
+    }
+
+    /// An agent by full id, id prefix (4+ characters), exact title or unique part of a title.
+    public static func match(_ ref: String, in agents: [(id: UUID, title: String)]) throws -> UUID {
+        if let id = UUID(uuidString: ref), agents.contains(where: { $0.id == id }) { return id }
+        let lower = ref.lowercased()
+        var hits = lower.count >= 4 ? agents.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : []
+        if hits.isEmpty { hits = agents.filter { $0.title.lowercased() == lower } }
+        if hits.isEmpty { hits = agents.filter { $0.title.lowercased().contains(lower) } }
+        switch hits.count {
+        case 0: throw LinkError("No agent matches \"\(ref)\"")
+        case 1: return hits[0].id
+        default:
+            let names = hits.map { "\($0.id.uuidString.prefix(8)) \($0.title)" }.joined(separator: ", ")
+            throw LinkError("\"\(ref)\" matches \(hits.count) agents: \(names)")
+        }
+    }
+}

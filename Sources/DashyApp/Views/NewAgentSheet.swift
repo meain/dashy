@@ -80,6 +80,9 @@ struct NewAgentSheet: View {
     @ViewState private var keyMonitor: Any?
     @ViewState private var keyEvent: KeyEvent?
     @ViewState private var keyCount = 0
+    /// Set when a `dashy://new` link opened the sheet: the options it asked for and what to double-check.
+    @ViewState private var linkOptions: LinkNew?
+    @ViewState private var linkNotes: [String] = []
 
     init(startAtMessage: Bool = false) {
         _step = ViewState(initialValue: startAtMessage ? .message : .project)
@@ -101,7 +104,10 @@ struct NewAgentSheet: View {
             }
         }
         .onAppear {
+            if let l = model.linkPrefill { model.linkPrefill = nil; linkOptions = l; prompt = l.prompt; linkNotes = Self.linkNotes(l, recents: model.store.recentProjects) }
             let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
+            model.newAgentPrefillProject = nil
+            model.linkStartsAtMessage = false
             if let initial { setProject(initial) }
             if model.newAgentRepeats { turnScheduleOn(); model.newAgentRepeats = false }
             scanProjects()
@@ -132,6 +138,7 @@ struct NewAgentSheet: View {
         let rows = entries
         let sel = rows.isEmpty ? 0 : min(cursor, rows.count - 1)
         return VStack(spacing: 0) {
+            if linkOptions != nil { linkBanner }
             HStack(spacing: 10) {
                 Text("Project").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                 TextField("", text: $query, prompt: Text("Type to filter, or a path"))
@@ -192,6 +199,7 @@ struct NewAgentSheet: View {
 
     private var messageStep: some View {
         VStack(spacing: 0) {
+            if linkOptions != nil { linkBanner }
             FlowRow {
                 tokenRow
             }
@@ -491,7 +499,44 @@ struct NewAgentSheet: View {
         mode = settings.defaultMode ?? "acceptEdits"
         modelId = settings.defaultModel ?? "default"
         effort = settings.defaultEffort ?? "default"
+        applyLinkOptions()
         loadSessions(p)
+    }
+
+    /// What a link asked for beyond the prompt. A resumed session ignores isolation, like the sheet does.
+    private func applyLinkOptions() {
+        guard let l = linkOptions else { return }
+        if let i = l.isolation {
+            if available(i) { isolation = i } else { linkNotes.append("Isolation “\(i.rawValue)” isn't available in this folder.") }
+        }
+        if let m = l.mode { mode = m }
+        if let m = l.model { modelId = m }
+        if let e = l.effort { effort = e }
+    }
+
+    /// Things worth a second look before pressing Start: the full prompt is already in the box, so only the
+    /// folder and the permission mode are called out.
+    static func linkNotes(_ l: LinkNew, recents: [String]) -> [String] {
+        var notes: [String] = []
+        if let p = l.project {
+            let path = (p as NSString).expandingTildeInPath
+            if !FileManager.default.fileExists(atPath: path) { notes.append("Folder not found: \(p). Pick one.") }
+            else if !recents.contains(path) { notes.append("You haven't used this folder before.") }
+        }
+        if let m = l.mode, m != "plan", m != "default" { notes.append("Permission mode: \(m).") }
+        return notes
+    }
+
+    private var linkBanner: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Opened from a link. Check the prompt before starting.").font(Typo.ui(size: 12, weight: .medium))
+            ForEach(linkNotes, id: \.self) { n in
+                Text(n).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .background(Palette.needBackground)
     }
 
     private func scanProjects() {
@@ -727,7 +772,7 @@ struct NewAgentSheet: View {
                                   isolation: resume == nil ? isolation : .sameDirectory,
                                   mode: mode, model: modelId == "default" ? nil : modelId,
                                   effort: effort == "default" ? nil : effort,
-                                  resumeSessionId: resume?.sessionId, title: resume?.title, planOnly: planOnly,
+                                  resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
                                   blocks: msg?.blocks, display: msg?.display)
         dismiss()
         // Stay where you are (usually Overview); the new card is highlighted there.

@@ -8,6 +8,8 @@ version="${VERSION:-0.1.0}"
 # `make debug-app` bundles a separate "Dashy Debug" app (own bundle id, own data) that can run next to the primary.
 name="${APP_NAME:-Dashy}"
 bundle_id="${BUNDLE_ID:-dev.meain.dashy}"
+# dashy:// links go to the release app; Dashy Debug claims dashy-debug:// so it never steals them.
+url_scheme="${URL_SCHEME:-dashy}"
 
 # The default swiftbuild backend fails with only CommandLineTools installed; use native.
 build=(swift build --build-system native -c "$config")
@@ -43,6 +45,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>${bundle_id}</string>
+    <key>CFBundleURLSchemes</key><array><string>${url_scheme}</string></array>
+  </dict></array>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSCalendarsUsageDescription</key><string>Agents started from Dashy read your calendar (icalBuddy) to plan your day.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Agents started from Dashy read your calendar (icalBuddy) to plan your day.</string>

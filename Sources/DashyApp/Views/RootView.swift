@@ -47,7 +47,7 @@ struct RootView: View {
         .toolbar(.hidden, for: .windowToolbar)
         .background(HiddenWindowTitle())
         .sheet(isPresented: $model.showNewAgent) {
-            NewAgentSheet().environment(model).dashyControls()
+            NewAgentSheet(startAtMessage: model.linkStartsAtMessage).environment(model).dashyControls()
         }
         .sheet(isPresented: Binding(get: { model.editingScheduleId != nil }, set: { if !$0 { model.editingScheduleId = nil } })) {
             if let id = model.editingScheduleId { ScheduleEditorSheet(scheduleId: id).environment(model).dashyControls() }
