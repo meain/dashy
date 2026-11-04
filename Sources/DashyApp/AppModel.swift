@@ -378,7 +378,10 @@ final class AppModel {
 
     func toggleTerminal(_ a: AgentSession?) {
         guard let a, !poppedOut.contains(a.id) else { return }
-        if terminalOpen.contains(a.id) { terminalOpen.remove(a.id) } else { terminalOpen.insert(a.id) }
+        if terminalOpen.contains(a.id) { terminalOpen.remove(a.id) } else {
+            terminalOpen.insert(a.id)
+            TerminalManager.shared.focus(a)
+        }
     }
 
     /// ⌘D. Review needs the width, so it opens in the full-window view.

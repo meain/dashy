@@ -916,7 +916,7 @@ final class ReviewState {
         repos.first { $0.root == (repoRoot ?? primaryRoot) }?.browsable.first { $0.id == change }
     }
 
-    func select(line: DiffLine, entry e: ReviewEntry, extend: Bool) {
+    func select(line: DiffLine, entry e: ReviewEntry, extend: Bool = false) {
         guard let n = line.newLine ?? line.oldLine else { return }
         let old = line.newLine == nil
         if extend, var s = selection, s.repoRoot == e.repo.root, s.path == e.file.path, s.change == e.commentChange, s.oldSide == old {

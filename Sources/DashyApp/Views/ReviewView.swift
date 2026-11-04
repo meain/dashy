@@ -182,20 +182,10 @@ struct ReviewContent: View {
             Text(model.reviewTab == .files ? "Files" : "Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
-            if model.reviewTab == .review {
-                let p = state.progress
-                Pill(text: "\(p.commitsDone) of \(p.commits) commits").fixedSize()
-                if p.files > 0 { Pill(text: "\(p.filesDone) of \(p.files) files").fixedSize() }
-                Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
-                    .buttonStyle(.dashyBorderless)
-                    .help("Review one file at a time")
-            }
             Button { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.dashyBorderless).help("Reload")
             Button { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } } label: { Image(systemName: "terminal") }
                 .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
-            Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
-                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Button { model.reviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
                 .buttonStyle(.dashyBorderless).help(model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
         }
@@ -704,11 +694,6 @@ struct ReviewFileList: View {
             Text("\(done) of \(entries.count) reviewed").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             if generated > 0 { Text("\(generated) generated folded").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary) }
             Spacer(minLength: 8)
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
-                TextField("Filter files", text: $state.treeFilter).textFieldStyle(.plain).frame(width: 120)
-            }
-            .font(Typo.ui(size: 11.5))
             Button { state.wrapCode.toggle() } label: {
                 HStack(spacing: 4) {
                     Image(systemName: state.wrapCode ? "text.alignleft" : "arrow.left.and.right")
@@ -869,6 +854,19 @@ struct StepperView: View {
     }
 }
 
+struct LineFrame: Equatable {
+    let line: DiffLine
+    let frame: CGRect
+}
+
+struct LineFramesKey: PreferenceKey {
+    static let defaultValue: [LineFrame] = []
+    static func reduce(value: inout [LineFrame], nextValue: () -> [LineFrame]) { value += nextValue() }
+}
+
+/// The diff lines' frames, kept out of view state so layout passes don't re-render the diff.
+final class LineFrames { var items: [LineFrame] = [] }
+
 struct EntryDiff: View {
     @Bindable var state: ReviewState
     let entry: ReviewEntry
@@ -876,6 +874,9 @@ struct EntryDiff: View {
     @Environment(\.colorScheme) private var scheme
     /// The pane's width, for the horizontal scroll when lines don't wrap.
     @ViewState private var viewport: CGFloat = 600
+    @ViewState private var lineFrames = LineFrames()
+    @ViewState private var dragAnchor: DiffLine?
+    @ViewState private var dragHead: DiffLine?
 
     private var dark: Bool { scheme == .dark }
     /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
@@ -956,6 +957,13 @@ struct EntryDiff: View {
     }
 
     private func rowsView(_ byLine: [String: [ReviewComment]]) -> some View {
+        rowsStack(byLine)
+            .coordinateSpace(name: Self.rowSpace)
+            .onPreferenceChange(LineFramesKey.self) { lineFrames.items = $0 }
+            .gesture(dragSelect)
+    }
+
+    private func rowsStack(_ byLine: [String: [ReviewComment]]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows, id: \.id) { row in
                 switch row.kind {
@@ -991,7 +999,29 @@ struct EntryDiff: View {
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
             .contentShape(Rectangle())
-            .onTapGesture { state.select(line: l, entry: entry, extend: NSEvent.modifierFlags.contains(.shift)) }
+            .background(GeometryReader { g in
+                Color.clear.preference(key: LineFramesKey.self, value: [LineFrame(line: l, frame: g.frame(in: .named(Self.rowSpace)))])
+            })
+    }
+
+    private static let rowSpace = "diff-rows"
+
+    /// Press on a line to comment on it, drag across lines to take a range.
+    private var dragSelect: some Gesture {
+        let frames = lineFrames
+        return DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.rowSpace))
+            .onChanged { g in
+                func hit(_ p: CGPoint) -> DiffLine? {
+                    frames.items.first { $0.frame.minY <= p.y && p.y < $0.frame.maxY }?.line
+                }
+                guard let a = hit(g.startLocation), let b = hit(g.location) else { return }
+                if dragAnchor != a { dragAnchor = a; dragHead = nil; state.select(line: a, entry: entry) }
+                guard b != a, b != dragHead, (b.newLine == nil) == (a.newLine == nil) else { return }
+                dragHead = b
+                state.select(line: a, entry: entry)
+                state.select(line: b, entry: entry, extend: true)
+            }
+            .onEnded { _ in dragAnchor = nil; dragHead = nil }
     }
 
     struct Row {
@@ -1269,16 +1299,19 @@ struct CommentThread: View {
 
 struct ReviewBar: View {
     @Bindable var state: ReviewState
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         HStack(spacing: 10) {
             if !state.drafts.isEmpty {
                 Pill(text: "\(state.drafts.count) pending", style: .accent).fixedSize()
             }
-            let open = state.comments.filter { $0.state == .sent }.count
-            if open > 0 { Pill(text: "\(open) open").fixedSize() }
+            Button { model.showShortcuts = true } label: { Image(systemName: "questionmark.circle") }
+                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Spacer(minLength: 8)
-            Text("click a line to comment · ⇧-click extends").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            Text("click or drag over lines to comment").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
+                .help("Review one file at a time")
             Button { state.previousCommit() } label: { HStack(spacing: 5) { Text("Previous"); Kbd("[") } }
             Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd("n") } }
             Button("Discard") { for d in state.drafts { state.store.deleteComment(d.id) } }

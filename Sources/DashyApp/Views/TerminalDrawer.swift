@@ -122,6 +122,20 @@ final class TerminalManager {
         return t
     }
 
+    /// Gives the agent's selected shell the keyboard, once SwiftUI has put its view in the window.
+    func focus(_ agent: AgentSession) {
+        let tabs = tabs(for: agent)
+        let key = selected[agent.id]
+        let tab = tabs.first { "shell:\($0.id)" == key } ?? tabs.first
+        guard let view = tab?.view else { return }
+        Task { @MainActor in
+            for _ in 0..<10 {
+                if let w = view.window { w.makeFirstResponder(view); return }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
+    }
+
     func closeAll(for agentId: UUID) {
         for t in shells[agentId] ?? [] { t.terminate() }
         shells[agentId] = nil
