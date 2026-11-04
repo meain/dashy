@@ -13,6 +13,11 @@ struct QuickStartView: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeQuickStart(restoreFocus: true) }
+            VStack(alignment: .leading, spacing: 0) {
+            if model.quickStartFromLink, model.quickStartAnswer == nil, !model.quickStartThinking {
+                // A strip across the top of the panel, so it reads before the text does.
+                LinkStrip(message: "Opened from a link · nothing has run yet")
+            }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "sparkles").foregroundStyle(.tertiary).padding(.top, 3)
@@ -42,20 +47,14 @@ struct QuickStartView: View {
                         }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
-                if model.quickStartFromLink, model.quickStartAnswer == nil, !model.quickStartThinking {
-                    Text("From a link: check the text, then ↩ to let the helper decide or ⌘↩ to start an agent. Nothing has run yet.")
-                        .font(Typo.ui(size: 11.5, weight: .medium)).foregroundStyle(Palette.need)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 6))
-                        .padding(.horizontal, 2)
-                }
                 if let a = model.quickStartAnswer { answer(a) }
                 status
             }
             .padding(8)
+            }
             .frame(width: 560)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+            .background(Palette.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
             .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
             .padding(.top, 84)

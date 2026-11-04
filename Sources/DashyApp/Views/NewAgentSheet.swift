@@ -82,7 +82,7 @@ struct NewAgentSheet: View {
     @ViewState private var keyCount = 0
     /// Set when a `dashy://new` link opened the sheet: the options it asked for and what to double-check.
     @ViewState private var linkOptions: LinkNew?
-    @ViewState private var linkNotes: [String] = []
+    @ViewState private var linkNotes: [LinkNote] = []
 
     init(startAtMessage: Bool = false) {
         _step = ViewState(initialValue: startAtMessage ? .message : .project)
@@ -507,36 +507,32 @@ struct NewAgentSheet: View {
     private func applyLinkOptions() {
         guard let l = linkOptions else { return }
         if let i = l.isolation {
-            if available(i) { isolation = i } else { linkNotes.append("Isolation “\(i.rawValue)” isn't available in this folder.") }
+            if available(i) { isolation = i } else {
+                linkNotes.append(LinkNote(text: "no \(i.rawValue) here", detail: "Isolation “\(i.rawValue)” isn't available in this folder."))
+            }
         }
         if let m = l.mode { mode = m }
         if let m = l.model { modelId = m }
         if let e = l.effort { effort = e }
     }
 
-    /// Things worth a second look before pressing Start: the full prompt is already in the box, so only the
-    /// folder and the permission mode are called out.
-    static func linkNotes(_ l: LinkNew, recents: [String]) -> [String] {
-        var notes: [String] = []
+    /// Things worth a second look before pressing Start: the full prompt is already in the box, so only the folder
+    /// is called out. The permission mode isn't: it is visible in the chips, and a link can't pick a mode you can't pick.
+    static func linkNotes(_ l: LinkNew, recents: [String]) -> [LinkNote] {
+        var notes: [LinkNote] = []
         if let p = l.project {
             let path = (p as NSString).expandingTildeInPath
-            if !FileManager.default.fileExists(atPath: path) { notes.append("Folder not found: \(p). Pick one.") }
-            else if !recents.contains(path) { notes.append("You haven't used this folder before.") }
+            if !FileManager.default.fileExists(atPath: path) {
+                notes.append(LinkNote(text: "folder not found", detail: "\(p) doesn't exist. Pick a folder."))
+            } else if !recents.contains(path) {
+                notes.append(LinkNote(text: "new folder", detail: "You haven't used \(p) before."))
+            }
         }
-        if let m = l.mode, m != "plan", m != "default" { notes.append("Permission mode: \(m).") }
         return notes
     }
 
     private var linkBanner: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Opened from a link. Check the prompt before starting.").font(Typo.ui(size: 12, weight: .medium))
-            ForEach(linkNotes, id: \.self) { n in
-                Text(n).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 18).padding(.vertical, 8)
-        .background(Palette.needBackground)
+        LinkStrip(message: "Opened from a link · nothing has run yet", notes: linkNotes)
     }
 
     private func scanProjects() {
