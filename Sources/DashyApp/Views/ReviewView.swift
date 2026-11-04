@@ -198,7 +198,6 @@ struct ReviewContent: View {
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Button { model.reviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
                 .buttonStyle(.dashyBorderless).help(model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
-            Button { model.collapse() } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
     }
