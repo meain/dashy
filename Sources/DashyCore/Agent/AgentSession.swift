@@ -234,8 +234,8 @@ public final class AgentSession: Identifiable {
         if isWorking { return .working }
         if lastError != nil { return .error }
         if let s = lastStopReason, s == .refusal || s == .maxTokens { return .error }
-        if unread { return .unread }
         if !isSubagent, hasBackgroundWork { return .background }
+        if unread { return .unread }
         return .idle
     }
 

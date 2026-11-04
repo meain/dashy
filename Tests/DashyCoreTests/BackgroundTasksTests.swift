@@ -52,9 +52,9 @@ private func asyncUpdate(_ kind: String, _ fields: [String: JSONValue]) -> Sessi
         #expect(s.state == .working)
     }
 
-    @Test func unreadWinsOverBackground() {
+    @Test func backgroundWinsOverUnread() {
         let s = AgentSession.fixture(record: rec(), updates: [spawn], unread: true)
-        #expect(s.state == .unread)
+        #expect(s.state == .background)
     }
 
     @Test func aStateUpdateForAnUnknownTaskIsKept() {
