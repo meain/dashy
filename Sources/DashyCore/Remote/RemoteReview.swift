@@ -57,7 +57,7 @@ final class RemoteReview {
         }
         do {
             let log = try await vcs.log(revset: nil)
-            r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }
+            r.commits = log.reversed()
             r.error = nil
             let live = Set(r.commits.map { r.key($0) })
             r.diffs = r.diffs.filter { live.contains($0.key) }

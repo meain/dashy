@@ -400,7 +400,7 @@ final class ReviewState {
                 fileSpans = fileSpans.filter { !$0.key.hasPrefix(prefix) }
                 gapReveal = gapReveal.filter { !$0.key.hasPrefix(prefix) }
             }
-            r.commits = log.reversed().filter { !($0.isWorkingCopy && $0.isEmpty) }
+            r.commits = log.reversed()
             r.error = nil
             // Forget diffs of commits that no longer exist in this form.
             await loadHistory(r)
