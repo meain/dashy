@@ -6,6 +6,8 @@ public enum LinkAction: Equatable, Sendable {
     case new(LinkNew)
     case send(agent: String, text: String)
     case open(agent: String, tab: String?)
+    /// The ⇧⌘N quick agent: the helper picks folder, model and the rest from the text, and a card waits for Start.
+    case quick(prompt: String)
 }
 
 /// The fields of a `dashy://new` link. Everything is optional except the prompt.
@@ -81,10 +83,13 @@ public enum LinkRouter {
         case "open":
             guard let agent = try text("agent") else { throw LinkError("This link has no agent") }
             return .open(agent: agent, tab: try choice("tab", tabs))
+        case "quick":
+            guard let prompt = try text("prompt", limit: maxText) else { throw LinkError("This link has no prompt") }
+            return .quick(prompt: prompt)
         case "pair":
             throw LinkError("Pairing links are for the Android app")
         case let other:
-            throw LinkError("Unknown link action “\(other)” (new, send, open)")
+            throw LinkError("Unknown link action “\(other)” (new, quick, send, open)")
         }
     }
 
@@ -105,6 +110,9 @@ public enum LinkRouter {
         case .open(let agent, let tab):
             host = "open"
             items = [("agent", agent)] + (tab.map { [("tab", $0)] } ?? [])
+        case .quick(let prompt):
+            host = "quick"
+            items = [("prompt", prompt)]
         }
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         let query = items.map { k, v in "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)" }.joined(separator: "&")

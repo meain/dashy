@@ -18,8 +18,8 @@ dashy-cli — control the running Dashy app
   stop AGENT                              cancel the running turn
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
   link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
-  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
-                                          print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, send fills the agent's message box; neither acts until you press the key
+  link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
+                                          print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick makes a ⇧⌘N quick-agent card (the helper picks the folder; you press Start), send fills the agent's message box; none acts until you press the key
   remote [pair]                           phone remote: status, or a fresh pairing code and link
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   pin AGENT [--off]                       show it in the Pinned section at the top of Overview
@@ -188,12 +188,14 @@ func runRemote(_ argv: [String]) async -> Int32? {
                                       isolation: iso.flatMap { ["same": Isolation.sameDirectory, "jj": .jjWorkspace, "git": .gitWorktree][$0] },
                                       mode: a.flag("mode"), model: a.flag("model"), effort: a.flag("effort"), title: a.flag("title")))
                 if let iso, !["same", "jj", "git"].contains(iso) { return usage("link new: isolation is same, jj or git") }
+            case "quick" where a.positional.count == 2:
+                action = .quick(prompt: readText(a.positional[1]).trimmingCharacters(in: .whitespacesAndNewlines))
             case "send" where a.positional.count == 3:
                 action = .send(agent: a.positional[1], text: readText(a.positional[2]).trimmingCharacters(in: .whitespacesAndNewlines))
             case "open" where a.positional.count == 2:
                 action = .open(agent: a.positional[1], tab: a.flag("tab"))
             default:
-                return usage("link new \"prompt\" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
+                return usage("link new \"prompt\" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]\n       dashy-cli link quick \"prompt\"\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
             }
             out(try LinkRouter.url(for: action, scheme: scheme).absoluteString)
         case "ping":

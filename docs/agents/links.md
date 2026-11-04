@@ -8,6 +8,7 @@ Links that open Dashy and fill something in: a bookmark that opens a pre-filled 
   - With a `project` that exists, the sheet opens on the message step with that folder chosen. A missing folder opens the project step with the prompt kept, and the banner says the folder wasn't found.
   - The banner reads "Opened from a link. Check the prompt before starting." and adds, in red, a folder you haven't used before and any mode other than plan or default. An isolation the folder can't do (`jj` in a git repo) is dropped with a note.
   - You start it yourself (⌘↩), or edit anything first. `title` becomes the agent's title.
+- **`dashy://quick?prompt=…`**: the ⇧⌘N quick agent. Only `prompt`. It adds the same placeholder card to the Agents grid (see "⇧⌘N quick agent" in architecture.md): the haiku helper picks the folder (it matches a GitHub URL in the text to a local repo by remote), model, mode, effort and isolation, then the card shows the chips for you to change. Unlike ⇧⌘N, the card never counts down: it waits for Start whatever "Quick agent waits" is set to, even 0 (`QuickStartJob.fromLink`), and says "from a link: check it, then Start". Use it when the repo isn't known in advance, such as a PR URL from any repo. The helper runs when the link arrives (haiku, read-only `gh` and web tools, at most $0.25), and doesn't touch the ⇧⌘N panel or its text. Cancel puts the text back in the panel, like any quick card.
 - **`dashy://send?agent=…&text=…`**: selects the agent and appends the text to its message box (on a new line when a draft exists). A banner above the box says "From a link. Review the text, then press ↩ to send." with a Clear button; it goes away once the box is empty. An already open composer updates too.
 - **`dashy://open?agent=…[&tab=thread|widgets|files]`**: selects the agent, optionally on a tab.
 - **`agent`** is an id, an id prefix of 4+ characters, an exact title or a unique part of a title (`LinkRouter.match`). A missing or ambiguous agent shows the error alert and does nothing.
@@ -16,12 +17,13 @@ Links that open Dashy and fill something in: a bookmark that opens a pre-filled 
 
 ## Why it only pre-fills
 
-Any web page, email or generated report can open a `dashy://` link, and an agent runs tools on the Mac. A link that started or sent on its own would be a prompt-injection path (a PR comment rendered into a report could carry a hostile prompt). So `new` always goes through the sheet and `send` through the message box, with the full text visible and the risky bits flagged. Rejected alternatives: signed links, presets stored in Dashy, auto-start for plan mode, confirm cards and planned-agent cards. The mockups are in `.martifacts/url-scheme-options.html` and `url-confirm-options.html`.
+Any web page, email or generated report can open a `dashy://` link, and an agent runs tools on the Mac. A link that started or sent on its own would be a prompt-injection path (a PR comment rendered into a report could carry a hostile prompt). So `new` always goes through the sheet, `send` through the message box and `quick` through a card that waits for Start, with the full text visible and the risky bits flagged. Rejected alternatives: signed links, presets stored in Dashy, auto-start for plan mode, confirm cards and planned-agent cards. The mockups are in `.martifacts/url-scheme-options.html` and `url-confirm-options.html`.
 
 ## Building links: `dashy-cli link`
 
 ```sh
 dashy-cli link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
+dashy-cli link quick "prompt"
 dashy-cli link send AGENT "text"
 dashy-cli link open AGENT [--tab thread|widgets|files]
 ```
@@ -37,6 +39,7 @@ dashy-cli link open AGENT [--tab thread|widgets|files]
 - **Registration:** `scripts/bundle.sh` writes `CFBundleURLTypes` with `URL_SCHEME` (default `dashy`). `make debug-app` sets `URL_SCHEME=dashy-debug`, so Dashy Debug and any `build/` copy never take the release app's links. `make link` installs into /Applications, which registers the scheme with Launch Services; an older running instance has no handler until it is rebuilt and restarted.
 - **Receive:** `AppDelegate.application(_:open:)` passes each URL to `AppModel.handleLink`. The store is restored in `AppDelegate.init`, so a link that cold-launches the app is safe to handle.
 - **Parse and build:** `DashyCore/Control/LinkRouter.swift` (`parse`, `url(for:)`, `match`), pure and tested in `LinkRouterTests` (fields, limits, refusals, round trips with awkward characters, agent matching).
+- **Quick:** `handleLink` adds a `QuickStartJob` with `fromLink = true`; `runQuickStart` starts it paused and `QuickStartCard` shows the link note.
 - **New:** `AppModel.linkPrefill` (the parsed `LinkNew`), `newAgentPrefillProject` and `linkStartsAtMessage`; `NewAgentSheet` reads and clears them in `onAppear`, applies the options in `setProject` (so picking another folder keeps them), draws the banner (`linkNotes`) and passes `title` to the request.
 - **Send:** `AppModel.linkDrafts` marks agents whose draft came from a link; `ComposerView` shows the banner and syncs the box when `drafts` changes from outside.
 - **Snapshot:** `make snapshot SCENE=newlink`.

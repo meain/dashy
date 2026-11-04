@@ -23,6 +23,13 @@ import Testing
         #expect(throws: LinkError.self) { try parse("dashy://new?prompt=x&isolation=docker") }
     }
 
+    @Test func quickLink() throws {
+        #expect(try parse("dashy://quick?prompt=Review%20https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F7") == .quick(prompt: "Review https://github.com/o/r/pull/7"))
+        #expect(throws: LinkError.self) { try parse("dashy://quick") }
+        let a = LinkAction.quick(prompt: "Fix CI on https://github.com/o/r/pull/7 & stop")
+        #expect(try LinkRouter.parse(try LinkRouter.url(for: a)) == a)
+    }
+
     @Test func sendAndOpen() throws {
         #expect(try parse("dashy://send?agent=a1b2&text=Draft%20reminders") == .send(agent: "a1b2", text: "Draft reminders"))
         #expect(try parse("dashy://open?agent=oncall&tab=widgets") == .open(agent: "oncall", tab: "widgets"))

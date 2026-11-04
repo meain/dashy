@@ -191,7 +191,7 @@ struct QuickStartCard: View {
                 HStack(spacing: 8) {
                     Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
                     Button("Cancel") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
-                    Text(job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
+                    Text(job.fromLink ? "from a link: check it, then Start" : job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
                         .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
             }

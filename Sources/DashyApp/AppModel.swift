@@ -76,6 +76,13 @@ final class AppModel {
                 newAgentPrefillProject = path.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
                 linkStartsAtMessage = newAgentPrefillProject != nil
                 showNewAgent = true
+            case .quick(let prompt):
+                // Same card as ⇧⌘N, made without touching the panel or what's typed in it. It waits for Start.
+                if overviewMode != .agents { overviewMode = .agents }
+                let job = QuickStartJob(text: prompt)
+                job.fromLink = true
+                quickStartJobs.insert(job, at: 0)
+                runQuickStart(job)
             case .send(let ref, let text):
                 let a = try linkedAgent(ref)
                 let existing = drafts[a.id] ?? ""
@@ -422,6 +429,8 @@ final class AppModel {
         var secondsLeft = 10
         /// An edit pauses the countdown until Start.
         var paused = false
+        /// Made by a `dashy://quick` link: the helper still picks, but the card never starts on its own.
+        var fromLink = false
         @ObservationIgnored var task: Task<Void, Never>?
         init(text: String) { self.text = text }
         /// Any change to the pick stops the clock.
@@ -536,7 +545,8 @@ final class AppModel {
     /// Ask the helper (unless it already answered), then count down (unless the setting is 0) and start.
     private func runQuickStart(_ job: QuickStartJob, resolved: QuickStartPlan? = nil) {
         job.phase = .picking
-        job.paused = false
+        // A link's card waits for Start whatever "Quick agent waits" says, even 0.
+        job.paused = job.fromLink
         let s = store.settings
         let defaults = quickStartDefaults
         let recents = store.recentProjects
@@ -555,7 +565,7 @@ final class AppModel {
                     job.plan = plan
                 }
                 try Task.checkCancellation()
-                job.secondsLeft = wait
+                job.secondsLeft = job.fromLink ? max(wait, 1) : wait
                 job.phase = .countdown
                 // The clock only runs while nothing has been edited; Start now ends the wait early.
                 while job.secondsLeft > 0 {
