@@ -120,6 +120,12 @@ struct DashyApp: App {
         .defaultSize(width: 1440, height: 900)
         .commands { DashyCommands(model: delegate.model) }
 
+        WindowGroup("Chat", id: "chat", for: UUID.self) { $agentId in
+            ChatWindow(agentId: agentId).dashyControls()
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 560, height: 800)
+
         WindowGroup("Terminal", id: "terminal", for: UUID.self) { $agentId in
             TerminalWindow(agentId: agentId).dashyControls()
                 .environment(delegate.model)
@@ -181,7 +187,9 @@ struct DashyCommands: Commands {
                 Button("Bookmarks") { model.showTab(.bookmarks) }.keyboardShortcut("3", modifiers: [.command, .shift])
                 Button("Archived") { model.showTab(.archived) }.keyboardShortcut("4", modifiers: [.command, .shift])
             }
-            Button("Open Full Window") { if let a = model.selected { model.expand(a) } }.keyboardShortcut(.return, modifiers: [.command, .shift, .option])
+            Button("Pop Out Chat") {
+                if let id = model.selected?.id { openWindow(id: "chat", value: id) }
+            }.keyboardShortcut(.return, modifiers: [.command, .shift, .option])
             Button("Back to Overview") { model.collapse() }.disabled(model.expandedId == nil)
             Divider()
             Button("Review Changes") { model.toggleReview() }.keyboardShortcut("d")
@@ -193,7 +201,7 @@ struct DashyCommands: Commands {
                 }
             }.keyboardShortcut("t", modifiers: [.command, .shift])
             Button("Toggle Side Pane") {
-                if model.expandedId == nil { model.overviewPaneOpen.toggle() } else { model.inspectorOpen.toggle() }
+                model.overviewPaneOpen.toggle()
             }.keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
             Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {

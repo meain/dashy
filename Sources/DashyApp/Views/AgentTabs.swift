@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What sits under an agent's title: the thread, and one tab for each kind of thing the agent has going on.
 enum AgentTab: String, Hashable {
-    case thread, widgets, background, subagents, files, links
+    case thread, widgets, background, subagents, files, links, session
 }
 
 struct AgentTabItem: Identifiable {
@@ -20,8 +20,9 @@ extension AgentSession {
     /// The tabs worth showing now. Thread is always there; the rest appear once they have something in them.
     func tabItems() -> [AgentTabItem] {
         var items = [AgentTabItem(tab: .thread, title: "Thread")]
+        let session = AgentTabItem(tab: .session, title: "Session")
         // A resuming session replays its history, and processes and subagents come and go meanwhile.
-        guard !isReplaying else { return items }
+        guard !isReplaying else { return items + [session] }
         if let widgets = record.widgets, !widgets.isEmpty {
             items.append(AgentTabItem(tab: .widgets, title: "Widgets", badge: "\(widgets.count)"))
         }
@@ -37,7 +38,7 @@ extension AgentSession {
         let files = changedFiles.count
         if files > 0 { items.append(AgentTabItem(tab: .files, title: "Files", badge: "\(files)")) }
         if !links.isEmpty { items.append(AgentTabItem(tab: .links, title: "Links", badge: "\(links.count)")) }
-        return items
+        return items + [session]
     }
 }
 
@@ -118,6 +119,7 @@ struct AgentTabContent: View {
         case .subagents: SubagentsTab(agent: agent)
         case .files: FilesTab(agent: agent)
         case .links: LinksTab(agent: agent)
+        case .session: InspectorView(agent: agent)
         }
     }
 }
@@ -516,7 +518,7 @@ struct FilesTab: View {
             Divider()
             HStack {
                 Spacer()
-                Button { model.reviewOpen = true } label: {
+                Button { model.openReview(agent) } label: {
                     HStack(spacing: 6) { Text("Review"); Kbd("⌘D") }
                 }
                 .buttonStyle(.dashyBorderless)

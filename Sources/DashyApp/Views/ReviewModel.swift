@@ -88,10 +88,6 @@ final class ReviewState {
     /// Single-file keyboard mode.
     var stepper = false
     var railCollapsed = false
-    /// The chat beside the review is hidden (kept across openings and launches).
-    var chatHidden: Bool = UserDefaults.standard.bool(forKey: "reviewChatHidden") {
-        didSet { UserDefaults.standard.set(chatHidden, forKey: "reviewChatHidden") }
-    }
     /// Pane widths the user dragged to, kept across openings and launches (shared by every agent).
     var railWidth: CGFloat = ReviewState.savedWidth("reviewRailWidth", 230) {
         didSet { UserDefaults.standard.set(Double(railWidth), forKey: "reviewRailWidth") }
@@ -99,9 +95,6 @@ final class ReviewState {
     /// Height of the file list under the commits in the rail.
     var filesHeight: CGFloat = ReviewState.savedWidth("reviewFilesHeight", 220) {
         didSet { UserDefaults.standard.set(Double(filesHeight), forKey: "reviewFilesHeight") }
-    }
-    var chatWidth: CGFloat = ReviewState.savedWidth("reviewChatWidth", 380) {
-        didSet { UserDefaults.standard.set(Double(chatWidth), forKey: "reviewChatWidth") }
     }
 
     /// Long code lines wrap (true) or scroll sideways (false); remembered like the widths.

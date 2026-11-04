@@ -8,17 +8,26 @@ struct ReviewView: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(spacing: 0) {
-            ExpandedTopBar { SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) }) }
-            Divider()
-            Group {
-                if let state {
-                    ReviewContent(state: state)
-                } else {
-                    ProgressView()
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ExpandedTopBar { SegmentedPicker(selection: $model.reviewTab, options: ReviewTab.allCases.map { ($0, $0.rawValue) }) }
+                Divider()
+                Group {
+                    if let state {
+                        ReviewContent(state: state)
+                    } else {
+                        ProgressView()
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The same pane as Overview's, so the agent's chat, tabs and controls stay beside the review.
+            if model.overviewPaneOpen {
+                PaneResizeHandle()
+                AgentPane(agent: agent, context: .review).id(agent.id)
+                    .frame(width: model.paneWidth)
+                    .background(Color(nsColor: .textBackgroundColor))
+            }
         }
         .ignoresSafeArea(.container, edges: .top)
         .task {
@@ -114,10 +123,6 @@ struct ReviewContent: View {
                     }
                     if model.reviewTab == .review { ReviewBar(state: state) }
                 }
-                // The chat stays beside the review, so a thread's answer and the agent's work are both in view.
-                if !state.chatHidden {
-                    ReviewChat(agent: state.agent, width: $state.chatWidth)
-                }
             }
             if model.terminalOpen.contains(state.agent.id) && !model.poppedOut.contains(state.agent.id) {
                 Divider()
@@ -191,9 +196,9 @@ struct ReviewContent: View {
                 .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
-            Button { state.chatHidden.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(.dashyBorderless).help(state.chatHidden ? "Show chat" : "Hide chat")
-            Button { model.reviewOpen = false } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
+            Button { model.overviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(.dashyBorderless).help(model.overviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
+            Button { model.collapse() } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
     }
@@ -216,32 +221,6 @@ struct ReviewContent: View {
         r.setLetter("k", owner: id) { s.moveFile(-1) }
         r.setLetter("f", owner: id) { s.stepper.toggle() }
         r.setLetter("a", owner: id) { s.jumpToChanged() }
-    }
-}
-
-/// The agent's conversation beside the review: what it says, pending requests and the composer.
-struct ReviewChat: View {
-    let agent: AgentSession
-    @Binding var width: CGFloat
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ColumnResizeHandle(width: $width, range: 300...640, inverted: true)
-            VStack(spacing: 0) {
-                StatusBanner(agent: agent)
-                if let status = agent.visibleStatus {
-                    AgentStatusView(status: status)
-                        .padding(.horizontal, 14).padding(.vertical, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Divider()
-                }
-                TranscriptView(agent: agent, compact: true)
-                PendingStack(agent: agent)
-                ComposerView(agent: agent)
-            }
-            .frame(width: width)
-        }
-        .onAppear { agent.markRead() }
     }
 }
 

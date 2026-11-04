@@ -6,7 +6,6 @@ struct AgentContextMenu: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Button("Open Full Window") { model.expand(agent) }
         Button("Review Changes") { model.select(agent.id); model.toggleReview() }
         Button("Toggle Terminal") { model.select(agent.id); model.toggleTerminal(agent) }
         Button("Open in Terminal App") { model.openInTerminalApp(agent) }

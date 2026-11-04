@@ -66,7 +66,7 @@ struct OverviewView: View {
             .onTapGesture {
                 if cursor != a.id { tappedId = a.id }
                 cursor = a.id; paneAgent = true; focused = true
-                if Self.isDoubleClick { model.expand(a) }
+                if Self.isDoubleClick { model.focus(a) }
             }
             .contextMenu {
                 if sort == .manual || a.record.isPinned {
@@ -252,7 +252,7 @@ struct OverviewView: View {
         }
         .onKeyPress(.space) {
             guard gridKeysActive else { return .ignored }
-            if let a = current { model.expand(a) }
+            if let a = current { model.focus(a) }
             return .handled
         }
         .onKeyPress("?") {
@@ -858,7 +858,7 @@ struct OverviewCard: View {
                     Button("Start") { model.store.startPlanned(agent) }.buttonStyle(.dashyProminent)
                     Button("Plan") { model.store.startPlanned(agent, mode: "plan") }.buttonStyle(.dashy)
                         .help("Start in plan mode, whatever the agent's mode")
-                    Button("Edit") { model.expand(agent) }.buttonStyle(.dashy)
+                    Button("Edit") { model.focus(agent) }.buttonStyle(.dashy)
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
                 }
                 .controlSize(.small)

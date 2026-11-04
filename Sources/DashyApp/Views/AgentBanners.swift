@@ -1,66 +1,6 @@
 import DashyCore
 import SwiftUI
 
-struct FocusView: View {
-    let agent: AgentSession
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var model = model
-        VStack(spacing: 0) {
-            ExpandedTopBar { EmptyView() }
-            Divider()
-            AgentHeader(agent: agent)
-            Divider()
-            StatusBanner(agent: agent)
-            AgentTabBar(agent: agent)
-            AgentTabContent(agent: agent)
-            PendingStack(agent: agent)
-            ComposerView(agent: agent)
-            if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
-                TerminalDrawer(agent: agent)
-                    .frame(height: model.terminalHeight)
-                    .transition(.move(edge: .bottom))
-            }
-        }
-        // Inside the inspector's content, or the main column keeps the title bar's safe area (a gap above our bar).
-        .ignoresSafeArea(.container, edges: .top)
-        .inspector(isPresented: $model.inspectorOpen) {
-            InspectorView(agent: agent)
-                .ignoresSafeArea(.container, edges: .top)
-                .inspectorColumnWidth(min: 240, ideal: 300, max: 420)
-        }
-        .overlay { BtwOverlay(agent: agent) }
-        .onAppear { agent.markRead() }
-    }
-}
-
-struct AgentHeader: View {
-    let agent: AgentSession
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(agent.title).font(Typo.ui(size: 15, weight: .semibold)).lineLimit(1)
-            Pill(text: agent.record.projectName)
-            if agent.record.isolation != .sameDirectory {
-                Pill(text: "\(agent.record.isolation == .jjWorkspace ? "jj ws" : "worktree"): \(agent.record.workspaceName ?? agent.record.directoryName)")
-            }
-            Spacer()
-            if let model = agent.modelOption { OptionMenu(agent: agent, option: model) }
-            if let effort = agent.effortOption { OptionMenu(agent: agent, option: effort, prefix: "effort: ") }
-            if let mode = agent.modeOption { OptionMenu(agent: agent, option: mode) }
-            Divider().frame(height: 16)
-            Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
-                .buttonStyle(.dashyBorderless).help("Review changes (⌘D)")
-            Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
-                .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-    }
-}
-
 /// A pill that opens a menu of a config option's values (model, mode, effort).
 struct OptionMenu: View {
     let agent: AgentSession

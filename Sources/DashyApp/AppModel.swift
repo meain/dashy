@@ -88,9 +88,9 @@ final class AppModel {
     var overviewFocusToken = 0
     /// Agents whose terminals are in a pop-out window.
     var poppedOut: Set<UUID> = []
-    /// Inspector in the full-window agent view.
-    var inspectorOpen = true
-    /// Overview's right pane (the highlighted agent).
+    /// Agents whose chat is in a pop-out window.
+    var poppedChats: Set<UUID> = []
+    /// The right pane (the highlighted agent), in Overview and beside Review.
     var overviewPaneOpen = true
     var paneWidth: CGFloat = 520
     var filter = ""
@@ -153,7 +153,7 @@ final class AppModel {
             guard let self else { return }
             switch target {
             case "agent": self.focus(s)
-            case "review": self.expand(s); self.reviewOpen = true
+            case "review": self.openReview(s)
             default:
                 // A tab switch only changes what the agent's own view shows; it never moves the window.
                 let tab: AgentTab = target == "widgets" ? .widgets : target == "files" ? .files : .thread
@@ -163,8 +163,7 @@ final class AppModel {
         store.onShowCommit = { [weak self] s, repo, commit in
             // The agent picked a commit for you to review: open its Review and let the review state select it.
             guard let self else { return }
-            self.expand(s)
-            self.reviewOpen = true
+            self.openReview(s)
             self.reviewTab = .review
             self.reviewPick = ReviewPick(agent: s.id, repo: repo, commit: commit, token: (self.reviewPick?.token ?? 0) + 1)
         }
@@ -299,11 +298,12 @@ final class AppModel {
         focus(a)
     }
 
-    /// Open an agent full-window.
-    func expand(_ a: AgentSession) {
+    /// Open an agent's Review: the one full-window view, with the chat pane still on the right.
+    func openReview(_ a: AgentSession) {
         let root = a.parent ?? a
         select(root.id)
         expandedId = root.id
+        reviewOpen = true
         composerFocusToken += 1
     }
 
@@ -333,10 +333,9 @@ final class AppModel {
     func toggleReview() {
         guard let a = expanded ?? selected else { return }
         if reviewOpen && expandedId == a.id {
-            reviewOpen = false
+            collapse()
         } else {
-            expand(a)
-            reviewOpen = true
+            openReview(a)
         }
     }
 

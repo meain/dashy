@@ -1,6 +1,7 @@
 import DashyCore
 import SwiftUI
 
+/// The Session tab: plan, changes, overlaps and the session's numbers. Subagents and background work have their own tabs.
 struct InspectorView: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
@@ -12,14 +13,9 @@ struct InspectorView: View {
                 changes
                 let overlaps = model.store.overlaps(for: agent)
                 if !overlaps.isEmpty { overlapBox(overlaps) }
-                if !agent.children.isEmpty { subagents }
-                let background = agent.backgroundTasks
-                if !background.isEmpty { backgroundSection(background) }
                 session
             }
             .padding(16)
-            // Clears the title bar area, so it lines up with the chat header.
-            .padding(.top, 40 * max(1, FontSettings.shared.scale))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -67,7 +63,7 @@ struct InspectorView: View {
                 }
                 .font(Typo.ui(size: 11.5, design: .monospaced))
             }
-            Button { model.reviewOpen = true } label: {
+            Button { model.openReview(agent) } label: {
                 HStack(spacing: 6) { Text("Review"); Kbd("⌘D") }
             }
             .padding(.top, 4)
@@ -88,59 +84,6 @@ struct InspectorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(red: 1, green: 0.973, blue: 0.9), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.95, green: 0.86, blue: 0.6)))
-    }
-
-    private var subagents: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionHeader("Subagents", trailing: "\(agent.children.count)")
-            ForEach(agent.children.reversed()) { c in
-                Button { model.viewedSubagent = c } label: {
-                    HStack(spacing: 8) {
-                        StateDot(state: c.state, size: 6)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(c.subagentLabel).font(Typo.ui(size: 12.5)).lineLimit(2)
-                            if let n = c.subagentName { Text(n).font(Typo.ui(size: 11)).foregroundStyle(.secondary) }
-                        }
-                        Spacer(minLength: 0)
-                        Pill(text: c.subagentStatus.label, style: c.subagentStatus == .running ? .accent : .plain)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("View thread")
-                .contextMenu {
-                    if c.subagentStatus == .running { Button("Stop subagent") { _ = c.cancel() } }
-                }
-            }
-        }
-    }
-
-    private func backgroundSection(_ tasks: [BackgroundItem]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                SectionHeader("Running in background", trailing: "\(tasks.count)")
-                if tasks.filter({ $0.canStop && !$0.stopping }).count > 1 {
-                    Button { agent.stopAllBackground() } label: {
-                        Text("Stop all").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            ForEach(tasks.reversed()) { t in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    ProgressView().controlSize(.mini)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(t.title).font(Typo.ui(size: 12.5)).lineLimit(2)
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text("\(t.kind.label) · \(Format.duration(ctx.date.timeIntervalSince(t.startedAt)))")
-                                .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    StopBackgroundButton(agent: agent, item: t)
-                }
-            }
-        }
     }
 
     private var session: some View {

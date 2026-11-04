@@ -12,7 +12,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 
 ## Features
 
-- **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs, State / Project / Sort filters, and a compact chat pane on the right (double-click for full window).
+- **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs, State / Project / Sort filters, and a chat pane on the right with Thread, Files and Session tabs, model, effort and mode menus, that stays beside Review too and pops out into its own window.
 - **Answer in place**: allow or deny permissions, approve plans and answer Claude's multiple-choice questions straight from the card.
 
   <img src="https://github.com/user-attachments/assets/8dc56026-0ef9-44e1-85dd-dfd2ea3e884b" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
@@ -105,8 +105,9 @@ Notes for this toolchain:
 | ⌘J | Highlight the next agent that needs you |
 | ⌘K | Go to an agent: type, ↩ goes, ⌘↩ turns the field into a message for the highlighted agent (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
 | ⇧⌘F | Filter agents |
-| double-click / space | Open the highlighted agent full-window; esc or ⌘[ goes back |
-| ⌥⌘I | Toggle the side pane (Overview) / inspector (full window) |
+| double-click / space | Focus the highlighted agent's message box in the pane |
+| ⌥⌘I | Toggle the chat pane (Overview and Review) |
+| ⌥⇧⌘↩ | Pop the chat out into its own window |
 | ⌘D | Review changes |
 | ⌘+ / ⌘− / ⌘0 | Text size (fonts are in Settings → Appearance) |
 | ⌃\` | Terminal drawer (drag its grip to resize; the height is remembered; the Review header's terminal button opens it too); ⌘T new tab, ⇧⌘T pop out |

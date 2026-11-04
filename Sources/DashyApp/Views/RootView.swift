@@ -19,12 +19,8 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if let a = model.expanded {
-                if model.reviewOpen {
-                    ReviewView(agent: a).id("review-\(a.id)")
-                } else {
-                    FocusView(agent: a).id(a.id)
-                }
+            if let a = model.expanded, model.reviewOpen {
+                ReviewView(agent: a).id("review-\(a.id)")
             } else if model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty {
                 EmptyStateView()
             } else {
@@ -59,7 +55,7 @@ struct RootView: View {
             }
             KeyRouter.shared.setEscape { [weak app] in
                 guard let app, app.expandedId != nil else { return false }
-                if app.reviewOpen { app.reviewOpen = false } else { app.collapse() }
+                app.collapse()
                 return true
             }
         }

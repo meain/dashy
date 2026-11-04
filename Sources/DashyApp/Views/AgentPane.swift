@@ -6,8 +6,23 @@ import SwiftUI
 /// controls, tabs (thread, background processes, subagents, files, links), pending requests, composer
 /// and terminal. Double-click a card (or ⤢) for full window.
 struct AgentPane: View {
+    /// Where the pane sits. Review and the pop-out window each draw things the pane would otherwise repeat.
+    enum Context { case overview, review, window }
+
     let agent: AgentSession
+    var context: Context = .overview
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    /// A shell view lives in one place only: Review draws its own full-width drawer, and a chat window
+    /// takes the drawer from the pane while it is open.
+    private var showsTerminal: Bool {
+        switch context {
+        case .review: return false
+        case .overview: return !model.poppedChats.contains(agent.id)
+        case .window: return true
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +34,7 @@ struct AgentPane: View {
             AgentTabContent(agent: agent, compact: true)
             PendingStack(agent: agent)
             ComposerView(agent: agent)
-            if model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
+            if showsTerminal && model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
                 TerminalDrawer(agent: agent)
                     .frame(height: model.terminalHeight)
             }
@@ -36,13 +51,18 @@ struct AgentPane: View {
             if !agent.isSubagent { BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true) }
             Spacer(minLength: 4)
             if let m = agent.modelOption { OptionMenu(agent: agent, option: m) }
+            if let m = agent.effortOption { OptionMenu(agent: agent, option: m, prefix: "effort: ") }
             if let m = agent.modeOption { OptionMenu(agent: agent, option: m) }
-            Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
-                .buttonStyle(.dashyBorderless).help("Review changes (⌘D)")
+            if context != .review {
+                Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
+                    .buttonStyle(.dashyBorderless).help("Review changes (⌘D)")
+            }
             Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
                 .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
-            Button { model.expand(agent) } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                .buttonStyle(.dashyBorderless).help("Open full window (double-click the card, or space)")
+            if context != .window {
+                Button { openWindow(id: "chat", value: agent.id) } label: { Image(systemName: "rectangle.portrait.on.rectangle.portrait") }
+                    .buttonStyle(.dashyBorderless).help("Pop out chat (⌥⇧⌘↩)")
+            }
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
     }
@@ -77,6 +97,26 @@ struct AgentPane: View {
                     .help(overlaps.prefix(4).map { "“\($0.otherTitle)” touched \($0.path)" }.joined(separator: "\n"))
             }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Pop-out window mirroring the right pane for one agent: the same chat, tabs and controls.
+struct ChatWindow: View {
+    let agentId: UUID?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let a = model.store.agent(agentId) {
+            AgentPane(agent: a, context: .window)
+                .navigationTitle(a.title)
+                .frame(minWidth: 420, minHeight: 400)
+                .background(Color(nsColor: .textBackgroundColor))
+                // While the window is open the pane hides its terminal drawer, so a shell view is only ever in one place.
+                .onAppear { model.poppedChats.insert(a.id) }
+                .onDisappear { model.poppedChats.remove(a.id) }
+        } else {
+            Text("Agent not found").foregroundStyle(.secondary).frame(minWidth: 400, minHeight: 200)
         }
     }
 }

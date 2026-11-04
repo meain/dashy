@@ -23,8 +23,8 @@ enum SnapshotRunner {
         case "overview":
             break
         case "focus":
-            // Full-window agent (double-click in Overview).
-            model.expandedId = model.store.selectedId
+            // The right pane's Session tab (plan, changes, numbers).
+            if let id = model.store.selectedId { model.agentTabs[id] = .session }
         case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files":
             // Overview with an agent that has processes, subagents, files and links; each scene opens one tab.
             model.store.load(fixtures: [Fixtures.tabs()] + Fixtures.all())
@@ -33,10 +33,9 @@ enum SnapshotRunner {
                 model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files][scene] ?? .thread
             }
         case "summary":
-            // Full-window agent whose review rounds were folded into a summary that waits for the next message.
+            // Agent whose review rounds were folded into a summary that waits for the next message.
             model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())
             model.store.selectedId = model.store.agents.first?.id
-            model.expandedId = model.store.selectedId
         case "newagent", "newagent-message":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/work/pipeline", "\(Fixtures.home)/dev/src/dashy"]
             content = AnyView(ZStack {
