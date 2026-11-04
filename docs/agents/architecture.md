@@ -17,7 +17,7 @@ Sources/DashyCore/          no UI; testable headless
   Store/Persistence.swift   state.json + AppSettings
   Store/Schedule.swift      Schedule (+ per-schedule event history), cron and interval specs; Scheduler.swift runs the due ones and lists a schedule's runs
   Store/ScheduleDraft.swift The Repeat choices (once, hourly, daily, weekdays, custom) as a spec string, and back
-  Control/                  Unix-socket server, client and the command handler (see remote-control.md)
+  Control/                  Unix-socket server, client, the command handler (see remote-control.md) and LinkRouter (dashy:// links, see links.md)
   Remote/                   phone remote server, devices and the `dashy-iroh` sidecar runner (see remote-protocol.md); the Rust sidecar lives in `iroh/`
   Store/QuickStart.swift    the ⇧⌘N helper: repo candidates, prompts, reply checks, session options (see "⇧⌘N quick agent" below); `AgentStore.quickAsk` runs it
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
