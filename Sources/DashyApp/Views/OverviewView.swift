@@ -170,7 +170,10 @@ struct OverviewView: View {
                         }
                         .padding(.top, 4).padding(.bottom, 8)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
-                            ForEach(archivedRecords) { r in ArchivedCard(record: r) }
+                            ForEach(archivedRecords) { r in
+                                ArchivedCard(record: r, selected: model.viewedArchived?.id == r.id)
+                                    .onTapGesture { model.viewedArchived = r }
+                            }
                         }
                         .padding(.bottom, 20)
                     }
@@ -217,7 +220,14 @@ struct OverviewView: View {
                 Group {
                     if model.overviewMode == .schedules, !paneAgent, let sid = model.selectedScheduleId {
                         ScheduleDetailPane(scheduleId: sid) { id in paneAgent = true; cursor = id }.id(sid)
-                    } else if let a = current, model.overviewMode != .archived {
+                    } else if model.overviewMode == .archived {
+                        if let r = model.viewedArchived, model.store.archived.contains(where: { $0.id == r.id }) {
+                            ArchivedTranscriptPane(record: r).id(r.id)
+                        } else {
+                            Text("Select an archived agent to read its transcript").foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else if let a = current {
                         AgentPane(agent: a).id(a.id)
                     } else {
                         Text("Select an agent").foregroundStyle(.secondary)
@@ -535,6 +545,7 @@ struct PaneResizeHandle: View {
 /// A dimmed card for an archived agent: its last message from the session log, and Restore.
 struct ArchivedCard: View {
     let record: AgentRecord
+    var selected = false
     @Environment(AppModel.self) private var model
     @ViewState private var lastMessage: String?
     @ViewState private var confirmDelete = false
@@ -565,10 +576,6 @@ struct ArchivedCard: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button("Restore") { model.store.unarchive(record.id) }.buttonStyle(.dashy).controlSize(.small)
-                if record.sessionId != nil {
-                    Button("Transcript") { model.viewedArchived = record }.buttonStyle(.dashy).controlSize(.small)
-                        .help("Read this agent's session log without restoring it")
-                }
                 // Two clicks: deleting drops the agent's review comments and can't be undone.
                 Button(confirmDelete ? "Delete for good?" : "Delete") {
                     guard !record.isBookmarked else { return }
@@ -597,7 +604,7 @@ struct ArchivedCard: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(height: 170 * max(1, FontSettings.shared.scale))
         .background(Palette.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.accentColor : Palette.line, style: selected ? StrokeStyle(lineWidth: 2) : StrokeStyle(lineWidth: 1, dash: [4, 3])))
         .opacity(0.85)
         .task(id: record.id) {
             workspaceGone = record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd)
@@ -1105,8 +1112,8 @@ struct BookmarkStar: View {
     }
 }
 
-/// Read-only transcript of an archived agent, built from its session log into a throwaway session.
-struct ArchivedTranscriptSheet: View {
+/// Read-only transcript of an archived agent in the right pane, built from its session log into a throwaway session.
+struct ArchivedTranscriptPane: View {
     let record: AgentRecord
     @Environment(AppModel.self) private var model
     @ViewState private var session: AgentSession?
@@ -1120,19 +1127,16 @@ struct ArchivedTranscriptSheet: View {
                 Spacer()
                 Button("Restore") { model.store.unarchive(record.id); model.viewedArchived = nil }
                     .buttonStyle(.dashy).controlSize(.small)
-                Button("Done") { model.viewedArchived = nil }
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
             Divider()
             if let s = session, !s.entries.isEmpty {
-                TranscriptView(agent: s)
+                TranscriptView(agent: s, compact: true)
             } else {
                 Text(loaded ? "No session log" : "Loading…").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 640)
         .task(id: record.id) {
             guard let sid = record.sessionId else { loaded = true; return }
             let cwd = record.cwd
