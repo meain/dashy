@@ -64,6 +64,8 @@ final class AppModel {
     }
     /// The subagent whose thread is open in a sheet.
     var viewedSubagent: AgentSession?
+    /// The archived agent whose session log is open, read-only, in a sheet.
+    var viewedArchived: AgentRecord?
     /// The tab open under each agent's title (Thread when absent or when the tab has nothing to show any more).
     var agentTabs: [UUID: AgentTab] = [:]
     /// The subagent whose thread is open inside the Subagents tab of an agent.

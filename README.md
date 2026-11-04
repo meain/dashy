@@ -12,7 +12,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 
 ## Features
 
-- **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs, State / Project / Sort filters, and a chat pane on the right with Thread, Files and Session tabs, model, effort and mode menus, that stays beside Review too and pops out into its own window.
+- **Overview grid** with Agents, Schedules, Bookmarks and Archived tabs (archived cards open a read-only Transcript), State / Project / Sort filters, and a chat pane on the right with Thread, Files and Session tabs, model, effort and mode menus, that stays beside Review too and pops out into its own window.
 - **Answer in place**: allow or deny permissions, approve plans and answer Claude's multiple-choice questions straight from the card.
 
   <img src="https://github.com/user-attachments/assets/8dc56026-0ef9-44e1-85dd-dfd2ea3e884b" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />

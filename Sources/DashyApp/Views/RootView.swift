@@ -47,6 +47,9 @@ struct RootView: View {
         .sheet(item: $model.viewedSubagent) { c in
             SubagentSheet(agent: c).environment(model).dashyControls()
         }
+        .sheet(item: $model.viewedArchived) { r in
+            ArchivedTranscriptSheet(record: r).environment(model).dashyControls()
+        }
         .onAppear {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model

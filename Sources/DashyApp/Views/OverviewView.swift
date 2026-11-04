@@ -565,6 +565,10 @@ struct ArchivedCard: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Button("Restore") { model.store.unarchive(record.id) }.buttonStyle(.dashy).controlSize(.small)
+                if record.sessionId != nil {
+                    Button("Transcript") { model.viewedArchived = record }.buttonStyle(.dashy).controlSize(.small)
+                        .help("Read this agent's session log without restoring it")
+                }
                 // Two clicks: deleting drops the agent's review comments and can't be undone.
                 Button(confirmDelete ? "Delete for good?" : "Delete") {
                     guard !record.isBookmarked else { return }
@@ -1097,6 +1101,50 @@ struct BookmarkStar: View {
             }
             .buttonStyle(.plain)
             .help(on ? "Bookmarked. Click to remove." : "Bookmark this chat")
+        }
+    }
+}
+
+/// Read-only transcript of an archived agent, built from its session log into a throwaway session.
+struct ArchivedTranscriptSheet: View {
+    let record: AgentRecord
+    @Environment(AppModel.self) private var model
+    @ViewState private var session: AgentSession?
+    @ViewState private var loaded = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "archivebox").foregroundStyle(.secondary)
+                Text(record.title).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer()
+                Button("Restore") { model.store.unarchive(record.id); model.viewedArchived = nil }
+                    .buttonStyle(.dashy).controlSize(.small)
+                Button("Done") { model.viewedArchived = nil }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 10)
+            Divider()
+            if let s = session, !s.entries.isEmpty {
+                TranscriptView(agent: s)
+            } else {
+                Text(loaded ? "No session log" : "Loading…").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 640)
+        .task(id: record.id) {
+            guard let sid = record.sessionId else { loaded = true; return }
+            let cwd = record.cwd
+            let preview = await Task.detached(priority: .userInitiated) {
+                SessionLog.preview(sessionId: sid, cwd: cwd)
+            }.value
+            if let preview {
+                let s = AgentSession(record: record)
+                s.applyPreview(preview)
+                session = s
+            }
+            loaded = true
         }
     }
 }
