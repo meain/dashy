@@ -815,7 +815,8 @@ struct OverviewCard: View {
         var parts = [agent.record.projectName]
         if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
         if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
-        if !agent.children.isEmpty { parts.append("\(agent.children.count) subagent\(agent.children.count == 1 ? "" : "s")") }
+        let subs = agent.descendants.count
+        if subs > 0 { parts.append("\(subs) subagent\(subs == 1 ? "" : "s")") }
         return parts.joined(separator: " · ")
     }
 

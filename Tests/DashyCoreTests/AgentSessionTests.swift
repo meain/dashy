@@ -177,6 +177,22 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
     #expect(s.firstPending?.0 === s.children[0])
 }
 
+@MainActor
+@Test func nestedSubagentsCountAtEveryDepth() {
+    let s = AgentSession.fixture(record: rec(), updates: [
+        SessionUpdate(json: ["sessionUpdate": "subagent_spawned", "subagentSessionId": "review", "name": "Review", "task": "r"]),
+    ])
+    let review = s.children[0]
+    let helper = review.child(for: "migrations", name: "Check migrations", task: "m")!
+    #expect(s.children.count == 1)
+    #expect(s.descendants.map(\.depth) == [1, 2])
+    #expect(s.descendants.map(\.session.id) == [review.id, helper.id])
+    #expect(s.descendant(id: helper.id) === helper)
+    #expect(s.runningSubagents.count == 2)
+    review.subagentState = "completed"
+    #expect(s.runningSubagents.map(\.id) == [helper.id])
+}
+
 // MARK: - LineDiff
 
 func apply(_ lines: [DiffLine]) -> (old: [String], new: [String]) {

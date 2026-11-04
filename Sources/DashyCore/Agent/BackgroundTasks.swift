@@ -74,13 +74,27 @@ public struct BackgroundItem: Identifiable, Sendable, Hashable {
 extension AgentSession {
     public var subagentStatus: SubagentStatus { SubagentStatus(state: subagentState) }
 
-    public var runningSubagents: [AgentSession] { children.filter { $0.subagentStatus == .running } }
+    /// Every subagent below this session at any depth, parents before their children, with its depth (1 = direct).
+    public var descendants: [(session: AgentSession, depth: Int)] {
+        func walk(_ s: AgentSession, _ depth: Int) -> [(session: AgentSession, depth: Int)] {
+            s.children.flatMap { [($0, depth)] + walk($0, depth + 1) }
+        }
+        return walk(self, 1)
+    }
+
+    /// The subagent with this id at any depth.
+    public func descendant(id: UUID) -> AgentSession? { descendants.first { $0.session.id == id }?.session }
+
+    /// Running subagents at any depth.
+    public var runningSubagents: [AgentSession] { descendants.map(\.session).filter { $0.subagentStatus == .running } }
 
     /// Cheap check for the state dot: a subagent or an adapter-reported task is still running.
     public var hasBackgroundWork: Bool {
         guard status == .ready else { return false }
-        return asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.asyncTasks.contains { $0.isLive } }
+        return asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.hasLiveWork }
     }
+
+    private var hasLiveWork: Bool { asyncTasks.contains { $0.isLive } || children.contains { $0.subagentStatus == .running || $0.hasLiveWork } }
 
     /// Background work for this agent, oldest first. Shell completion is inferred: the adapter only
     /// reports the spawn, so a shell counts as finished once it reports an exit code, or a later
@@ -119,7 +133,7 @@ extension AgentSession {
             out.append(BackgroundItem(id: "shell:\(sid)", kind: .shell, title: t.commandLabel ?? t.title,
                                       detail: sid, startedAt: t.startedAt))
         }
-        for (owner, t) in ([(nil, asyncTasks)] + children.map { ($0.id as UUID?, $0.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } })
+        for (owner, t) in ([(nil, asyncTasks)] + descendants.map { ($0.session.id as UUID?, $0.session.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } })
         where t.isLive {
             // The command itself reads better than the adapter's one-line description.
             let command = t.toolCallId.flatMap { tools[$0]?.commandLabel }
@@ -193,7 +207,7 @@ extension AgentSession {
     /// the transcript, which have no output file.
     public var backgroundProcesses: [BackgroundProcess] {
         var out: [BackgroundProcess] = []
-        for (owner, t) in ([(nil, asyncTasks)] + children.map { ($0.id as UUID?, $0.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } }) {
+        for (owner, t) in ([(nil, asyncTasks)] + descendants.map { ($0.session.id as UUID?, $0.session.asyncTasks) }).flatMap({ o, ts in ts.map { (o, $0) } }) {
             let command = t.toolCallId.flatMap { tools[$0]?.commandLabel }
             out.append(BackgroundProcess(id: t.id, ownerId: owner, title: command ?? t.title, taskType: t.taskType, state: t.state,
                                          canStop: t.canStop, stopping: t.stopping, startedAt: t.startedAt, endedAt: t.endedAt,
@@ -212,7 +226,7 @@ extension AgentSession {
 
     public func stopProcess(_ p: BackgroundProcess) {
         guard p.isLive, p.canStop, !p.stopping else { return }
-        let owner = p.ownerId.flatMap { id in children.first { $0.id == id } } ?? self
+        let owner = p.ownerId.flatMap { id in descendant(id: id) } ?? self
         owner.stopAsyncTask(p.id)
     }
 }
@@ -224,9 +238,9 @@ extension AgentSession {
     /// when the adapter reports the new state.
     public func stopBackground(_ item: BackgroundItem) {
         if let sid = item.subagentId {
-            _ = children.first { $0.id == sid }?.cancel()
+            _ = descendant(id: sid)?.cancel()
         } else if let tid = item.asyncTaskId {
-            let owner = item.ownerId.flatMap { id in children.first { $0.id == id } } ?? self
+            let owner = item.ownerId.flatMap { id in descendant(id: id) } ?? self
             owner.stopAsyncTask(tid)
         }
     }

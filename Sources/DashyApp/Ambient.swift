@@ -200,7 +200,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard let id else { return nil }
         for a in model.store.agents {
             if a.id == id { return a }
-            if let c = a.children.first(where: { $0.id == id }) { return c }
+            if let c = a.descendant(id: id) { return c }
         }
         return nil
     }

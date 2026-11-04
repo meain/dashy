@@ -32,7 +32,7 @@ extension AgentSession {
         }
         if !children.isEmpty {
             let running = runningSubagents.count
-            items.append(AgentTabItem(tab: .subagents, title: "Subagents", badge: "\(running > 0 ? running : children.count)", live: running > 0))
+            items.append(AgentTabItem(tab: .subagents, title: "Subagents", badge: "\(running > 0 ? running : descendants.count)", live: running > 0))
         }
         let files = changedFiles.count
         if files > 0 { items.append(AgentTabItem(tab: .files, title: "Files", badge: "\(files)")) }
@@ -380,15 +380,16 @@ struct ProcessLog: View {
 struct SubagentsTab: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
+    @ViewState private var collapsed: Set<UUID> = []
 
     var body: some View {
-        if let c = agent.children.first(where: { $0.id == model.openSubagent[agent.id] }) {
+        if let id = model.openSubagent[agent.id], let c = agent.descendant(id: id) {
             detail(c)
         } else {
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(agent.children.reversed()) { c in
-                        row(c)
+                    ForEach(visibleRows(), id: \.session.id) { r in
+                        row(r.session, depth: r.depth)
                         Divider()
                     }
                 }
@@ -397,7 +398,37 @@ struct SubagentsTab: View {
         }
     }
 
-    private func row(_ c: AgentSession) -> some View {
+    /// Newest first at every level, children right under their parent, skipping collapsed branches.
+    private func visibleRows() -> [(session: AgentSession, depth: Int)] {
+        func walk(_ s: AgentSession, _ depth: Int) -> [(session: AgentSession, depth: Int)] {
+            s.children.reversed().flatMap { c -> [(session: AgentSession, depth: Int)] in
+                [(c, depth)] + (collapsed.contains(c.id) ? [] : walk(c, depth + 1))
+            }
+        }
+        return walk(agent, 0)
+    }
+
+    private func row(_ c: AgentSession, depth: Int) -> some View {
+        HStack(spacing: 0) {
+            // Chevron to fold a subagent's own helpers; an empty slot keeps leaf rows aligned.
+            if c.children.isEmpty {
+                Color.clear.frame(width: 16, height: 1)
+            } else {
+                Button {
+                    if collapsed.contains(c.id) { collapsed.remove(c.id) } else { collapsed.insert(c.id) }
+                } label: {
+                    Image(systemName: collapsed.contains(c.id) ? "chevron.right" : "chevron.down")
+                        .font(Typo.ui(size: 9)).foregroundStyle(.secondary).frame(width: 16, height: 16)
+                }
+                .buttonStyle(.plain)
+                .help(collapsed.contains(c.id) ? "Show helpers" : "Hide helpers")
+            }
+            rowButton(c)
+        }
+        .padding(.leading, CGFloat(depth) * 18)
+    }
+
+    private func rowButton(_ c: AgentSession) -> some View {
         Button { model.openSubagent[agent.id] = c.id } label: {
             HStack(spacing: 10) {
                 Group {
