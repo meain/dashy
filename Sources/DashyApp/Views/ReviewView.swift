@@ -22,7 +22,7 @@ struct ReviewView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             // The same pane as Overview's, so the agent's chat, tabs and controls stay beside the review.
-            if model.overviewPaneOpen {
+            if model.reviewPaneOpen {
                 PaneResizeHandle()
                 AgentPane(agent: agent, context: .review).id(agent.id)
                     .frame(width: model.paneWidth)
@@ -196,8 +196,8 @@ struct ReviewContent: View {
                 .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
-            Button { model.overviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(.dashyBorderless).help(model.overviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
+            Button { model.reviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
+                .buttonStyle(.dashyBorderless).help(model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
             Button { model.collapse() } label: { HStack(spacing: 5) { Text("Back to chat"); Kbd("⌘D") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)

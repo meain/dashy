@@ -94,6 +94,8 @@ final class AppModel {
     var poppedChats: Set<UUID> = []
     /// The right pane (the highlighted agent), in Overview and beside Review.
     var overviewPaneOpen = true
+    /// The same pane beside Review. Separate, so hiding it there doesn't leave Overview without its chat.
+    var reviewPaneOpen = true
     var paneWidth: CGFloat = 520
     var filter = ""
     var composerFocusToken = 0

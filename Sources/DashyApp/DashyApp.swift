@@ -169,7 +169,7 @@ struct DashyCommands: Commands {
             Button("Undo Archive") { model.undoLastArchive() }.keyboardShortcut("w", modifiers: [.command, .shift])
             Button("Next Card") { model.stepCard(1) }.keyboardShortcut("]")
             Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
-            Button("Focus Message Box") { model.overviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
+            Button("Focus Message Box") { model.overviewPaneOpen = true; model.reviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
             Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
             Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
             Button("Previous Agent") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -201,7 +201,7 @@ struct DashyCommands: Commands {
                 }
             }.keyboardShortcut("t", modifiers: [.command, .shift])
             Button("Toggle Side Pane") {
-                model.overviewPaneOpen.toggle()
+                if model.reviewOpen { model.reviewPaneOpen.toggle() } else { model.overviewPaneOpen.toggle() }
             }.keyboardShortcut("i", modifiers: [.command, .option])
             Divider()
             Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {
