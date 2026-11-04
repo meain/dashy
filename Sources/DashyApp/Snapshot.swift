@@ -147,7 +147,8 @@ enum SnapshotRunner {
                                                          context: "PR +420/−12 across 9 files on branch quick-start. Mostly Swift."),
                                     secondsLeft: 8)
         case "quickstart-link":
-            model.addQuickStartLinkDemo(text: "Review the PR locally: https://github.com/Veeam-VDC/control-plane-platform/pull/123 (a PR URL). Check it out in an isolated workspace and review for correctness and gaps. Read-only: don't edit the code and don't post comments anywhere.")
+            // What a `dashy://quick` link does: the panel, filled in, with a note, waiting for ↩ or ⌘↩.
+            model.handleLink(URL(string: "dashy://quick?prompt=Review%20the%20PR%20locally%3A%20https%3A%2F%2Fgithub.com%2FVeeam-VDC%2Fcontrol-plane-platform%2Fpull%2F123%20%28a%20PR%20URL%29.%20Read-only%3A%20don%27t%20edit%20the%20code%20and%20don%27t%20post%20comments%20anywhere.")!)
         case "menubar", "menubar-compose", "menubar-search":
             size = NSSize(width: 380, height: 680)
             if scene == "menubar-compose", let a = model.menuAgents.first {

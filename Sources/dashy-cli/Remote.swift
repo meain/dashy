@@ -19,7 +19,7 @@ dashy-cli — control the running Dashy app
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
   link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
   link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
-                                          print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick makes a ⇧⌘N quick-agent card (the helper picks the folder; you press Start), send fills the agent's message box; none acts until you press the key
+                                          print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder), send fills the agent's message box; none acts until you press the key
   remote [pair]                           phone remote: status, or a fresh pairing code and link
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   pin AGENT [--off]                       show it in the Pinned section at the top of Overview

@@ -42,6 +42,14 @@ struct QuickStartView: View {
                         }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
+                if model.quickStartFromLink, model.quickStartAnswer == nil, !model.quickStartThinking {
+                    Text("From a link: check the text, then ↩ to let the helper decide or ⌘↩ to start an agent. Nothing has run yet.")
+                        .font(Typo.ui(size: 11.5, weight: .medium)).foregroundStyle(Palette.need)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(.horizontal, 2)
+                }
                 if let a = model.quickStartAnswer { answer(a) }
                 status
             }
@@ -138,8 +146,7 @@ struct QuickStartCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 lead
-                Text(job.phase == .confirm ? "From a link: check the prompt" : job.text)
-                    .font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2)
+                Text(job.text).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 4)
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -153,9 +160,7 @@ struct QuickStartCard: View {
 
     @ViewBuilder private var lead: some View {
         switch job.phase {
-        case .picking, .starting: ProgressView().controlSize(.small)
-        case .confirm: Image(systemName: "link").foregroundStyle(Color.accentColor)
-        case .countdown:
+        case .picking, .starting: ProgressView().controlSize(.small)        case .countdown:
             Text(job.paused ? "⏸" : "\(job.secondsLeft)")
                 .font(Typo.ui(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Color.accentColor)
                 .frame(width: 20, height: 20).background(Palette.accentSoft, in: Circle())
@@ -165,17 +170,6 @@ struct QuickStartCard: View {
 
     @ViewBuilder private var content: some View {
         switch job.phase {
-        case .confirm:
-            VStack(alignment: .leading, spacing: 8) {
-                // The whole prompt, so a hostile link can't hide text. Nothing has run yet.
-                ScrollView { Text(job.text).font(Typo.ui(size: 12)).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-                HStack(spacing: 8) {
-                    Button("Run") { model.confirmQuickStart(job) }.buttonStyle(.dashyProminent).controlSize(.small)
-                    Button("Cancel") { model.cancelQuickStart(job, reopen: false) }.buttonStyle(.dashy).controlSize(.small)
-                    Text("Dashy picks the folder next, then you get a few seconds to change it")
-                        .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(2)
-                }
-            }
         case .picking:
             VStack(alignment: .leading, spacing: 3) {
                 Text("Picking a project and settings…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
