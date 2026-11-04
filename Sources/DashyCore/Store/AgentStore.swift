@@ -256,7 +256,7 @@ public final class AgentStore {
     // MARK: Creating
 
     @discardableResult
-    public func create(_ req: NewAgentRequest) async -> AgentSession? {
+    public func create(_ req: NewAgentRequest, keepSelection: Bool = false) async -> AgentSession? {
         let project = (req.projectPath as NSString).standardizingPath
         var cwd = project
         var workspaceName: String?
@@ -285,7 +285,9 @@ public final class AgentStore {
         }
         let s = makeSession(record)
         agents.append(s)
-        selectedId = s.id
+        // A background start (remote, schedule, quick start) leaves the highlight alone from the beginning.
+        // Moving it back after the ACP connection is up would rebuild the right pane and move keyboard focus.
+        if !keepSelection || selectedId == nil { selectedId = s.id }
         rememberProject(project)
         save()
         if !req.planOnly {

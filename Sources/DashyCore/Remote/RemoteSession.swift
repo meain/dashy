@@ -269,13 +269,11 @@ final class RemoteSession {
             func pick(_ k: String) -> String? { args[k]?.stringValue.flatMap { $0 == "default" || $0.isEmpty ? nil : $0 } }
             try Self.checkMode(args["mode"]?.stringValue)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
-            let before = host.store.selectedId
             var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : pick("mode"),
                                       model: pick("model"), effort: pick("effort"), resumeSessionId: args["resume"]?.stringValue,
                                       title: args["title"]?.stringValue, planOnly: args["planOnly"]?.boolValue ?? false)
             if plan, req.planOnly { req.mode = nil }
-            let created = await host.store.create(req)
-            if before != nil, host.store.agent(before) != nil { host.store.selectedId = before }
+            let created = await host.store.create(req, keepSelection: true)
             guard let s = created else { throw ControlError(host.store.lastError ?? "Couldn't start the agent") }
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "archive":

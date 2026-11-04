@@ -533,11 +533,10 @@ final class AppModel {
         let plan = job.plan
         var prompt = plan.context.map { "\(job.text)\n\nContext from a quick look:\n\($0)" } ?? job.text
         if let note = job.note { prompt += "\n\n\(note)" }
-        let before = store.selectedId
         store.lastError = nil
         let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
-                                                         mode: plan.mode, model: plan.model, effort: plan.effort, display: job.text))
-        if before != nil, store.agent(before) != nil { store.selectedId = before }
+                                                         mode: plan.mode, model: plan.model, effort: plan.effort, display: job.text),
+                                         keepSelection: true)
         if created != nil {
             quickStartJobs.removeAll { $0.id == job.id }
         } else {

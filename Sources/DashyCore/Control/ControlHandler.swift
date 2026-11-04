@@ -281,10 +281,8 @@ public final class ControlHandler {
                                   mode: args["mode"]?.stringValue, model: args["model"]?.stringValue,
                                   effort: args["effort"]?.stringValue, title: args["title"]?.stringValue, planOnly: plan)
         // A remote start shouldn't move the highlight in the window.
-        let before = store.selectedId
         store.lastError = nil
-        let created = await store.create(req)
-        if before != nil, store.agent(before) != nil { store.selectedId = before }
+        let created = await store.create(req, keepSelection: true)
         guard let s = created else { throw ControlError(store.lastError ?? "Couldn't start the agent") }
         if !plan { try await waitForTurn(s, after: 0) }
         return summary(s)
