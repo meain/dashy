@@ -28,6 +28,17 @@ public final class Narrator {
     public var speed: Double = 1 {
         didSet { timePitch?.rate = Float(Self.clamp(speed)) }
     }
+    /// Plays at zero volume; timing and highlighting still run. On by default under a test runner, so tests never
+    /// make noise. `DASHY_SILENT_SPEECH=1` forces it elsewhere.
+    public var isSilent: Bool = Narrator.runningUnderTests
+
+    static var runningUnderTests: Bool {
+        let p = ProcessInfo.processInfo
+        if p.environment["DASHY_SILENT_SPEECH"] == "1" { return true }
+        let names = [p.processName] + CommandLine.arguments.prefix(1) + [Bundle.main.bundlePath]
+        return names.contains { $0.contains("xctest") || $0.contains("PackageTests") || $0.contains("swiftpm-testing-helper") }
+    }
+
     public static let speedRange = 0.5...3.0
     static func clamp(_ v: Double) -> Double { min(max(v, speedRange.lowerBound), speedRange.upperBound) }
 
@@ -214,6 +225,7 @@ public final class Narrator {
         let t = AVAudioUnitTimePitch()
         t.rate = Float(Self.clamp(speed))
         t.pitch = 0
+        e.mainMixerNode.outputVolume = isSilent ? 0 : 1
         e.attach(p)
         e.attach(t)
         e.connect(p, to: t, format: format)

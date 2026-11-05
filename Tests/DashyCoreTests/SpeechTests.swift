@@ -131,6 +131,11 @@ import Testing
         #expect(seen == seen.sorted())
     }
 
+    /// Tests must never make noise: the narrator mutes itself under a test runner.
+    @Test @MainActor func isSilentUnderTests() {
+        #expect(Narrator().isSilent)
+    }
+
     @Test @MainActor func stopResetsEverything() {
         let n = Narrator()
         n.listen(messageId: "m", ownerId: UUID(), blocks: [SpeechBlock(kind: .text, text: "Hello there.")], voice: nil, codeMode: .skip)
