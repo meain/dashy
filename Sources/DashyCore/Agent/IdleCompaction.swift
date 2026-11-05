@@ -89,6 +89,11 @@ public struct CacheClock: Sendable, Equatable {
     public var lastRequestAt: Date?
     /// The lifetime the newest cache write asked for: 3600 or 300.
     public var ttl: TimeInterval?
+
+    public init(lastRequestAt: Date? = nil, ttl: TimeInterval? = nil) {
+        self.lastRequestAt = lastRequestAt
+        self.ttl = ttl
+    }
 }
 
 extension SessionLog {

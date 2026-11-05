@@ -261,6 +261,32 @@ final class AppModel {
         }
     }
 
+    /// Compact the conversation now. The compaction row shows in the chat and can be undone.
+    func compact(_ s: AgentSession) {
+        Task {
+            do { try await store.compact(s) } catch {
+                store.lastError = "Couldn't compact: \((error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
+    /// Bring back the full history from before a compaction, or go back to the compacted one.
+    func undoCompaction(_ s: AgentSession, id: String) {
+        Task {
+            do { try await store.undoCompaction(s, id: id) } catch {
+                store.lastError = "Couldn't undo the compaction: \((error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
+    func redoCompaction(_ s: AgentSession, id: String) {
+        Task {
+            do { try await store.redoCompaction(s, id: id) } catch {
+                store.lastError = "Couldn't redo the compaction: \((error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     var selected: AgentSession? { store.selected }
     var expanded: AgentSession? { store.agent(expandedId) }
 

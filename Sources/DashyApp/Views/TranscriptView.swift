@@ -255,7 +255,7 @@ struct EntryView: View, Equatable {
                 .font(Typo.ui(size: 12))
                 .foregroundStyle(severity == "error" ? Palette.error : .secondary)
         case .compaction:
-            Label(entry.text, systemImage: "rectangle.compress.vertical").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            CompactionRow(agent: agent, entry: entry)
         case .summary:
             SummaryBlock(agent: agent, entry: entry)
         case .error:

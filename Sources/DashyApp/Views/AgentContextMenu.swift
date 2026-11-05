@@ -14,6 +14,21 @@ struct AgentContextMenu: View {
         Divider()
         if agent.isWorking { Button("Cancel Turn") { agent.cancel() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
+        if !agent.isSubagent && agent.record.plannedPrompt == nil && agent.record.sessionId != nil {
+            Button("Compact Now") { model.compact(agent) }.disabled(!agent.canCompactNow && agent.status == .ready)
+            if let mark = agent.record.compactions?.last(where: { agent.canUndoCompaction($0.id) }) {
+                Button("Undo Compaction (\(mark.at.formatted(date: .omitted, time: .shortened)))") {
+                    model.undoCompaction(agent, id: mark.id)
+                }
+            }
+            if let mark = agent.record.compactions?.last(where: { agent.canRedoCompaction($0.id) }) {
+                Button("Redo Compaction") { model.redoCompaction(agent, id: mark.id) }
+            }
+            Button(agent.record.noIdleCompaction == true ? "Compact This Agent When Idle" : "Don't Compact This Agent When Idle") {
+                agent.record.noIdleCompaction = agent.record.noIdleCompaction == true ? nil : true
+                model.store.save()
+            }
+        }
         if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork") { model.fork(agent) } }
         if !agent.isSubagent {
             Button(agent.record.isPinned ? "Unpin" : "Pin") { model.store.setPinned(agent.id, !agent.record.isPinned) }

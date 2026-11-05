@@ -782,6 +782,7 @@ struct OverviewCard: View {
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
                     AgoLabel(date: agent.record.lastActivityAt)
+                    CompactionChip(agent: agent)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Text(Format.cost(agent.cost))

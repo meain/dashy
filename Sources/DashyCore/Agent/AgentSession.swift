@@ -971,6 +971,8 @@ public final class AgentSession: Identifiable {
             else if m.sessionId == old, m.at < compactedAt { m.sessionId = r.sessionId }
             return m
         }
+        // The row that offers Redo. It isn't in the log, so it only lasts until a restart.
+        entries.append(TranscriptEntry(kind: .compaction, text: "Restored the full history", turn: turn, compactionId: id))
         record.lastActivityAt = Date()
         onRecordChange?(self)
     }

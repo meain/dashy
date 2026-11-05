@@ -236,6 +236,47 @@ enum Fixtures {
         return s
     }
 
+    /// Three agents for the compaction chips: one just compacted while idle (with a summary and Undo), one two
+    /// minutes from being compacted, and one whose compaction was just undone (Redo).
+    static func compactions() -> [AgentSession] {
+        func compacted(_ title: String, ago: TimeInterval, cost: Double, compaction: Bool) -> AgentSession {
+            var r = record(title, project: "api-server", ws: "token-refresh", iso: .jjWorkspace, ago: ago, cost: cost)
+            r.sessionId = "fixture-\(UUID().uuidString.prefix(6))"
+            var updates: [SessionUpdate] = [
+                config(model: "opus", mode: "acceptEdits"),
+                text("agent_message_chunk", "Two goroutines can both see the token as expired before either stores the new one. I guarded the refresh with a per-subject **singleflight** and added a race test. Tests pass.", "msg_fixture_1"),
+                usage(152_300, cost),
+            ]
+            if compaction {
+                let id = "c-\(UUID().uuidString.prefix(6))"
+                updates += [
+                    SessionUpdate(json: ["sessionUpdate": "compaction_update", "compactionId": .string(id), "status": "in_progress"]),
+                    SessionUpdate(json: ["sessionUpdate": "compaction_update", "compactionId": .string(id), "status": "completed",
+                                         "summary": [["type": "text", "text": "1. Primary Request and Intent: fix the race in the token refresh middleware.\n2. Key Technical Concepts: per-subject singleflight.\n3. Current Work: the race test passes; nothing is open."]]]),
+                    SessionUpdate(json: ["sessionUpdate": "compaction_update", "compactionId": .string(id), "status": "completed",
+                                         "_meta": ["jetbrains": ["air": ["contextCompaction": ["trigger": "idle", "preTokens": 152_300, "postTokens": 13_305]]]]]),
+                    usage(44_000, cost),
+                ]
+            }
+            let s = AgentSession.fixture(record: r, updates: updates,
+                                         prompts: ["The refresh middleware sometimes issues two refreshes for the same token under load. Find the race and fix it, add a test."])
+            s.idleCompactionConfig = { IdleCompaction.Config(enabled: true, minTokens: 100_000, countdown: true) }
+            // The fixture marks a compaction nobody asked for as automatic; these were idle ones.
+            s.record.compactions = s.record.compactions.map { $0.map { var m = $0; m.trigger = .idle; return m } }
+            return s
+        }
+        let done = compacted("Fix token refresh race", ago: 3, cost: 2.40, compaction: true)
+        // A silent compaction doesn't move `lastActivityAt`, so it is older than the compaction.
+        done.record.lastActivityAt = Date().addingTimeInterval(-3 * 3600)
+        let armed = compacted("Tenant cache invalidation", ago: 52 * 60, cost: 1.10, compaction: false)
+        armed.setCacheClock(CacheClock(lastRequestAt: Date().addingTimeInterval(-52 * 60), ttl: 3600))
+        let restored = compacted("ADX SKU downsize plan", ago: 5 * 3600, cost: 0.86, compaction: true)
+        restored.record.compactions = restored.record.compactions.map {
+            $0.map { var m = $0; m.restoredSessionId = restored.record.sessionId; m.restoredAtTurn = restored.turn; return m }
+        }
+        return [done, armed, restored]
+    }
+
     /// An agent with everything the tabs show: two running processes (with output files) and a finished one,
     /// two subagents, edited files, and links with and without markdown titles.
     static func tabs() -> AgentSession {

@@ -331,7 +331,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .appearance: "font text size scale code terminal"
-        case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder"
+        case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder compact compaction idle cache"
         case .ai: "quick reply chips prompts on-device summaries names apple intelligence"
         case .voice: "read aloud listen speak speech tts voice speed preview highlight follow samantha"
         case .links: "rules groups regex title lookup gh github jira confluence cli status chips fetch hide"
@@ -480,6 +480,22 @@ struct SettingsView: View {
                 Toggle("Give agents the dashy tools (status line, widgets, notifications)", isOn: Binding(get: { store.settings.dashyTools != false },
                                                                                                           set: { store.settings.dashyTools = $0 ? nil : false }))
                 Text("An MCP server named `dashy`. It is passed when an agent starts or resumes, so running agents get it the next time they are resumed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Idle compaction") {
+                Toggle("Compact idle agents", isOn: Binding(get: { store.settings.idleCompaction != false },
+                                                            set: { store.settings.idleCompaction = $0 ? nil : false }))
+                Picker("Only when the context is above", selection: Binding(get: { store.settings.idleCompactionMinTokens ?? 100_000 },
+                                                                            set: { store.settings.idleCompactionMinTokens = $0 == 100_000 ? nil : $0 })) {
+                    ForEach([50_000, 100_000, 150_000, 200_000, 300_000, 500_000], id: \.self) { Text(CompactionText.tokens($0)).tag($0) }
+                }
+                .disabled(store.settings.idleCompaction == false)
+                Toggle("Show a countdown on the card", isOn: Binding(get: { store.settings.idleCompactionCountdown != false },
+                                                                     set: { store.settings.idleCompactionCountdown = $0 ? nil : false }))
+                    .disabled(store.settings.idleCompaction == false)
+                Toggle("Ask for the 1-hour cache for agents on the 5-minute one", isOn: Binding(get: { store.settings.forceOneHourCache == true },
+                                                                                                   set: { store.settings.forceOneHourCache = $0 ? true : nil }))
+                Text("Just before an agent's 1-hour prompt cache runs out (54 minutes after its last request), Dashy compacts its conversation, so your next message reads a short summary instead of rewriting the whole history. Every compaction can be undone from the card or the chat, which brings the full history back in a new session. Agents on an API key or usage credits get the 5-minute cache and are skipped unless you ask for the 1-hour one, which costs more per cache write. It applies to agents started or resumed after you change it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Workspaces") {
