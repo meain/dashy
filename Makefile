@@ -5,13 +5,14 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview notes notes-strip notes-search notes-go notes-preview narrow bookmarks schedules newschedule scheduleedit focus summary compaction question plan newagent newagent-message newlink review review-multi review-fold files terminal menubar menubar-compose menubar-search empty
 SHOTS := build/shots
 
-.PHONY: iroh help build cli app debug-app debug-open link open test snapshot snapshots e2e adapter clean
+.PHONY: iroh help build cli app debug-app debug-open dev link open test snapshot snapshots e2e adapter clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
 	@echo "make iroh        build the dashy-iroh sidecar (cargo)"
 	@echo "make app          release build/Dashy.app"
 	@echo "make debug-open   build and start a separate Dashy Debug next to the running one"
+	@echo "make dev          watch Sources/, rebuild and relaunch Dashy Debug on every change"
 	@echo "make open         build and open build/Dashy.app"
 	@echo "make link         build the bundle, link it into /Applications and dashy, dashy-cli into ~/.local/bin"
 	@echo "make test         unit tests (swift-testing via CommandLineTools)"
@@ -41,6 +42,10 @@ debug-open: debug-app
 	@pid=$$(pgrep -f 'Dashy Debug.app/Contents/MacOS/dashy' | head -1); \
 	  [ -n "$$pid" ] || { echo "Dashy Debug did not start"; exit 1; }; \
 	  echo "Dashy Debug running (pid $$pid), behind your windows"
+
+# Watch Sources/, rebuild and relaunch Dashy Debug on every change (needs entr).
+dev:
+	./scripts/dev.sh
 
 open: app
 	open build/Dashy.app
