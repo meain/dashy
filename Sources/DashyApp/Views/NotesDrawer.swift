@@ -138,44 +138,72 @@ struct NoteEditor: NSViewRepresentable {
 
 // MARK: Panel
 
-/// Tabs, the note and a footer. Shared by the ⌥⌘J drawer and the pop-out window.
+/// The drawer's content: the tab strip over the open note.
 struct NotesPanel: View {
     @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            NoteTabStrip()
+            Rectangle().fill(Palette.line).frame(height: 1)
+            if let id = model.selectedNoteId {
+                NoteBody(noteId: id, inWindow: false, preview: $model.notesPreview, languageOpen: $model.notesLanguageOpen,
+                         onTop: nil, focusToken: model.notesFocusToken, onEscape: { model.closeNotes() })
+                    .id(id)
+            } else {
+                Text("No note open").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(Palette.card)
+        .overlay(alignment: .top) { if model.notesSwitcherOpen { NoteSwitcher() } }
+        .background {
+            // Hidden buttons so the keys work wherever the focus is inside the drawer.
+            Group {
+                Button("") { model.toggleNotesSwitcher() }.keyboardShortcut("p", modifiers: .command)
+                Button("") { model.newNote() }.keyboardShortcut("n", modifiers: [.command, .option])
+            }
+            .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
+        }
+    }
+}
+
+/// One note: its source (or the rendered markdown) and the footer. Used in the drawer and in a note's own window.
+struct NoteBody: View {
+    let noteId: String
+    var inWindow: Bool
+    @Binding var preview: Bool
+    @Binding var languageOpen: Bool
+    /// Only in a note's own window: keep it above other windows.
+    var onTop: Binding<Bool>?
+    var focusToken: Int
+    var onEscape: () -> Void
+    @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
-    var inWindow = false
     @ViewState private var confirmDelete = false
 
     var body: some View {
         VStack(spacing: 0) {
-            NoteTabStrip(inWindow: inWindow)
-            Rectangle().fill(Palette.line).frame(height: 1)
             content
             Rectangle().fill(Palette.line).frame(height: 1)
             footer
         }
-        .background(Palette.card)
-        .overlay(alignment: .top) { if model.notesSwitcherOpen { NoteSwitcher() } }
-        .background { shortcuts }
-        .onChange(of: model.selectedNoteId) { _, _ in model.notesLanguageOpen = false }
+        .background {
+            Group {
+                Button("") { languageOpen.toggle() }.keyboardShortcut("l", modifiers: [.command, .option])
+                Button("") { preview.toggle() }.keyboardShortcut("p", modifiers: [.command, .option])
+            }
+            .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
+        }
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
-            if let id = model.selectedNoteId { Button("Delete", role: .destructive) { model.deleteNote(id) } }
+            Button("Delete", role: .destructive) { model.deleteNote(noteId) }
         } message: { Text("The file moves to the notes .trash folder.") }
     }
 
-    /// Hidden buttons so the keys work wherever the focus is inside the panel.
-    private var shortcuts: some View {
-        Group {
-            Button("") { model.toggleNotesSwitcher() }.keyboardShortcut("p", modifiers: .command)
-            Button("") { model.notesLanguageOpen.toggle() }.keyboardShortcut("l", modifiers: [.command, .option])
-            Button("") { model.notesPreview.toggle() }.keyboardShortcut("p", modifiers: [.command, .option])
-            Button("") { model.newNote() }.keyboardShortcut("n", modifiers: [.command, .option])
-        }
-        .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
-    }
-
     @ViewBuilder private var content: some View {
-        if let id = model.selectedNoteId, let note = model.notes.note(id) {
-            if model.notesPreview && note.ext == "md" {
+        if let note = model.notes.note(noteId) {
+            let id = noteId
+            if preview && note.ext == "md" {
                 ScrollView {
                     MarkdownText(text: note.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,8 +213,8 @@ struct NotesPanel: View {
                 NoteEditor(
                     text: Binding(get: { model.notes.note(id)?.text ?? "" }, set: { model.notes.update(id, text: $0) }),
                     ext: note.ext,
-                    focusToken: model.notesFocusToken,
-                    onEscape: { if !inWindow { model.closeNotes() } })
+                    focusToken: focusToken,
+                    onEscape: onEscape)
                     .id(id)
             }
         } else {
@@ -195,34 +223,36 @@ struct NotesPanel: View {
     }
 
     private var footer: some View {
-        let note = model.notes.note(model.selectedNoteId)
+        let note = model.notes.note(noteId)
         let lang = NoteLanguage.forExt(note?.ext ?? "md")
         let lines = note.map { $0.text.isEmpty ? 0 : $0.text.split(separator: "\n", omittingEmptySubsequences: false).count } ?? 0
         return HStack(spacing: 8) {
-            Button { model.notesLanguageOpen.toggle() } label: {
+            Button { languageOpen.toggle() } label: {
                 HStack(spacing: 3) { Text(lang.name); Image(systemName: "chevron.up.chevron.down").imageScale(.small) }
                     .font(Typo.ui(size: 11))
             }
             .buttonStyle(.dashy).help("Language (⌥⌘L)")
-            .popover(isPresented: Bindable(model).notesLanguageOpen, arrowEdge: .top) { LanguageMenu() }
+            .popover(isPresented: $languageOpen, arrowEdge: .top) { LanguageMenu(noteId: noteId, isPresented: $languageOpen) }
             if note?.ext == "md" {
-                Button { model.notesPreview.toggle() } label: {
-                    Label(model.notesPreview ? "Edit" : "Preview", systemImage: model.notesPreview ? "pencil" : "eye").font(Typo.ui(size: 11))
+                Button { preview.toggle() } label: {
+                    Label(preview ? "Edit" : "Preview", systemImage: preview ? "pencil" : "eye").font(Typo.ui(size: 11))
                 }
                 .buttonStyle(.dashy).help("Show the markdown rendered (⌥⌘P)")
             }
             Text("\(lines) line\(lines == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             Spacer()
-            if let id = model.selectedNoteId {
-                let pinned = model.notes.isPinned(id)
-                Button { model.notes.setPinned(id, !pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
-                    .buttonStyle(.dashyBorderless).help(pinned ? "Unpin" : "Pin as a tab")
-                Button { confirmDelete = true } label: { Image(systemName: "trash") }
-                    .buttonStyle(.dashyBorderless).help("Delete note")
+            let pinned = model.notes.isPinned(noteId)
+            Button { model.notes.setPinned(noteId, !pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
+                .buttonStyle(.dashyBorderless).help(pinned ? "Unpin" : "Pin as a tab")
+            Button { confirmDelete = true } label: { Image(systemName: "trash") }
+                .buttonStyle(.dashyBorderless).help("Delete note")
+            if let onTop {
+                Button { onTop.wrappedValue.toggle() } label: { Image(systemName: onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle") }
+                    .buttonStyle(.dashyBorderless).help("Keep this window above others")
             }
             if !inWindow {
-                Button { model.popOutNotes(openWindow: { openWindow(id: "notes") }) } label: { Image(systemName: "arrow.up.forward.app") }
-                    .buttonStyle(.dashyBorderless).help("Open in its own window")
+                Button { model.popOutNote(noteId) { openWindow(id: "note", value: noteId) } } label: { Image(systemName: "arrow.up.forward.app") }
+                    .buttonStyle(.dashyBorderless).help("Open this note in its own window")
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -233,7 +263,6 @@ struct NotesPanel: View {
 /// The recent and pinned notes as tabs, a way to start a new one, and the search.
 private struct NoteTabStrip: View {
     @Environment(AppModel.self) private var model
-    let inWindow: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -252,10 +281,8 @@ private struct NoteTabStrip: View {
                 HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
             }
             .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
-            if !inWindow {
-                Button { model.closeNotes() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.dashyBorderless).help("Close (esc)").padding(.trailing, 8)
-            }
+            Button { model.closeNotes() } label: { Image(systemName: "xmark") }
+                .buttonStyle(.dashyBorderless).help("Close (esc)").padding(.trailing, 8)
         }
         .frame(height: 30)
         .background(Palette.subtle.opacity(0.4))
@@ -266,14 +293,17 @@ private struct NoteTab: View {
     let note: NoteStore.Note
     let selected: Bool
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @ViewState private var hovering = false
 
     var body: some View {
         let pinned = model.notes.isPinned(note.id)
+        let popped = model.poppedNotes.contains(note.id)
         HStack(spacing: 5) {
             if pinned { Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(.secondary) }
             Text(note.title).font(Typo.ui(size: 12, weight: selected ? .medium : .regular)).lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
+            if popped { Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(Color.accentColor).help("Open in its own window") }
             if !pinned {
                 Button { model.closeNoteTab(note.id) } label: { Image(systemName: "xmark").imageScale(.small) }
                     .buttonStyle(.dashyBorderless).opacity(selected || hovering ? 1 : 0).help("Close tab (the note stays)")
@@ -284,14 +314,26 @@ private struct NoteTab: View {
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? Palette.line : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
-        .onTapGesture { model.selectNote(note.id) }
+        // Click selects (and brings its window forward if it has one), double-click opens it in a window,
+        // and dragging the tab out of the strip tears it off, like a browser tab.
+        .gesture(TapGesture(count: 2).onEnded { popOut() })
+        .simultaneousGesture(TapGesture().onEnded {
+            model.selectNote(note.id)
+            if popped { openWindow(id: "note", value: note.id) }
+        })
+        .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { g in
+            if abs(g.translation.height) > 40 { popOut() }
+        })
         .contextMenu {
+            Button(popped ? "Show window" : "Open in window") { popOut() }
             Button(pinned ? "Unpin" : "Pin") { model.notes.setPinned(note.id, !pinned) }
             if !pinned { Button("Close tab") { model.closeNoteTab(note.id) } }
             Divider()
             Button("Delete note", role: .destructive) { model.deleteNote(note.id) }
         }
     }
+
+    private func popOut() { model.popOutNote(note.id) { openWindow(id: "note", value: note.id) } }
 }
 
 // MARK: Search
@@ -382,12 +424,14 @@ enum NoteAge {
 
 /// The footer chip's menu: type to narrow, ↩ picks the first.
 private struct LanguageMenu: View {
+    let noteId: String
+    @Binding var isPresented: Bool
     @Environment(AppModel.self) private var model
     @ViewState private var query = ""
     @FocusState private var focused: Bool
 
     var body: some View {
-        let current = model.notes.note(model.selectedNoteId)?.ext ?? "md"
+        let current = model.notes.note(noteId)?.ext ?? "md"
         let q = query.lowercased()
         let list = NoteLanguage.all.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.ext.contains(q) }
         VStack(alignment: .leading, spacing: 2) {
@@ -420,8 +464,8 @@ private struct LanguageMenu: View {
     }
 
     private func pick(_ l: NoteLanguage) {
-        if let id = model.selectedNoteId { model.notes.setExtension(id, l.ext) }
-        model.notesLanguageOpen = false
+        model.notes.setExtension(noteId, l.ext)
+        isPresented = false
         model.notesFocusToken += 1
     }
 }
@@ -457,15 +501,97 @@ struct NotesDrawer: View {
     }
 }
 
-/// The notes in a window of their own.
-struct NotesWindow: View {
+/// One note in a window of its own. The drawer keeps the note as a tab (marked ↗) and both edit the same file.
+struct NoteWindow: View {
+    let noteId: String?
+    @Environment(AppModel.self) private var model
+    @ViewState private var preview = false
+    @ViewState private var languageOpen = false
+    @ViewState private var onTop = false
+    @ViewState private var focusToken = 0
+
+    var body: some View {
+        Group {
+            if let id = noteId, let note = model.notes.note(id) {
+                NoteBody(noteId: id, inWindow: true, preview: $preview, languageOpen: $languageOpen,
+                         onTop: $onTop, focusToken: focusToken, onEscape: {})
+                    .background(Palette.card)
+                    .navigationTitle(note.title)
+                    .background(WindowLevelSetter(onTop: onTop))
+                    .onAppear { model.noteWindowOpened(id); focusToken += 1 }
+                    .onDisappear { model.noteWindowClosed(id) }
+            } else {
+                Text("This note is gone").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 420, minHeight: 260)
+    }
+}
+
+/// Floats the window above others while on.
+private struct WindowLevelSetter: NSViewRepresentable {
+    let onTop: Bool
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        DispatchQueue.main.async { view.window?.level = onTop ? .floating : .normal }
+    }
+}
+
+// MARK: Launcher
+
+/// The always-visible strip along the bottom of Overview: opens the drawer, on a pinned or recent note, or on a new one.
+struct NotesLauncher: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        NotesPanel(inWindow: true)
-            .frame(minWidth: 520, minHeight: 320)
-            .navigationTitle("Notes")
-            .onAppear { model.notesWindowOpened() }
-            .onDisappear { model.notesWindowClosed() }
+        HStack(spacing: 8) {
+            Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
+                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
+            Button { model.toggleNotes() } label: {
+                HStack(spacing: 4) { Image(systemName: "square.and.pencil"); Text("Notes") }.font(Typo.ui(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.dashy).help("Notes (⌥⌘J)")
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(chips, id: \.self) { id in
+                        if let n = model.notes.note(id) { chip(n) }
+                    }
+                    Button { model.newNote(open: true) } label: { Image(systemName: "plus") }
+                        .buttonStyle(.dashyBorderless).help("New note")
+                }
+            }
+            Spacer(minLength: 0)
+            if !model.notes.notes.isEmpty {
+                Text("\(model.notes.notes.count) note\(model.notes.notes.count == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            }
+            if DashyPaths.isDebugInstance {
+                Text("debug").font(Typo.mono(size: 9.5)).foregroundStyle(Color.orange.opacity(0.75))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 28)
+        .background(Palette.subtle.opacity(0.35))
+        .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+
+    /// Pinned and open tabs, topped up with the newest notes.
+    private var chips: [String] {
+        var ids = model.notes.visibleTabs
+        for n in model.notes.notes where ids.count < 5 && !ids.contains(n.id) && !n.text.isEmpty { ids.append(n.id) }
+        return ids
+    }
+
+    private func chip(_ n: NoteStore.Note) -> some View {
+        Button { model.openNotes(selecting: n.id) } label: {
+            HStack(spacing: 4) {
+                if model.notes.isPinned(n.id) { Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(.secondary) }
+                Text(n.title).font(Typo.ui(size: 11.5)).lineLimit(1).frame(maxWidth: 130, alignment: .leading)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Capsule().fill(model.notes.isPinned(n.id) ? Color.yellow.opacity(0.18) : Palette.card))
+            .overlay(Capsule().strokeBorder(Palette.line))
+        }
+        .buttonStyle(.plain)
+        .help(n.preview.isEmpty ? n.title : n.preview)
     }
 }

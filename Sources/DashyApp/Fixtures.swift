@@ -337,6 +337,10 @@ enum Fixtures {
         let store = AgentStore(persistence: nil)
         store.load(fixtures: all())
         let m = AppModel(store: store)
+        // Fixtures never read the real notes.
+        let notes = NoteStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("dashy-notes-fixture-\(UUID().uuidString)"))
+        m.notes = notes
+        store.notes = notes
         store.selectedId = store.agents.first?.id
         return m
     }

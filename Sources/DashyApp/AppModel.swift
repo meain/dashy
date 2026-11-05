@@ -166,75 +166,73 @@ final class AppModel {
     var notesLanguageOpen = false
     /// Markdown notes shown rendered instead of as source.
     var notesPreview = false
-    /// The notes window is open (so the drawer isn't).
-    var notesWindowOpen = false
-    @ObservationIgnored var openNotesWindow: (() -> Void)?
+    /// Notes open in a window of their own. The drawer keeps them as tabs, marked ↗.
+    var poppedNotes: Set<String> = []
     @ObservationIgnored private var notesPoll: Task<Void, Never>?
 
     /// Opens on a fresh note (an empty one is reused), so jotting starts at once; the tabs and ⌘P have the rest.
-    /// With the notes window open it brings that to the front instead.
     func toggleNotes() {
-        if notesWindowOpen { openNotesWindow?(); return }
         if notesOpen { closeNotes(); return }
         notes.reload()
-        selectedNoteId = notes.emptyOrNew()
-        selectedNoteId.map(notes.openTab)
+        openNotes(selecting: notes.emptyOrNew())
+    }
+
+    /// Opens the drawer on a note (a click on a chip of the bottom strip).
+    func openNotes(selecting id: String) {
         notesOpen = true
-        notesFocusToken += 1
+        selectNote(id)
         startNotesPoll()
     }
 
-    /// Notes edited in another editor (or by an agent) show up while the drawer or window is open.
+    /// Notes edited in another editor (or by an agent) show up while the drawer or a note window is open.
     private func startNotesPoll() {
         notesPoll?.cancel()
         notesPoll = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard let self, self.notesOpen || self.notesWindowOpen else { return }
+                guard let self, self.notesOpen || !self.poppedNotes.isEmpty else { return }
                 self.notes.reload()
             }
         }
     }
 
+    private func pruneNotes(keeping id: String? = nil) { notes.pruneEmpty(keeping: id, alsoKeeping: poppedNotes) }
+
     func closeNotes() {
         notes.flush()
-        notes.pruneEmpty()
+        pruneNotes()
         notesOpen = false
         closeNotesSwitcher(refocus: false)
         overviewFocusToken += 1
     }
 
-    /// Moves the notes from the drawer to a window.
-    func popOutNotes(openWindow: () -> Void) {
+    /// Opens a note in a window of its own (a new one, or the one it already has, brought forward).
+    func popOutNote(_ id: String, openWindow: () -> Void) {
         notes.flush()
-        notesOpen = false
         openWindow()
     }
 
-    func notesWindowOpened() {
-        notesWindowOpen = true
-        notes.reload()
-        if notes.note(selectedNoteId) == nil { selectedNoteId = notes.emptyOrNew(); selectedNoteId.map(notes.openTab) }
-        notesFocusToken += 1
+    func noteWindowOpened(_ id: String) {
+        poppedNotes.insert(id)
         startNotesPoll()
     }
 
-    func notesWindowClosed() {
+    func noteWindowClosed(_ id: String) {
+        poppedNotes.remove(id)
         notes.flush()
-        notes.pruneEmpty()
-        notesWindowOpen = false
+        pruneNotes()
     }
 
-    /// A fresh note (an empty one is reused). With a title, that is its first line.
-    func newNote(titled title: String = "") {
+    /// A fresh note (an empty one is reused). With a title, that is its first line. `open` also opens the drawer.
+    func newNote(titled title: String = "", open: Bool = false) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = trimmed.isEmpty ? notes.emptyOrNew() : notes.create(text: "# \(trimmed)\n\n")
         closeNotesSwitcher(refocus: false)
-        selectNote(id)
+        if open && !notesOpen { openNotes(selecting: id) } else { selectNote(id) }
     }
 
     func selectNote(_ id: String) {
-        notes.pruneEmpty(keeping: id)
+        pruneNotes(keeping: id)
         selectedNoteId = id
         notes.openTab(id)
         notesFocusToken += 1

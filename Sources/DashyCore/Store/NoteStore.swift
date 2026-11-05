@@ -253,9 +253,10 @@ public final class NoteStore {
         }
     }
 
-    /// Drops notes that are still empty, except `keeping`. Called when the drawer closes or another note is picked.
-    public func pruneEmpty(keeping id: String? = nil) {
-        notes.removeAll { $0.id != id && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && diskStamp[$0.id] == nil }
+    /// Drops notes that are still empty, except `keeping` and `alsoKeeping` (notes open in a window).
+    /// Called when the drawer closes or another note is picked.
+    public func pruneEmpty(keeping id: String? = nil, alsoKeeping also: Set<String> = []) {
+        notes.removeAll { $0.id != id && !also.contains($0.id) && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && diskStamp[$0.id] == nil }
     }
 
     /// Moves the file to `.trash` (so a mistake can be undone by hand) and drops the note.

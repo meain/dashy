@@ -216,6 +216,7 @@ struct OverviewView: View {
         }
         .padding(.horizontal, 22)
         .padding(.top, 4)
+        NotesLauncher()
         }
             if model.overviewPaneOpen {
                 PaneResizeHandle()

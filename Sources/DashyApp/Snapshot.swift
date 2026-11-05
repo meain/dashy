@@ -22,7 +22,7 @@ enum SnapshotRunner {
         switch scene {
         case "overview":
             break
-        case "notes", "notes-search", "notes-go", "notes-preview":
+        case "notes", "notes-strip", "notes-search", "notes-go", "notes-preview":
             // The notes drawer, with a few notes in a throwaway folder. notes-search has ⌘P open, notes-go a Go note, notes-preview the rendered markdown.
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashy-notes-snap-\(UUID().uuidString)")
             model.notes = NoteStore(directory: dir)
@@ -45,7 +45,7 @@ enum SnapshotRunner {
             model.notes.setExtension(go, "go")
             model.notes.setPinned(todo, true)
             for n in [flaky, release, go, id] { model.notes.openTab(n) }
-            model.notesOpen = true
+            model.notesOpen = scene != "notes-strip"
             model.selectedNoteId = scene == "notes-go" ? go : id
             if scene == "notes-search" { model.notesSwitcherOpen = true; model.notesQuery = "backoff" }
             if scene == "notes-preview" { model.notesPreview = true }

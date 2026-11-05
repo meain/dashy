@@ -266,3 +266,12 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(s.search("").first?.id == other)
     }
 }
+
+@Suite(.serialized) @MainActor struct NotePruneTests {
+    @Test func emptyNotesInAWindowSurvivePruning() {
+        let s = NoteStore(directory: tempDir())
+        let open = s.create(), windowed = s.create(), other = s.create()
+        s.pruneEmpty(keeping: open, alsoKeeping: [windowed])
+        #expect(s.note(open) != nil && s.note(windowed) != nil && s.note(other) == nil)
+    }
+}

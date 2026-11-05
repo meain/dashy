@@ -139,11 +139,12 @@ struct DashyApp: App {
         }
         .defaultSize(width: 900, height: 520)
 
-        Window("Notes", id: "notes") {
-            NotesWindow().dashyControls()
+        // One note per window; the id is the note's.
+        WindowGroup("Note", id: "note", for: String.self) { $noteId in
+            NoteWindow(noteId: noteId).dashyControls()
                 .environment(delegate.model)
         }
-        .defaultSize(width: 760, height: 520)
+        .defaultSize(width: 560, height: 420)
 
         Settings {
             SettingsView().environment(delegate.model).dashyControls()

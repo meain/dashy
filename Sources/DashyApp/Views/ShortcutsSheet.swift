@@ -26,6 +26,7 @@ struct ShortcutsSheet: View {
             ("⌥⌘N  ⌘W", "New note, close the tab (the note stays)"),
             ("⌥⌘L  ⌥⌘P", "Language of the note, preview markdown"),
             ("Click [ ]", "Tick or untick a task (markdown)"),
+            ("Double-click tab", "Open that note in its own window (also: drag the tab out, or right-click)"),
         ]),
         ("New agent", [
             ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),
