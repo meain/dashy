@@ -1170,7 +1170,12 @@ struct CommentComposer: View {
         .background(Color.accentColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.3)))
         .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 6)
-        .onAppear { focused = true }
+        // The view appears while the diff still holds the first responder from the drag, and a TextEditor that isn't
+        // in the window yet ignores focus: ask again once the layout has settled.
+        .onAppear {
+            DispatchQueue.main.async { focused = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true }
+        }
     }
 }
 
