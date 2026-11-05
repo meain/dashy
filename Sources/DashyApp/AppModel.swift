@@ -51,8 +51,11 @@ final class AppModel {
     var editingScheduleId: UUID?
     /// The planned agent whose card is being edited in place (Edit, or E on the selected card).
     var editingPlannedId: UUID?
+    /// Writes a planned prompt that is still being typed, so Start doesn't use the older stored text.
+    @ObservationIgnored var plannedCommits: [UUID: () -> Void] = [:]
     /// Start a planned agent, closing its card editor first.
     func startPlanned(_ a: AgentSession, mode: String? = nil) {
+        plannedCommits[a.id]?()
         if editingPlannedId == a.id { editingPlannedId = nil }
         store.startPlanned(a, mode: mode)
     }

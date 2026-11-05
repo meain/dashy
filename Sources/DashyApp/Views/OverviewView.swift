@@ -770,7 +770,6 @@ struct OverviewCard: View {
     @Environment(AppModel.self) private var model
     @ViewState private var hovering = false
     @ViewState private var composerFocused = false
-    @ViewState private var titleDraft = ""
 
     /// The hover composer stays open while the pointer is over the card, while its field has focus and
     /// while there's a draft. It never covers a pending request, whose buttons are the reply.
@@ -785,15 +784,7 @@ struct OverviewCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     StateDot(state: agent.state, context: agent.usage?.fraction)
-                    if editingPlanned {
-                        TextField("", text: $titleDraft, prompt: Text("Title"))
-                            .textFieldStyle(.plain).font(Typo.ui(size: 13, weight: .semibold))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor.opacity(0.6)))
-                            .onSubmit { model.store.updatePlanned(agent, title: titleDraft) }
-                    } else {
-                        Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
-                    }
+                    Text(agent.title).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1)
                     if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
                     if agent.record.isPinned { RunTime(since: agent.record.createdAt) }
                     BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: hovering)
@@ -838,14 +829,10 @@ struct OverviewCard: View {
             .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)
             .animation(.easeOut(duration: 0.15), value: showComposer)
             .onHover { hovering = $0 }
-            .onChange(of: editingPlanned) { was, now in
-                if now { titleDraft = agent.title } else if was { model.store.updatePlanned(agent, title: titleDraft) }
-            }
-            .onAppear { if editingPlanned { titleDraft = agent.title } }
         }
     }
 
-    /// The planned card's prompt, model, mode and effort are being edited here.
+    /// The planned card's prompt is being edited here.
     private var editingPlanned: Bool {
         model.editingPlannedId == agent.id && agent.record.plannedPrompt != nil && agent.status != .ready
     }
@@ -894,18 +881,21 @@ struct OverviewCard: View {
                     }
                 }
             }
-            if agent.record.plannedPrompt != nil, agent.status != .ready, model.editingPlannedId == agent.id {
-                PlannedEditor(agent: agent, style: .card)
-            } else if let planned = agent.record.plannedPrompt, agent.status != .ready {
+            if let planned = agent.record.plannedPrompt, agent.status != .ready {
                 Text("PLANNED").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(.tertiary)
-                Text(planned).font(Typo.ui(size: 12.5)).lineLimit(6)
+                if editingPlanned {
+                    PlannedPromptEditor(agent: agent, maxHeight: 90, endsOnBlur: false) { model.editingPlannedId = nil }
+                } else {
+                    Text(planned).font(Typo.ui(size: 12.5)).lineLimit(6)
+                }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     Button("Start") { model.startPlanned(agent) }.buttonStyle(.dashyProminent)
                     Button("Plan") { model.startPlanned(agent, mode: "plan") }.buttonStyle(.dashy)
                         .help("Start in plan mode, whatever the agent's mode")
-                    Button("Edit") { model.select(agent.id); model.editingPlannedId = agent.id }.buttonStyle(.dashy)
-                        .help("Edit the prompt, model, mode and effort here (E)")
+                    Button(editingPlanned ? "Done" : "Edit") { model.editingPlannedId = editingPlanned ? nil : agent.id }
+                        .buttonStyle(.dashy)
+                        .help(editingPlanned ? "Done editing (⌘↩)" : "Edit the prompt here (E)")
                     Button("Archive") { model.archive(agent, removeWorkspace: false) }.buttonStyle(.dashy)
                 }
                 .controlSize(.small)

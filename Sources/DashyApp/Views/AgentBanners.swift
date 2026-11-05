@@ -26,23 +26,36 @@ struct OptionMenu: View {
     }
 }
 
-/// A planned agent in the pane: the prompt, model, mode and effort are always editable and save as you type.
-/// The adapter's own option menus don't exist yet, because the agent hasn't started.
+/// A planned agent in the pane: the prompt is plain text that you click to edit, with the model, mode and
+/// effort pills next to it. The card has its own in-place edit (Edit or E).
 struct PlannedBanner: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
+    @ViewState private var editing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "clock").foregroundStyle(.secondary)
                 Text("Planned — not started yet.").font(Typo.ui(size: 12.5))
+                Spacer()
+                PlannedOptions(agent: agent)
+            }
+            if editing {
+                PlannedPromptEditor(agent: agent, fontSize: 12.5, maxHeight: 220) { editing = false }
+            } else if let p = agent.record.plannedPrompt {
+                Text(p).font(Typo.ui(size: 12.5)).foregroundStyle(.secondary).lineLimit(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = true }
+                    .help("Click to edit the prompt")
+            }
+            HStack(spacing: 8) {
                 Spacer()
                 Button("Plan") { model.store.startPlanned(agent, mode: "plan") }
                     .help("Start in plan mode, whatever the agent's mode")
                 Button("Start") { model.startPlanned(agent) }
             }
-            PlannedEditor(agent: agent, style: .pane)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 8)
@@ -50,62 +63,74 @@ struct PlannedBanner: View {
     }
 }
 
-/// Prompt, model, mode and effort of a planned agent, saved shortly after each change. Esc puts back what
-/// was there when editing began. In the pane it is always shown; on a card it replaces the card's body.
-struct PlannedEditor: View {
-    enum Style { case pane, card }
+/// The planned prompt as plain text with a thin accent bar and a caret, saved shortly after each change.
+/// ⌘↩, clicking away or Esc end it; Esc puts back the text from when editing began. `onDone` closes the editor.
+struct PlannedPromptEditor: View {
     let agent: AgentSession
-    var style: Style
+    var fontSize: CGFloat = 12.5
+    var maxHeight: CGFloat = 120
+    /// Clicking elsewhere ends the edit. Off on the card, where Done is a button and a blur would race its click.
+    var endsOnBlur = true
+    var onDone: () -> Void
     @Environment(AppModel.self) private var model
-    @ViewState private var prompt = ""
-    @ViewState private var modelId = "default"
-    @ViewState private var mode = "default"
-    @ViewState private var effort = "default"
-    @ViewState private var height: CGFloat = 22
-    @ViewState private var loaded = false
+    @ViewState private var text = ""
+    @ViewState private var original = ""
+    /// Two lines until the text view reports its real height, so the first frame isn't clipped.
+    @ViewState private var height: CGFloat = 36
+    @ViewState private var hadFocus = false
+    @ViewState private var finished = false
     @ViewState private var saveTask: Task<Void, Never>?
-    /// The values when editing began, for Esc.
-    @ViewState private var original: (prompt: String, model: String, mode: String, effort: String)?
 
-    private var card: Bool { style == .card }
-
-    private func load() {
-        prompt = agent.record.plannedPrompt ?? ""
-        modelId = agent.record.model ?? "default"
-        mode = agent.record.mode ?? "default"
-        effort = agent.record.plannedEffort ?? "default"
-        original = (prompt, modelId, mode, effort)
-        loaded = true
-    }
-
-    /// Write the fields now. A blank prompt is skipped by the store, so the old one stays.
     private func commit() {
         saveTask?.cancel()
-        guard loaded else { return }
-        model.store.updatePlanned(agent, prompt: prompt, model: modelId, mode: mode, effort: effort)
-    }
-
-    private func changed() {
-        guard loaded else { return }
-        saveTask?.cancel()
-        saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(500))
-            if !Task.isCancelled { commit() }
-        }
-    }
-
-    /// Put back the values from when editing began.
-    private func revert() {
-        saveTask?.cancel()
-        guard let o = original else { return }
-        prompt = o.prompt; modelId = o.model; mode = o.mode; effort = o.effort
-        model.store.updatePlanned(agent, prompt: o.prompt, model: o.model, mode: o.mode, effort: o.effort)
+        model.store.updatePlanned(agent, prompt: text)
     }
 
     private func finish(cancel: Bool) {
-        if cancel { revert() } else { commit() }
-        if card { model.editingPlannedId = nil }
+        guard !finished else { return }
+        finished = true
+        saveTask?.cancel()
+        if cancel { text = original; model.store.updatePlanned(agent, prompt: original) } else { commit() }
+        onDone()
     }
+
+    var body: some View {
+        let scale = FontSettings.shared.scale
+        ComposerTextView(text: $text, height: $height, placeholder: "Prompt", focusToken: model.composerFocusToken,
+                         onSubmit: { _ in finish(cancel: false) },
+                         onEscape: { finish(cancel: true); return true },
+                         onFocusChange: { focused in
+                             if focused { hadFocus = true } else if hadFocus && endsOnBlur { finish(cancel: false) }
+                         },
+                         autofocus: true, fontSize: fontSize, returnInsertsNewline: true)
+            .frame(height: min(maxHeight * scale, max(36 * scale, height)))
+            .padding(.leading, 9)
+            .overlay(alignment: .leading) { Rectangle().fill(Color.accentColor).frame(width: 2) }
+            .onAppear {
+                text = agent.record.plannedPrompt ?? ""
+                original = text
+                // Start reads the stored prompt, so it flushes a pending edit first.
+                model.plannedCommits[agent.id] = { commit() }
+            }
+            .onChange(of: text) {
+                guard hadFocus || !finished else { return }
+                saveTask?.cancel()
+                saveTask = Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    if !Task.isCancelled { commit() }
+                }
+            }
+            .onDisappear {
+                if !finished { commit() }
+                model.plannedCommits[agent.id] = nil
+            }
+    }
+}
+
+/// Model, mode and effort of a planned agent as the same plain pills a started agent shows. They apply at once.
+struct PlannedOptions: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
 
     private func menu(_ label: String, current: String, items: [(String, String)], set: @escaping (String) -> Void) -> some View {
         Menu {
@@ -115,7 +140,7 @@ struct PlannedEditor: View {
                 }
             }
         } label: {
-            Pill(text: label + (items.first { $0.0 == current }?.1 ?? current), style: current == "plan" && label.isEmpty ? .accent : .plain, trailingImage: "chevron.down")
+            Pill(text: label + (items.first { $0.0 == current }?.1 ?? current), style: label.isEmpty && current == "plan" ? .accent : .plain)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -123,38 +148,13 @@ struct PlannedEditor: View {
     }
 
     var body: some View {
-        let scale = FontSettings.shared.scale
-        VStack(alignment: .leading, spacing: 8) {
-            ComposerTextView(text: $prompt, height: $height, placeholder: "Prompt", focusToken: model.composerFocusToken,
-                             onSubmit: { _ in finish(cancel: false) },
-                             onEscape: { finish(cancel: true); return true },
-                             onFocusChange: { if $0 { original = (prompt, modelId, mode, effort) } },
-                             autofocus: card, fontSize: card ? 12.5 : 13, returnInsertsNewline: true)
-                .frame(height: card ? min(70 * scale, max(36 * scale, height)) : min(200 * scale, max(44 * scale, height)))
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
-            HStack(spacing: 6) {
-                menu("", current: modelId, items: NewAgentSheet.models) { modelId = $0 }
-                menu("", current: mode, items: NewAgentSheet.modes) { mode = $0 }
-                menu("Effort: ", current: effort, items: NewAgentSheet.efforts.map { ($0, $0.capitalized) }) { effort = $0 }
-                Spacer(minLength: 4)
-                if card {
-                    Button("Cancel") { finish(cancel: true) }.buttonStyle(.dashy)
-                    Button("Start") { commit(); model.startPlanned(agent) }.buttonStyle(.dashyProminent)
-                }
-            }
-            .controlSize(.small)
-            if card {
-                Text("⌘↩ done · ⎋ cancel").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+        HStack(spacing: 6) {
+            menu("", current: agent.record.model ?? "default", items: NewAgentSheet.models) { model.store.updatePlanned(agent, model: $0) }
+            menu("", current: agent.record.mode ?? "default", items: NewAgentSheet.modes) { model.store.updatePlanned(agent, mode: $0) }
+            menu("Effort: ", current: agent.record.plannedEffort ?? "default", items: NewAgentSheet.efforts.map { ($0, $0.capitalized) }) {
+                model.store.updatePlanned(agent, effort: $0)
             }
         }
-        .onAppear { if !loaded { load() } }
-        .onChange(of: prompt) { changed() }
-        .onChange(of: modelId) { changed() }
-        .onChange(of: mode) { changed() }
-        .onChange(of: effort) { changed() }
-        .onDisappear { commit() }
     }
 }
 
