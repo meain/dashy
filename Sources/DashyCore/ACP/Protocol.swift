@@ -455,7 +455,9 @@ public enum SessionUpdate: Sendable {
     case sessionInfo(title: String?, updatedAt: String?)
     case usage(UsageInfo)
     case notice(severity: String, title: String, description: String?)
-    case compaction(id: String, status: String, error: String?)
+    /// `summary` and the token counts arrive on the `completed` frames, which the adapter may send twice
+    /// (one with the summary, one with the counts).
+    case compaction(id: String, status: String, error: String?, summary: String?, preTokens: Int?, postTokens: Int?)
     case compactionSummaryChunk(id: String, ContentBlock)
     case subagentSpawned(sessionId: String, name: String?, task: String?)
     case subagentState(sessionId: String, state: String)
@@ -494,8 +496,10 @@ public enum SessionUpdate: Sendable {
             self = .notice(severity: v["severity"]?.stringValue ?? "info", title: v["title"]?.stringValue ?? "",
                            description: v["description"]?.stringValue)
         case "compaction_update":
+            let meta = v["_meta"]?["jetbrains"]?["air"]?["contextCompaction"]
             self = .compaction(id: v["compactionId"]?.stringValue ?? "", status: v["status"]?.stringValue ?? "",
-                               error: v["error"]?.stringValue)
+                               error: v["error"]?.stringValue, summary: CompactionText.summaryText(v["summary"]),
+                               preTokens: meta?["preTokens"]?.intValue, postTokens: meta?["postTokens"]?.intValue)
         case "compaction_summary_chunk":
             self = .compactionSummaryChunk(id: v["compactionId"]?.stringValue ?? "", block())
         case "subagent_update":

@@ -32,6 +32,19 @@ ACP has no request to summarize or compact, and none that starts from a message 
 - **After a restart or resume:** the log holds the summary and your text in one user message. `splitSummaryMessages` turns it back into a summary entry and your message, keyed on the opening and closing lines. The cut messages themselves are not shown again.
 - **Not handled:** the turn counter drops after a rewind, so a later turn reuses a cut turn's number. Per-turn snapshots and a review comment's sent turn are keyed by it. `make e2e` doesn't cover that.
 
+## Compaction and undo
+
+Claude Code compacts inside the session: it appends a `compact_boundary` record to the log and hides the older messages from the model, but they stay in the file. Dashy keeps a `CompactionMark` for each compaction (`AgentRecord.compactions`, last 20) so it can be undone.
+
+- **Marks:** `AgentSession.handleCompaction` creates one on the adapter's `in_progress` frame (session id, last agent message id, tokens before, trigger) and fills in the summary and token counts from the `completed` frames. The adapter sends `completed` twice, one with the summary and one with the counts (`_meta.jetbrains.air.contextCompaction`), so both merge into the same mark. A failed or cancelled compaction removes its mark.
+- **Trigger:** `idle` (Dashy compacted before the cache expired), `manual` (the latest message was `/compact`, a button, or `dashy-cli compact`) or `auto` (Claude Code's own, when the context is full).
+- **`compact(trigger:)`:** sends `/compact` as a silent prompt (`send(..., silent: true)`): no chat message, no turn number, no turn-end entry or notification, and the agent keeps its place in Overview. `compactAndWait` and `AgentStore.compact` wait for the result.
+- **Undo:** `undoCompaction(id)` forks the session at the mark's message id (`session/fork`, the same call `rewind` uses), moves the agent to the fork and cuts the transcript at the compaction row. After a restart the transcript holds only what came after the compaction, so it is rebuilt from the fork's log instead. Earlier compactions of the same session move to the fork with it. Messages sent after the compaction are cut too (`messagesAfterCompaction` counts them).
+- **Redo:** `redoCompaction(id)` loads the compacted session again (`session/load`) and is offered only until the next message and only for the latest compaction.
+- **After a restart or reload:** the adapter replays only the messages after the boundary, and the summary comes back as a user message that starts "This session is being continued from a previous conversation". `splitSummaryMessages` turns it into a compaction row and joins it to the newest mark.
+- **The cost of undo:** the first message after it reads the whole history uncached, unless it lands within the cache lifetime of the compacted session's last request.
+- **Checked live:** `dashy-cli compactcheck` (part of `make e2e`) plants facts in three replies, compacts, undoes, redoes and checks the agent still recalls them, with a haiku agent.
+
 ## VCS (`Sources/DashyCore/VCS/`)
 
 - **Detection:** `VCSDetector.detect(path)` prefers jj; repos are colocated.

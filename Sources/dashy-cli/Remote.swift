@@ -28,6 +28,7 @@ dashy-cli — control the running Dashy app
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
   fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
+  compact AGENT [--undo|--redo|--list]   compact the conversation now (starts the agent if needed); --undo brings the full history back in a new session, --redo goes back to the compacted one, --list shows the compactions
   btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
       [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
@@ -164,7 +165,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
         await MCPServer(agentId: id).run()
         return 0
     }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -302,6 +303,23 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let text = a.positional.count == 2 ? a.positional[1] : ""
             let r = try await ControlClient.call("tag", ["agent": .string(a.positional[0]), "tag": .string(text)])
             if json { printJSON(r) } else { out("\(text.isEmpty ? "removed tag from" : "tagged") \(r["title"]?.stringValue ?? "")") }
+        case "compact":
+            guard let ref = agentRef() else { return usage("compact AGENT [--undo|--redo|--list]") }
+            let action = a.has("undo") ? "undo" : a.has("redo") ? "redo" : a.has("list") ? "list" : "now"
+            let r = try await ControlClient.call("compact", ["agent": .string(ref), "action": .string(action)])
+            if json { printJSON(r); return 0 }
+            func line(_ m: JSONValue) -> String {
+                let sizes = CompactionText.sizes(before: m["tokensBefore"]?.intValue, after: m["tokensAfter"]?.intValue) ?? "?"
+                let flags = [m["canUndo"]?.boolValue == true ? "undo" : nil, m["canRedo"]?.boolValue == true ? "redo" : nil].compactMap { $0 }
+                return "\(short(m["id"]?.stringValue)) \(m["trigger"]?.stringValue ?? "") \(sizes)\(flags.isEmpty ? "" : "  [\(flags.joined(separator: ", "))]")"
+            }
+            if action == "list" {
+                for m in r["compactions"]?.arrayValue ?? [] { out(line(m)) }
+            } else if action == "now", let m = r["compaction"] {
+                out("compacted: \(line(m))")
+            } else {
+                out("\(action) done\((r["compactions"]?.arrayValue?.last).map { ": " + line($0) } ?? "")")
+            }
         case "approve", "deny", "stop", "begin", "archive", "delete":
             guard let ref = agentRef() else { return usage("\(cmd) AGENT") }
             var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]

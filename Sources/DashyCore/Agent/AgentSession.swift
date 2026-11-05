@@ -160,6 +160,8 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored public var onTurnStart: ((AgentSession, Int) -> Void)?
     /// Called when a turn ends.
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
+    /// Called when a silent prompt (compaction) ends. It isn't a turn: nothing is announced.
+    @ObservationIgnored public var onSilentTurnEnd: ((AgentSession, StopReason) -> Void)?
     /// Called when a new pending request appears (notifications).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     /// Called when the record changes in a way worth persisting.
@@ -529,11 +531,15 @@ public final class AgentSession: Identifiable {
         send(blocks: [.text(text)], display: text)
     }
 
-    public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil) {
+    /// `silent` is for prompts Dashy sends on its own (compaction): no user message, no turn number, no
+    /// "finished" notification, and the agent's place in Overview doesn't change.
+    public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil,
+                     silent: Bool = false)
+    {
         guard let rt = runtime, let sid = record.sessionId else { return }
         lastError = nil
-        let summary = record.pendingSummary
-        let prompt = takePromptBlocks(blocks)
+        let summary = silent ? nil : record.pendingSummary
+        let prompt = silent ? blocks : takePromptBlocks(blocks)
         // Typing a reply while a question is open answers it by declining, then sends the message.
         for p in pending {
             switch p.kind {
@@ -542,25 +548,29 @@ public final class AgentSession: Identifiable {
             }
         }
         flushChunks()
-        turn += 1
+        if !silent { turn += 1 }
         let thisTurn = turn
-        onTurnStart?(self, thisTurn)
-        let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn)
-        if inFlightPrompts > 0 {
-            queuedUserIds.append(userEntry.id)
-            queuedPrompts[userEntry.id] = prompt
+        if !silent { onTurnStart?(self, thisTurn) }
+        if !silent {
+            let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn)
+            if inFlightPrompts > 0 {
+                queuedUserIds.append(userEntry.id)
+                queuedPrompts[userEntry.id] = prompt
+            }
+            entries.append(userEntry)
         }
-        entries.append(userEntry)
         if inFlightPrompts == 0 { turnStartedAt = Date() }
         inFlightPrompts += 1
-        unread = false
-        summaryTask?.cancel()
-        summaryTask = nil
-        turnSummary = nil
-        suggestedReplies = []
-        record.lastActivityAt = Date()
-        if record.title == "New agent" || record.title.isEmpty {
-            record.title = String(display.split(separator: "\n").first ?? "New agent").prefix(60).description
+        if !silent {
+            unread = false
+            summaryTask?.cancel()
+            summaryTask = nil
+            turnSummary = nil
+            suggestedReplies = []
+            record.lastActivityAt = Date()
+            if record.title == "New agent" || record.title.isEmpty {
+                record.title = String(display.split(separator: "\n").first ?? "New agent").prefix(60).description
+            }
         }
         onRecordChange?(self)
         let generation = runtimeGeneration
@@ -583,7 +593,7 @@ public final class AgentSession: Identifiable {
                 stop = .cancelled
             }
             guard generation == self.runtimeGeneration else { return }
-            self.finishPrompt(stop, turn: thisTurn)
+            self.finishPrompt(stop, turn: thisTurn, silent: silent)
         }
     }
 
@@ -600,25 +610,32 @@ public final class AgentSession: Identifiable {
         envState = .stale(root: snap.root)
     }
 
-    private func finishPrompt(_ stop: StopReason, turn: Int) {
+    private func finishPrompt(_ stop: StopReason, turn: Int, silent: Bool = false) {
         flushChunks()
         inFlightPrompts = max(0, inFlightPrompts - 1)
         // The adapter starts the oldest queued message now; its output goes after it.
-        if !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
-        lastStopReason = stop
+        if !silent, !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
+        if !silent { lastStopReason = stop }
         refreshEnvStale()
         if inFlightPrompts == 0 {
-            if let start = turnStartedAt { lastTurnDuration = Date().timeIntervalSince(start) }
+            if let start = turnStartedAt, !silent { lastTurnDuration = Date().timeIntervalSince(start) }
             turnStartedAt = nil
-            if stop != .cancelled { unread = true }
-            entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
+            if !silent {
+                if stop != .cancelled { unread = true }
+                entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
+            }
             // Nothing can answer a request once its turn is over.
             cancelPending()
             settleIdleWaiters(stop)
         }
-        record.lastActivityAt = Date()
+        if !silent { record.lastActivityAt = Date() }
         if let c = usage?.cost?.amount { record.cost = c }
         onRecordChange?(self)
+        if silent {
+            isCompacting = false
+            onSilentTurnEnd?(self, stop)
+            return
+        }
         if inFlightPrompts == 0, stop == .endTurn { summarizeTurn() }
         onTurnEnd?(self, stop)
     }
@@ -782,12 +799,228 @@ public final class AgentSession: Identifiable {
         onRecordChange?(self)
     }
 
+    // MARK: Compaction
+
+    /// Why the next compaction started, set by `compact(trigger:)`. A compaction nobody here asked for is
+    /// `.manual` when the latest message was a `/compact` command and `.auto` otherwise.
+    @ObservationIgnored private var nextCompactionTrigger: CompactionMark.Trigger?
+    /// True from `compact(trigger:)` until its prompt ends.
+    public private(set) var isCompacting = false
+
+    public func compactionMark(_ id: String?) -> CompactionMark? {
+        guard let id else { return nil }
+        return record.compactions?.first { $0.id == id }
+    }
+
+    private func updateMark(_ id: String, _ change: (inout CompactionMark) -> Void) {
+        guard var all = record.compactions, let i = all.firstIndex(where: { $0.id == id }) else { return }
+        change(&all[i])
+        record.compactions = all
+        onRecordChange?(self)
+    }
+
+    private func handleCompaction(id cid: String, status: String, error: String?, summary: String?, pre: Int?, post: Int?) {
+        if status == "in_progress" {
+            if !isReplaying, !cid.isEmpty, let sid = record.sessionId, compactionMark(cid) == nil {
+                let typed = entries.last { $0.kind == .user }?.text.hasPrefix("/compact") == true
+                let trigger = nextCompactionTrigger ?? (typed ? .manual : .auto)
+                nextCompactionTrigger = nil
+                let last = entries.last { $0.kind == .agent && $0.messageId != nil }?.messageId
+                let mark = CompactionMark(id: cid, trigger: trigger, sessionId: sid, lastMessageId: last, tokensBefore: usage?.used)
+                record.compactions = Array(((record.compactions ?? []) + [mark]).suffix(20))
+                onRecordChange?(self)
+            }
+            appendEntry(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn,
+                                        compactionId: cid.isEmpty ? nil : cid))
+            return
+        }
+        if status == "completed" {
+            // The adapter sends this twice: the summary on one frame, the token counts on the other.
+            if !cid.isEmpty, compactionMark(cid) != nil {
+                updateMark(cid) { m in
+                    if let summary, !summary.isEmpty { m.summary = summary }
+                    if let pre { m.tokensBefore = pre }
+                    if let post { m.tokensAfter = post }
+                }
+            }
+        } else if !cid.isEmpty, compactionMark(cid) != nil {
+            // Nothing was compacted, so there is nothing to undo.
+            record.compactions = record.compactions?.filter { $0.id != cid }
+            onRecordChange?(self)
+        }
+        if let i = entries.lastIndex(where: { $0.kind == .compaction }) {
+            entries[i].text = status == "completed" ? "Conversation compacted" : "Compaction \(status)\(error.map { ": \($0)" } ?? "")"
+        }
+    }
+
+    /// Whether a compaction can start now: a running agent with nothing going on and nothing waiting for an answer.
+    public var canCompactNow: Bool {
+        status == .ready && record.sessionId != nil && !isWorking && !isSubagent && !isRewinding && !isReplaying
+            && !isCompacting && pending.isEmpty
+    }
+
+    /// Ask Claude Code to compact the conversation (`/compact`, sent without a message in the chat). The
+    /// compaction row appears as the adapter reports it. False when it can't start now.
+    @discardableResult
+    public func compact(trigger: CompactionMark.Trigger = .manual) -> Bool {
+        guard canCompactNow else { return false }
+        nextCompactionTrigger = trigger
+        isCompacting = true
+        send(blocks: [.text("/compact")], display: "/compact", silent: true)
+        return true
+    }
+
+    /// `compact(trigger:)`, waiting for the result. Throws when nothing was compacted.
+    public func compactAndWait(trigger: CompactionMark.Trigger = .manual) async throws -> CompactionMark {
+        let beforeId = record.compactions?.last?.id
+        guard canCompactNow else { throw ACPError(code: ACPError.invalidParams, message: "Can't compact right now") }
+        // The prompt task only starts once this suspends, so the waiter is in place before the turn can end.
+        let stop: StopReason = await withCheckedContinuation { c in
+            idleWaiters.append(c)
+            compact(trigger: trigger)
+        }
+        guard stop == .endTurn else { throw ACPError(code: ACPError.internalError, message: "The compaction didn't finish") }
+        guard let mark = record.compactions?.last, mark.id != beforeId
+        else { throw ACPError(code: ACPError.invalidParams, message: "Nothing to compact") }
+        return mark
+    }
+
+    /// Undo is offered for a compaction while its session is the current one.
+    public func canUndoCompaction(_ id: String) -> Bool {
+        guard let m = compactionMark(id), m.canUndo else { return false }
+        return m.sessionId == record.sessionId && canRewindNow
+    }
+
+    /// Redo is offered until the next message, and only for the latest compaction.
+    public func canRedoCompaction(_ id: String) -> Bool {
+        guard let m = compactionMark(id), let restored = m.restoredSessionId, restored == record.sessionId,
+              m.restoredAtTurn == turn, record.compactions?.last?.id == id
+        else { return false }
+        return canRewindNow
+    }
+
+    /// How many of your messages came after this compaction and would be cut by undoing it.
+    public func messagesAfterCompaction(_ id: String) -> Int {
+        guard let i = entries.firstIndex(where: { $0.compactionId == id }) else { return 0 }
+        return entries[(i + 1)...].filter { $0.kind == .user }.count
+    }
+
+    /// Bring back the full history from before a compaction: the agent continues in a fork of its session cut
+    /// at the last message before the compaction, so nothing is lost and files are untouched. The compacted
+    /// session stays as it is, and `redoCompaction` goes back to it.
+    public func undoCompaction(_ id: String) async throws {
+        guard let rt = runtime, let old = record.sessionId, canUndoCompaction(id), let mark = compactionMark(id),
+              let forkPoint = mark.lastMessageId
+        else { throw ACPError(code: ACPError.invalidParams, message: "Can't undo this compaction right now") }
+        isRewinding = true
+        defer { isRewinding = false }
+        cancelPending()
+        let subagents = children.compactMap(\.sessionId)
+        let sessionTools = await rt.sessionTools(for: self)
+        let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: sessionTools)
+        hasDashyTools = !sessionTools.servers.isEmpty
+        rt.closeSession(old, subagents: subagents)
+        record.sessionId = r.sessionId
+        rt.register(self)
+        apply(configOptions: r.configOptions, modes: r.modes)
+        children = []
+        asyncTasks = []
+        sawAsyncTasks = false
+        if let ci = entries.firstIndex(where: { $0.compactionId == id }), entries[..<ci].contains(where: { $0.kind == .agent }) {
+            entries.removeSubrange(ci...)
+            let kept = Set(entries.compactMap(\.toolCallId))
+            toolOrder = toolOrder.filter { kept.contains($0) }
+            tools = tools.filter { kept.contains($0.key) }
+            turn = min(turn, entries.filter { $0.kind == .user }.count)
+        } else if let p = SessionLog.preview(sessionId: r.sessionId, cwd: record.cwd, maxLines: 6000) {
+            // After a restart the transcript only holds what came after the compaction: read the whole
+            // restored history back from the new session's log.
+            replaceTranscript(with: p)
+            isPreview = false
+            turn = p.turns
+        }
+        plan = []
+        lastStopReason = nil
+        lastError = nil
+        // Compactions before this one now live in the fork.
+        let compactedAt = mark.at
+        record.compactions = record.compactions?.map { m in
+            var m = m
+            if m.id == id { m.restoredSessionId = r.sessionId; m.restoredAtTurn = turn }
+            else if m.sessionId == old, m.at < compactedAt { m.sessionId = r.sessionId }
+            return m
+        }
+        record.lastActivityAt = Date()
+        onRecordChange?(self)
+    }
+
+    /// Go back to the compacted session after `undoCompaction`. The messages sent since the undo are not
+    /// part of it, so this is only offered until the next message.
+    public func redoCompaction(_ id: String) async throws {
+        guard let rt = runtime, let current = record.sessionId, canRedoCompaction(id), let mark = compactionMark(id)
+        else { throw ACPError(code: ACPError.invalidParams, message: "Can't redo this compaction right now") }
+        let target = mark.sessionId
+        isRewinding = true
+        defer { isRewinding = false }
+        cancelPending()
+        let subagents = children.compactMap(\.sessionId)
+        rt.closeSession(current, subagents: subagents)
+        await rt.awaitClosed(target)
+        record.sessionId = target
+        rt.register(self)
+        resetTranscript()
+        children = []
+        isReplaying = true
+        do {
+            let sessionTools = await rt.sessionTools(for: self)
+            let r = try await rt.client.loadSession(id: target, cwd: record.cwd, tools: sessionTools)
+            hasDashyTools = !sessionTools.servers.isEmpty
+            isReplaying = false
+            apply(configOptions: r.configOptions, modes: r.modes)
+        } catch {
+            isReplaying = false
+            status = .failed(describe(error))
+            throw error
+        }
+        let undoneAt = mark.at
+        record.compactions = record.compactions?.map { m in
+            var m = m
+            if m.id == id { m.restoredSessionId = nil; m.restoredAtTurn = nil }
+            else if m.sessionId == current, m.at < undoneAt { m.sessionId = target }
+            return m
+        }
+        splitSummaryMessages()
+        turn = entries.filter { $0.kind == .user }.count
+        lastStopReason = nil
+        lastError = nil
+        record.lastActivityAt = Date()
+        onRecordChange?(self)
+    }
+
     /// A user message read back from the session log that starts with a summary block becomes a summary entry
-    /// followed by the user's own message.
+    /// followed by the user's own message. Claude Code's own continuation message, written after a compaction,
+    /// becomes a compaction row (joined to its `CompactionMark`, newest last).
     func splitSummaryMessages() {
-        guard entries.contains(where: { $0.kind == .user && $0.text.hasPrefix(ConversationSummary.opening) }) else { return }
+        guard entries.contains(where: {
+            $0.kind == .user && ($0.text.hasPrefix(ConversationSummary.opening) || CompactionText.isContinuation($0.text))
+        }) else { return }
+        let marks = (record.compactions ?? []).filter { $0.sessionId == record.sessionId }.sorted { $0.at < $1.at }
+        let continuations = entries.filter { $0.kind == .user && CompactionText.isContinuation($0.text) }.count
+        var seen = 0
         var out: [TranscriptEntry] = []
         for e in entries {
+            if e.kind == .user, CompactionText.isContinuation(e.text) {
+                let mi = marks.count - continuations + seen
+                seen += 1
+                let mark = marks.indices.contains(mi) ? marks[mi] : nil
+                out.append(TranscriptEntry(kind: .compaction, text: "Conversation compacted", date: e.date, turn: e.turn,
+                                           compactionId: mark?.id))
+                if let mark, mark.summary == nil {
+                    let text = CompactionText.summary(fromContinuation: e.text)
+                    updateMark(mark.id) { $0.summary = text }
+                }
+                continue
+            }
             guard e.kind == .user, let parts = ConversationSummary.split(e.text) else { out.append(e); continue }
             out.append(TranscriptEntry(kind: .summary, text: parts.summary, date: e.date, turn: e.turn))
             if !parts.rest.isEmpty {
@@ -987,12 +1220,8 @@ public final class AgentSession: Identifiable {
         case .notice(let severity, let title, let description):
             appendEntry(TranscriptEntry(kind: .notice(severity: severity),
                                            text: [title, description].compactMap { $0 }.joined(separator: " — "), turn: turn))
-        case .compaction(_, let status, let error):
-            if status == "in_progress" {
-                appendEntry(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn))
-            } else if let i = entries.lastIndex(where: { $0.kind == .compaction }) {
-                entries[i].text = status == "completed" ? "Conversation compacted" : "Compaction \(status)\(error.map { ": \($0)" } ?? "")"
-            }
+        case .compaction(let cid, let status, let error, let summary, let pre, let post):
+            handleCompaction(id: cid, status: status, error: error, summary: summary, pre: pre, post: post)
         case .compactionSummaryChunk:
             break
         case .subagentSpawned(let sid, let name, let task):
@@ -1098,6 +1327,12 @@ public final class AgentSession: Identifiable {
     /// Show a session-log transcript for an agent that isn't running. Replaced by the real replay on start.
     public func applyPreview(_ p: SessionPreview) {
         guard status == .notStarted || status == .stopped, entries.isEmpty || isPreview else { return }
+        replaceTranscript(with: p)
+        isPreview = true
+    }
+
+    /// Rebuild the transcript from a session-log preview, whatever the agent's state.
+    private func replaceTranscript(with p: SessionPreview) {
         resetTranscript()
         let lastActivity = record.lastActivityAt
         isReplaying = true
@@ -1110,7 +1345,6 @@ public final class AgentSession: Identifiable {
         for (id, t) in tools where t.isRunning { tools[id]?.status = .completed }
         turn = max(turn, p.turns)
         if (record.title == "New agent" || record.title.isEmpty), let t = p.title { record.title = t }
-        isPreview = true
     }
 
     private func resetTranscript() {

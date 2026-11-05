@@ -483,6 +483,108 @@ func runSummarize(_ o: Options) async -> Int32 {
     return failed ? 1 : 0
 }
 
+/// Compact, undo and redo against a real agent: facts planted in three replies, a compaction that sends no
+/// message of its own, the full history back after undo, and the compacted session back after redo.
+@MainActor
+func runCompactCheck(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-compact-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base + "/a", withIntermediateDirectories: true)
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    var turns = 0
+    store.onTurnEnd = { _, stop in out("turn-end: \(stop.rawValue)"); turns += 1 }
+    func wait(_ n: Int) async {
+        let deadline = Date().addingTimeInterval(240)
+        while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+    }
+    let filler = "Then write about 150 words of plain prose about lighthouses, no lists."
+    guard let agent = await store.create(NewAgentRequest(
+        prompt: "Remember: the codeword is PELICAN-7431. \(filler) End with the line DONE-1.",
+        projectPath: base + "/a", mode: "default", model: o.model))
+    else {
+        out("FAIL create: \(store.lastError ?? "?")")
+        return 1
+    }
+    await wait(1)
+    agent.send("Remember: the rollback owner is Marguerite Oyelaran. \(filler) End with the line DONE-2.")
+    await wait(2)
+    agent.send("Remember: my favourite build flag is --frobnicate-quietly. \(filler) End with the line DONE-3.")
+    await wait(3)
+    let original = agent.sessionId
+    let users = agent.entries.filter { $0.kind == .user }.count
+    let turnBefore = agent.turn
+    failed = !check(users == 3 && turnBefore == 3, "three turns, \(users) user messages") || failed
+
+    // Compact
+    let mark: CompactionMark
+    do { mark = try await store.compact(agent, trigger: .idle) } catch {
+        out("FAIL compact: \(error)")
+        store.shutdown()
+        return 1
+    }
+    out("mark: \(mark.trigger.rawValue) \(CompactionText.sizes(before: mark.tokensBefore, after: mark.tokensAfter) ?? "?")")
+    try? await Task.sleep(for: .seconds(1)) // the second `completed` frame carries the counts
+    let m = agent.record.compactions?.last
+    failed = !check(agent.record.compactions?.count == 1 && m?.trigger == .idle, "one mark, trigger idle") || failed
+    failed = !check(m?.lastMessageId != nil && m?.sessionId == original, "mark has a message to fork at") || failed
+    failed = !check((m?.summary ?? "").count > 50, "summary kept (\(m?.summary?.count ?? 0) characters)") || failed
+    failed = !check(m?.tokensBefore != nil && m?.tokensAfter != nil, "token counts kept") || failed
+    failed = !check(agent.entries.filter { $0.kind == .user }.count == users && agent.turn == turnBefore, "compaction sent no message and used no turn") || failed
+    failed = !check(agent.entries.contains { $0.kind == .compaction && $0.compactionId == m?.id }, "compaction row in the chat") || failed
+    failed = !check(turns == 3, "no turn-end for the compaction") || failed
+    guard let id = m?.id else { store.shutdown(); return 1 }
+
+    // Undo
+    failed = !check(agent.canUndoCompaction(id), "undo is offered") || failed
+    do { try await store.undoCompaction(agent) } catch {
+        out("FAIL undo: \(error)")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(agent.sessionId != original, "undo moved to a new session") || failed
+    failed = !check(!agent.entries.contains { $0.kind == .compaction } && agent.entries.filter { $0.kind == .user }.count == 3,
+                    "full history back, compaction row gone") || failed
+    failed = !check(agent.canRedoCompaction(id) && !agent.canUndoCompaction(id), "redo is offered, undo is not") || failed
+    let restored = agent.sessionId
+
+    // Redo
+    do { try await store.redoCompaction(agent) } catch {
+        out("FAIL redo: \(error)")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(agent.sessionId == original, "redo went back to the compacted session") || failed
+    failed = !check(agent.entries.contains { $0.kind == .compaction && $0.compactionId == id }, "compaction row is back after the replay") || failed
+    failed = !check(agent.canUndoCompaction(id) && !agent.canRedoCompaction(id), "undo is offered again") || failed
+
+    // The compacted agent still knows the facts from the summary, and undo after a message still works.
+    agent.send("Without any tools: what are the codeword, the rollback owner and my favourite build flag? One line.")
+    await wait(4)
+    let reply = agent.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
+    out("reply: \(reply)")
+    failed = !check(reply.contains("pelican-7431") && reply.contains("marguerite") && reply.contains("frobnicate"), "compacted agent recalls the facts from the summary") || failed
+    failed = !check(agent.messagesAfterCompaction(id) == 1, "one message sits after the compaction") || failed
+    do { try await store.undoCompaction(agent) } catch {
+        out("FAIL second undo: \(error)")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(agent.sessionId != original && agent.sessionId != restored, "second undo made another session") || failed
+    failed = !check(agent.entries.filter { $0.kind == .user }.count == 3, "the later message is gone with the undo") || failed
+    agent.send("Without any tools: quote the last line of your reply to my first message, exactly.")
+    await wait(5)
+    let quote = agent.entries.last { $0.kind == .agent }?.text ?? ""
+    out("quote: \(quote)")
+    failed = !check(quote.contains("DONE-1"), "restored agent has the original reply, not just the summary") || failed
+    store.shutdown()
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}
+
 func run() async -> Int32 {
     if CommandLine.arguments.dropFirst().first == "control" { return await runControlE2E(parse()) }
     if let code = await runRemote(Array(CommandLine.arguments.dropFirst())) { return code }
@@ -490,6 +592,7 @@ func run() async -> Int32 {
     if o.command == "quickask" { return await runQuickAsk(o) }
     if o.command == "rewind" { return await runRewind(o) }
     if o.command == "summarize" { return await runSummarize(o) }
+    if o.command == "compactcheck" { return await runCompactCheck(o) }
     if o.command == "session" { return await runSession(o) }
     if o.command == "shared" { return await runShared(o) }
     if o.command == "store" { return await runStore(o) }

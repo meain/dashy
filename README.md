@@ -42,7 +42,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **Phone remote**: an Android app and a web client over WebSocket (Settings → Remote, `dashy-cli remote pair`), reachable away from home over iroh (end-to-end encrypted, public relays, no setup; `iroh/`) or Tailscale. See [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md).
 - **A terminal per session**, bookmarks that survive archiving, scheduled agents (cron, `every 30m`, last-Friday style specs), images and files (paperclip, paste or drop), rewind, summarize from here fork and `/btw` side questions, and a Copy button on every message (markdown plus rich text on the clipboard) and on code blocks.
 - **`dashy://` links** from bookmarks, HTML reports or notes: `dashy://new?project=…&prompt=…` opens the New Agent sheet filled in, `dashy://quick?prompt=…` opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder, ⌘↩ starts an agent), `dashy://send?agent=…&text=…` puts the text in that agent's message box, `dashy://open?agent=…` selects it. A link never starts or sends anything by itself; you press ↩. `dashy-cli link new|send|open` prints correctly encoded ones. See [docs/agents/links.md](docs/agents/links.md).
-- **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `btw`, `schedule` and more.
+- **`dashy-cli`** to drive the running app from scripts: `agents`, `new`, `send`, `wait`, `approve`, `fork`, `compact`, `btw`, `schedule` and more.
 
 Design: [docs/design/design.md](docs/design/design.md). Build plan and status: [docs/plan.md](docs/plan.md). Notes for contributors and agents: [AGENTS.md](AGENTS.md) and [docs/agents/](docs/agents/).
 
@@ -89,7 +89,7 @@ swift build --build-system native                   # everything
 ```
 
 Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `question`, `plan`, `reading`, `voice`, `newagent`, `newagent-message`, `newlink`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `quickstart-link`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
-`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `btw`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`. Run `dashy-cli help`.
+`dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `compact`, `btw`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`, `compactcheck`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
 Notes for this toolchain:

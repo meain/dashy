@@ -37,6 +37,7 @@ public final class ControlHandler {
             if before != nil, store.agent(before) != nil { store.selectedId = before }
             if args["prompt"]?.stringValue?.isEmpty == false { try await waitForTurn(f, after: 0) }
             return summary(f)
+        case "compact": return try await compact(args)
         case "btw":
             let s = try resolve(args)
             let questions = (args["questions"]?.arrayValue ?? []).compactMap(\.stringValue)
@@ -144,6 +145,40 @@ public final class ControlHandler {
     }
 
     private static let iso: ISO8601DateFormatter = ISO8601DateFormatter()
+
+    /// `compact AGENT [action: now|undo|redo|list]`
+    func compact(_ args: JSONValue) async throws -> JSONValue {
+        let s = try resolve(args)
+        do {
+            switch args["action"]?.stringValue ?? "now" {
+            case "list":
+                return ["compactions": .array((s.record.compactions ?? []).map { markJSON($0, s) })]
+            case "undo":
+                try await store.undoCompaction(s, id: args["id"]?.stringValue)
+            case "redo":
+                try await store.redoCompaction(s, id: args["id"]?.stringValue)
+            default:
+                let m = try await store.compact(s)
+                return ["compaction": markJSON(m, s), "agent": summary(s)]
+            }
+        } catch {
+            throw ControlError((error as? ControlError)?.message ?? (error as? ACPError)?.message ?? "\(error)")
+        }
+        return ["agent": summary(s), "compactions": .array((s.record.compactions ?? []).map { markJSON($0, s) })]
+    }
+
+    func markJSON(_ m: CompactionMark, _ s: AgentSession) -> JSONValue {
+        var o: [String: JSONValue] = [
+            "id": .string(m.id), "at": .string(Self.iso.string(from: m.at)), "trigger": .string(m.trigger.rawValue),
+            "session": .string(m.sessionId), "restored": .bool(m.isRestored),
+            "canUndo": .bool(s.canUndoCompaction(m.id)), "canRedo": .bool(s.canRedoCompaction(m.id)),
+        ]
+        if let b = m.tokensBefore { o["tokensBefore"] = .int(b) }
+        if let a = m.tokensAfter { o["tokensAfter"] = .int(a) }
+        if let r = m.restoredSessionId { o["restoredSession"] = .string(r) }
+        if let t = m.summary { o["summary"] = .string(t) }
+        return .object(o)
+    }
 
     func summary(_ s: AgentSession) -> JSONValue {
         var o: [String: JSONValue] = [

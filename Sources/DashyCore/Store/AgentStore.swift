@@ -364,6 +364,30 @@ public final class AgentStore {
         try await s.summarize(from: startedEntry(s, entryId))
     }
 
+    /// Compact an agent's conversation (see `AgentSession.compact`), resuming it first if it isn't running.
+    @discardableResult
+    public func compact(_ s: AgentSession, trigger: CompactionMark.Trigger = .manual) async throws -> CompactionMark {
+        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
+        return try await s.compactAndWait(trigger: trigger)
+    }
+
+    /// Undo a compaction (the latest one when `id` is nil), resuming the agent first if it isn't running.
+    public func undoCompaction(_ s: AgentSession, id: String? = nil) async throws {
+        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
+        guard let id = id ?? s.record.compactions?.last(where: { $0.canUndo })?.id else {
+            throw ACPError(code: ACPError.invalidParams, message: "No compaction to undo")
+        }
+        try await s.undoCompaction(id)
+    }
+
+    /// Redo the compaction that was just undone.
+    public func redoCompaction(_ s: AgentSession, id: String? = nil) async throws {
+        guard let id = id ?? s.record.compactions?.last(where: \.isRestored)?.id else {
+            throw ACPError(code: ACPError.invalidParams, message: "No undone compaction to redo")
+        }
+        try await s.redoCompaction(id)
+    }
+
     /// The transcript entry to act on, after resuming the agent if it isn't running. The replay gives every
     /// entry a new id, so the entry is found again by its message id and text.
     private func startedEntry(_ s: AgentSession, _ entryId: String) async throws -> String {
@@ -578,6 +602,7 @@ public final class AgentStore {
             self?.onTurnEnd?(session, stop)
         }
         s.onTurnStart = { [weak self] session, turn in self?.recordSnapshot(session, turn: turn) }
+        s.onSilentTurnEnd = { [weak self] _, _ in self?.save() }
     }
 
     private func rememberProject(_ path: String) {

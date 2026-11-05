@@ -58,6 +58,10 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var widgets: [AgentWidget]?
     /// The live status line the agent set (`set_status`).
     public var statusLine: AgentStatusLine?
+    /// Compactions of this agent's conversation, oldest first, kept so they can be undone.
+    public var compactions: [CompactionMark]?
+    /// Set by "Don't compact this agent": the idle trigger skips it.
+    public var noIdleCompaction: Bool?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

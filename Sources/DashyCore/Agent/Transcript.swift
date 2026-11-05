@@ -20,9 +20,11 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
     public var messageId: String?
     public var date: Date
     public var turn: Int
+    /// On a `.compaction` entry: the `CompactionMark` it shows (nil for a compaction Dashy has no mark for).
+    public var compactionId: String?
 
     public init(id: String = UUID().uuidString, kind: Kind, text: String = "", messageId: String? = nil,
-                date: Date = Date(), turn: Int = 0)
+                date: Date = Date(), turn: Int = 0, compactionId: String? = nil)
     {
         self.id = id
         self.kind = kind
@@ -30,6 +32,7 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
         self.messageId = messageId
         self.date = date
         self.turn = turn
+        self.compactionId = compactionId
     }
 
     public var toolCallId: String? {
