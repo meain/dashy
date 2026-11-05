@@ -71,6 +71,7 @@ struct AgentTabBar: View {
                     }
                     .padding(.horizontal, 14)
                 }
+                .wheelScrollsHorizontally()
                 Divider()
             }
         }
@@ -575,5 +576,64 @@ struct FilesTab: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+}
+
+// MARK: Wheel to horizontal
+
+extension View {
+    /// A mouse wheel only sends vertical deltas, which a horizontal ScrollView ignores. While the pointer is over
+    /// this view, turn them into horizontal scrolling (when there is something to scroll to).
+    func wheelScrollsHorizontally() -> some View { background(WheelToHorizontal()) }
+}
+
+private struct WheelToHorizontal: NSViewRepresentable {
+    func makeNSView(context: Context) -> WheelView { WheelView() }
+    func updateNSView(_ view: WheelView, context: Context) {}
+
+    final class WheelView: NSView {
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                self?.handle(event) ?? event
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let window, event.window === window, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
+                  bounds.contains(convert(event.locationInWindow, from: nil)),
+                  let scroll = Self.scrollView(in: window.contentView, at: event.locationInWindow),
+                  let doc = scroll.documentView else { return event }
+            let clip = scroll.contentView
+            let maxX = doc.frame.width - clip.bounds.width
+            guard maxX > 0 else { return event }
+            var origin = clip.bounds.origin
+            // Wheel up (positive delta) goes back to the left.
+            origin.x = min(max(0, origin.x - event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 8)), maxX)
+            clip.scroll(to: origin)
+            scroll.reflectScrolledClipView(clip)
+            return nil
+        }
+
+        /// The smallest NSScrollView under `point` (window coordinates).
+        private static func scrollView(in root: NSView?, at point: NSPoint) -> NSScrollView? {
+            var found: NSScrollView?
+            var best = CGFloat.greatestFiniteMagnitude
+            func walk(_ v: NSView) {
+                if let s = v as? NSScrollView, s.convert(s.bounds, to: nil).contains(point) {
+                    let area = s.bounds.width * s.bounds.height
+                    if area < best { best = area; found = s }
+                }
+                v.subviews.forEach(walk)
+            }
+            if let root { walk(root) }
+            return found
+        }
     }
 }
