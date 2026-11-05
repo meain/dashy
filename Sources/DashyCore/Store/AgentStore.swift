@@ -308,12 +308,23 @@ public final class AgentStore {
         Task { await start(s, initialPrompt: prompt, effort: effort) }
     }
 
-    /// Replace the stored prompt of a planned agent that hasn't started.
-    public func updatePlanned(_ s: AgentSession, prompt: String) {
-        guard s.record.plannedPrompt != nil else { return }
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        s.record.plannedPrompt = trimmed
+    /// Change what a planned agent that hasn't started will run: only the values passed are touched. A blank
+    /// prompt or title is ignored, and "default" for effort clears it. Project and isolation can't change,
+    /// since the workspace already exists.
+    public func updatePlanned(_ s: AgentSession, title: String? = nil, prompt: String? = nil, model: String? = nil,
+                              mode: String? = nil, effort: String? = nil) {
+        guard s.record.plannedPrompt != nil, s.status != .ready else { return }
+        if let prompt {
+            let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { s.record.plannedPrompt = trimmed }
+        }
+        if let title {
+            let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { s.record.title = String(trimmed.prefix(200)) }
+        }
+        if let model { s.record.model = model }
+        if let mode { s.record.mode = mode }
+        if let effort { s.record.plannedEffort = effort == "default" ? nil : effort }
         save()
     }
 

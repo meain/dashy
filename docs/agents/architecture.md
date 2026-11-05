@@ -38,7 +38,7 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/AgentPane.swift     right pane = compact Focus
   Views/ListenViews.swift   `NarratedMarkdown` (the only view that observes the narrator's per-word cursor, and only for the message being read; it passes a `SpeechCursor` to `MarkdownText`, which paints the sentence and word and gives each block the id "entryId#block" for follow-along scrolling), `ListenButton` (hover row) and `ListenPill` (docked above the composer for the agent that owns the reading)
   Views/VoicePage.swift     Settings → Voice: voice list with a ▶ preview per voice (`AppModel.previewVoice`), speed slider, highlight, follow-along, code mode
-  Views/AgentBanners.swift  OptionMenu, PlannedBanner, StatusBanner, PendingStack
+  Views/AgentBanners.swift  OptionMenu, PlannedBanner, PlannedEditor (planned agent's prompt/model/mode/effort, autosaved; `style .card` on the Overview card, `.pane` in the banner; `AppModel.editingPlannedId` is the card in edit), StatusBanner, PendingStack
   Views/InspectorView.swift the pane's Session tab (headline tiles, model/mode/effort, plan, overlaps, where and when, tokens and trend, tools/repos/skills/MCP, environment, ids with copy-resume and reveal-log). The changed files are not here: they are in Files and Review.
   Agent/SessionStats.swift  `SessionStatsReader` (token, cache, thinking, skill and context numbers read from the Claude session log, usage counted once per message id) and `ToolStats` (tool counts by kind, failures, slowest calls, MCP servers, skills)
   Agent/Compaction.swift    `CompactionMark` (what is kept per compaction so it can be undone) and `CompactionText` (sizes, the continuation message)

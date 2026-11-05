@@ -90,6 +90,17 @@ enum SnapshotRunner {
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks
+        case "plannededit":
+            // Two planned agents; the first has its card in edit mode and is the one the pane shows.
+            var r1 = Fixtures.record("Fix flaky cache test", project: "dashy", ago: 60, cost: 0)
+            r1.plannedPrompt = "Find why TestCache fails under -race and fix it. Don't touch the public API."
+            r1.plannedEffort = "high"; r1.model = "sonnet"; r1.mode = "auto"
+            var r2 = Fixtures.record("Update the docs", project: "dashy", ago: 120, cost: 0)
+            r2.plannedPrompt = "Bring the README Keyboard table in line with the shortcuts in the app."
+            let planned = [AgentSession(record: r1), AgentSession(record: r2)]
+            model.store.load(fixtures: planned + Fixtures.all())
+            model.store.selectedId = planned[0].id
+            model.editingPlannedId = planned[0].id
         case "pinned":
             for a in model.store.agents.prefix(2) { model.store.setPinned(a.id, true) }
             model.store.agents.first?.record.createdAt = Date().addingTimeInterval(-6 * 3600 - 12 * 60)

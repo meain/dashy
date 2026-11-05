@@ -18,6 +18,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
   <img src="https://github.com/user-attachments/assets/8dc56026-0ef9-44e1-85dd-dfd2ea3e884b" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
 
 - **Plan mode**: start an agent in plan mode and approve, reject or tweak the plan before it writes code.
+- **Planned agents**: park a task as a card that hasn't started. Edit on the card (or E) turns it into an editor for the title, prompt, model, mode and effort without leaving Overview, and the pane shows the same fields live, saved as you type. A click still just selects.
 
   <img src="https://github.com/user-attachments/assets/0eeb5bba-2259-4bb9-899b-93cfece80dbf" alt="A plan awaiting approval in the focus pane" />
 
@@ -89,7 +90,7 @@ swift build --build-system native                   # everything
 .build/debug/dashy-cli session "Reply with ok" --cwd /tmp/scratch   # drive a real agent headlessly
 ```
 
-Snapshot scenes: `overview`, `narrow`, `pinned`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `compaction`, `question`, `plan`, `reading`, `voice`, `newagent`, `newagent-message`, `newlink`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `quickstart-link`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
+Snapshot scenes: `overview`, `narrow`, `pinned`, `plannededit`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `compaction`, `question`, `plan`, `reading`, `voice`, `newagent`, `newagent-message`, `newlink`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `quickstart-link`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
 `dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `compact`, `btw`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`, `compactcheck`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
@@ -109,6 +110,7 @@ Notes for this toolchain:
 | ⌘K | Go to an agent: type, ↩ goes, ⌘↩ turns the field into a message for the highlighted agent (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
 | ⇧⌘F | Filter agents |
 | double-click / space | Focus the highlighted agent's message box in the pane |
+| E | Edit the highlighted planned agent in place on its card (prompt, model, mode, effort, title); ⌘↩ done, ⎋ cancel |
 | ⌥⌘I | Toggle the chat pane (Overview and Review) |
 | ⌥⇧⌘↩ | Pop the chat out into its own window |
 | ⌘D | Review changes |

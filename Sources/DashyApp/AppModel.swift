@@ -49,6 +49,13 @@ final class AppModel {
     var selectedScheduleId: UUID?
     /// The schedule open in the editor sheet.
     var editingScheduleId: UUID?
+    /// The planned agent whose card is being edited in place (Edit, or E on the selected card).
+    var editingPlannedId: UUID?
+    /// Start a planned agent, closing its card editor first.
+    func startPlanned(_ a: AgentSession, mode: String? = nil) {
+        if editingPlannedId == a.id { editingPlannedId = nil }
+        store.startPlanned(a, mode: mode)
+    }
     /// Open the New Agent sheet already set to repeat.
     var newAgentRepeats = false
 
