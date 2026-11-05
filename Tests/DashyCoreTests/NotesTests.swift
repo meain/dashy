@@ -200,3 +200,69 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         await #expect(throws: ControlError.self) { try await h.handle("note.ls", [:]) }
     }
 }
+
+@Suite(.serialized) @MainActor struct NoteTabsTests {
+    @Test func pinsAndTabsSurviveARestart() {
+        let dir = tempDir()
+        let s = NoteStore(directory: dir)
+        let a = s.create(text: "alpha"), b = s.create(text: "beta"), c = s.create(text: "gamma")
+        s.flush()
+        s.openTab(a); s.openTab(b); s.openTab(c)
+        s.setPinned(c, true)
+        #expect(s.visibleTabs == [c, a, b])
+        let again = NoteStore(directory: dir)
+        #expect(again.visibleTabs == [c, a, b] && again.isPinned(c))
+        // Pinned notes can't be closed; others can, and the note stays.
+        again.closeTab(c); again.closeTab(a)
+        #expect(again.visibleTabs == [c, b] && again.note(a) != nil)
+    }
+
+    @Test func oldestUnpinnedTabIsDroppedPastTheLimit() {
+        let s = NoteStore(directory: tempDir())
+        let ids = (0..<(NoteStore.maxTabs + 2)).map { s.create(text: "n\($0)") }
+        for id in ids { s.openTab(id) }
+        #expect(s.tabs.count == NoteStore.maxTabs)
+        #expect(s.tabs.last == ids.last && !s.tabs.contains(ids[0]))
+    }
+
+    @Test func deletedNotesLeaveTheStrip() {
+        let s = NoteStore(directory: tempDir())
+        let a = s.create(text: "a")
+        s.openTab(a); s.setPinned(a, true)
+        s.delete(a)
+        #expect(s.visibleTabs.isEmpty && s.pinned.isEmpty && s.tabs.isEmpty)
+    }
+
+    @Test func changingLanguageRenamesTheFile() {
+        let dir = tempDir()
+        let s = NoteStore(directory: dir)
+        let id = s.create(text: "package main")
+        s.flush()
+        s.setExtension(id, ".GO")
+        #expect(s.note(id)?.ext == "go")
+        #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(id).go").path))
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(id).md").path))
+        #expect(NoteStore(directory: dir).note(id)?.ext == "go")
+        // Unsaved text goes to the new name too, with no leftover.
+        s.update(id, text: "package main // x")
+        s.setExtension(id, "txt")
+        #expect((try? String(contentsOf: dir.appendingPathComponent("\(id).txt"), encoding: .utf8)) == "package main // x")
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(id).go").path))
+        #expect(NoteLanguage.forExt("py").name == "Python" && NoteLanguage.forExt("zig").name == "zig")
+    }
+
+    @Test func searchMatchesTitleAndBodyWithSnippets() {
+        let s = NoteStore(directory: tempDir())
+        let body = s.create(text: "Release notes\nadded exponential backoff to the net package")
+        let title = s.create(text: "Backoff design\n- cap at 30s")
+        let other = s.create(text: "Groceries\nmilk")
+        _ = other
+        let hits = s.search("backoff")
+        #expect(hits.map(\.id) == [title, body])
+        #expect(hits[1].snippet.lowercased().contains("backoff"))
+        #expect(s.search("backoff cap").map(\.id) == [title])
+        #expect(s.search("zzz").isEmpty)
+        s.setPinned(other, true)
+        #expect(s.search("").first?.id == other)
+    }
+}

@@ -27,11 +27,123 @@ public final class NoteStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private let saveDelay: Duration
 
+    /// Notes kept as the first tabs, in the order they were pinned.
+    public private(set) var pinned: [String] = []
+    /// Notes opened as tabs, oldest first. Closing a tab keeps the note.
+    public private(set) var tabs: [String] = []
+    public static let maxTabs = 6
+
     public init(directory: URL, saveDelay: Duration = .milliseconds(500)) {
         self.directory = directory
         self.saveDelay = saveDelay
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: metaURL), let meta = try? JSONDecoder().decode(Meta.self, from: data) {
+            pinned = meta.pinned
+            tabs = meta.tabs
+        }
         reload()
+    }
+
+    // MARK: Tabs and pins
+
+    private struct Meta: Codable { var pinned: [String]; var tabs: [String] }
+    private var metaURL: URL { directory.appendingPathComponent(".meta.json") }
+
+    private func saveMeta() {
+        if let data = try? JSONEncoder().encode(Meta(pinned: pinned, tabs: tabs)) { try? data.write(to: metaURL, options: .atomic) }
+    }
+
+    /// What the tab strip shows: pinned notes, then the other open ones.
+    public var visibleTabs: [String] {
+        let live = Set(notes.map(\.id))
+        let pins = pinned.filter(live.contains)
+        return pins + tabs.filter { live.contains($0) && !pins.contains($0) }
+    }
+
+    public func isPinned(_ id: String) -> Bool { pinned.contains(id) }
+
+    public func setPinned(_ id: String, _ on: Bool) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        if on { if !pinned.contains(id) { pinned.append(id) } } else { pinned.removeAll { $0 == id } }
+        saveMeta()
+    }
+
+    /// Makes `id` a tab. Past `maxTabs` the oldest unpinned tab (never `id`) is closed.
+    public func openTab(_ id: String) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        if !tabs.contains(id) { tabs.append(id) }
+        let live = Set(notes.map(\.id))
+        tabs.removeAll { !live.contains($0) }
+        while tabs.filter({ !pinned.contains($0) }).count > Self.maxTabs,
+              let old = tabs.first(where: { $0 != id && !pinned.contains($0) }) {
+            tabs.removeAll { $0 == old }
+        }
+        saveMeta()
+    }
+
+    /// Closes the tab; a pinned note stays (unpin it first).
+    public func closeTab(_ id: String) {
+        guard !pinned.contains(id) else { return }
+        tabs.removeAll { $0 == id }
+        saveMeta()
+    }
+
+    // MARK: Language
+
+    /// Changes the language, which is the file extension: the file is renamed.
+    public func setExtension(_ id: String, _ ext: String) {
+        let new = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard let i = notes.firstIndex(where: { $0.id == id }), !new.isEmpty, notes[i].ext != new else { return }
+        if dirty.contains(id) { save(id); dirty.remove(id) }
+        let fm = FileManager.default
+        let old = fileURL(notes[i])
+        notes[i].ext = new
+        let target = fileURL(notes[i])
+        if fm.fileExists(atPath: old.path) {
+            try? fm.removeItem(at: target)
+            try? fm.moveItem(at: old, to: target)
+            diskStamp[id] = (try? target.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        }
+    }
+
+    // MARK: Search
+
+    public struct Hit: Identifiable, Equatable {
+        public let note: Note
+        public let snippet: String
+        public var id: String { note.id }
+    }
+
+    /// Notes whose title or text contain every word of `query`: title matches first, then pinned, then newest.
+    /// With no query: pinned notes, then the rest newest first.
+    public func search(_ query: String) -> [Hit] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        func rank(_ n: Note) -> (Int, Int, Date) {
+            let titleHit = !words.isEmpty && words.allSatisfy { n.title.lowercased().contains($0) }
+            return (titleHit ? 0 : 1, pinned.contains(n.id) ? 0 : 1, n.modified)
+        }
+        let matches = notes.filter { n in
+            let hay = n.text.lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }
+        return matches.sorted { a, b in
+            let (ra, rb) = (rank(a), rank(b))
+            if ra.0 != rb.0 { return ra.0 < rb.0 }
+            if ra.1 != rb.1 { return ra.1 < rb.1 }
+            return ra.2 > rb.2
+        }.map { Hit(note: $0, snippet: Self.snippet(of: $0, words: words)) }
+    }
+
+    nonisolated static func snippet(of n: Note, words: [String]) -> String {
+        guard let first = words.first else { return n.preview }
+        // A match in the title needs no snippet; show the body instead.
+        let body = n.text
+        guard let r = body.range(of: first, options: .caseInsensitive) else { return n.preview }
+        let lead = body.distance(from: body.startIndex, to: r.lowerBound)
+        let start = body.index(r.lowerBound, offsetBy: -min(lead, 20))
+        let end = body.index(r.upperBound, offsetBy: min(body.distance(from: r.upperBound, to: body.endIndex), 50))
+        let piece = body[start..<end].split(whereSeparator: \.isNewline).joined(separator: " ")
+        return (lead > 20 ? "…" : "") + piece
     }
 
     public func note(_ id: String?) -> Note? { id.flatMap { id in notes.first { $0.id == id } } }
@@ -160,6 +272,9 @@ public final class NoteStore {
         }
         diskStamp[id] = nil
         notes.removeAll { $0.id == id }
+        pinned.removeAll { $0 == id }
+        tabs.removeAll { $0 == id }
+        saveMeta()
     }
 
     private func fileURL(_ n: Note) -> URL {
