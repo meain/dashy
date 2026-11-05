@@ -152,3 +152,51 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(MarkdownStyle.toggledCheckbox(t, at: 6) == nil)
     }
 }
+
+@Suite(.serialized) @MainActor struct NoteToolsTests {
+    private func handler() -> (ControlHandler, NoteStore) {
+        let store = AgentStore(persistence: nil)
+        let notes = NoteStore(directory: tempDir())
+        store.notes = notes
+        return (ControlHandler(store: store), notes)
+    }
+
+    @Test func createListReadEditDelete() async throws {
+        let (h, notes) = handler()
+        let made = try await h.handle("note.add", ["text": "# Plan\n- one"])
+        let id = try #require(made["id"]?.stringValue)
+        #expect(made["title"]?.stringValue == "Plan")
+        #expect(notes.note(id)?.text == "# Plan\n- one")
+
+        let list = try await h.handle("note.ls", [:])
+        #expect(list.arrayValue?.count == 1 && list.arrayValue?[0]["preview"]?.stringValue == "- one")
+        #expect(try await h.handle("note.ls", ["query": "zzz"]).arrayValue?.isEmpty == true)
+        #expect(try await h.handle("note.read", ["id": .string(String(id.prefix(3)))])["text"]?.stringValue == "# Plan\n- one")
+
+        _ = try await h.handle("note.edit", ["id": .string(id), "append": "- two"])
+        #expect(notes.note(id)?.text == "# Plan\n- one\n- two")
+        _ = try await h.handle("note.edit", ["id": .string(id), "find": "one", "replace": "1"])
+        #expect(notes.note(id)?.text == "# Plan\n- 1\n- two")
+        _ = try await h.handle("note.edit", ["id": .string(id), "text": "fresh"])
+        #expect(notes.note(id)?.text == "fresh")
+        // It is on disk, not just in memory.
+        #expect(NoteStore(directory: notes.directory).note(id)?.text == "fresh")
+
+        _ = try await h.handle("note.rm", ["id": .string(id)])
+        #expect(notes.notes.isEmpty)
+    }
+
+    @Test func badInputIsRefusedWithAMessage() async throws {
+        let (h, _) = handler()
+        let id = try #require(try await h.handle("note.add", ["text": "a a"])["id"]?.stringValue)
+        await #expect(throws: ControlError.self) { try await h.handle("note.add", ["text": "  "]) }
+        await #expect(throws: ControlError.self) { try await h.handle("note.read", ["id": "nope"]) }
+        await #expect(throws: ControlError.self) { try await h.handle("note.edit", ["id": .string(id), "find": "a", "replace": "b"]) }   // twice
+        await #expect(throws: ControlError.self) { try await h.handle("note.edit", ["id": .string(id)]) }
+    }
+
+    @Test func noNotesStoreMeansAnError() async {
+        let h = ControlHandler(store: AgentStore(persistence: nil))
+        await #expect(throws: ControlError.self) { try await h.handle("note.ls", [:]) }
+    }
+}

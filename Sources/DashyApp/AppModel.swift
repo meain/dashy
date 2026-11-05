@@ -265,6 +265,7 @@ final class AppModel {
 
     init(store: AgentStore) {
         self.store = store
+        store.notes = notes
         store.onSendFailed = { [weak self] s, text in
             // Don't lose what you typed when the agent couldn't start.
             guard let self else { return }

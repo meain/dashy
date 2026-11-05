@@ -64,6 +64,8 @@ extension ControlHandler {
             guard !edits.isEmpty || args["title"]?.stringValue != nil else { throw ControlError("Nothing to change: pass blocks or a title") }
             try store.patchWidget(s, id: id, title: args["title"]?.stringValue, blocks: edits)
             return ["id": .string(id)]
+        case "note.ls", "note.read", "note.add", "note.edit", "note.rm":
+            return try noteCommand(cmd, args)
         case "widget.rm":
             let s = try resolve(args)
             guard let id = args["id"]?.stringValue else { throw ControlError("Missing widget id") }
@@ -154,5 +156,72 @@ extension ControlHandler {
         if let ch = c.anchor.change { anchor["commit"] = .string(ch) }
         return ["id": .string(c.shortId), "state": .string(c.state.rawValue), "anchor": .object(anchor), "body": .string(c.body),
                 "replies": .array(c.replies.map { ["author": .string($0.author), "text": .string($0.text)] })]
+    }
+}
+
+/// The notes behind the `note_*` tools. Not tied to an agent. Deleting moves the file to the notes `.trash`,
+/// so it can be undone by hand.
+extension ControlHandler {
+    static let noteLimit = 100_000
+
+    func noteCommand(_ cmd: String, _ args: JSONValue) throws -> JSONValue {
+        guard let notes = store.notes else { throw ControlError("Notes aren't available") }
+        notes.reload()
+        func find() throws -> NoteStore.Note {
+            guard let ref = args["id"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing note id") }
+            if let n = notes.note(ref) { return n }
+            let hits = ref.count >= 3 ? notes.notes.filter { $0.id.hasPrefix(ref) } : []
+            guard hits.count == 1 else { throw ControlError(hits.isEmpty ? "No note \"\(ref)\"" : "\"\(ref)\" matches \(hits.count) notes, use more characters") }
+            return hits[0]
+        }
+        func checked(_ text: String) throws -> String {
+            guard text.count <= Self.noteLimit else { throw ControlError("A note is limited to \(Self.noteLimit) characters") }
+            return text
+        }
+        func line(_ n: NoteStore.Note) -> JSONValue {
+            ["id": .string(n.id), "title": .string(n.title), "preview": .string(String(n.preview.prefix(120))),
+             "chars": .int(n.text.count), "modified": .string(ISO8601DateFormatter().string(from: n.modified))]
+        }
+        switch cmd {
+        case "note.ls":
+            let q = args["query"]?.stringValue?.lowercased() ?? ""
+            let list = notes.notes.filter { q.isEmpty || $0.text.lowercased().contains(q) }
+            return .array(list.prefix(100).map(line))
+        case "note.read":
+            let n = try find()
+            var o = line(n).objectValue ?? [:]
+            o["text"] = .string(n.text)
+            return .object(o)
+        case "note.add":
+            guard let text = args["text"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ControlError("note_create needs text")
+            }
+            let id = notes.create(text: try checked(text))
+            notes.flush()
+            return ["id": .string(id), "title": .string(notes.note(id)?.title ?? "")]
+        case "note.edit":
+            let n = try find()
+            var text = n.text
+            if let whole = args["text"]?.stringValue {
+                text = whole
+            } else if let old = args["find"]?.stringValue, !old.isEmpty {
+                guard let new = args["replace"]?.stringValue else { throw ControlError("find needs replace") }
+                let parts = text.components(separatedBy: old)
+                guard parts.count == 2 else { throw ControlError(parts.count == 1 ? "find text isn't in the note" : "find text appears \(parts.count - 1) times, make it unique") }
+                text = parts.joined(separator: new)
+            } else if let extra = args["append"]?.stringValue {
+                text += (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + extra
+            } else {
+                throw ControlError("Nothing to change: pass text, find and replace, or append")
+            }
+            notes.update(n.id, text: try checked(text))
+            notes.flush()
+            return ["id": .string(n.id), "title": .string(notes.note(n.id)?.title ?? "")]
+        case "note.rm":
+            let n = try find()
+            notes.delete(n.id)
+            return ["deleted": .string(n.id)]
+        default: throw ControlError("Unknown command \(cmd)")
+        }
     }
 }
