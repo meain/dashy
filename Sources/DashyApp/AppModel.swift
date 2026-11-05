@@ -47,7 +47,7 @@ final class AppModel {
     var overviewMode: OverviewMode = .agents
     /// The schedule highlighted in the Schedules view; the right pane shows it.
     var selectedScheduleId: UUID?
-    /// The schedule open in the editor sheet.
+    /// The schedule whose card is being edited in place (✎, double-click, or E on the selected card).
     var editingScheduleId: UUID?
     /// The planned agent whose card is being edited in place (Edit, or E on the selected card).
     var editingPlannedId: UUID?

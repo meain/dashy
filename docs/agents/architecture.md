@@ -32,7 +32,9 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/RootView.swift      Overview, or the expanded agent; window chrome (HiddenWindowTitle, WindowDragRegion, HeaderTrafficLights drawn by us in every view); the system toolbar and lights are always hidden. Full-window views share `ExpandedTopBar` (ReviewView.swift)
   Views/OverviewView.swift  OverviewHeader (filter + count + new-agent capsule), pills and modes, card grid, the hover CardComposer (state-based quick replies + QuickReply) on cards, ArchivedCard, pane resize handle
   Views/QuickStartView.swift The ⇧⌘N panel (multi-line field, answer, live streaming area) and `QuickStartCard`, the placeholder card with the countdown chips
-  Views/ScheduleViews.swift Schedule cards, detail pane, editor sheet, Repeat fields, missed-run pills, health bars, run chip
+  Views/ScheduleViews.swift Schedule cards, detail pane, Repeat fields, missed-run pills, health bars, run chip
+  Views/ScheduleEditors.swift ScheduleSettings (every property, autosave + Undo, in the pane), ScheduleCardEditor (name, prompt, repeat on the card; `AppModel.editingScheduleId`), paused / running notes
+  DashyCore/Store/ScheduleEdit.swift ScheduleEdit + AgentStore.updateSchedule (validates; bad values keep the last good one)
   Views/NewAgentSheet.swift Two-step keyboard-driven new-agent sheet: a project picker (`ProjectIndex` ranks recents + a ~/dev scan), then the message with setting tokens, ⌥-key cycling, a ⌥R past-chats panel and a ⌥S "When" strip (typed spec via `ScheduleDraft.apply(typed:)`, catch-up). A local key monitor maps keys to `KeyAction`s
   AwakeKeeper.swift         IOKit assertions that stop idle sleep (and, by default, display sleep and the screensaver) while agents work (Settings → Power)
   Views/AgentPane.swift     right pane = compact Focus

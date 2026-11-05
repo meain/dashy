@@ -268,6 +268,11 @@ struct OverviewView: View {
             return .handled
         }
         .onKeyPress("e") {
+            if model.overviewMode == .schedules {
+                guard gridKeysActive, let sid = model.selectedScheduleId, model.store.schedules.contains(where: { $0.id == sid }) else { return .ignored }
+                model.editingScheduleId = sid
+                return .handled
+            }
             guard gridKeysActive, let a = current, a.record.plannedPrompt != nil, a.status != .ready else { return .ignored }
             model.editingPlannedId = a.id
             return .handled
@@ -299,6 +304,8 @@ struct OverviewView: View {
             ForEach(schedules) { s in
                 ScheduleCard(schedule: s, selected: model.selectedScheduleId == s.id)
                     .onTapGesture {
+                        // While the card is being edited, clicks on it belong to the editor.
+                        if model.editingScheduleId == s.id { return }
                         model.selectedScheduleId = s.id; paneAgent = false
                         if Self.isDoubleClick { model.editingScheduleId = s.id }
                     }

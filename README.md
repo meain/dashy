@@ -18,6 +18,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
   <img src="https://github.com/user-attachments/assets/8dc56026-0ef9-44e1-85dd-dfd2ea3e884b" alt="Claude asking two questions with options and a code preview, shown beside the agent grid" />
 
 - **Plan mode**: start an agent in plan mode and approve, reject or tweak the plan before it writes code.
+- **Editing a schedule**: the Schedules pane is the editor, with no sheet. Name, prompt, repeat, missed-run policy, project, isolation, model, mode, effort and the Enabled switch are all editable there. Chips and menus save at once, text half a second after you stop typing, anything invalid (a bad cron, a missing folder) is never saved, and "Saved · Undo" puts the previous values back for a few seconds. The card has a hover pencil, double-click and E for a quick name, prompt and repeat edit; a single click still just selects.
 - **Planned agents**: park a task as a card that hasn't started. Edit on the card (or E) turns it into an editor for the title, prompt, model, mode and effort without leaving Overview, and the pane shows the same fields live, saved as you type. A click still just selects.
 
   <img src="https://github.com/user-attachments/assets/0eeb5bba-2259-4bb9-899b-93cfece80dbf" alt="A plan awaiting approval in the focus pane" />
@@ -110,7 +111,7 @@ Notes for this toolchain:
 | ⌘K | Go to an agent: type, ↩ goes, ⌘↩ turns the field into a message for the highlighted agent (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
 | ⇧⌘F | Filter agents |
 | double-click / space | Focus the highlighted agent's message box in the pane |
-| E | Edit the highlighted planned agent in place on its card (prompt, model, mode, effort, title); ⌘↩ done, ⎋ cancel |
+| E | Edit the highlighted planned agent in place on its card (prompt, model, mode, effort, title); ⌘↩ done, ⎋ cancel. In the Schedules tab it edits the selected schedule's name, prompt and repeat on its card |
 | ⌥⌘I | Toggle the chat pane (Overview and Review) |
 | ⌥⇧⌘↩ | Pop the chat out into its own window |
 | ⌘D | Review changes |

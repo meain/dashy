@@ -81,11 +81,8 @@ enum SnapshotRunner {
                         .shadow(radius: 30).padding(.top, 30).frame(maxHeight: .infinity, alignment: .top)
                 })
             } else if scene == "scheduleedit" {
-                content = AnyView(ZStack {
-                    RootView().environment(model).blur(radius: 2).opacity(0.6)
-                    ScheduleEditorSheet(scheduleId: triage.id).environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
-                        .shadow(radius: 30).padding(.top, 80).frame(maxHeight: .infinity, alignment: .top)
-                })
+                // The card in edit mode; the pane beside it is always the full editor.
+                model.editingScheduleId = triage.id
             }
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }

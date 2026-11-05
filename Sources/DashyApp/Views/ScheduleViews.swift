@@ -176,9 +176,38 @@ struct ScheduleCard: View {
     let schedule: Schedule
     var selected: Bool
     @Environment(AppModel.self) private var model
+    @ViewState private var hovering = false
+
+    /// Name, prompt and repeat are being edited on the card (✎, double-click or E). A click on the card then
+    /// belongs to the editor, not the grid.
+    private var editing: Bool { model.editingScheduleId == schedule.id }
 
     var body: some View {
         let store = model.store
+        Group {
+            if editing {
+                ScheduleCardEditor(schedule: schedule)
+            } else {
+                summary(store)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(height: 190 * max(1, FontSettings.shared.scale))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected || editing ? Color.accentColor : Palette.line, lineWidth: selected || editing ? 1.5 : 1))
+        .opacity(schedule.enabled || editing ? 1 : 0.65)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Run Now") { Task { await store.runSchedule(schedule.id, force: true) } }
+            Button("Edit on card") { model.selectedScheduleId = schedule.id; model.editingScheduleId = schedule.id }
+            Button(schedule.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(schedule.id, !schedule.enabled) }
+            Divider()
+            Button("Delete") { store.schedules.removeAll { $0.id == schedule.id } }
+        }
+    }
+
+    private func summary(_ store: AgentStore) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "clock").foregroundStyle(Color.accentColor)
@@ -186,6 +215,16 @@ struct ScheduleCard: View {
                 Pill(text: schedule.spec, style: .mono)
                 Spacer()
                 if !schedule.enabled { Pill(text: "Paused", style: .need, systemImage: "pause.fill") }
+                if hovering {
+                    Button { model.selectedScheduleId = schedule.id; model.editingScheduleId = schedule.id } label: {
+                        Image(systemName: "pencil").font(Typo.ui(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
+                            .frame(width: 22, height: 22)
+                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Edit the name, prompt and repeat here (E). The pane has every setting.")
+                }
             }
             Text("\(URL(fileURLWithPath: schedule.projectPath).lastPathComponent) · \(schedule.model ?? "default model")"
                 + (schedule.nextRun().map { " · next \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
@@ -199,19 +238,6 @@ struct ScheduleCard: View {
                 Spacer()
                 Button("Run now") { Task { await store.runSchedule(schedule.id, force: true) } }.buttonStyle(.dashy).controlSize(.small)
             }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .frame(height: 190 * max(1, FontSettings.shared.scale))
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.accentColor : Palette.line, lineWidth: selected ? 1.5 : 1))
-        .opacity(schedule.enabled ? 1 : 0.65)
-        .contentShape(RoundedRectangle(cornerRadius: 12))
-        .contextMenu {
-            Button("Run Now") { Task { await store.runSchedule(schedule.id, force: true) } }
-            Button("Edit…") { model.editingScheduleId = schedule.id }
-            Button(schedule.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(schedule.id, !schedule.enabled) }
-            Divider()
-            Button("Delete") { store.schedules.removeAll { $0.id == schedule.id } }
         }
     }
 }
@@ -266,14 +292,26 @@ struct ScheduleDetailPane: View {
                         Image(systemName: "clock").foregroundStyle(Color.accentColor)
                         Text(s.name).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
                         Pill(text: s.spec, style: .mono)
-                        if !s.enabled { Pill(text: "Paused", style: .need, systemImage: "pause.fill") }
                         Spacer()
+                        Text("Enabled").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                        SwitchControl(isOn: Binding(get: { s.enabled }, set: { model.setScheduleEnabled(s.id, $0) }))
+                            .help(s.enabled ? "Pause this schedule" : "Resume this schedule")
                     }
                     Text(headline(s)).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                    if !s.enabled {
+                        ScheduleNote(text: "Paused. No runs until it is resumed. You can still edit it.", tint: Palette.need) {
+                            Button("Resume") { model.setScheduleEnabled(s.id, true) }.buttonStyle(.dashy).controlSize(.small)
+                        }
+                    }
+                    if let run = runningRun(s) {
+                        ScheduleNote(text: "Running now. Edits apply from the next run; this one keeps its prompt and project.", tint: Color.accentColor) {
+                            Button("Open run") { openRun(run) }.buttonStyle(.dashy).controlSize(.small)
+                        }
+                    }
+                    ScheduleSettings(scheduleId: s.id)
                     HStack(spacing: 6) {
-                        Button("Run now") { Task { await store.runSchedule(s.id, force: true) } }.buttonStyle(.dashyProminent).controlSize(.small)
-                        Button("Edit") { model.editingScheduleId = s.id }.buttonStyle(.dashy).controlSize(.small)
-                        Button(s.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(s.id, !s.enabled) }.buttonStyle(.dashy).controlSize(.small)
+                        Button(runningRun(s) == nil ? "Run now" : "Run another") { Task { await store.runSchedule(s.id, force: true) } }
+                            .buttonStyle(.dashyProminent).controlSize(.small)
                         Button(confirmDelete ? "Delete schedule?" : "Delete") {
                             if confirmDelete {
                                 store.schedules.removeAll { $0.id == s.id }
@@ -291,10 +329,6 @@ struct ScheduleDetailPane: View {
                         ScheduleHealth(schedule: s)
                         Text(store.scheduleSummary(s)).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                     }
-                    MissedPicker(catchUp: Binding(get: { s.catchUp }, set: { model.setScheduleCatchUp(s.id, $0) }))
-                    Text(s.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Palette.subtle.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
                     SectionHeader("Runs")
                     let rows = runRows(s)
                     if rows.isEmpty { Text("No runs yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary) }
@@ -324,6 +358,14 @@ struct ScheduleDetailPane: View {
         }
     }
 
+    /// The agent of a run that is going right now, if any.
+    private func runningRun(_ s: Schedule) -> UUID? {
+        model.store.runs(of: s.id).first { r in
+            guard let a = model.store.agent(r.id) else { return false }
+            return a.state == .working || a.state == .connecting || a.state == .needsYou
+        }?.id
+    }
+
     private func headline(_ s: Schedule) -> String {
         var parts = [Format.tildify(s.projectPath), s.model ?? "default model"]
         if let n = s.nextRun() { parts.append("next \(n.formatted(date: .abbreviated, time: .shortened))") } else if !s.enabled { parts.append("paused") }
@@ -345,141 +387,6 @@ struct ScheduleDetailPane: View {
                             color: e.kind == .failed ? Palette.error : Palette.idle.opacity(0.6)))
         }
         return rows.sorted { $0.date > $1.date }
-    }
-}
-
-/// Edit a schedule's name, prompt, timing and agent settings. The project stays as created.
-struct ScheduleEditorSheet: View {
-    let scheduleId: UUID
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @ViewState private var name = ""
-    @ViewState private var prompt = ""
-    @ViewState private var draft = ScheduleDraft()
-    @ViewState private var loaded = false
-    @ViewState private var isolation: Isolation = .sameDirectory
-    @ViewState private var mode = "default"
-    @ViewState private var modelId = "default"
-    @ViewState private var effort = "default"
-
-    /// "default" here means no override, so the schedule follows the project's default mode.
-    static let modes: [(String, String)] = [("default", "Default")] + NewAgentSheet.modes.filter { $0.0 != "default" }
-
-    private func chip(_ text: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(Typo.ui(size: 12, weight: on ? .medium : .regular))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .foregroundStyle(on ? Color.accentColor : .primary)
-                .background(on ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Palette.line))
-        }
-        .buttonStyle(.plain)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Edit schedule").font(Typo.ui(size: 15, weight: .semibold)).padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 10)
-            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 12) {
-                GridRow {
-                    label("Name")
-                    FieldBox(prompt: "name", text: $name)
-                }
-                GridRow {
-                    label("Prompt")
-                    TextEditor(text: $prompt)
-                        .scrollContentBackground(.hidden)
-                        .font(Typo.ui(size: 12.5))
-                        .frame(height: 90)
-                        .padding(4)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
-                }
-                GridRow {
-                    label("Repeat")
-                    ScheduleFields(draft: $draft, allowOnce: false)
-                }
-                GridRow {
-                    label("Isolation")
-                    HStack(spacing: 6) {
-                        ForEach(Isolation.allCases) { iso in chip(iso.label, on: isolation == iso) { isolation = iso } }
-                    }
-                }
-                GridRow {
-                    label("Mode")
-                    HStack(spacing: 6) {
-                        ForEach(Self.modes, id: \.0) { m in chip(m.1, on: mode == m.0) { mode = m.0 } }
-                    }
-                }
-                GridRow {
-                    label("Model")
-                    HStack(spacing: 6) {
-                        ForEach(NewAgentSheet.models, id: \.0) { m in chip(m.1, on: modelId == m.0) { modelId = m.0 } }
-                        Menu {
-                            ForEach(NewAgentSheet.efforts, id: \.self) { e in Button(e) { effort = e } }
-                        } label: {
-                            Text("effort: \(effort) ▾").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-                        }
-                        .menuStyle(.button).buttonStyle(.plain).fixedSize()
-                    }
-                }
-            }
-            .padding(.horizontal, 18).padding(.bottom, 12)
-            Divider()
-            HStack {
-                if let s = model.store.schedules.first(where: { $0.id == scheduleId }) {
-                    Text(Format.tildify(s.projectPath))
-                        .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { save() }.buttonStyle(.dashyProminent).keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canSave)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 10)
-        }
-        .frame(width: 620)
-        .onAppear(perform: load)
-    }
-
-    private func label(_ s: String) -> some View {
-        Text(s).font(Typo.ui(size: 12)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
-    }
-
-    private var canSave: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && draft.spec != nil && draft.problem == nil
-    }
-
-    private func load() {
-        guard !loaded, let s = model.store.schedules.first(where: { $0.id == scheduleId }) else { return }
-        loaded = true
-        name = s.name
-        prompt = s.prompt
-        draft = ScheduleDraft(spec: s.spec, catchUp: s.catchUp)
-        isolation = s.isolation
-        mode = s.mode ?? "default"
-        modelId = s.model ?? "default"
-        effort = s.effort ?? "default"
-    }
-
-    private func save() {
-        guard let i = model.store.schedules.firstIndex(where: { $0.id == scheduleId }), let spec = draft.spec else { return }
-        let taken = Set(model.store.schedules.filter { $0.id != scheduleId }.map { $0.name.lowercased() })
-        var n = name.trimmingCharacters(in: .whitespaces)
-        let base = n
-        var k = 2
-        while taken.contains(n.lowercased()) { n = "\(base)-\(k)"; k += 1 }
-        model.store.schedules[i].name = n
-        model.store.schedules[i].prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.store.schedules[i].spec = spec
-        model.store.schedules[i].catchUp = draft.catchUp
-        model.store.schedules[i].isolation = isolation
-        model.store.schedules[i].mode = mode == "default" ? nil : mode
-        model.store.schedules[i].model = modelId == "default" ? nil : modelId
-        model.store.schedules[i].effort = effort == "default" ? nil : effort
-        // A new time counts from now, so editing doesn't replay what was due before.
-        model.store.schedules[i].cursor = Date()
-        dismiss()
     }
 }
 
@@ -510,15 +417,7 @@ struct ScheduleChip: View {
 
 extension AppModel {
     func setScheduleEnabled(_ id: UUID, _ on: Bool) {
-        guard let i = store.schedules.firstIndex(where: { $0.id == id }) else { return }
-        store.schedules[i].enabled = on
-        // Resuming doesn't replay what was due while it was paused.
-        if on { store.schedules[i].cursor = Date() }
-    }
-
-    func setScheduleCatchUp(_ id: UUID, _ on: Bool) {
-        guard let i = store.schedules.firstIndex(where: { $0.id == id }) else { return }
-        store.schedules[i].catchUp = on
+        store.updateSchedule(id, ScheduleEdit(enabled: on))
     }
 }
 
