@@ -401,8 +401,15 @@ struct ToolCallView: View {
     let agent: AgentSession
     let tool: ToolCallState
     @ViewState private var expanded: Bool?
+    @Environment(AppModel.self) private var model
 
     private var isOpen: Bool { expanded ?? defaultOpen }
+
+    /// The subagent this row announces (the synthetic `subagent-<sid>` row `AgentSession` adds).
+    private var linkedSubagent: AgentSession? {
+        guard tool.id.hasPrefix("subagent-") else { return nil }
+        return agent.descendants.map(\.session).first { "subagent-\($0.sessionId ?? "")" == tool.id }
+    }
 
     private var defaultOpen: Bool {
         if tool.status == .failed { return true }
@@ -413,9 +420,16 @@ struct ToolCallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { expanded = !isOpen } label: { header }
+            Button {
+                if let c = linkedSubagent {
+                    model.openSubagent[agent.id] = c.id
+                    model.agentTabs[agent.id] = .subagents
+                } else {
+                    expanded = !isOpen
+                }
+            } label: { header }
                 .buttonStyle(.plain)
-            if isOpen { details }
+            if isOpen, linkedSubagent == nil { details }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -438,7 +452,8 @@ struct ToolCallView: View {
             }
             Spacer(minLength: 8)
             status
-            Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
+            Image(systemName: linkedSubagent != nil ? "chevron.right" : isOpen ? "chevron.up" : "chevron.down")
+                .font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
         }
         .font(Typo.ui(size: 12.5))
         .contentShape(Rectangle())
