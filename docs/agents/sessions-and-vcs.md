@@ -43,7 +43,7 @@ Claude Code compacts inside the session: it appends a `compact_boundary` record 
 - **Redo:** `redoCompaction(id)` loads the compacted session again (`session/load`) and is offered only until the next message and only for the latest compaction.
 - **After a restart or reload:** the adapter replays only the messages after the boundary, and the summary comes back as a user message that starts "This session is being continued from a previous conversation". `splitSummaryMessages` turns it into a compaction row and joins it to the newest mark.
 - **The cost of undo:** the first message after it reads the whole history uncached, unless it lands within the cache lifetime of the compacted session's last request.
-- **Checked live:** `dashy-cli compactcheck` (part of `make e2e`) plants facts in three replies, compacts, undoes, redoes and checks the agent still recalls them, with a haiku agent.
+- **Checked live:** `dashy-cli compactcheck` (part of `make e2e`, haiku, a few cents) plants facts in three replies, drives the idle trigger with a clock moved forward (nothing at 10 minutes, nothing after a missed window, a compaction at 54 minutes, no second try), then checks the mark, undoes, redoes, and checks the compacted agent recalls at least two of the three facts (a summary is lossy) and the restored one has the original replies.
 
 ## Idle compaction
 

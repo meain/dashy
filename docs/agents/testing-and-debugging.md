@@ -28,6 +28,7 @@ Build it with `make cli`, then run `.build/debug/dashy-cli <command>`:
 - **`store` (part of `make e2e`):** 15 PASS/FAIL checks through `AgentStore`. It covers the jj workspace, an agent edit, the diff, a review comment and its fix, archive, and persistence.
 - **`control` (part of `make e2e`):** the remote-control socket and schedules against a real agent (start, wait, send, plan, schedule, fork, archive, delete). See remote-control.md.
 - **`summarize` (part of `make e2e`):** "Summarize from here" against a real agent. Three replies are all "ok" on purpose, so the anchor quote alone would be ambiguous. It checks the cut, the summary block, that the facts are in the part the agent wrote (not only in the user messages Dashy appends), and that the next message carries the summary once while the chat shows only your text.
+- **`compactcheck` (part of `make e2e`):** compaction against a real agent: the cache clock read from the log, the idle trigger with a clock moved forward, the mark, a compaction that sends no message or turn, undo (full history back in a new session), redo, and a second undo after a message. It forces the 1-hour cache so it works on an API-key account too.
 - **`shared` (part of `make e2e`):** two agents on the one shared adapter, then a SIGKILL of the adapter. Checks that the working agent reloads by itself and the idle one resumes on its next message. It kills only the adapter pid it started.
 
 The default model is haiku and prompts are tiny (cents). Use scratch dirs under /tmp, never the user's repos.

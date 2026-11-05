@@ -495,6 +495,8 @@ func runCompactCheck(_ o: Options) async -> Int32 {
     let base = "/tmp/dashy-compact-\(Int(Date().timeIntervalSince1970))"
     try? FileManager.default.createDirectory(atPath: base + "/a", withIntermediateDirectories: true)
     let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    // The 1-hour cache, whatever this account would get, so the idle trigger has a window to work in.
+    store.settings.forceOneHourCache = true
     var turns = 0
     store.onTurnEnd = { _, stop in out("turn-end: \(stop.rawValue)"); turns += 1 }
     func wait(_ n: Int) async {
@@ -522,10 +524,26 @@ func runCompactCheck(_ o: Options) async -> Int32 {
     let turnBefore = agent.turn
     failed = !check(users == 3 && turnBefore == 3, "three turns, \(users) user messages") || failed
 
-    // Compact
-    let mark: CompactionMark
-    do { mark = try await store.compact(agent, trigger: .idle) } catch {
-        out("FAIL compact: \(error)")
+    // The idle trigger, driven by a clock that has moved on: nothing at ten minutes, a compaction at 54, and
+    // no second try, and none at all once the window has been missed.
+    store.settings.idleCompactionMinTokens = 20_000
+    guard let last = agent.lastRequestAt else {
+        out("FAIL no last request time")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(store.idleCompactionTick(now: last.addingTimeInterval(10 * 60)).isEmpty, "idle trigger waits at 10 minutes") || failed
+    failed = !check(store.idleCompactionTick(now: last.addingTimeInterval(54 * 60 + IdleCompaction.lateness + 60)).isEmpty,
+                    "idle trigger skips a missed window") || failed
+    let fired = store.idleCompactionTick(now: last.addingTimeInterval(54 * 60 + 5))
+    failed = !check(fired.count == 1 && fired.first === agent, "idle trigger fires at 54 minutes") || failed
+    let compactDeadline = Date().addingTimeInterval(180)
+    while agent.record.compactions?.isEmpty ?? true || agent.isCompacting, Date() < compactDeadline {
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+    failed = !check(store.idleCompactionTick(now: last.addingTimeInterval(54 * 60 + 10)).isEmpty, "idle trigger tries once per idle period") || failed
+    guard let mark = agent.record.compactions?.last else {
+        out("FAIL the idle compaction made no mark")
         store.shutdown()
         return 1
     }
