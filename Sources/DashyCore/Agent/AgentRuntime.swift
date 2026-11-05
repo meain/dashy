@@ -29,6 +29,10 @@ final class AgentRuntime {
     /// Whether an agent in this folder gets the project's direnv environment. The store sets it (settings).
     var envEnabled: @MainActor (String) -> Bool = { _ in true }
 
+    /// Variables every session gets on top of the project's environment (the prompt cache lifetime). The store
+    /// sets it (settings).
+    var extraEnv: @MainActor () -> [String: String] = { [:] }
+
     /// The `dashy` MCP server plus the project's direnv environment for a session call. The env can take a
     /// while on a cold nix shell, so call this before anything serialised (`createSession`) is started.
     func sessionTools(for s: AgentSession) async -> SessionTools {
@@ -37,10 +41,11 @@ final class AgentRuntime {
             return o
         }
         let tools = toolsProvider(s.record.id)
+        let extra = extraEnv()
         guard envEnabled(s.record.cwd) else {
             s.envState = .off
             s.envSnapshot = nil
-            return tools
+            return ProjectEnv.apply(extra, to: tools)
         }
         s.envState = .loading
         let outcome = await ProjectEnv.shared.resolve(cwd: s.record.cwd)
@@ -58,7 +63,7 @@ final class AgentRuntime {
             s.envState = .failed(root: root, message: message)
             s.envSnapshot = nil
         }
-        return outcome.snapshot.map { ProjectEnv.apply($0.env, to: tools) } ?? tools
+        return ProjectEnv.apply((outcome.snapshot?.env ?? [:]).merging(extra) { _, new in new }, to: tools)
     }
 
     struct WeakSession { weak var session: AgentSession? }

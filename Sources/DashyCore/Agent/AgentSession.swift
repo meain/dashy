@@ -162,6 +162,8 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
     /// Called when a silent prompt (compaction) ends. It isn't a turn: nothing is announced.
     @ObservationIgnored public var onSilentTurnEnd: ((AgentSession, StopReason) -> Void)?
+    /// The idle-compaction settings. The store sets it; the default is off.
+    @ObservationIgnored public var idleCompactionConfig: () -> IdleCompaction.Config = { .off }
     /// Called when a new pending request appears (notifications).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     /// Called when the record changes in a way worth persisting.
@@ -538,6 +540,7 @@ public final class AgentSession: Identifiable {
     {
         guard let rt = runtime, let sid = record.sessionId else { return }
         lastError = nil
+        lastRequestAt = Date()
         let summary = silent ? nil : record.pendingSummary
         let prompt = silent ? blocks : takePromptBlocks(blocks)
         // Typing a reply while a question is open answers it by declining, then sends the message.
@@ -612,6 +615,7 @@ public final class AgentSession: Identifiable {
 
     private func finishPrompt(_ stop: StopReason, turn: Int, silent: Bool = false) {
         flushChunks()
+        lastRequestAt = Date()
         inFlightPrompts = max(0, inFlightPrompts - 1)
         // The adapter starts the oldest queued message now; its output goes after it.
         if !silent, !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
@@ -807,6 +811,23 @@ public final class AgentSession: Identifiable {
     /// True from `compact(trigger:)` until its prompt ends.
     public private(set) var isCompacting = false
 
+    // The prompt cache clock, for idle compaction (see `IdleCompaction`).
+    /// When the agent last talked to the model (a prompt, or a reply streaming in). Not observed: it changes on
+    /// every chunk and nothing should redraw for it.
+    @ObservationIgnored public private(set) var lastRequestAt: Date?
+    /// The cache lifetime the last cache write asked for: 3600, 300, or nil when unknown.
+    public private(set) var cacheTTL: TimeInterval?
+    /// The `lastRequestAt` an idle compaction was already tried for, so one idle period gets one try.
+    @ObservationIgnored var idleAttemptFor: Date?
+
+    /// Take what the session log says about the cache. A later time wins over the one we have.
+    public func setCacheClock(_ c: CacheClock) {
+        if let t = c.ttl, t != cacheTTL { cacheTTL = t }
+        if let d = c.lastRequestAt, d > (lastRequestAt ?? .distantPast) { lastRequestAt = d }
+    }
+
+    func noteIdleAttempt() { idleAttemptFor = lastRequestAt }
+
     public func compactionMark(_ id: String?) -> CompactionMark? {
         guard let id else { return nil }
         return record.compactions?.first { $0.id == id }
@@ -863,7 +884,7 @@ public final class AgentSession: Identifiable {
     /// compaction row appears as the adapter reports it. False when it can't start now.
     @discardableResult
     public func compact(trigger: CompactionMark.Trigger = .manual) -> Bool {
-        guard canCompactNow else { return false }
+        guard canCompactNow, runtime != nil else { return false }
         nextCompactionTrigger = trigger
         isCompacting = true
         send(blocks: [.text("/compact")], display: "/compact", silent: true)
@@ -1173,6 +1194,7 @@ public final class AgentSession: Identifiable {
             // Only replays (session/load) echo user messages; live prompts are added locally.
             if isReplaying { appendChunk(.user, b.text ?? "", messageId: mid) }
         case .agentMessageChunk(let b, let mid):
+            if !isReplaying { lastRequestAt = Date() }
             appendChunk(.agent, b.text ?? "", messageId: mid)
         case .agentThoughtChunk(let b, let mid):
             appendChunk(.thought, b.text ?? "", messageId: mid)

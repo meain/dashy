@@ -514,6 +514,9 @@ func runCompactCheck(_ o: Options) async -> Int32 {
     await wait(2)
     agent.send("Remember: my favourite build flag is --frobnicate-quietly. \(filler) End with the line DONE-3.")
     await wait(3)
+    try? await Task.sleep(for: .seconds(1)) // the cache clock is read from the log in the background
+    out("cache clock: lifetime \(agent.cacheTTL.map { "\(Int($0))s" } ?? "unknown"), last request \(agent.lastRequestAt.map { "\(Int(Date().timeIntervalSince($0)))s ago" } ?? "unknown")")
+    failed = !check(agent.cacheTTL != nil && agent.lastRequestAt != nil, "cache clock read from the log") || failed
     let original = agent.sessionId
     let users = agent.entries.filter { $0.kind == .user }.count
     let turnBefore = agent.turn

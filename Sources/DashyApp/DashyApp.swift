@@ -66,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notifier.start()
         model.store.startHost()
         model.store.startScheduler()
+        model.store.startIdleCompaction()
         awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         // DASHY_REMOTE_PORT starts it regardless of Settings (a debug instance, tests).

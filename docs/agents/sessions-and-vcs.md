@@ -45,6 +45,17 @@ Claude Code compacts inside the session: it appends a `compact_boundary` record 
 - **The cost of undo:** the first message after it reads the whole history uncached, unless it lands within the cache lifetime of the compacted session's last request.
 - **Checked live:** `dashy-cli compactcheck` (part of `make e2e`) plants facts in three replies, compacts, undoes, redoes and checks the agent still recalls them, with a haiku agent.
 
+## Idle compaction
+
+The prompt cache of an agent on the 1-hour lifetime expires an hour after its last request. An agent with a big context that sits idle past that pays for the whole history again at its next message. Dashy compacts it just before, so the next message reads a summary. Claude Code does this itself in its terminal, but not under the adapter, so Dashy runs it (`IdleCompaction.swift`, `Store/IdleCompactor.swift`).
+
+- **Timing:** at 0.9 of the lifetime after the last request, which is 54 minutes. `AgentStore.startIdleCompaction` ticks every 30 seconds (started with the scheduler in `DashyApp`); `idleCompactionTick` asks each agent for its `IdleCompaction.verdict`.
+- **The clock:** `AgentSession.lastRequestAt` (in memory: set when a prompt is sent, a reply streams in and a prompt ends) and `cacheTTL` (3600 or 300). `AgentStore.refreshCacheClock` reads the lifetime and the time of the last response from the end of the session log (`SessionLog.cacheClock`: the newest assistant line that wrote to the cache says which lifetime it asked for) after each turn, after a silent compaction and when an agent starts. A later time wins over the one we have.
+- **Skip rules** (`IdleCompaction.Skip`): off in Settings, the agent opted out (`AgentRecord.noIdleCompaction`), no running session or something going on (a turn, a request waiting, a rewind), a lifetime other than 1 hour, context below the threshold (default 100K, `AppSettings.idleCompactionMinTokens`, floor 20K), the tick ran more than 2 minutes late (a Mac that slept has no cache left, so compacting would read everything uncached), and one try per idle period (`idleAttemptFor`).
+- **Action:** `AgentSession.compact(trigger: .idle)`, the same silent `/compact` as a manual one, with a `CompactionMark` that can be undone.
+- **5-minute agents:** agents on an API key or usage credits get the short lifetime and never qualify. `AppSettings.forceOneHourCache` adds `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` to every session's env (`AgentRuntime.extraEnv`, merged over the direnv env), which costs more per cache write. Checked live: the adapter passes the variable on to Claude Code (a `5m` probe turned the account's usual 1-hour writes into 5-minute ones).
+- **Settings:** `idleCompaction` (default on), `idleCompactionMinTokens`, `idleCompactionCountdown`, `forceOneHourCache`.
+
 ## VCS (`Sources/DashyCore/VCS/`)
 
 - **Detection:** `VCSDetector.detect(path)` prefers jj; repos are colocated.

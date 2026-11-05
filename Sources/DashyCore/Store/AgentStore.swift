@@ -68,6 +68,7 @@ public final class AgentStore {
     @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
     @ObservationIgnored private var hostCrashes: [Date] = []
     @ObservationIgnored var schedulerTask: Task<Void, Never>?
+    @ObservationIgnored var idleCompactionTask: Task<Void, Never>?
     /// App hooks (notifications, dock badge).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
@@ -462,6 +463,9 @@ public final class AgentStore {
             self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
         }
         rt.envEnabled = { [weak self] cwd in self?.settings.direnvEnabled(forCwd: cwd) ?? false }
+        rt.extraEnv = { [weak self] in
+            self?.settings.forceOneHourCache == true ? ["CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"] : [:]
+        }
         rt.onExit = { [weak self, weak rt] in
             guard let self, let rt else { return }
             self.hostExited(rt)
@@ -520,6 +524,7 @@ public final class AgentStore {
         do {
             let rt = try await ensureHost()
             await s.start(runtime: rt, initialPrompt: nil)
+            if s.status == .ready { refreshCacheClock(s) }
             if let effort, s.status == .ready { await s.setOption(categoryOrId: "effort", value: effort) }
             if s.status == .ready {
                 if let blocks, !blocks.isEmpty {
@@ -599,10 +604,15 @@ public final class AgentStore {
         s.onTurnEnd = { [weak self] session, stop in
             self?.save()
             self?.refreshCommentHints(for: session)
+            self?.refreshCacheClock(session)
             self?.onTurnEnd?(session, stop)
         }
         s.onTurnStart = { [weak self] session, turn in self?.recordSnapshot(session, turn: turn) }
-        s.onSilentTurnEnd = { [weak self] _, _ in self?.save() }
+        s.onSilentTurnEnd = { [weak self] session, _ in
+            self?.save()
+            self?.refreshCacheClock(session)
+        }
+        s.idleCompactionConfig = { [weak self] in self?.settings.idleCompactionConfig ?? .off }
     }
 
     private func rememberProject(_ path: String) {
@@ -769,6 +779,7 @@ public final class AgentStore {
 
     public func shutdown() {
         schedulerTask?.cancel()
+        idleCompactionTask?.cancel()
         for a in agents { a.stop(closing: false) }
         runtime?.shutdown()
         runtime = nil

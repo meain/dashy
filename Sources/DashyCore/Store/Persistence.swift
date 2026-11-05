@@ -100,6 +100,19 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Code blocks and tables while reading: "skip" or "announce" (nil = skip).
     public var speechCode: String?
     public var speechCodeMode: SpeechCodeMode { speechCode.flatMap(SpeechCodeMode.init(rawValue:)) ?? .skip }
+    /// Compact idle agents just before their 1-hour prompt cache expires (nil = on).
+    public var idleCompaction: Bool?
+    /// Context size, in tokens, an idle agent must have reached to be compacted (nil = 100,000).
+    public var idleCompactionMinTokens: Int?
+    /// Show a countdown on the card in the last ten minutes before it happens (nil = on).
+    public var idleCompactionCountdown: Bool?
+    /// Ask for the 1-hour prompt cache for agents that would get the 5-minute one (API key or usage
+    /// credits). It costs more per cache write, and gives idle compaction a window to work in (nil = off).
+    public var forceOneHourCache: Bool?
+    public var idleCompactionConfig: IdleCompaction.Config {
+        IdleCompaction.Config(enabled: idleCompaction ?? true, minTokens: max(20_000, idleCompactionMinTokens ?? 100_000),
+                              countdown: idleCompactionCountdown ?? true)
+    }
     public init() { notifications = true }
 }
 
