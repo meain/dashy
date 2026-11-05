@@ -597,8 +597,8 @@ struct NotesLauncher: View {
                 Text(n.title).font(Typo.ui(size: 11.5)).lineLimit(1).frame(maxWidth: 130, alignment: .leading)
             }
             .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(Capsule().fill(model.notes.isPinned(n.id) ? Color.yellow.opacity(0.18) : Palette.card))
-            .overlay(Capsule().strokeBorder(Palette.line))
+            .background(RoundedRectangle(cornerRadius: 3).fill(model.notes.isPinned(n.id) ? Color.yellow.opacity(0.18) : Palette.card))
+            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Palette.line))
         }
         .buttonStyle(.plain)
         .help(n.preview.isEmpty ? n.title : n.preview)
