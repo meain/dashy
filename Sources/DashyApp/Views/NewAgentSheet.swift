@@ -239,7 +239,10 @@ struct NewAgentSheet: View {
                 HStack(spacing: 8) {
                     Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
                         .buttonStyle(.dashyBorderless)
-                        .help("Attach images or files (or paste / drop them)")
+                        .help("Attach images or files (⌥A, or paste / drop them)")
+                    Button { starred.toggle() } label: { Image(systemName: starred ? "star.fill" : "star").font(Typo.ui(size: 13)) }
+                        .buttonStyle(.dashyBorderless)
+                        .help(starred ? "Starred (⌘S)" : "Star this agent (⌘S)")
                     if !attachments.isEmpty {
                         Text(repeating ? "Schedules can't carry attachments" : "Sent with Start agent; not kept by Plan for later")
                             .font(Typo.ui(size: 11)).foregroundStyle(repeating ? Palette.error : Color.secondary.opacity(0.7))
@@ -258,23 +261,28 @@ struct NewAgentSheet: View {
 
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                FlowRow(spacing: 12) { footerHints }
                 HStack(spacing: 8) {
+                    if let resume {
+                        token("Resuming: \(resume.title ?? "chat")", key: "⌥R", accent: true) { self.resume = nil }
+                    } else {
+                        token("Resume", key: "⌥R") { toggleResume() }
+                    }
+                    token(scheduling ? "Scheduled" : "Schedule", key: "⌥S", accent: scheduling) { toggleSchedule() }
                     Spacer()
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button { dismiss() } label: { keyed("Cancel", "esc") }.keyboardShortcut(.cancelAction)
                     if !repeating {
-                        Button("Plan for later") { start(planOnly: true) }
+                        Button { start(planOnly: true) } label: { keyed("Plan for later", "⌘⇧↩") }
                             .buttonStyle(.dashy)
                             .keyboardShortcut(.return, modifiers: [.command, .shift])
                             .disabled(!canPlan)
                     }
                     if repeating {
-                        Button("Create schedule") { createSchedule() }
+                        Button { createSchedule() } label: { keyed("Create schedule", "⌘↩", prominent: true) }
                             .buttonStyle(.dashyProminent)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(!canSchedule)
                     } else {
-                        Button(resume == nil ? "Start agent" : "Resume agent") { start() }
+                        Button { start() } label: { keyed(resume == nil ? "Start agent" : "Resume agent", "⌘↩", prominent: true) }
                             .buttonStyle(.dashyProminent)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(!canStart)
@@ -299,18 +307,19 @@ struct NewAgentSheet: View {
         token(isolation.label, key: "⌥I") { cycleIsolation() }
         token(Self.modes.first { $0.0 == mode }?.1 ?? mode, key: "⌥M") { cycleMode() }
         token(modelLabel, key: "⌥O") { cycleModel() }
-        if resume != nil {
-            token("Resuming: \(resume?.title ?? "chat")", key: "⌥R", accent: true) { resume = nil }
-        } else if scheduling {
-            token("⏰ \(draft.spec ?? "…") · \(draft.catchUp ? "catch up" : "skip if missed")", key: "⌥S", accent: true) { toggleSchedule() }
-        } else {
-            token("Run now", key: "⌥S") { toggleSchedule() }
-        }
+        token("Effort: \(effort)", key: "⌥E") { effort = next(Self.efforts, after: effort) }
     }
 
     private var modelLabel: String {
-        let name = Self.models.first { $0.0 == modelId }?.1 ?? modelId
-        return effort == "default" ? name : "\(name) · \(effort)"
+        Self.models.first { $0.0 == modelId }?.1 ?? modelId
+    }
+
+    /// Button label with its shortcut shown as a small key cap.
+    private func keyed(_ title: String, _ key: String, prominent: Bool = false) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+            Text(key).font(Typo.mono(size: 9.5)).opacity(prominent ? 0.75 : 0.5)
+        }
     }
 
     private func token(_ text: String, key: String, accent: Bool = false, action: @escaping () -> Void) -> some View {
@@ -324,16 +333,6 @@ struct NewAgentSheet: View {
             .background(accent ? Color.accentColor.opacity(0.1) : Palette.subtle, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private var footerHints: some View {
-        if repeating {
-            hint("⌥1–4", "repeat"); hint("⌥C", "catch up"); hint("⌥S", "run now"); hint("⌘↩", "create")
-        } else {
-            hint("⌘P", "project"); hint("⌥I", "isolation"); hint("⌥M", "mode"); hint("⌥O", "model")
-            hint("⌥E", "effort"); hint("⌥R", "resume"); hint("⌥S", "schedule"); hint("⌥A", "attach")
-            hint("⌘S", starred ? "starred" : "star"); hint("⌘⇧↩", "plan for later")
-        }
     }
 
     // MARK: Schedule strip
