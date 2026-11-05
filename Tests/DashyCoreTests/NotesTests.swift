@@ -25,6 +25,21 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(id).md").path))
     }
 
+    @Test func remembersTheLastOpenedNoteAcrossLaunches() {
+        let dir = tempDir()
+        let store = NoteStore(directory: dir)
+        let a = store.create(text: "a")
+        let b = store.create(text: "b")
+        store.openTab(a)
+        store.openTab(b)
+        store.openTab(a)
+        store.flush()
+        #expect(NoteStore(directory: dir).lastOpened == a)
+        store.delete(a)
+        #expect(store.lastOpened == nil)
+        #expect(NoteStore(directory: dir).lastOpened == nil)
+    }
+
     @Test func emptyNotesAreNeverWrittenAndArePruned() {
         let dir = tempDir()
         let store = NoteStore(directory: dir)

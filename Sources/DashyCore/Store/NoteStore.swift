@@ -34,6 +34,9 @@ public final class NoteStore {
     /// Notes whose tab was closed on purpose, so the minimized strip doesn't top itself up with them. Cleared when reopened.
     public private(set) var closed: [String] = []
     public static let maxTabs = 6
+    /// The note that was open last, kept across launches so ⇧⌘J can go back to it. Nil if it is gone.
+    public var lastOpened: String? { lastOpenedId.flatMap { id in notes.contains { $0.id == id } ? id : nil } }
+    private var lastOpenedId: String?
 
     public init(directory: URL, saveDelay: Duration = .milliseconds(500)) {
         self.directory = directory
@@ -43,17 +46,18 @@ public final class NoteStore {
             pinned = meta.pinned
             tabs = meta.tabs
             closed = meta.closed ?? []
+            lastOpenedId = meta.last
         }
         reload()
     }
 
     // MARK: Tabs and pins
 
-    private struct Meta: Codable { var pinned: [String]; var tabs: [String]; var closed: [String]? }
+    private struct Meta: Codable { var pinned: [String]; var tabs: [String]; var closed: [String]?; var last: String? }
     private var metaURL: URL { directory.appendingPathComponent(".meta.json") }
 
     private func saveMeta() {
-        if let data = try? JSONEncoder().encode(Meta(pinned: pinned, tabs: tabs, closed: closed)) { try? data.write(to: metaURL, options: .atomic) }
+        if let data = try? JSONEncoder().encode(Meta(pinned: pinned, tabs: tabs, closed: closed, last: lastOpenedId)) { try? data.write(to: metaURL, options: .atomic) }
     }
 
     /// What the tab strip shows: pinned notes, then the other open ones.
@@ -74,6 +78,7 @@ public final class NoteStore {
     /// Makes `id` a tab. Past `maxTabs` the oldest unpinned tab (never `id`) is closed.
     public func openTab(_ id: String) {
         guard notes.contains(where: { $0.id == id }) else { return }
+        lastOpenedId = id
         if !tabs.contains(id) { tabs.append(id) }
         closed.removeAll { $0 == id }
         let live = Set(notes.map(\.id))

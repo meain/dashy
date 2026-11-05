@@ -2,12 +2,9 @@ import AppKit
 import DashyCore
 import SwiftUI
 
-/// The text view of a note: Esc closes the drawer, and in markdown a click on a `[ ]` ticks it.
+/// The text view of a note: in markdown a click on a `[ ]` ticks it. Esc does nothing here (⇧⌘J closes the drawer).
 final class NotesTextView: NSTextView {
-    var onEscape: () -> Void = {}
     var ticksCheckboxes = true
-
-    override func cancelOperation(_ sender: Any?) { onEscape() }
 
     override func mouseDown(with event: NSEvent) {
         if ticksCheckboxes {
@@ -33,7 +30,6 @@ struct NoteEditor: NSViewRepresentable {
     @Binding var text: String
     var ext: String
     var focusToken: Int
-    var onEscape: () -> Void
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -96,7 +92,6 @@ struct NoteEditor: NSViewRepresentable {
         tv.autoresizingMask = [.width]
         tv.textContainer?.widthTracksTextView = true
         tv.delegate = context.coordinator
-        tv.onEscape = onEscape
         tv.ticksCheckboxes = ext == "md"
         tv.string = text
         context.coordinator.synced = text
@@ -111,7 +106,6 @@ struct NoteEditor: NSViewRepresentable {
         let c = context.coordinator
         c.parent = self
         guard let tv = scroll.documentView as? NotesTextView else { return }
-        tv.onEscape = onEscape
         tv.ticksCheckboxes = ext == "md"
         if text != c.synced {
             // Changed on disk (or by an agent) while the note was open.
@@ -149,7 +143,7 @@ struct NotesPanel: View {
             Rectangle().fill(Palette.line).frame(height: 1)
             if let id = model.selectedNoteId {
                 NoteBody(noteId: id, inWindow: false, preview: $model.notesPreview, languageOpen: $model.notesLanguageOpen,
-                         onTop: nil, focusToken: model.notesFocusToken, onEscape: { model.closeNotes() })
+                         onTop: nil, focusToken: model.notesFocusToken)
                     .id(id)
             } else {
                 Text("No note open").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -177,7 +171,6 @@ struct NoteBody: View {
     /// Only in a note's own window: keep it above other windows.
     var onTop: Binding<Bool>?
     var focusToken: Int
-    var onEscape: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var confirmDelete = false
@@ -213,8 +206,7 @@ struct NoteBody: View {
                 NoteEditor(
                     text: Binding(get: { model.notes.note(id)?.text ?? "" }, set: { model.notes.update(id, text: $0) }),
                     ext: note.ext,
-                    focusToken: focusToken,
-                    onEscape: onEscape)
+                    focusToken: focusToken)
                     .id(id)
             }
         } else {
@@ -288,7 +280,7 @@ private struct NoteTabStrip: View {
             }
             .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
             Button { model.closeNotes() } label: { Image(systemName: "chevron.down") }
-                .buttonStyle(.dashyBorderless).help("Collapse (esc)").padding(.trailing, 8)
+                .buttonStyle(.dashyBorderless).help("Collapse (⇧⌘J)").padding(.trailing, 8)
         }
         .frame(height: 30)
         .background(Palette.subtle.opacity(0.4))
@@ -529,7 +521,7 @@ struct NoteWindow: View {
         Group {
             if let id = noteId, let note = model.notes.note(id) {
                 NoteBody(noteId: id, inWindow: true, preview: $preview, languageOpen: $languageOpen,
-                         onTop: $onTop, focusToken: focusToken, onEscape: {})
+                         onTop: $onTop, focusToken: focusToken)
                     .background(Palette.card)
                     .navigationTitle(note.title)
                     .background(WindowLevelSetter(onTop: onTop))

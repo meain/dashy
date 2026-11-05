@@ -207,7 +207,8 @@ struct DashyCommands: Commands {
             Divider()
             Button("Review Changes") { model.toggleReview() }.keyboardShortcut("d")
             Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.keyboardShortcut("`", modifiers: .control)
-            Button("Notes") { model.toggleNotes() }.keyboardShortcut("j", modifiers: [.command, .option])
+            Button("Notes") { model.toggleNotes() }.keyboardShortcut("j", modifiers: [.command, .shift])
+            Button("New Note") { model.toggleNewNote() }.keyboardShortcut("j", modifiers: [.command, .option])
             Button("Pop Out Terminal") {
                 if let id = model.selected?.id {
                     model.terminalOpen.remove(id)

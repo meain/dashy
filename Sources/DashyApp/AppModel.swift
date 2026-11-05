@@ -170,8 +170,15 @@ final class AppModel {
     var poppedNotes: Set<String> = []
     @ObservationIgnored private var notesPoll: Task<Void, Never>?
 
-    /// Opens on a fresh note (an empty one is reused), so jotting starts at once; the tabs and ⌘P have the rest.
+    /// ⇧⌘J: opens on the note you were last on (or the newest tab, or a fresh one); again closes.
     func toggleNotes() {
+        if notesOpen { closeNotes(); return }
+        notes.reload()
+        openNotes(selecting: notes.lastOpened ?? notes.visibleTabs.last ?? notes.emptyOrNew())
+    }
+
+    /// ⌥⌘J: opens on a fresh note (an empty one is reused), so jotting starts at once; again closes.
+    func toggleNewNote() {
         if notesOpen { closeNotes(); return }
         notes.reload()
         openNotes(selecting: notes.emptyOrNew())

@@ -18,8 +18,8 @@ struct ShortcutsPage: View {
             ("⇧⌘P", "Pin or unpin the selected agent"),
         ]),
         ("Notes", [
-            ("⌥⌘J", "Open the notes drawer on a new note (an empty one is reused); again to close"),
-            ("Esc", "Close the drawer; notes save as you type"),
+            ("⇧⌘J", "Open the notes drawer on the note you were last on; again to close (notes save as you type)"),
+            ("⌥⌘J", "Open the drawer on a new note (an empty one is reused); again to close"),
             ("⌘P", "Find a note by title or text (↩ open, ⌘↩ new note with that title)"),
             ("⌥⌘N  ⌘W", "New note, close the tab (the note stays)"),
             ("⌥⌘L  ⌥⌘P", "Language of the note, preview markdown"),
