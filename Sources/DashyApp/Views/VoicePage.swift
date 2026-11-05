@@ -22,8 +22,10 @@ struct VoicePage: View {
                     }
                 }
                 .frame(maxHeight: 210)
-                Text("Enhanced and Premium voices sound much better. Download them in System Settings → Accessibility → Spoken Content → System voice → Manage Voices, then reopen this page.")
-                    .font(.caption).foregroundStyle(.secondary)
+                let premium = voices.filter { $0.quality == .premium }.count
+                let enhanced = voices.filter { $0.quality == .enhanced }.count
+                Text("Installed: \(enhanced) Enhanced, \(premium) Premium. Only voices installed on your Mac are listed. Standard voices sound robotic; Enhanced and Premium ones sound much better and are a free download: System Settings → Accessibility → Spoken Content → System voice → Manage Voices. Then reopen this page.")
+                    .font(.caption).foregroundStyle(premium + enhanced == 0 ? Palette.need : .secondary)
                 Button("Open Accessibility settings") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension")!)
                 }
