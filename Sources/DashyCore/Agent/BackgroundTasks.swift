@@ -143,7 +143,7 @@ extension AgentSession {
         }
         for c in runningSubagents {
             out.append(BackgroundItem(id: "agent:\(c.id.uuidString)", kind: .subagent, title: c.subagentLabel,
-                                      detail: c.subagentName, startedAt: c.record.createdAt, subagentId: c.id))
+                                      detail: nil, startedAt: c.record.createdAt, subagentId: c.id))
         }
         return out.sorted { $0.startedAt < $1.startedAt }
     }

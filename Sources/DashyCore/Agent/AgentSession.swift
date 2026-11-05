@@ -209,10 +209,12 @@ public final class AgentSession: Identifiable {
     public internal(set) var envState: EnvState = .off
     /// What was loaded, to tell when a watched file has changed since.
     var envSnapshot: ProjectEnvSnapshot?
-    /// What to call a subagent: its task description, since the adapter's title is only the agent type ("Explore").
+    /// What to call a subagent: the title the adapter gives it (the Agent call's short description), and until
+    /// one arrives the first line of the prompt it was sent.
     public var subagentLabel: String {
+        if let n = subagentName, !n.isEmpty { return n }
         if let t = subagentTask?.split(separator: "\n").first.map(String.init), !t.isEmpty { return t }
-        return subagentName ?? "Subagent"
+        return "Subagent"
     }
     /// The prompt the parent sent this subagent (the child's own session never shows it). The adapter's
     /// `description` is this prompt, and `title` is the call's short description; the parent's Agent/Task

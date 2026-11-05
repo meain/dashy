@@ -440,12 +440,7 @@ struct SubagentSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 StateDot(state: agent.state, size: 7)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(agent.subagentLabel).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
-                    if let n = agent.subagentName {
-                        Text(n).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
+                Text(agent.subagentLabel).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(1)
                 Spacer()
                 if agent.subagentState != nil {
                     Pill(text: agent.subagentStatus.label, style: agent.subagentStatus == .running ? .accent : .plain)

@@ -443,7 +443,6 @@ struct SubagentsTab: View {
                 .frame(width: 14)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(c.subagentLabel).font(Typo.ui(size: 12.5, weight: .semibold)).lineLimit(1)
-                    if let n = c.subagentName { Text(n).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
                     if let line = c.lastAgentSnippet {
                         Text(line).font(Typo.mono(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
                     }
@@ -470,7 +469,6 @@ struct SubagentsTab: View {
                 .buttonStyle(.plain)
                 Text("/").foregroundStyle(.tertiary)
                 Text(c.subagentLabel).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(1)
-                if let n = c.subagentName { Pill(text: n) }
                 Spacer(minLength: 4)
                 Button { model.viewedSubagent = c } label: { Text("Open as sheet").font(Typo.ui(size: 11)) }
                     .buttonStyle(.dashyBorderless)
