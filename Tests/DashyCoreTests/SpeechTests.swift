@@ -145,3 +145,30 @@ import Testing
         #expect(n.failure != nil)
     }
 }
+
+@Suite struct MultiSentenceTests {
+    @Test @MainActor func everySentenceIsRenderedAndPlayed() async throws {
+        guard SpeechRenderer.voice(nil) != nil else { return }
+        let text = "The lock is released early. The test never waits. Moving the unlock fixes it."
+        let segs = SpeechScript.segments([SpeechBlock(kind: .text, text: text)])
+        #expect(segs.count == 3)
+        let r = SpeechRenderer()
+        var durations: [Double] = []
+        for s in segs {
+            let out = await r.render(s, voice: nil)
+            durations.append(out?.speechDuration ?? -1)
+        }
+        #expect(durations.allSatisfy { $0 > 0.5 })
+
+        let n = Narrator()
+        n.speed = 3
+        n.listen(messageId: "m", ownerId: UUID(), blocks: [SpeechBlock(kind: .text, text: text)], voice: nil, codeMode: .skip)
+        var maxSentence = 0
+        let deadline = Date().addingTimeInterval(20)
+        while n.state != .idle, Date() < deadline {
+            maxSentence = max(maxSentence, n.sentenceIndex)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(maxSentence == 2)
+    }
+}

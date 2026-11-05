@@ -40,14 +40,31 @@ final class UtteranceCapture: NSObject, AVSpeechSynthesizerDelegate, @unchecked 
         lock.unlock()
     }
 
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance: AVSpeechUtterance) {
+    /// The utterance this capture belongs to. The synthesizer reports the previous sentence's finish late, after
+    /// the next one has been handed over, so callbacks for any other utterance must be ignored.
+    var utterance: AVSpeechUtterance?
+
+    private func isMine(_ u: AVSpeechUtterance) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return utterance === u
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance) {
+        guard isMine(u) else { return }
         lock.lock()
         events.append((r.location, samples.count))
         lock.unlock()
     }
 
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { finish() }
-    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { finish() }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { if isMine(u) { finish() } }
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { if isMine(u) { finish() } }
+
+    func bind(_ u: AVSpeechUtterance) {
+        lock.lock()
+        utterance = u
+        lock.unlock()
+    }
 
     func finish() {
         lock.lock()
@@ -100,6 +117,7 @@ public final class SpeechRenderer {
         u.rate = Self.normalRate
         u.preUtteranceDelay = 0
         u.postUtteranceDelay = 0
+        cap.bind(u)
         Self.write(synth, u, cap)
         // A voice that never answers must not hang the narration.
         let watchdog = Task { [cap] in
