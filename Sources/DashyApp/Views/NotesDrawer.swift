@@ -281,8 +281,8 @@ private struct NoteTabStrip: View {
                 HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
             }
             .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
-            Button { model.closeNotes() } label: { Image(systemName: "xmark") }
-                .buttonStyle(.dashyBorderless).help("Close (esc)").padding(.trailing, 8)
+            Button { model.closeNotes() } label: { Image(systemName: "chevron.down") }
+                .buttonStyle(.dashyBorderless).help("Collapse (esc)").padding(.trailing, 8)
         }
         .frame(height: 30)
         .background(Palette.subtle.opacity(0.4))
@@ -484,7 +484,6 @@ struct NotesDrawer: View {
         }
         .frame(height: model.notesHeight)
         .background(Palette.card)
-        .shadow(color: .black.opacity(0.12), radius: 10, y: -2)
     }
 
     private var grip: some View {
@@ -547,10 +546,6 @@ struct NotesLauncher: View {
         HStack(spacing: 8) {
             Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
                 .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
-            Button { model.toggleNotes() } label: {
-                HStack(spacing: 4) { Image(systemName: "square.and.pencil"); Text("Notes") }.font(Typo.ui(size: 11.5, weight: .medium))
-            }
-            .buttonStyle(.dashy).help("Notes (⌥⌘J)")
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
                     ForEach(chips, id: \.self) { id in
