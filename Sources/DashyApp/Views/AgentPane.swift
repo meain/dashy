@@ -33,6 +33,7 @@ struct AgentPane: View {
             AgentTabBar(agent: agent)
             AgentTabContent(agent: agent, compact: true)
             PendingStack(agent: agent)
+            ListenPill(agent: agent)
             ComposerView(agent: agent)
             if showsTerminal && model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
                 TerminalDrawer(agent: agent)

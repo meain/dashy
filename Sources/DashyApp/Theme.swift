@@ -19,6 +19,9 @@ enum Palette {
     static let hunkBackground = Color(nsColor: .quaternaryLabelColor).opacity(0.25)
     /// Behind inline code: translucent so selection shows through and it works in light and dark.
     static let codeBackground = Color(nsColor: .labelColor).opacity(0.08)
+    /// The sentence and word being read aloud.
+    static let readingSentence = Color.accentColor.opacity(0.16)
+    static let readingWord = Color.accentColor
     static let card = Color(nsColor: .textBackgroundColor)
     static let subtle = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
     static let line = Color(nsColor: .separatorColor)

@@ -4,6 +4,10 @@ import SwiftUI
 /// Lightweight markdown: fenced code blocks, headings, bullets and inline styling.
 struct MarkdownText: View {
     let text: String
+    /// While this message is read aloud: the sentence and word to highlight.
+    var speech: SpeechCursor?
+    /// With a prefix, each block gets the id "prefix#index" so the chat can scroll to the block being read.
+    var idPrefix: String?
 
     enum Block: Hashable {
         case paragraph(String)
@@ -14,12 +18,13 @@ struct MarkdownText: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { _, b in
+            ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { i, b in
+                Group {
                 switch b {
                 case .paragraph(let p):
-                    rich(p, size: 13, lineSpacing: 2)
+                    rich(p, size: 13, lineSpacing: 2, highlight: speech?.block == i ? speech : nil)
                 case .heading(let level, let h):
-                    rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold)
+                    rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold, highlight: speech?.block == i ? speech : nil)
                 case .code(_, let body):
                     CodeBlockView(code: body)
                 case .table(let header, let rows):
@@ -41,18 +46,21 @@ struct MarkdownText: View {
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
+                }
+                .id(idPrefix.map { "\($0)#\(i)" } ?? "block-\(i)")
             }
         }
         .environment(\.openURL, OpenURLAction { MarkdownText.open($0) })
     }
 
     /// Text with links is drawn by AppKit (link cursor, clicks); the rest stays SwiftUI.
-    @ViewBuilder private func rich(_ s: String, size: CGFloat, weight: Font.Weight? = nil, lineSpacing: CGFloat = 0) -> some View {
+    @ViewBuilder private func rich(_ s: String, size: CGFloat, weight: Font.Weight? = nil, lineSpacing: CGFloat = 0,
+                                   highlight: SpeechCursor? = nil) -> some View {
         let a = MarkdownText.inline(s)
         if MarkdownText.hasLink(a) {
-            LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing)
+            LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing, highlight: highlight)
         } else {
-            Text(MarkdownText.monoCode(a, size: size)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
+            Text(MarkdownText.highlighted(MarkdownText.monoCode(a, size: size), highlight)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
         }
     }
 
@@ -68,6 +76,36 @@ struct MarkdownText: View {
             out[run.range].backgroundColor = Palette.codeBackground
         }
         return out
+    }
+
+    /// The sentence being read gets a soft wash and the word a solid chip. Offsets are characters of the block's plain text.
+    static func highlighted(_ a: AttributedString, _ h: SpeechCursor?) -> AttributedString {
+        guard let h else { return a }
+        var out = a
+        let n = a.characters.count
+        func range(_ r: Range<Int>) -> Range<AttributedString.Index>? {
+            let lo = min(max(r.lowerBound, 0), n), hi = min(max(r.upperBound, 0), n)
+            guard lo < hi else { return nil }
+            return out.characters.index(out.startIndex, offsetBy: lo)..<out.characters.index(out.startIndex, offsetBy: hi)
+        }
+        if let r = range(h.sentence) { out[r].backgroundColor = Palette.readingSentence }
+        if let w = h.word, let r = range(w) {
+            out[r].backgroundColor = Palette.readingWord
+            out[r].foregroundColor = .white
+        }
+        return out
+    }
+
+    /// The message as blocks of plain text, in the same order the transcript draws them.
+    static func speechBlocks(_ text: String) -> [SpeechBlock] {
+        blocks(text).map { b in
+            switch b {
+            case .paragraph(let p): SpeechBlock(kind: .text, text: String(inline(p).characters))
+            case .heading(_, let h): SpeechBlock(kind: .heading, text: String(inline(h).characters))
+            case .code: SpeechBlock(kind: .code, text: "")
+            case .table: SpeechBlock(kind: .table, text: "")
+            }
+        }
     }
 
     private func cell(_ s: String, bold: Bool) -> some View {
@@ -276,6 +314,7 @@ private struct LinkText: NSViewRepresentable {
     let size: CGFloat
     var weight: NSFont.Weight = .regular
     var lineSpacing: CGFloat = 0
+    var highlight: SpeechCursor?
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -332,6 +371,22 @@ private struct LinkText: NSViewRepresentable {
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attrs[.link] = link }
             out.append(NSAttributedString(string: s, attributes: attrs))
+        }
+        if let h = highlight {
+            // Offsets are characters; NSAttributedString counts UTF-16 units.
+            let plain = out.string
+            func ns(_ r: Range<Int>) -> NSRange? {
+                let n = plain.count
+                let lo = min(max(r.lowerBound, 0), n), hi = min(max(r.upperBound, 0), n)
+                guard lo < hi else { return nil }
+                let a = plain.index(plain.startIndex, offsetBy: lo), b = plain.index(plain.startIndex, offsetBy: hi)
+                return NSRange(a..<b, in: plain)
+            }
+            if let r = ns(h.sentence) { out.addAttribute(.backgroundColor, value: NSColor(Palette.readingSentence), range: r) }
+            if let w = h.word, let r = ns(w) {
+                out.addAttribute(.backgroundColor, value: NSColor(Palette.readingWord), range: r)
+                out.addAttribute(.foregroundColor, value: NSColor.white, range: r)
+            }
         }
         return out
     }

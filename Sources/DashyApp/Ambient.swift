@@ -298,7 +298,7 @@ struct AppearanceSection: View {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case appearance, agents, ai, links, notifications, remote, system
+    case appearance, agents, ai, voice, links, notifications, remote, system
     var id: String { rawValue }
 
     var title: String {
@@ -306,6 +306,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "Appearance"
         case .agents: "Agents"
         case .ai: "Replies & AI"
+        case .voice: "Voice"
         case .links: "Links"
         case .notifications: "Notifications"
         case .remote: "Remote"
@@ -318,6 +319,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "textformat"
         case .agents: "cpu"
         case .ai: "sparkles"
+        case .voice: "speaker.wave.2"
         case .links: "link"
         case .notifications: "bell"
         case .remote: "iphone"
@@ -331,6 +333,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .appearance: "font text size scale code terminal"
         case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder"
         case .ai: "quick reply chips prompts on-device summaries names apple intelligence"
+        case .voice: "read aloud listen speak speech tts voice speed preview highlight follow samantha"
         case .links: "rules groups regex title lookup gh github jira confluence cli status chips fetch hide"
         case .notifications: "notify sound alert"
         case .remote: "phone android mobile pair qr tailscale port devices revoke"
@@ -411,6 +414,7 @@ struct SettingsView: View {
         case .appearance: appearancePage
         case .agents: agentsPage
         case .ai: aiPage
+        case .voice: VoicePage()
         case .links: linksPage
         case .notifications: notificationsPage
         case .remote: RemotePage()

@@ -14,11 +14,14 @@ public struct SpeechVoiceInfo: Identifiable, Sendable, Hashable {
 
 public enum SpeechVoices {
     /// The voices worth offering: your system language, best quality first. The novelty voices (Bells, Zarvox,
-    /// Whisper and friends) are left out.
+    /// Whisper and friends) and the robotic Eloquence ones (Eddy, Flo, Grandma, Reed…) are left out.
     public static func available() -> [SpeechVoiceInfo] {
         let lang = (Locale.current.language.languageCode?.identifier ?? "en")
         return AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix(lang) && !$0.identifier.hasPrefix("com.apple.speech.synthesis.voice.") }
+            .filter {
+                $0.language.hasPrefix(lang) && !$0.identifier.hasPrefix("com.apple.speech.synthesis.voice.")
+                    && !$0.identifier.hasPrefix("com.apple.eloquence.")
+            }
             .map {
                 SpeechVoiceInfo(id: $0.identifier, name: $0.name, language: $0.language,
                                 quality: SpeechVoiceInfo.Quality(rawValue: $0.quality.rawValue) ?? .standard)

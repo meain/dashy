@@ -34,6 +34,9 @@ final class Drafts {
 @Observable
 final class AppModel {
     let store: AgentStore
+    /// Reads one agent message aloud at a time (Listen on a reply, the voice preview in Settings).
+    let narrator = Narrator()
+    private var speechWarmed = false
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
     var expandedId: UUID?
     var showNewAgent = false {
@@ -977,6 +980,62 @@ final class AppModel {
     var taggingId: UUID?
 
     /// ⇧⌘C: copy the agent's last reply.
+    // MARK: Reading aloud
+
+    /// Owner of the Settings voice preview, so no agent pane shows the player for it.
+    static let previewOwner = UUID()
+
+    /// Read an agent message aloud, or stop when that message is already being read.
+    func listen(_ agent: AgentSession, entry: TranscriptEntry) {
+        if narrator.isReading(entry.id) { narrator.stop(); return }
+        let s = store.settings
+        narrator.speed = s.speechSpeed
+        narrator.listen(messageId: entry.id, ownerId: agent.id, blocks: MarkdownText.speechBlocks(entry.text),
+                        voice: s.speechVoice, codeMode: s.speechCodeMode)
+    }
+
+    /// Read the last finished reply of the agent on screen, or stop reading.
+    func listenToLastReply() {
+        if narrator.isActive { narrator.stop(); return }
+        guard let a = activeAgent,
+              let e = a.entries.last(where: { $0.kind == .agent && $0.messageId != nil }) else { return }
+        listen(a, entry: e)
+    }
+
+    /// Speak a sample with a voice (nil = the system voice) at the current speed; again on the same voice stops it.
+    func previewVoice(_ id: String?) {
+        let key = "preview:\(id ?? "")"
+        if narrator.isReading(key) { narrator.stop(); return }
+        narrator.speed = store.settings.speechSpeed
+        narrator.listen(messageId: key, ownerId: Self.previewOwner,
+                        blocks: [SpeechBlock(kind: .text, text: SpeechVoices.previewText)], voice: id, codeMode: .skip)
+    }
+
+    func isPreviewing(_ id: String?) -> Bool { narrator.isReading("preview:\(id ?? "")") }
+
+    func setSpeechSpeed(_ v: Double) {
+        let speed = (min(max(v, 0.5), 3) * 20).rounded() / 20
+        store.settings.speechRate = speed
+        narrator.speed = speed
+    }
+
+    /// Load the voice once, in the background, the first time something hints that you may listen.
+    func warmUpSpeech() {
+        guard !speechWarmed else { return }
+        speechWarmed = true
+        narrator.warmUp(voice: store.settings.speechVoice)
+    }
+
+    /// What the transcript highlights for the message being read, per the Settings choice.
+    func speechHighlight(_ c: SpeechCursor?) -> SpeechCursor? {
+        guard var c else { return nil }
+        switch store.settings.speechHighlight {
+        case "off": return nil
+        case "sentence": c.word = nil; return c
+        default: return c
+        }
+    }
+
     func copyLastReply() {
         guard let a = activeAgent, let e = a.entries.last(where: { if case .agent = $0.kind { return true } else { return false } }) else { return }
         NSPasteboard.general.clearContents()

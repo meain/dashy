@@ -106,3 +106,42 @@ import Testing
         #expect((r.wordTimes.last ?? 0) > r.speechDuration * 0.5)
     }
 }
+
+@Suite struct NarratorTests {
+    /// Plays a short sentence for real: the cursor must walk through the words in order and end idle.
+    @Test @MainActor func cursorWalksTheWordsThenStops() async throws {
+        guard SpeechRenderer.voice(nil) != nil else { return }
+        let text = "The lock is released before the token is written."
+        let n = Narrator()
+        n.speed = 2
+        n.listen(messageId: "m1", ownerId: UUID(), blocks: [SpeechBlock(kind: .text, text: text)], voice: nil, codeMode: .skip)
+        #expect(n.state == .preparing || n.state == .playing)
+        var seen: [Int] = []
+        let deadline = Date().addingTimeInterval(15)
+        while n.state != .idle, Date() < deadline {
+            if let w = n.cursor?.word, seen.last != w.lowerBound { seen.append(w.lowerBound) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        if let f = n.failure, seen.isEmpty { Issue.record("narration failed: \(f)"); return }
+        #expect(n.state == .idle)
+        #expect(n.messageId == nil)
+        // Under a loaded test run a word can pass between two polls, so only require that the cursor moved
+        // through several words, in order.
+        #expect(seen.count >= 3)
+        #expect(seen == seen.sorted())
+    }
+
+    @Test @MainActor func stopResetsEverything() {
+        let n = Narrator()
+        n.listen(messageId: "m", ownerId: UUID(), blocks: [SpeechBlock(kind: .text, text: "Hello there.")], voice: nil, codeMode: .skip)
+        n.stop()
+        #expect(n.state == .idle && n.messageId == nil && n.cursor == nil && n.ownerId == nil)
+    }
+
+    @Test @MainActor func emptyMessageReportsNothingToRead() {
+        let n = Narrator()
+        n.listen(messageId: "m", ownerId: UUID(), blocks: [SpeechBlock(kind: .code, text: "")], voice: nil, codeMode: .skip)
+        #expect(n.state == .idle)
+        #expect(n.failure != nil)
+    }
+}

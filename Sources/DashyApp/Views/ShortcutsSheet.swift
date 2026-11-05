@@ -48,6 +48,7 @@ struct ShortcutsSheet: View {
             ("⌘L", "Focus the message box"),
             ("⌘F", "Find in the chat (Return and ⇧Return step through)"),
             ("⇧⌘C", "Copy the last reply"),
+            ("⇧⌘L", "Read the last reply aloud, or stop reading"),
             ("⌘.", "Cancel the turn"),
             ("⌘D", "Review changes"),
             ("⌃`", "Terminal"),

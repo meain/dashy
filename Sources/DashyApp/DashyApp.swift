@@ -177,6 +177,8 @@ struct DashyCommands: Commands {
             Button("Focus Message Box") { model.overviewPaneOpen = true; model.reviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
             Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
             Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
+            Button(model.narrator.isActive ? "Stop Reading" : "Read Last Reply Aloud") { model.listenToLastReply() }
+                .keyboardShortcut("l", modifiers: [.command, .shift])
             Button("Previous Agent") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             Button("Next Agent in History") { model.goForward() }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
             Menu("Go to Agent") {

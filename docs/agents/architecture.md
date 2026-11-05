@@ -13,6 +13,7 @@ Sources/DashyCore/          no UI; testable headless
   Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm
   Agent/SessionLog.swift    Claude Code session-log previews
   Agent/ClientHandlers.swift fs/* and terminal/* for the agent
+  Speech/                   reading replies aloud: SpeechScript (a message's blocks → sentences, each word keeping its display range; code skipped or announced, paths/URLs/hashes shortened), SpeechRenderer (one sentence → audio through `AVSpeechSynthesizer.write`, with the audio time of each word from the callbacks; about 0.3 s for any length once the voice is loaded, ~1 s the first time, so `warmUp`), Narrator (@Observable: renders ahead, plays through AVAudioEngine + AVAudioUnitTimePitch so speed is any value and changes live, derives sentence and word from the player's sample time so pause, resume and skip never drift; `cursor` changes per word), SpeechVoices (the voice list for Settings)
   Store/AgentStore.swift    agents, create/resume/archive, isolation, comments, review marks, send()
   Store/Persistence.swift   state.json + AppSettings
   Store/Schedule.swift      Schedule (+ per-schedule event history), cron and interval specs; Scheduler.swift runs the due ones and lists a schedule's runs
@@ -35,6 +36,8 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
   Views/NewAgentSheet.swift Two-step keyboard-driven new-agent sheet: a project picker (`ProjectIndex` ranks recents + a ~/dev scan), then the message with setting tokens, ⌥-key cycling, a ⌥R past-chats panel and a ⌥S "When" strip (typed spec via `ScheduleDraft.apply(typed:)`, catch-up). A local key monitor maps keys to `KeyAction`s
   AwakeKeeper.swift         IOKit assertions that stop idle sleep (and, by default, display sleep and the screensaver) while agents work (Settings → Power)
   Views/AgentPane.swift     right pane = compact Focus
+  Views/ListenViews.swift   `NarratedMarkdown` (the only view that observes the narrator's per-word cursor, and only for the message being read; it passes a `SpeechCursor` to `MarkdownText`, which paints the sentence and word and gives each block the id "entryId#block" for follow-along scrolling), `ListenButton` (hover row) and `ListenPill` (docked above the composer for the agent that owns the reading)
+  Views/VoicePage.swift     Settings → Voice: voice list with a ▶ preview per voice (`AppModel.previewVoice`), speed slider, highlight, follow-along, code mode
   Views/AgentBanners.swift  OptionMenu, PlannedBanner, StatusBanner, PendingStack
   Views/InspectorView.swift the pane's Session tab (headline tiles, model/mode/effort, plan, overlaps, where and when, tokens and trend, tools/repos/skills/MCP, environment, ids with copy-resume and reveal-log). The changed files are not here: they are in Files and Review.
   Agent/SessionStats.swift  `SessionStatsReader` (token, cache, thinking, skill and context numbers read from the Claude session log, usage counted once per message id) and `ToolStats` (tool counts by kind, failures, slowest calls, MCP servers, skills)

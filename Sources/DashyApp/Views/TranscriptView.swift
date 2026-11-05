@@ -17,6 +17,8 @@ struct TranscriptView: View {
     private static let scrollPage = 20
     private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat }
     @ViewState private var position = ScrollPosition()
+    /// You scrolled while a message was being read, so the chat stops following the voice.
+    @ViewState private var followPaused = false
     /// Content height when an auto-load started; non-nil until the added rows have been measured.
     @ViewState private var heightBeforeLoad: CGFloat?
 
@@ -147,6 +149,16 @@ struct TranscriptView: View {
                         .help("Loading session…")
                 }
             }
+            // Follow the voice: scroll to the block being read, until you scroll by hand.
+            .onChange(of: model.narrator.followTarget) { _, target in
+                guard let target, model.store.settings.speechFollows, !followPaused,
+                      model.narrator.ownerId == agent.id, model.isShowing(agent) else { return }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .center) }
+            }
+            .onChange(of: model.narrator.messageId) { _, _ in followPaused = false }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting, model.narrator.ownerId == agent.id { followPaused = true }
+            }
             .onChange(of: model.findToken) { _, _ in
                 // Only the chat on screen answers; a sheet's transcript would otherwise open one too.
                 guard model.isShowing(agent) else { return }
@@ -215,11 +227,12 @@ struct EntryView: View, Equatable {
             .onHover { hovering = $0 }
         case .agent:
             VStack(alignment: .leading, spacing: 4) {
-                MarkdownText(text: entry.text)
+                NarratedMarkdown(entryId: entry.id, text: entry.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if entry.messageId != nil {
                     HStack(spacing: 10) {
                         copyButton
+                        ListenButton(agent: agent, entry: entry, hovering: hovering)
                         rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
                         summarizeButton
                     }

@@ -122,6 +122,23 @@ enum SnapshotRunner {
                     try? text.write(toFile: output + ".txt", atomically: true, encoding: .utf8)
                 }
             }
+        case "reading", "reading-link":
+            // The last reply being read aloud: sentence wash, word chip and the docked player.
+            model.store.selectedId = model.store.agents.first?.id
+            if let a = model.store.selected, let e = a.entries.last(where: { $0.kind == .agent && $0.messageId != nil }) {
+                let segs = SpeechScript.segments(MarkdownText.speechBlocks(e.text))
+                let k = min(1, max(0, segs.count - 1))
+                if segs.indices.contains(k) {
+                    let s = segs[k]
+                    model.narrator.speed = 1.5
+                    model.narrator.poseForSnapshot(messageId: e.id, ownerId: a.id,
+                                                   cursor: SpeechCursor(block: s.block, sentence: s.sentence, word: s.words[min(2, s.words.count - 1)].display),
+                                                   sentence: k, of: segs.count, progress: Double(k + 1) / Double(max(segs.count, 1)))
+                }
+            }
+        case "voice":
+            size = NSSize(width: 760, height: 560)
+            content = AnyView(VoicePage().environment(model).dashyControls().background(.background))
         case "question":
             let q = Fixtures.telemetryQuestion()
             model.store.load(fixtures: [q] + model.store.agents)

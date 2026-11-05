@@ -156,6 +156,17 @@ public final class Narrator {
         }
     }
 
+    /// Shows a reading state without audio, for snapshots of the highlight and the player.
+    public func poseForSnapshot(messageId: String, ownerId: UUID, cursor: SpeechCursor?, sentence: Int, of count: Int, progress: Double) {
+        self.messageId = messageId
+        self.ownerId = ownerId
+        self.cursor = cursor
+        self.sentenceIndex = sentence
+        self.sentenceCount = count
+        self.progress = progress
+        state = .playing
+    }
+
     // MARK: Rendering to playing
 
     private func fail(_ message: String) {
