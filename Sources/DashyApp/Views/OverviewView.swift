@@ -278,11 +278,6 @@ struct OverviewView: View {
             model.editingPlannedId = a.id
             return .handled
         }
-        .onKeyPress("?") {
-            guard gridKeysActive else { return .ignored }
-            model.showShortcuts = true
-            return .handled
-        }
         .onKeyPress(characters: .decimalDigits) { press in
             guard gridKeysActive, let n = Int(press.characters), let a = current else { return .ignored }
             pick(n, on: a)

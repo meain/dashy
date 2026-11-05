@@ -161,9 +161,6 @@ struct DashyCommands: Commands {
             Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
             Button("Quick Agent…") { model.toggleQuickStart() }.keyboardShortcut("n", modifiers: [.command, .shift])
         }
-        CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { model.showShortcuts = true }.keyboardShortcut("/")
-        }
         CommandGroup(after: .toolbar) {
             // "=" so plain ⌘= (the ⌘+ key without shift) works on US layouts.
             Button("Bigger Text") { model.bumpFontSize(0.1) }.keyboardShortcut("=")

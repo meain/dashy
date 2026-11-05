@@ -560,8 +560,6 @@ struct NotesLauncher: View {
             if DashyPaths.isDebugInstance {
                 Text("debug").font(Typo.mono(size: 9.5)).foregroundStyle(Color.orange.opacity(0.75))
             }
-            Button { model.showShortcuts = true } label: { Image(systemName: "questionmark.circle") }
-                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
         }
         .padding(.horizontal, 10)
         .frame(height: 28)

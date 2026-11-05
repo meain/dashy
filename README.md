@@ -105,6 +105,8 @@ Notes for this toolchain:
 
 ## Keyboard
 
+The full list is in Settings → Shortcuts.
+
 | Keys | Action |
 |---|---|
 | ⌘N | New agent |

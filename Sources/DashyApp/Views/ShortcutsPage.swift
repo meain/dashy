@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Every keyboard shortcut, opened with ? in the grid or ⌘/.
-struct ShortcutsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
+/// Every keyboard shortcut: the Shortcuts page in Settings.
+struct ShortcutsPage: View {
     private let groups: [(String, [(String, String)])] = [
         ("Agents", [
             ("⌘N", "New agent"),
@@ -42,7 +40,6 @@ struct ShortcutsSheet: View {
             ("Delete", "Reject a request"),
             ("Space", "Focus the message box"),
             ("1–9", "Answer a question"),
-            ("?", "This list"),
         ]),
         ("Review", [
             ("m", "Mark the file reviewed and go to the next one"),
@@ -67,35 +64,23 @@ struct ShortcutsSheet: View {
         ]),
     ]
 
-    /// A fixed size, so the pop-up doesn't grow with the list: the header stays and the list scrolls.
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Keyboard shortcuts").font(Typo.ui(size: 15, weight: .semibold))
-                Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.dashyBorderless).keyboardShortcut(.cancelAction).help("Close (esc)")
-            }
-            .padding(.horizontal, 20).padding(.vertical, 12)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(groups, id: \.0) { title, rows in
-                        VStack(alignment: .leading, spacing: 6) {
-                            SectionHeader(title)
-                            ForEach(rows, id: \.0) { keys, what in
-                                HStack(spacing: 10) {
-                                    Kbd(keys).frame(width: 120, alignment: .leading)
-                                    Text(what).font(Typo.ui(size: 12.5))
-                                    Spacer()
-                                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(groups, id: \.0) { title, rows in
+                    VStack(alignment: .leading, spacing: 6) {
+                        SectionHeader(title)
+                        ForEach(rows, id: \.0) { keys, what in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Kbd(keys).frame(width: 120, alignment: .leading)
+                                Text(what).font(Typo.ui(size: 12.5))
+                                Spacer()
                             }
                         }
                     }
                 }
-                .padding(20)
             }
+            .padding(20)
         }
-        .frame(width: 480, height: 560)
     }
 }

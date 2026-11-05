@@ -1307,8 +1307,6 @@ struct ReviewBar: View {
             if !state.drafts.isEmpty {
                 Pill(text: "\(state.drafts.count) pending", style: .accent).fixedSize()
             }
-            Button { model.showShortcuts = true } label: { Image(systemName: "questionmark.circle") }
-                .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
             Spacer(minLength: 8)
             Text("click or drag over lines to comment").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }

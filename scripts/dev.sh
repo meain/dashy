@@ -5,6 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# Own scratch dir so make test/build with other flags never invalidate this cache.
+scratch=(--scratch-path .build-dev)
 app="build/Dashy Debug.app"
 bin_in_app="$app/Contents/MacOS/dashy"
 proc_pattern='Dashy Debug.app/Contents/MacOS/dashy$'
@@ -13,11 +15,11 @@ command -v entr >/dev/null || { echo "entr not found (add it to flake.nix or the
 
 reload() {
   start=$(date +%s)
-  if ! swift build --build-system native -c debug --product dashy >/tmp/dashy-dev-build.log 2>&1; then
+  if ! swift build --build-system native "${scratch[@]}" -c debug --product dashy >/tmp/dashy-dev-build.log 2>&1; then
     grep -E 'error:' /tmp/dashy-dev-build.log | head -n 15
     echo "build failed; keeping the running instance"; return 0
   fi
-  src="$(swift build --build-system native -c debug --show-bin-path)/dashy"
+  src="$(swift build --build-system native "${scratch[@]}" -c debug --show-bin-path)/dashy"
   cp "$src" "$bin_in_app.new" && mv "$bin_in_app.new" "$bin_in_app"
   codesign --force --sign - "$app" >/dev/null 2>&1
   pkill -f "$proc_pattern" 2>/dev/null

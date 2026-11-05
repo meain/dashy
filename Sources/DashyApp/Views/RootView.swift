@@ -29,16 +29,10 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) {
-            // Overview has the keyboard button and the debug label in its notes strip.
+            // Overview has the debug label in its notes strip.
             let overviewShown = !(model.expanded != nil && model.reviewOpen)
                 && !(model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty)
             HStack(spacing: 0) {
-                // Review has this button in its header, and its own bar in this corner.
-                if !model.reviewOpen && !overviewShown {
-                    Button { model.showShortcuts = true } label: { Image(systemName: "keyboard") }
-                        .buttonStyle(.dashyBorderless).help("Keyboard shortcuts (⌘/)")
-                        .padding(.leading, 8)
-                }
                 if DashyPaths.isDebugInstance && !overviewShown { DebugPill() }
             }
             .padding(.bottom, 2)
@@ -129,9 +123,6 @@ struct RootView: View {
             Button("Cancel", role: .cancel) { model.confirmArchive = nil }
         } message: {
             Text("\(model.store.agent(model.confirmArchive)?.title ?? "This agent") is in the middle of a turn. Archiving stops it; ⇧⌘W brings it back.")
-        }
-        .sheet(isPresented: $model.showShortcuts) {
-            ShortcutsSheet().environment(model).dashyControls()
         }
     }
 }
