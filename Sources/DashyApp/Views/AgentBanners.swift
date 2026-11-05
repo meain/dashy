@@ -41,6 +41,7 @@ struct PlannedBanner: View {
                 Spacer()
                 PlannedOptions(agent: agent)
             }
+            PlannedTitleField(agent: agent)
             if editing {
                 PlannedPromptEditor(agent: agent, fontSize: 12.5, maxHeight: 220) { editing = false }
             } else if let p = agent.record.plannedPrompt {
@@ -250,5 +251,33 @@ struct PendingStack: View {
             // Requests get their full height first; the transcript above shrinks and scrolls instead.
             .layoutPriority(1)
         }
+    }
+}
+
+/// The planned agent's title as a plain text field. It saves on ↩, when focus leaves and when the field goes away.
+struct PlannedTitleField: View {
+    let agent: AgentSession
+    var fontSize: CGFloat = 13
+    @Environment(AppModel.self) private var model
+    @ViewState private var text = ""
+    @FocusState private var focused: Bool
+
+    private func commit() {
+        guard text != agent.record.title else { return }
+        model.store.updatePlanned(agent, title: text)
+        text = agent.record.title
+    }
+
+    var body: some View {
+        TextField("Title", text: $text)
+            .textFieldStyle(.plain)
+            .font(Typo.ui(size: fontSize, weight: .semibold))
+            .focused($focused)
+            .onSubmit { commit(); focused = false }
+            .onChange(of: focused) { if !focused { commit() } }
+            .onAppear { text = agent.record.title }
+            .onDisappear { commit() }
+            .padding(.leading, 6)
+            .overlay(alignment: .leading) { Rectangle().fill(Color.accentColor).frame(width: 2) }
     }
 }
