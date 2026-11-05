@@ -768,10 +768,13 @@ final class AppModel {
         store.lastError = nil
         let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
                                                          mode: plan.mode, model: plan.model, effort: plan.effort, display: job.text),
-                                         keepSelection: true)
-        if created != nil {
+                                         keepSelection: true) { [self] agent in
+            // The agent takes the placeholder's slot (the front of the grid) instead of appearing as a second card.
+            let first = store.ordered.first { $0.id != agent.id && !$0.record.isPinned }?.id
+            store.moveAgent(agent.id, before: first)
             quickStartJobs.removeAll { $0.id == job.id }
-        } else {
+        }
+        if created == nil {
             job.phase = .failed(store.lastError ?? "Couldn't start the agent")
         }
     }
