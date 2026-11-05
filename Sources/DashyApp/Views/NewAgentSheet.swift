@@ -36,7 +36,7 @@ struct NewAgentSheet: View {
     enum KeyAction: Equatable {
         case up, down, enter, escape, back, chooseFolder
         case jump(Int), mode(Int), repeatKind(Int)
-        case isolation, model, effort, resume, schedule, catchUp, attach
+        case isolation, model, effort, resume, schedule, catchUp, attach, star
     }
 
     struct KeyEvent: Equatable {
@@ -65,6 +65,8 @@ struct NewAgentSheet: View {
     @ViewState private var resumeOpen = false
     @ViewState private var resumeCursor = 0
     @ViewState private var starting = false
+    /// Bookmark the agent as it is created (⌘S).
+    @ViewState private var starred = false
     @ViewState private var listTask: Task<Void, Never>?
     @ViewState private var sessionsError: String?
     @ViewState private var resumePreview: [(role: String, text: String)]?
@@ -330,6 +332,7 @@ struct NewAgentSheet: View {
         } else {
             hint("⌘P", "project"); hint("⌥I", "isolation"); hint("⌥M", "mode"); hint("⌥O", "model")
             hint("⌥E", "effort"); hint("⌥R", "resume"); hint("⌥S", "schedule"); hint("⌥A", "attach")
+            hint("⌘S", starred ? "starred" : "star"); hint("⌘⇧↩", "plan for later")
         }
     }
 
@@ -569,6 +572,7 @@ struct NewAgentSheet: View {
                 if key == "o" { return .chooseFolder }
             case .message:
                 if key == "p" { return .back }
+                if key == "s" { return .star }
                 if let digit, (1...4).contains(digit) { return .mode(digit) }
             }
             return nil
@@ -632,6 +636,7 @@ struct NewAgentSheet: View {
         case .catchUp: draft.catchUp.toggle()
         case .repeatKind(let n): if let k = Self.repeats[safe: n - 1] { setRepeat(k) }
         case .attach: pickFiles()
+        case .star: starred.toggle()
         }
     }
 
@@ -771,11 +776,15 @@ struct NewAgentSheet: View {
                                   effort: effort == "default" ? nil : effort,
                                   resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
                                   blocks: msg?.blocks, display: msg?.display)
+        let star = starred
         dismiss()
         // Stay where you are (usually Overview); the new card is highlighted there.
         model.reviewOpen = false
         Task {
-            if let a = await model.store.create(req) { model.overviewCursor = a.id }
+            if let a = await model.store.create(req) {
+                if star { model.store.setBookmarked(a.id, true) }
+                model.overviewCursor = a.id
+            }
         }
     }
 }

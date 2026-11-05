@@ -197,7 +197,15 @@ struct QuickStartCard: View {
                 HStack(spacing: 8) {
                     Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
                     Button("Cancel") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
-                    Text(job.paused ? "paused while you edit" : "starts in \(job.secondsLeft)s")
+                    // Keys belong to the newest card, so two countdowns don't fight over them.
+                    let keyed = model.quickStartJobs.first?.id == job.id
+                    Button(job.starred ? "Starred" : "Star") { job.starred.toggle() }.buttonStyle(.dashy).controlSize(.small)
+                        .modifier(OptionalShortcut(key: "s", modifiers: .command, enabled: keyed))
+                        .help("Bookmark the agent (⌘S)")
+                    Button("Plan for later") { model.startQuickStartNow(job, planOnly: true) }.buttonStyle(.dashy).controlSize(.small)
+                        .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: keyed))
+                        .help("Store the prompt without starting (⌘⇧↩)")
+                    Text(job.paused ? "paused" : "in \(job.secondsLeft)s")
                         .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
             }
