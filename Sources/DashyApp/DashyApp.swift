@@ -139,6 +139,12 @@ struct DashyApp: App {
         }
         .defaultSize(width: 900, height: 520)
 
+        Window("Notes", id: "notes") {
+            NotesWindow().dashyControls()
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 760, height: 520)
+
         Settings {
             SettingsView().environment(delegate.model).dashyControls()
         }

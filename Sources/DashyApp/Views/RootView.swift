@@ -68,7 +68,10 @@ struct RootView: View {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model
             KeyRouter.shared.archive = { [weak app] undo in
-                if undo { app?.undoLastArchive() } else { app?.archiveActive() }
+                if undo { app?.undoLastArchive() }
+                // ⌘W with the caret in a note closes its tab, not the agent behind the drawer.
+                else if app?.notesOpen == true, NSApp.keyWindow?.firstResponder is NotesTextView { app?.closeCurrentNoteTab() }
+                else { app?.archiveActive() }
             }
             KeyRouter.shared.setEscape { [weak app] in
                 guard let app, app.expandedId != nil else { return false }

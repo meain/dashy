@@ -158,21 +158,39 @@ final class AppModel {
     }() {
         didSet { UserDefaults.standard.set(Double(notesHeight), forKey: "notesHeight") }
     }
+    /// The ⌘P search over notes (title and text).
+    var notesSwitcherOpen = false
+    var notesQuery = ""
+    var notesCursor = 0
+    var notesSwitcherToken = 0
+    var notesLanguageOpen = false
+    /// Markdown notes shown rendered instead of as source.
+    var notesPreview = false
+    /// The notes window is open (so the drawer isn't).
+    var notesWindowOpen = false
+    @ObservationIgnored var openNotesWindow: (() -> Void)?
     @ObservationIgnored private var notesPoll: Task<Void, Never>?
 
-    /// Opens on a fresh note (an empty one is reused), so jotting starts at once; the list has the rest.
+    /// Opens on a fresh note (an empty one is reused), so jotting starts at once; the tabs and ⌘P have the rest.
+    /// With the notes window open it brings that to the front instead.
     func toggleNotes() {
+        if notesWindowOpen { openNotesWindow?(); return }
         if notesOpen { closeNotes(); return }
         notes.reload()
         selectedNoteId = notes.emptyOrNew()
+        selectedNoteId.map(notes.openTab)
         notesOpen = true
         notesFocusToken += 1
-        // Notes edited in another editor show up while the drawer is open.
+        startNotesPoll()
+    }
+
+    /// Notes edited in another editor (or by an agent) show up while the drawer or window is open.
+    private func startNotesPoll() {
         notesPoll?.cancel()
         notesPoll = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard let self, self.notesOpen else { return }
+                guard let self, self.notesOpen || self.notesWindowOpen else { return }
                 self.notes.reload()
             }
         }
@@ -182,21 +200,83 @@ final class AppModel {
         notes.flush()
         notes.pruneEmpty()
         notesOpen = false
-        notesPoll?.cancel()
+        closeNotesSwitcher(refocus: false)
         overviewFocusToken += 1
     }
 
-    func newNote() { selectNote(notes.emptyOrNew()) }
+    /// Moves the notes from the drawer to a window.
+    func popOutNotes(openWindow: () -> Void) {
+        notes.flush()
+        notesOpen = false
+        openWindow()
+    }
+
+    func notesWindowOpened() {
+        notesWindowOpen = true
+        notes.reload()
+        if notes.note(selectedNoteId) == nil { selectedNoteId = notes.emptyOrNew(); selectedNoteId.map(notes.openTab) }
+        notesFocusToken += 1
+        startNotesPoll()
+    }
+
+    func notesWindowClosed() {
+        notes.flush()
+        notes.pruneEmpty()
+        notesWindowOpen = false
+    }
+
+    /// A fresh note (an empty one is reused). With a title, that is its first line.
+    func newNote(titled title: String = "") {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = trimmed.isEmpty ? notes.emptyOrNew() : notes.create(text: "# \(trimmed)\n\n")
+        closeNotesSwitcher(refocus: false)
+        selectNote(id)
+    }
 
     func selectNote(_ id: String) {
         notes.pruneEmpty(keeping: id)
         selectedNoteId = id
+        notes.openTab(id)
         notesFocusToken += 1
     }
 
+    /// Closes a tab; the note stays and can be found again with ⌘P. Closing the open one moves to its neighbour.
+    func closeNoteTab(_ id: String) {
+        let tabs = notes.visibleTabs
+        notes.closeTab(id)
+        guard id == selectedNoteId else { return }
+        let next = tabs.firstIndex(of: id).flatMap { i in tabs.indices.contains(i + 1) ? tabs[i + 1] : (i > 0 ? tabs[i - 1] : nil) }
+        selectNote(next ?? notes.emptyOrNew())
+    }
+
+    /// ⌘W with the caret in a note.
+    func closeCurrentNoteTab() {
+        guard let id = selectedNoteId else { return }
+        if notes.isPinned(id) { return }
+        closeNoteTab(id)
+    }
+
     func deleteNote(_ id: String) {
+        let tabs = notes.visibleTabs
         notes.delete(id)
-        selectNote(notes.notes.first?.id ?? notes.emptyOrNew())
+        guard id == selectedNoteId else { return }
+        let next = tabs.firstIndex(of: id).flatMap { i in tabs.indices.contains(i + 1) ? tabs[i + 1] : (i > 0 ? tabs[i - 1] : nil) }
+        selectNote(next.flatMap { notes.note($0) != nil ? $0 : nil } ?? notes.visibleTabs.first ?? notes.emptyOrNew())
+    }
+
+    func toggleNotesSwitcher() {
+        if notesSwitcherOpen { closeNotesSwitcher() } else {
+            notesQuery = ""
+            notesCursor = 0
+            notesSwitcherOpen = true
+            notesSwitcherToken += 1
+        }
+    }
+
+    func closeNotesSwitcher(refocus: Bool = true) {
+        guard notesSwitcherOpen else { return }
+        notesSwitcherOpen = false
+        if refocus { notesFocusToken += 1 }
     }
 
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.

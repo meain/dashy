@@ -136,9 +136,9 @@ public final class NoteStore {
 
     nonisolated static func snippet(of n: Note, words: [String]) -> String {
         guard let first = words.first else { return n.preview }
-        // A match in the title needs no snippet; show the body instead.
-        let body = n.text
-        guard let r = body.range(of: first, options: .caseInsensitive) else { return n.preview }
+        // The title is already shown, so the snippet comes from the lines after it.
+        let body = n.preview
+        guard let r = body.range(of: first, options: .caseInsensitive) else { return String(body.prefix(70)) }
         let lead = body.distance(from: body.startIndex, to: r.lowerBound)
         let start = body.index(r.lowerBound, offsetBy: -min(lead, 20))
         let end = body.index(r.upperBound, offsetBy: min(body.distance(from: r.upperBound, to: body.endIndex), 50))

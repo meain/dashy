@@ -22,12 +22,14 @@ enum SnapshotRunner {
         switch scene {
         case "overview":
             break
-        case "notes":
-            // The notes drawer, with a few notes in a throwaway folder.
+        case "notes", "notes-search", "notes-go", "notes-preview":
+            // The notes drawer, with a few notes in a throwaway folder. notes-search has ⌘P open, notes-go a Go note, notes-preview the rendered markdown.
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashy-notes-snap-\(UUID().uuidString)")
             model.notes = NoteStore(directory: dir)
-            _ = model.notes.create(text: "Flaky test idea\ncheck the clock in `sched_test`")
-            _ = model.notes.create(text: "Release notes\n# 0.9\n- notes drawer")
+            let todo = model.notes.create(text: "TODO\n- [ ] answer the review\n- [x] ship the drawer")
+            let flaky = model.notes.create(text: "Flaky test idea\ncheck the clock in `sched_test`")
+            let release = model.notes.create(text: "Release notes\n# 0.9\n- notes drawer with exponential backoff")
+            let go = model.notes.create(text: "func backoff(n int) time.Duration {\n\treturn min(1<<n, 30) * time.Second\n}\n")
             let id = model.notes.create(text: """
                 # Retry design
 
@@ -38,14 +40,15 @@ enum SnapshotRunner {
                 - [ ] decide *where* the cap lives
 
                 > keep it boring
-
-                ```go
-                func backoff(n int) time.Duration { return min(1<<n, 30) * time.Second }
-                ```
                 """)
             model.notes.flush()
+            model.notes.setExtension(go, "go")
+            model.notes.setPinned(todo, true)
+            for n in [flaky, release, go, id] { model.notes.openTab(n) }
             model.notesOpen = true
-            model.selectedNoteId = id
+            model.selectedNoteId = scene == "notes-go" ? go : id
+            if scene == "notes-search" { model.notesSwitcherOpen = true; model.notesQuery = "backoff" }
+            if scene == "notes-preview" { model.notesPreview = true }
         case "focus":
             // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
             if let id = model.store.selectedId { model.agentTabs[id] = .session }

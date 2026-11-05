@@ -2,32 +2,36 @@ import AppKit
 import DashyCore
 import SwiftUI
 
-/// The text view of a note: Esc closes the drawer, and a click on a `[ ]` ticks it.
+/// The text view of a note: Esc closes the drawer, and in markdown a click on a `[ ]` ticks it.
 final class NotesTextView: NSTextView {
     var onEscape: () -> Void = {}
+    var ticksCheckboxes = true
 
     override func cancelOperation(_ sender: Any?) { onEscape() }
 
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        let index = characterIndexForInsertion(at: point)
-        for run in MarkdownStyle.runs(string) {
-            guard case .checkbox(let done) = run.kind, index >= run.range.location, index <= run.range.location + run.range.length else { continue }
-            let mid = NSRange(location: run.range.location + 1, length: 1)
-            // Through the text system, so it is undoable and the delegate hears about it.
-            if shouldChangeText(in: mid, replacementString: done ? " " : "x") {
-                replaceCharacters(in: mid, with: done ? " " : "x")
-                didChangeText()
+        if ticksCheckboxes {
+            let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+            for run in MarkdownStyle.runs(string) {
+                guard case .checkbox(let done) = run.kind, index >= run.range.location, index <= run.range.location + run.range.length else { continue }
+                let mid = NSRange(location: run.range.location + 1, length: 1)
+                // Through the text system, so it is undoable and the delegate hears about it.
+                if shouldChangeText(in: mid, replacementString: done ? " " : "x") {
+                    replaceCharacters(in: mid, with: done ? " " : "x")
+                    didChangeText()
+                }
+                return
             }
-            return
         }
         super.mouseDown(with: event)
     }
 }
 
-/// Live-styled markdown editor for one note. The text is never touched by the styling, only its attributes.
+/// Source editor for one note: monospace, coloured by the note's language (markdown included, as source: nothing is rendered).
+/// The colours are attributes only, so the text is never touched.
 struct NoteEditor: NSViewRepresentable {
     @Binding var text: String
+    var ext: String
     var focusToken: Int
     var onEscape: () -> Void
 
@@ -37,13 +41,35 @@ struct NoteEditor: NSViewRepresentable {
         weak var textView: NotesTextView?
         var synced = ""
         var lastFocusToken = -1
+        var lastExt = ""
+        private var pending: Task<Void, Never>?
         init(_ p: NoteEditor) { parent = p }
 
         func textDidChange(_ notification: Notification) {
             guard let tv = notification.object as? NSTextView else { return }
             synced = tv.string
             parent.text = tv.string
-            if !tv.hasMarkedText() { NoteEditor.restyle(tv) }
+            rehighlight(delay: 0.25)
+        }
+
+        func rehighlight(delay: Double = 0) {
+            pending?.cancel()
+            let path = "note." + parent.ext
+            pending = Task { [weak self] in
+                if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                guard !Task.isCancelled, let tv = self?.textView, !tv.hasMarkedText() else { return }
+                let snapshot = tv.string
+                let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let runs = await CodeHighlighter.shared.colors(snapshot, path: path, dark: dark)
+                // Edited again meanwhile: the next pass colours the newer text.
+                guard !Task.isCancelled, tv.string == snapshot, let storage = tv.textStorage else { return }
+                storage.beginEditing()
+                storage.addAttribute(.foregroundColor, value: NSColor.textColor, range: NSRange(location: 0, length: storage.length))
+                for run in runs where run.rgb.count == 3 {
+                    storage.addAttribute(.foregroundColor, value: NSColor(srgbRed: run.rgb[0], green: run.rgb[1], blue: run.rgb[2], alpha: 1), range: run.range)
+                }
+                storage.endEditing()
+            }
         }
     }
 
@@ -57,7 +83,9 @@ struct NoteEditor: NSViewRepresentable {
         tv.isRichText = false
         tv.allowsUndo = true
         tv.drawsBackground = false
-        tv.textContainerInset = NSSize(width: 16, height: 10)
+        tv.font = FontSettings.shared.nsMono(size: 12.5)
+        tv.textColor = .textColor
+        tv.textContainerInset = NSSize(width: 14, height: 10)
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false
@@ -69,11 +97,13 @@ struct NoteEditor: NSViewRepresentable {
         tv.textContainer?.widthTracksTextView = true
         tv.delegate = context.coordinator
         tv.onEscape = onEscape
+        tv.ticksCheckboxes = ext == "md"
         tv.string = text
         context.coordinator.synced = text
+        context.coordinator.lastExt = ext
         context.coordinator.textView = tv
         scroll.documentView = tv
-        NoteEditor.restyle(tv)
+        context.coordinator.rehighlight()
         return scroll
     }
 
@@ -82,13 +112,18 @@ struct NoteEditor: NSViewRepresentable {
         c.parent = self
         guard let tv = scroll.documentView as? NotesTextView else { return }
         tv.onEscape = onEscape
+        tv.ticksCheckboxes = ext == "md"
         if text != c.synced {
-            // Changed on disk while the note was open.
+            // Changed on disk (or by an agent) while the note was open.
             let caret = tv.selectedRange()
             tv.string = text
             c.synced = text
             tv.setSelectedRange(NSRange(location: min(caret.location, (text as NSString).length), length: 0))
-            NoteEditor.restyle(tv)
+            c.rehighlight()
+        }
+        if ext != c.lastExt {
+            c.lastExt = ext
+            c.rehighlight()
         }
         if focusToken != c.lastFocusToken {
             c.lastFocusToken = focusToken
@@ -99,61 +134,309 @@ struct NoteEditor: NSViewRepresentable {
             }
         }
     }
-
-    // MARK: Styling
-
-    @MainActor
-    static func restyle(_ tv: NSTextView) {
-        guard let storage = tv.textStorage else { return }
-        let fonts = FontSettings.shared
-        let body = fonts.nsUI(size: 13.5)
-        let mono = fonts.nsMono(size: 12.5)
-        let full = NSRange(location: 0, length: storage.length)
-        let para = NSMutableParagraphStyle()
-        para.lineSpacing = 2.5
-        let base: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: NSColor.textColor, .paragraphStyle: para]
-        tv.typingAttributes = base
-        let codeBg = NSColor.labelColor.withAlphaComponent(0.08)
-        func traits(_ f: NSFont, _ t: NSFontTraitMask) -> NSFont { NSFontManager.shared.convert(f, toHaveTrait: t) }
-
-        storage.beginEditing()
-        storage.setAttributes(base, range: full)
-        for run in MarkdownStyle.runs(storage.string) where NSMaxRange(run.range) <= storage.length {
-            var a: [NSAttributedString.Key: Any] = [:]
-            switch run.kind {
-            case .heading(let n):
-                let size: CGFloat = [20, 17, 15, 14, 13.5, 13.5][min(n, 6) - 1]
-                a = [.font: traits(fonts.nsUI(size: size), .boldFontMask)]
-            case .bold: a = [.font: traits(body, .boldFontMask)]
-            case .italic: a = [.font: traits(body, .italicFontMask)]
-            case .code, .fence: a = [.font: mono, .backgroundColor: codeBg]
-            case .quote: a = [.foregroundColor: NSColor.secondaryLabelColor, .font: traits(body, .italicFontMask)]
-            case .bullet: a = [.foregroundColor: NSColor.controlAccentColor, .font: traits(body, .boldFontMask)]
-            case .checkbox(let done): a = [.font: mono, .foregroundColor: done ? NSColor.secondaryLabelColor : NSColor.controlAccentColor]
-            case .done: a = [.foregroundColor: NSColor.secondaryLabelColor, .strikethroughStyle: NSUnderlineStyle.single.rawValue]
-            case .link: a = [.foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
-            case .markup: a = [.foregroundColor: NSColor.tertiaryLabelColor]
-            }
-            storage.addAttributes(a, range: run.range)
-        }
-        storage.endEditing()
-    }
 }
 
-/// ⌥⌘J: the scratchpad. A list of notes on the left, the open note on the right.
-struct NotesDrawer: View {
+// MARK: Panel
+
+/// Tabs, the note and a footer. Shared by the ⌥⌘J drawer and the pop-out window.
+struct NotesPanel: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var dragStart: CGFloat?
+    @Environment(\.openWindow) private var openWindow
+    var inWindow = false
     @ViewState private var confirmDelete = false
 
     var body: some View {
         VStack(spacing: 0) {
-            grip
-            HStack(spacing: 0) {
-                rail.frame(width: 220)
-                Rectangle().fill(Palette.line).frame(width: 1)
-                editor
+            NoteTabStrip(inWindow: inWindow)
+            Rectangle().fill(Palette.line).frame(height: 1)
+            content
+            Rectangle().fill(Palette.line).frame(height: 1)
+            footer
+        }
+        .background(Palette.card)
+        .overlay(alignment: .top) { if model.notesSwitcherOpen { NoteSwitcher() } }
+        .background { shortcuts }
+        .onChange(of: model.selectedNoteId) { _, _ in model.notesLanguageOpen = false }
+        .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
+            if let id = model.selectedNoteId { Button("Delete", role: .destructive) { model.deleteNote(id) } }
+        } message: { Text("The file moves to the notes .trash folder.") }
+    }
+
+    /// Hidden buttons so the keys work wherever the focus is inside the panel.
+    private var shortcuts: some View {
+        Group {
+            Button("") { model.toggleNotesSwitcher() }.keyboardShortcut("p", modifiers: .command)
+            Button("") { model.notesLanguageOpen.toggle() }.keyboardShortcut("l", modifiers: [.command, .option])
+            Button("") { model.notesPreview.toggle() }.keyboardShortcut("p", modifiers: [.command, .option])
+            Button("") { model.newNote() }.keyboardShortcut("n", modifiers: [.command, .option])
+        }
+        .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var content: some View {
+        if let id = model.selectedNoteId, let note = model.notes.note(id) {
+            if model.notesPreview && note.ext == "md" {
+                ScrollView {
+                    MarkdownText(text: note.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                }
+            } else {
+                NoteEditor(
+                    text: Binding(get: { model.notes.note(id)?.text ?? "" }, set: { model.notes.update(id, text: $0) }),
+                    ext: note.ext,
+                    focusToken: model.notesFocusToken,
+                    onEscape: { if !inWindow { model.closeNotes() } })
+                    .id(id)
             }
+        } else {
+            Text("No note open").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var footer: some View {
+        let note = model.notes.note(model.selectedNoteId)
+        let lang = NoteLanguage.forExt(note?.ext ?? "md")
+        let lines = note.map { $0.text.isEmpty ? 0 : $0.text.split(separator: "\n", omittingEmptySubsequences: false).count } ?? 0
+        return HStack(spacing: 8) {
+            Button { model.notesLanguageOpen.toggle() } label: {
+                HStack(spacing: 3) { Text(lang.name); Image(systemName: "chevron.up.chevron.down").imageScale(.small) }
+                    .font(Typo.ui(size: 11))
+            }
+            .buttonStyle(.dashy).help("Language (⌥⌘L)")
+            .popover(isPresented: Bindable(model).notesLanguageOpen, arrowEdge: .top) { LanguageMenu() }
+            if note?.ext == "md" {
+                Button { model.notesPreview.toggle() } label: {
+                    Label(model.notesPreview ? "Edit" : "Preview", systemImage: model.notesPreview ? "pencil" : "eye").font(Typo.ui(size: 11))
+                }
+                .buttonStyle(.dashy).help("Show the markdown rendered (⌥⌘P)")
+            }
+            Text("\(lines) line\(lines == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            Spacer()
+            if let id = model.selectedNoteId {
+                let pinned = model.notes.isPinned(id)
+                Button { model.notes.setPinned(id, !pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
+                    .buttonStyle(.dashyBorderless).help(pinned ? "Unpin" : "Pin as a tab")
+                Button { confirmDelete = true } label: { Image(systemName: "trash") }
+                    .buttonStyle(.dashyBorderless).help("Delete note")
+            }
+            if !inWindow {
+                Button { model.popOutNotes(openWindow: { openWindow(id: "notes") }) } label: { Image(systemName: "arrow.up.forward.app") }
+                    .buttonStyle(.dashyBorderless).help("Open in its own window")
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(Palette.subtle.opacity(0.4))
+    }
+}
+
+/// The recent and pinned notes as tabs, a way to start a new one, and the search.
+private struct NoteTabStrip: View {
+    @Environment(AppModel.self) private var model
+    let inWindow: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(model.notes.visibleTabs, id: \.self) { id in
+                        if let n = model.notes.note(id) { NoteTab(note: n, selected: id == model.selectedNoteId) }
+                    }
+                    Button { model.newNote() } label: { Image(systemName: "plus") }
+                        .buttonStyle(.dashyBorderless).help("New note (⌥⌘N)").padding(.horizontal, 6)
+                }
+                .padding(.horizontal, 6)
+            }
+            Spacer(minLength: 0)
+            Button { model.toggleNotesSwitcher() } label: {
+                HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
+            }
+            .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
+            if !inWindow {
+                Button { model.closeNotes() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.dashyBorderless).help("Close (esc)").padding(.trailing, 8)
+            }
+        }
+        .frame(height: 30)
+        .background(Palette.subtle.opacity(0.4))
+    }
+}
+
+private struct NoteTab: View {
+    let note: NoteStore.Note
+    let selected: Bool
+    @Environment(AppModel.self) private var model
+    @ViewState private var hovering = false
+
+    var body: some View {
+        let pinned = model.notes.isPinned(note.id)
+        HStack(spacing: 5) {
+            if pinned { Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(.secondary) }
+            Text(note.title).font(Typo.ui(size: 12, weight: selected ? .medium : .regular)).lineLimit(1)
+                .frame(maxWidth: 150, alignment: .leading)
+            if !pinned {
+                Button { model.closeNoteTab(note.id) } label: { Image(systemName: "xmark").imageScale(.small) }
+                    .buttonStyle(.dashyBorderless).opacity(selected || hovering ? 1 : 0).help("Close tab (the note stays)")
+            }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(selected ? Palette.card : (hovering ? Palette.subtle : .clear), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? Palette.line : .clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { model.selectNote(note.id) }
+        .contextMenu {
+            Button(pinned ? "Unpin" : "Pin") { model.notes.setPinned(note.id, !pinned) }
+            if !pinned { Button("Close tab") { model.closeNoteTab(note.id) } }
+            Divider()
+            Button("Delete note", role: .destructive) { model.deleteNote(note.id) }
+        }
+    }
+}
+
+// MARK: Search
+
+/// ⌘P: find a note by title or text.
+private struct NoteSwitcher: View {
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let hits = model.notes.search(model.notesQuery)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+                TextField("Find a note by title or text…", text: Bindable(model).notesQuery)
+                    .textFieldStyle(.plain).font(Typo.ui(size: 13.5))
+                    .focused($focused)
+                    .onChange(of: model.notesQuery) { model.notesCursor = 0 }
+                    .onKeyPress(.downArrow) { model.notesCursor = min(model.notesCursor + 1, max(0, hits.count - 1)); return .handled }
+                    .onKeyPress(.upArrow) { model.notesCursor = max(0, model.notesCursor - 1); return .handled }
+                    .onKeyPress(.escape) { model.closeNotesSwitcher(); return .handled }
+                    .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.contains(.command) {
+                            model.newNote(titled: model.notesQuery)
+                        } else if hits.indices.contains(model.notesCursor) {
+                            model.selectNote(hits[model.notesCursor].id)
+                            model.closeNotesSwitcher()
+                        }
+                        return .handled
+                    }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            if hits.isEmpty {
+                Text("No note matches. ⌘↩ makes one with this title.").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(8)
+            } else {
+                ScrollView {
+                    VStack(spacing: 1) {
+                        ForEach(Array(hits.prefix(30).enumerated()), id: \.element.id) { i, hit in
+                            row(hit, highlighted: i == model.notesCursor)
+                                .onTapGesture { model.selectNote(hit.id); model.closeNotesSwitcher() }
+                        }
+                    }
+                }
+                .frame(height: min(190, CGFloat(min(hits.count, 30)) * 29))
+            }
+            Text("↩ open · ⌘↩ new note with this title · esc close").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).padding(.horizontal, 8)
+        }
+        .padding(8)
+        .frame(width: 520)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
+        .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
+        .padding(.top, 8)
+        .task(id: model.notesSwitcherToken) {
+            for delay in [0, 60, 150] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if Task.isCancelled { return }
+                focused = true
+            }
+        }
+    }
+
+    private func row(_ hit: NoteStore.Hit, highlighted: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: model.notes.isPinned(hit.id) ? "pin.fill" : "note.text").imageScale(.small).foregroundStyle(.tertiary).frame(width: 14)
+            Text(hit.note.title).font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(1)
+            Text(hit.snippet).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            Spacer(minLength: 6)
+            Text(NoteAge.text(hit.note.modified)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(highlighted ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+    }
+}
+
+enum NoteAge {
+    static func text(_ d: Date) -> String {
+        let s = Date().timeIntervalSince(d)
+        if s < 60 { return "now" }
+        if s < 3600 { return "\(Int(s / 60))m" }
+        if s < 86400 { return "\(Int(s / 3600))h" }
+        return "\(Int(s / 86400))d"
+    }
+}
+
+// MARK: Language
+
+/// The footer chip's menu: type to narrow, ↩ picks the first.
+private struct LanguageMenu: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var query = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let current = model.notes.note(model.selectedNoteId)?.ext ?? "md"
+        let q = query.lowercased()
+        let list = NoteLanguage.all.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.ext.contains(q) }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+                TextField("Language", text: $query).textFieldStyle(.plain).font(Typo.ui(size: 12.5)).focused($focused)
+                    .onSubmit { if let l = list.first { pick(l) } }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach(list) { l in
+                        Button { pick(l) } label: {
+                            HStack {
+                                Text(l.name).font(Typo.ui(size: 12.5))
+                                Spacer()
+                                Text(".\(l.ext)").font(Typo.mono(size: 10.5)).foregroundStyle(.tertiary)
+                                Image(systemName: "checkmark").opacity(l.ext == current ? 1 : 0).imageScale(.small)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.dashyBorderless)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+        }
+        .padding(6).frame(width: 220)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+
+    private func pick(_ l: NoteLanguage) {
+        if let id = model.selectedNoteId { model.notes.setExtension(id, l.ext) }
+        model.notesLanguageOpen = false
+        model.notesFocusToken += 1
+    }
+}
+
+// MARK: Hosts
+
+/// ⌥⌘J: the scratchpad drawer along the bottom.
+struct NotesDrawer: View {
+    @Environment(AppModel.self) private var model
+    @ViewState private var dragStart: CGFloat?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            grip
+            NotesPanel()
         }
         .frame(height: model.notesHeight)
         .background(Palette.card)
@@ -172,82 +455,17 @@ struct NotesDrawer: View {
                     }.onEnded { _ in dragStart = nil })
             }
     }
-
-    private var rail: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Notes").font(Typo.ui(size: 12, weight: .semibold))
-                Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
-                Spacer()
-                Button { model.newNote() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.dashyBorderless).help("New note")
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(model.notes.notes) { n in NoteRow(note: n, selected: n.id == model.selectedNoteId) }
-                }
-                .padding(.horizontal, 6).padding(.bottom, 6)
-            }
-        }
-    }
-
-    @ViewBuilder private var editor: some View {
-        if let id = model.selectedNoteId, model.notes.note(id) != nil {
-            NoteEditor(
-                text: Binding(get: { model.notes.note(id)?.text ?? "" }, set: { model.notes.update(id, text: $0) }),
-                focusToken: model.notesFocusToken,
-                onEscape: { model.closeNotes() })
-                .id(id)
-                .overlay(alignment: .topTrailing) {
-                    HStack(spacing: 2) {
-                        Button { confirmDelete = true } label: { Image(systemName: "trash") }
-                            .buttonStyle(.dashyBorderless).help("Delete note (kept in the notes .trash folder)")
-                        Button { model.closeNotes() } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.dashyBorderless).help("Close (esc)")
-                    }
-                    .padding(6)
-                }
-                .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
-                    Button("Delete", role: .destructive) { model.deleteNote(id) }
-                }
-        } else {
-            Text("No note open").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
 }
 
-private struct NoteRow: View {
-    let note: NoteStore.Note
-    let selected: Bool
+/// The notes in a window of their own.
+struct NotesWindow: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 6) {
-                Text(note.title).font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 4)
-                Text(Self.age(note.modified)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
-            }
-            if !note.preview.isEmpty {
-                Text(note.preview).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected ? Palette.accentSoft : (hovering ? Palette.subtle : .clear), in: RoundedRectangle(cornerRadius: 6))
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { model.selectNote(note.id) }
-        .contextMenu { Button("Delete", role: .destructive) { model.deleteNote(note.id) } }
-    }
-
-    static func age(_ d: Date) -> String {
-        let s = Date().timeIntervalSince(d)
-        if s < 60 { return "now" }
-        if s < 3600 { return "\(Int(s / 60))m" }
-        if s < 86400 { return "\(Int(s / 3600))h" }
-        return "\(Int(s / 86400))d"
+        NotesPanel(inWindow: true)
+            .frame(minWidth: 520, minHeight: 320)
+            .navigationTitle("Notes")
+            .onAppear { model.notesWindowOpened() }
+            .onDisappear { model.notesWindowClosed() }
     }
 }

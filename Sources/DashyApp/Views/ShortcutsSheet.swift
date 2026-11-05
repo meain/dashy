@@ -22,7 +22,10 @@ struct ShortcutsSheet: View {
         ("Notes", [
             ("⌥⌘J", "Open the notes drawer on a new note (an empty one is reused); again to close"),
             ("Esc", "Close the drawer; notes save as you type"),
-            ("Click [ ]", "Tick or untick a task"),
+            ("⌘P", "Find a note by title or text (↩ open, ⌘↩ new note with that title)"),
+            ("⌥⌘N  ⌘W", "New note, close the tab (the note stays)"),
+            ("⌥⌘L  ⌥⌘P", "Language of the note, preview markdown"),
+            ("Click [ ]", "Tick or untick a task (markdown)"),
         ]),
         ("New agent", [
             ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),
