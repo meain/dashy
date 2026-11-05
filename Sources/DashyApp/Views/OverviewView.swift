@@ -726,6 +726,7 @@ struct CardComposer: View {
     }
 
     private var replies: [Reply] {
+        guard model.store.settings.quickRepliesEnabled else { return [] }
         func say(_ chip: ChipPrompt) -> Reply {
             // Read when clicked, so a prompt edited in Settings applies to cards that are already open.
             Reply(label: chip.label) { model.store.send(model.store.settings.prompt(chip), to: agent, interrupt: false) }

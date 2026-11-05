@@ -530,6 +530,8 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Quick replies") {
+                Toggle("Show quick replies on cards", isOn: Binding(get: { store.settings.quickRepliesEnabled },
+                                                                    set: { store.settings.quickRepliesShown = $0 ? nil : false }))
                 ForEach(ChipPrompt.allCases, id: \.self) { chip in
                     VStack(alignment: .leading, spacing: 3) {
                         TextField("\(chip.label) · \(chip.shownWhen)",
