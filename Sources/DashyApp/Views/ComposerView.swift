@@ -211,6 +211,8 @@ struct ComposerTextView: NSViewRepresentable {
     var fontSize: CGFloat = 13
     /// Plain ↩ inserts a newline and only ⌘↩ submits (for multi-line prompts that start something).
     var returnInsertsNewline = false
+    /// ⌘⇧↩. Nil leaves it as a newline like any ⇧↩.
+    var onCommandShiftReturn: (() -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -361,7 +363,9 @@ final class SubmitTextView: NSTextView {
             if let menuKey, coordinator?.parent.onMenuKey(menuKey) == true { return }
         }
         if isReturn {
-            if mods.contains(.shift) || mods.contains(.option) || (coordinator?.parent.returnInsertsNewline == true && !mods.contains(.command)) {
+            if mods.contains(.command), mods.contains(.shift), let plan = coordinator?.parent.onCommandShiftReturn {
+                plan()
+            } else if mods.contains(.shift) || mods.contains(.option) || (coordinator?.parent.returnInsertsNewline == true && !mods.contains(.command)) {
                 insertNewline(nil)
             } else {
                 coordinator?.parent.onSubmit(mods.contains(.command))
@@ -377,6 +381,11 @@ final class SubmitTextView: NSTextView {
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if window?.firstResponder === self, (event.keyCode == 36 || event.keyCode == 76), mods == .command, !hasMarkedText() {
             coordinator?.parent.onSubmit(true)
+            return true
+        }
+        if window?.firstResponder === self, (event.keyCode == 36 || event.keyCode == 76), mods == [.command, .shift], !hasMarkedText(),
+           let plan = coordinator?.parent.onCommandShiftReturn {
+            plan()
             return true
         }
         return super.performKeyEquivalent(with: event)
