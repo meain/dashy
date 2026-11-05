@@ -85,6 +85,29 @@ public final class NoteStore {
         saveMeta()
     }
 
+    /// Moves a tab just before another (or to the end of its group when `target` is nil). Pinned tabs and the
+    /// others each keep to their own group, so a drop across the divide does nothing.
+    public func moveTab(_ id: String, before target: String?) {
+        guard id != target else { return }
+        let isPinned = pinned.contains(id)
+        if let target, pinned.contains(target) != isPinned { return }
+        func move(_ list: inout [String]) {
+            guard let from = list.firstIndex(of: id) else { return }
+            list.remove(at: from)
+            list.insert(id, at: target.flatMap { list.firstIndex(of: $0) } ?? list.count)
+        }
+        if isPinned { move(&pinned) } else { move(&tabs) }
+        saveMeta()
+    }
+
+    /// One place left (-1) or right (1) among the visible tabs of its group.
+    public func shiftTab(_ id: String, by step: Int) {
+        let group = visibleTabs.filter { isPinned($0) == isPinned(id) }
+        guard let i = group.firstIndex(of: id), group.indices.contains(i + step) else { return }
+        // Moving right means landing before the tab after the neighbour.
+        moveTab(id, before: step < 0 ? group[i - 1] : (i + 2 < group.count ? group[i + 2] : nil))
+    }
+
     /// Closes the tab; a pinned note stays (unpin it first).
     public func closeTab(_ id: String) {
         guard !pinned.contains(id) else { return }

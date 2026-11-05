@@ -217,6 +217,28 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(again.visibleTabs == [c, b] && again.note(a) != nil)
     }
 
+    @Test func tabsCanBeReorderedWithinTheirGroup() {
+        let dir = tempDir()
+        let s = NoteStore(directory: dir)
+        let a = s.create(text: "a"), b = s.create(text: "b"), c = s.create(text: "c"), p = s.create(text: "p")
+        for id in [a, b, c, p] { s.openTab(id) }
+        s.setPinned(p, true)
+        s.moveTab(c, before: a)
+        #expect(s.visibleTabs == [p, c, a, b])
+        s.moveTab(c, before: nil)
+        #expect(s.visibleTabs == [p, a, b, c])
+        s.shiftTab(a, by: 1)
+        #expect(s.visibleTabs == [p, b, a, c])
+        s.shiftTab(a, by: -1)
+        #expect(s.visibleTabs == [p, a, b, c])
+        // Across the pinned divide nothing moves, and the order survives a restart.
+        s.moveTab(c, before: p)
+        #expect(s.visibleTabs == [p, a, b, c])
+        s.moveTab(c, before: a)
+        s.flush()
+        #expect(NoteStore(directory: dir).visibleTabs == [p, c, a, b])
+    }
+
     @Test func oldestUnpinnedTabIsDroppedPastTheLimit() {
         let s = NoteStore(directory: tempDir())
         let ids = (0..<(NoteStore.maxTabs + 2)).map { s.create(text: "n\($0)") }

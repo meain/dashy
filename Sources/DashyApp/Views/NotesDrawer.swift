@@ -273,6 +273,12 @@ private struct NoteTabStrip: View {
                     }
                     Button { model.newNote() } label: { Image(systemName: "plus") }
                         .buttonStyle(.dashyBorderless).help("New note (⌥⌘N)").padding(.horizontal, 6)
+                        // Dropping a tab here sends it to the end of its group.
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let id = items.first, model.notes.note(id) != nil else { return false }
+                            model.notes.moveTab(id, before: nil)
+                            return true
+                        }
                 }
                 .padding(.horizontal, 6)
             }
@@ -324,7 +330,17 @@ private struct NoteTab: View {
         .simultaneousGesture(DragGesture(minimumDistance: 14).onEnded { g in
             if abs(g.translation.height) > 40 { popOut() }
         })
+        // Drag sideways onto another tab to put this one before it.
+        .draggable(note.id)
+        .dropDestination(for: String.self) { items, _ in
+            guard let id = items.first, model.notes.note(id) != nil else { return false }
+            model.notes.moveTab(id, before: note.id)
+            return true
+        }
         .contextMenu {
+            Button("Move left") { model.notes.shiftTab(note.id, by: -1) }
+            Button("Move right") { model.notes.shiftTab(note.id, by: 1) }
+            Divider()
             Button(popped ? "Show window" : "Open in window") { popOut() }
             Button(pinned ? "Unpin" : "Pin") { model.notes.setPinned(note.id, !pinned) }
             if !pinned { Button("Close tab") { model.closeNoteTab(note.id) } }
