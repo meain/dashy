@@ -570,7 +570,7 @@ struct NotesLauncher: View {
     /// Pinned and open tabs, topped up with the newest notes.
     private var chips: [String] {
         var ids = model.notes.visibleTabs
-        for n in model.notes.notes where ids.count < 5 && !ids.contains(n.id) && !n.text.isEmpty { ids.append(n.id) }
+        for n in model.notes.notes where ids.count < 5 && !ids.contains(n.id) && !n.text.isEmpty && !model.notes.closed.contains(n.id) { ids.append(n.id) }
         return ids
     }
 

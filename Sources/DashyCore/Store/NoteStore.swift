@@ -31,6 +31,8 @@ public final class NoteStore {
     public private(set) var pinned: [String] = []
     /// Notes opened as tabs, oldest first. Closing a tab keeps the note.
     public private(set) var tabs: [String] = []
+    /// Notes whose tab was closed on purpose, so the minimized strip doesn't top itself up with them. Cleared when reopened.
+    public private(set) var closed: [String] = []
     public static let maxTabs = 6
 
     public init(directory: URL, saveDelay: Duration = .milliseconds(500)) {
@@ -40,17 +42,18 @@ public final class NoteStore {
         if let data = try? Data(contentsOf: metaURL), let meta = try? JSONDecoder().decode(Meta.self, from: data) {
             pinned = meta.pinned
             tabs = meta.tabs
+            closed = meta.closed ?? []
         }
         reload()
     }
 
     // MARK: Tabs and pins
 
-    private struct Meta: Codable { var pinned: [String]; var tabs: [String] }
+    private struct Meta: Codable { var pinned: [String]; var tabs: [String]; var closed: [String]? }
     private var metaURL: URL { directory.appendingPathComponent(".meta.json") }
 
     private func saveMeta() {
-        if let data = try? JSONEncoder().encode(Meta(pinned: pinned, tabs: tabs)) { try? data.write(to: metaURL, options: .atomic) }
+        if let data = try? JSONEncoder().encode(Meta(pinned: pinned, tabs: tabs, closed: closed)) { try? data.write(to: metaURL, options: .atomic) }
     }
 
     /// What the tab strip shows: pinned notes, then the other open ones.
@@ -72,6 +75,7 @@ public final class NoteStore {
     public func openTab(_ id: String) {
         guard notes.contains(where: { $0.id == id }) else { return }
         if !tabs.contains(id) { tabs.append(id) }
+        closed.removeAll { $0 == id }
         let live = Set(notes.map(\.id))
         tabs.removeAll { !live.contains($0) }
         while tabs.filter({ !pinned.contains($0) }).count > Self.maxTabs,
@@ -85,6 +89,7 @@ public final class NoteStore {
     public func closeTab(_ id: String) {
         guard !pinned.contains(id) else { return }
         tabs.removeAll { $0 == id }
+        if !closed.contains(id) { closed.append(id) }
         saveMeta()
     }
 
