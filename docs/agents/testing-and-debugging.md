@@ -36,7 +36,7 @@ The default model is haiku and prompts are tiny (cents). Use scratch dirs under 
 ## Live app
 
 - **Trying a build:** `make app` then `make open` opens it (the user does this). From inside Dashy, use `make debug-open`, which starts a separate Dashy Debug with its own empty state (`dashy-debug` folder) and quits nothing; target it with `DASHY_DEBUG=1 dashy-cli ...` (see AGENTS.md).
-- **Reload loop:** `make dev` (needs `entr`) bundles Dashy Debug once if missing, then on every change under `Sources/` rebuilds the debug binary, swaps it into `build/Dashy Debug.app` and relaunches only that instance, detached. A failed build keeps the running instance. It is a restart, not a hot patch: agents come back from the debug `state.json`, turns in progress stop. `scripts/dev.sh --once` does a single reload.
+- **Reload loop:** `make dev` (needs `entr`) bundles Dashy Debug once if missing, then on every change under `Sources/` rebuilds the debug binary, swaps it into `build/Dashy Debug.app` and relaunches only that instance, detached. It builds into its own `.build-dev` so other builds never invalidate its cache (first build is cold, about 1.5 min; reloads after that take a few seconds). A failed build keeps the running instance. It is a restart, not a hot patch: agents come back from the debug `state.json`, turns in progress stop. `scripts/dev.sh --once` does a single reload.
 - **Is it running?** `pgrep -fl 'Dashy.app/Contents/MacOS/dashy'`.
 - **Window title:** `osascript -e 'tell application "System Events" to get name of every window of (first process whose name is "dashy")'`.
 - **Crashes:** `log show --last 2m --predicate 'process == "dashy"' --style compact`.
