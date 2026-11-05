@@ -16,6 +16,9 @@ public struct LogStats: Sendable, Equatable {
     /// Context size (input plus cache) after each response, thinned to at most `maxPoints` values.
     public var context: [Int] = []
 
+    /// Tokens per user turn, oldest first, for splitting each turn's cost by kind.
+    public var turns: [TurnUsage] = []
+
     public static let maxPoints = 24
 
     public init() {}
@@ -29,6 +32,33 @@ public struct LogStats: Sendable, Equatable {
     public var isEmpty: Bool { self == LogStats() }
 }
 
+/// Tokens one user turn used, by kind.
+public struct TurnUsage: Sendable, Equatable {
+    public var input = 0
+    public var output = 0
+    public var cacheRead = 0
+    public var cacheWrite = 0
+
+    public init(input: Int = 0, output: Int = 0, cacheRead: Int = 0, cacheWrite: Int = 0) {
+        self.input = input; self.output = output; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite
+    }
+
+    /// How a cost splits across kinds, as shares that add to 1. Prices keep a fixed ratio to the input
+    /// price (cache read 0.1x, cache write 1.25x, output 5x), so shares need no model price table.
+    /// `normal` is input plus output. Nil when there are no tokens.
+    public var costShares: (read: Double, write: Double, normal: Double)? {
+        let read = Double(cacheRead) * 0.1, write = Double(cacheWrite) * 1.25
+        let normal = Double(input) + Double(output) * 5
+        let total = read + write + normal
+        return total > 0 ? (read / total, write / total, normal / total) : nil
+    }
+
+    public static func + (a: TurnUsage, b: TurnUsage) -> TurnUsage {
+        TurnUsage(input: a.input + b.input, output: a.output + b.output,
+                  cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite)
+    }
+}
+
 public enum SessionStatsReader {
     /// Reads a session log. Responses are written as several lines sharing one message id, so usage is
     /// counted once per id (the last line has the final numbers).
@@ -37,15 +67,18 @@ public enum SessionStatsReader {
         var stats = LogStats()
         var usageByMessage: [String: [String: Int]] = [:]
         var order: [String] = []
+        var turnOfMessage: [String: Int] = [:]
+        var turnCount = 0
         for line in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
             guard let obj = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             if let v = obj["version"] as? String { stats.version = v }
             if let ms = obj["thinkingDurationMs"] as? Int { stats.thinkingSeconds += ms / 1000 }
             if let s = obj["attributionSkill"] as? String, !s.isEmpty { stats.skills[s, default: 0] += 1 }
+            if obj["type"] as? String == "user", isPrompt(obj) { turnCount += 1 }
             guard obj["type"] as? String == "assistant", let message = obj["message"] as? [String: Any],
                   let usage = message["usage"] as? [String: Any] else { continue }
             let id = (message["id"] as? String) ?? (obj["uuid"] as? String) ?? UUID().uuidString
-            if usageByMessage[id] == nil { order.append(id) }
+            if usageByMessage[id] == nil { order.append(id); turnOfMessage[id] = max(0, turnCount - 1) }
             usageByMessage[id] = [
                 "in": usage["input_tokens"] as? Int ?? 0,
                 "out": usage["output_tokens"] as? Int ?? 0,
@@ -56,16 +89,29 @@ public enum SessionStatsReader {
             if let t = usage["service_tier"] as? String { stats.serviceTier = t }
         }
         var context: [Int] = []
+        var turns = [TurnUsage](repeating: TurnUsage(), count: max(turnCount, 1))
         for id in order {
             guard let u = usageByMessage[id] else { continue }
             stats.inputTokens += u["in"] ?? 0
             stats.outputTokens += u["out"] ?? 0
             stats.cacheRead += u["read"] ?? 0
             stats.cacheWrite += u["write"] ?? 0
+            turns[turnOfMessage[id] ?? 0] = turns[turnOfMessage[id] ?? 0]
+                + TurnUsage(input: u["in"] ?? 0, output: u["out"] ?? 0, cacheRead: u["read"] ?? 0, cacheWrite: u["write"] ?? 0)
             context.append((u["in"] ?? 0) + (u["read"] ?? 0) + (u["write"] ?? 0))
         }
         stats.context = thin(context, to: LogStats.maxPoints)
+        stats.turns = turns
         return stats
+    }
+
+    /// A line the user typed, as opposed to a tool result, a sidechain, injected context or a compaction summary.
+    static func isPrompt(_ obj: [String: Any]) -> Bool {
+        if obj["isSidechain"] as? Bool == true || obj["isMeta"] as? Bool == true || obj["isCompactSummary"] as? Bool == true { return false }
+        guard let message = obj["message"] as? [String: Any] else { return false }
+        if message["content"] is String { return true }
+        guard let blocks = message["content"] as? [[String: Any]] else { return false }
+        return blocks.contains { $0["type"] as? String != "tool_result" }
     }
 
     /// At most `n` values, the last of each bucket, so a trend keeps its shape.

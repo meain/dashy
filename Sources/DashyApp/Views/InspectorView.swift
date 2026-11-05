@@ -195,7 +195,13 @@ struct InspectorView: View {
             let turnCosts = costPerTurn
             if turnCosts.count >= 2 {
                 caption("Cost per turn")
-                Sparkline(values: turnCosts, color: .secondary)
+                StackedBars(bars: costSplit(turnCosts))
+                HStack(spacing: 10) {
+                    legend("Cache read", .green)
+                    legend("Cache write", .orange)
+                    legend("Input and output", .secondary)
+                }
+                Text("Split is estimated from token counts and price ratios.").font(Typo.ui(size: 10)).foregroundStyle(.tertiary)
             }
             if log.context.count >= 2 {
                 caption("Context over the session")
@@ -210,6 +216,24 @@ struct InspectorView: View {
         return (agent.record.turnCosts ?? [:]).sorted { $0.key < $1.key }.map { _, total in
             defer { previous = total }
             return max(0, total - previous)
+        }
+    }
+
+    private func legend(_ text: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 8, height: 8)
+            Text(text).font(Typo.ui(size: 10)).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Each turn's cost split into cache read, cache write and the rest. Uses the log's per-turn tokens when
+    /// its turns line up with the costed ones; otherwise the whole session's token mix for every turn.
+    private func costSplit(_ costs: [Double]) -> [StackedBars.Bar] {
+        let perTurn = log.turns.count == costs.count
+        let overall = log.turns.reduce(TurnUsage(), +).costShares
+        return costs.enumerated().map { i, cost in
+            let s = (perTurn ? log.turns[i].costShares : nil) ?? overall ?? (0, 0, 1)
+            return StackedBars.Bar(read: cost * s.read, write: cost * s.write, normal: cost * s.normal)
         }
     }
 
@@ -345,6 +369,29 @@ private struct Sparkline: View {
             ForEach(Array(values.enumerated()), id: \.offset) { _, v in
                 RoundedRectangle(cornerRadius: 1).fill(color).frame(maxWidth: 14, minHeight: 1)
                     .frame(height: max(1, 34 * v / top))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)
+    }
+}
+
+/// One bar per turn, stacked from the bottom: normal, cache write, cache read.
+private struct StackedBars: View {
+    struct Bar { var read: Double; var write: Double; var normal: Double
+        var total: Double { read + write + normal } }
+    let bars: [Bar]
+
+    var body: some View {
+        let top = max(bars.map(\.total).max() ?? 0, 0.0001)
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(Array(bars.enumerated()), id: \.offset) { _, b in
+                VStack(spacing: 0) {
+                    Rectangle().fill(Color.green).frame(height: 34 * b.read / top)
+                    Rectangle().fill(Color.orange).frame(height: 34 * b.write / top)
+                    Rectangle().fill(Color.secondary).frame(height: max(1, 34 * b.normal / top))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 1))
+                .frame(maxWidth: 14)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)

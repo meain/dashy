@@ -84,6 +84,27 @@ func writeLog(cwd: String, sessionId: String, lines: [JSONValue]) throws -> URL 
     #expect(abs((s.cacheHit ?? 0) - 300.0 / 380.0) < 0.001)
 }
 
+@Test func sessionStatsSplitTokensPerPromptTurn() throws {
+    func assistant(_ id: String, read: Int) -> JSONValue {
+        ["type": "assistant", "message": ["id": .string(id), "content": [],
+            "usage": ["input_tokens": 10, "output_tokens": 2, "cache_read_input_tokens": .int(read), "cache_creation_input_tokens": 0]]]
+    }
+    let cwd = "/tmp/stats-turns"
+    let root = try writeLog(cwd: cwd, sessionId: "s2", lines: [
+        ["type": "user", "message": ["role": "user", "content": "first"]],
+        assistant("a", read: 100),
+        ["type": "user", "message": ["role": "user", "content": [["type": "tool_result", "content": "x"]]]],
+        assistant("b", read: 200),
+        ["type": "user", "message": ["role": "user", "content": "second"]],
+        assistant("c", read: 400),
+    ])
+    let url = root.appendingPathComponent("projects").appendingPathComponent(SessionLog.encode(cwd)).appendingPathComponent("s2.jsonl")
+    let s = SessionStatsReader.read(url)
+    #expect(s.turns.map(\.cacheRead) == [300, 400])
+    let shares = try #require(s.turns[0].costShares)
+    #expect(abs(shares.read + shares.write + shares.normal - 1) < 0.0001)
+}
+
 @Test func thinningKeepsTheLastValueOfEachBucket() {
     #expect(SessionStatsReader.thin([1, 2, 3, 4], to: 2) == [2, 4])
     #expect(SessionStatsReader.thin([1, 2], to: 5) == [1, 2])
