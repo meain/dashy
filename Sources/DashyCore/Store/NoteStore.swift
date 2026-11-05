@@ -1,0 +1,193 @@
+import Foundation
+import Observation
+
+/// Scratch notes: one plain file per note in a folder of Dashy's own (not in any repo), named by a random id.
+/// The first line is the title. Edits are saved shortly after typing; the folder is re-read on `reload()`
+/// so a note edited in another editor shows up. If both sides changed, ours is written and the disk copy
+/// is kept as a new note.
+@MainActor
+@Observable
+public final class NoteStore {
+    public struct Note: Identifiable, Equatable {
+        public let id: String
+        public var text: String
+        public var modified: Date
+        /// File extension without the dot; `md` for notes made here.
+        public var ext: String
+
+        public var title: String { NoteStore.title(of: text) }
+        public var preview: String { NoteStore.preview(of: text) }
+    }
+
+    /// Newest edit first.
+    public private(set) var notes: [Note] = []
+    @ObservationIgnored public let directory: URL
+    @ObservationIgnored private var diskStamp: [String: Date] = [:]
+    @ObservationIgnored private var dirty: Set<String> = []
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private let saveDelay: Duration
+
+    public init(directory: URL, saveDelay: Duration = .milliseconds(500)) {
+        self.directory = directory
+        self.saveDelay = saveDelay
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        reload()
+    }
+
+    public func note(_ id: String?) -> Note? { id.flatMap { id in notes.first { $0.id == id } } }
+
+    public var hasUnsaved: Bool { !dirty.isEmpty }
+
+    // MARK: Reading
+
+    /// Picks up files added, changed or removed outside. A note with unsaved typing is left alone.
+    public func reload() {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                                                 options: [.skipsHiddenFiles])) ?? []
+        var seen: Set<String> = []
+        var next = notes
+        for url in files {
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+            guard values?.isRegularFile == true else { continue }
+            let id = url.deletingPathExtension().lastPathComponent
+            seen.insert(id)
+            let mtime = values?.contentModificationDate ?? .distantPast
+            if dirty.contains(id) { continue }
+            if let i = next.firstIndex(where: { $0.id == id }) {
+                guard diskStamp[id] != mtime, let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                next[i].text = text
+                next[i].modified = mtime
+                diskStamp[id] = mtime
+            } else if let text = try? String(contentsOf: url, encoding: .utf8) {
+                next.append(Note(id: id, text: text, modified: mtime, ext: url.pathExtension))
+                diskStamp[id] = mtime
+            }
+        }
+        // Gone from disk. Kept while unsaved or never written (a new, still empty note).
+        next.removeAll { n in !seen.contains(n.id) && diskStamp[n.id] != nil && !dirty.contains(n.id) }
+        next.sort { $0.modified > $1.modified }
+        if next != notes { notes = next }
+    }
+
+    // MARK: Writing
+
+    /// A new, empty note. It is written once it has text.
+    @discardableResult
+    public func create(text: String = "") -> String {
+        let id = Self.randomId()
+        notes.insert(Note(id: id, text: text, modified: Date(), ext: "md"), at: 0)
+        if !text.isEmpty { markDirty(id) }
+        return id
+    }
+
+    /// The existing empty note if there is one, otherwise a new one.
+    public func emptyOrNew() -> String {
+        notes.first { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }?.id ?? create()
+    }
+
+    public func update(_ id: String, text: String) {
+        guard let i = notes.firstIndex(where: { $0.id == id }), notes[i].text != text else { return }
+        notes[i].text = text
+        notes[i].modified = Date()
+        markDirty(id)
+    }
+
+    private func markDirty(_ id: String) {
+        dirty.insert(id)
+        saveTask?.cancel()
+        saveTask = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: saveDelay)
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    /// Writes every unsaved note now (drawer closed, app quitting).
+    public func flush() {
+        saveTask?.cancel()
+        for id in dirty { save(id) }
+        dirty.removeAll()
+    }
+
+    private func save(_ id: String) {
+        guard let n = notes.first(where: { $0.id == id }) else { return }
+        let url = fileURL(n)
+        let fm = FileManager.default
+        if n.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Emptied out: nothing worth keeping.
+            try? fm.removeItem(at: url)
+            diskStamp[id] = nil
+            return
+        }
+        // Changed behind our back since we last read or wrote it: keep that copy as a note of its own.
+        if let known = diskStamp[id], let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+           mtime != known, let theirs = try? String(contentsOf: url, encoding: .utf8), theirs != n.text {
+            let copy = create(text: theirs)
+            dirty.remove(copy)
+            write(copy)
+        }
+        write(id)
+    }
+
+    private func write(_ id: String) {
+        guard let n = notes.first(where: { $0.id == id }) else { return }
+        let url = fileURL(n)
+        do {
+            try n.text.write(to: url, atomically: true, encoding: .utf8)
+            diskStamp[id] = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        } catch {
+            dirty.insert(id)   // try again on the next flush
+        }
+    }
+
+    /// Drops notes that are still empty, except `keeping`. Called when the drawer closes or another note is picked.
+    public func pruneEmpty(keeping id: String? = nil) {
+        notes.removeAll { $0.id != id && $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && diskStamp[$0.id] == nil }
+    }
+
+    /// Moves the file to `.trash` (so a mistake can be undone by hand) and drops the note.
+    public func delete(_ id: String) {
+        guard let n = notes.first(where: { $0.id == id }) else { return }
+        dirty.remove(id)
+        let fm = FileManager.default
+        let url = fileURL(n)
+        if fm.fileExists(atPath: url.path) {
+            let trash = directory.appendingPathComponent(".trash", isDirectory: true)
+            try? fm.createDirectory(at: trash, withIntermediateDirectories: true)
+            let stamp = Int(Date().timeIntervalSince1970)
+            try? fm.moveItem(at: url, to: trash.appendingPathComponent("\(stamp)-\(url.lastPathComponent)"))
+        }
+        diskStamp[id] = nil
+        notes.removeAll { $0.id == id }
+    }
+
+    private func fileURL(_ n: Note) -> URL {
+        directory.appendingPathComponent(n.id).appendingPathExtension(n.ext.isEmpty ? "md" : n.ext)
+    }
+
+    // MARK: Text helpers
+
+    nonisolated static func randomId() -> String {
+        let alphabet = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+        return String((0..<8).map { _ in alphabet.randomElement()! })
+    }
+
+    /// The first line with its markdown lead (`#`, `-`, `[ ]`, `>`) removed.
+    nonisolated static func title(of text: String) -> String {
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            var line = raw.trimmingCharacters(in: .whitespaces)
+            while let c = line.first, "#>-*+ ".contains(c) { line.removeFirst() }
+            for box in ["[ ]", "[x]", "[X]"] where line.hasPrefix(box) { line.removeFirst(3) }
+            line = line.trimmingCharacters(in: .whitespaces)
+            if !line.isEmpty { return line }
+        }
+        return "Untitled"
+    }
+
+    /// The text after the title line, flattened to one line.
+    nonisolated static func preview(of text: String) -> String {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.dropFirst().joined(separator: " ")
+    }
+}
