@@ -146,6 +146,59 @@ final class AppModel {
     }() {
         didSet { UserDefaults.standard.set(Double(terminalHeight), forKey: "terminalHeight") }
     }
+    // MARK: Notes drawer (⌥⌘J)
+    var notes = NoteStore(directory: DashyPaths.appSupport.appendingPathComponent("notes", isDirectory: true))
+    var notesOpen = false
+    var selectedNoteId: String?
+    /// Bump to put the caret in the open note.
+    var notesFocusToken = 0
+    var notesHeight: CGFloat = {
+        let v = UserDefaults.standard.double(forKey: "notesHeight")
+        return v >= 140 ? CGFloat(v) : 280
+    }() {
+        didSet { UserDefaults.standard.set(Double(notesHeight), forKey: "notesHeight") }
+    }
+    @ObservationIgnored private var notesPoll: Task<Void, Never>?
+
+    /// Opens on a fresh note (an empty one is reused), so jotting starts at once; the list has the rest.
+    func toggleNotes() {
+        if notesOpen { closeNotes(); return }
+        notes.reload()
+        selectedNoteId = notes.emptyOrNew()
+        notesOpen = true
+        notesFocusToken += 1
+        // Notes edited in another editor show up while the drawer is open.
+        notesPoll?.cancel()
+        notesPoll = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.notesOpen else { return }
+                self.notes.reload()
+            }
+        }
+    }
+
+    func closeNotes() {
+        notes.flush()
+        notes.pruneEmpty()
+        notesOpen = false
+        notesPoll?.cancel()
+        overviewFocusToken += 1
+    }
+
+    func newNote() { selectNote(notes.emptyOrNew()) }
+
+    func selectNote(_ id: String) {
+        notes.pruneEmpty(keeping: id)
+        selectedNoteId = id
+        notesFocusToken += 1
+    }
+
+    func deleteNote(_ id: String) {
+        notes.delete(id)
+        selectNote(notes.notes.first?.id ?? notes.emptyOrNew())
+    }
+
     /// The highlighted card in Overview, which the right pane shows. Same as the store's selection.
     var overviewCursor: UUID? {
         get { store.selectedId }

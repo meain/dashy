@@ -40,6 +40,15 @@ struct RootView: View {
             }
             .padding(.bottom, 2)
         }
+        .overlay(alignment: .bottom) {
+            // Beside the chat pane, not over it.
+            if model.notesOpen {
+                let paneShown = model.reviewOpen ? model.reviewPaneOpen : model.overviewPaneOpen
+                NotesDrawer().padding(.trailing, paneShown ? model.paneWidth : 0)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: model.notesOpen)
         .overlay { if model.switcherOpen { SwitcherView() } }
         .overlay { if model.quickStartOpen { QuickStartView() } }
         .dashyControls()

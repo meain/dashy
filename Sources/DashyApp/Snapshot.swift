@@ -22,6 +22,30 @@ enum SnapshotRunner {
         switch scene {
         case "overview":
             break
+        case "notes":
+            // The notes drawer, with a few notes in a throwaway folder.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashy-notes-snap-\(UUID().uuidString)")
+            model.notes = NoteStore(directory: dir)
+            _ = model.notes.create(text: "Flaky test idea\ncheck the clock in `sched_test`")
+            _ = model.notes.create(text: "Release notes\n# 0.9\n- notes drawer")
+            let id = model.notes.create(text: """
+                # Retry design
+
+                Plan for the **net** package, see [RFC](https://example.com/rfc):
+
+                - [x] pick a backoff
+                - [ ] write the test in `retry_test.go`
+                - [ ] decide *where* the cap lives
+
+                > keep it boring
+
+                ```go
+                func backoff(n int) time.Duration { return min(1<<n, 30) * time.Second }
+                ```
+                """)
+            model.notes.flush()
+            model.notesOpen = true
+            model.selectedNoteId = id
         case "focus":
             // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
             if let id = model.store.selectedId { model.agentTabs[id] = .session }

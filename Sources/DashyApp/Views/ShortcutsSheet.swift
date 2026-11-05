@@ -19,6 +19,11 @@ struct ShortcutsSheet: View {
             ("⇧⌘1–⇧⌘4", "Agents, Schedules, Bookmarks, Archived"),
             ("⇧⌘P", "Pin or unpin the selected agent"),
         ]),
+        ("Notes", [
+            ("⌥⌘J", "Open the notes drawer on a new note (an empty one is reused); again to close"),
+            ("Esc", "Close the drawer; notes save as you type"),
+            ("Click [ ]", "Tick or untick a task"),
+        ]),
         ("New agent", [
             ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),
             ("⌘P  Esc", "Message step: back to the project list"),

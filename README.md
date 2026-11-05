@@ -21,6 +21,8 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **Editing a schedule**: the Schedules pane is the editor, with no sheet. Name, prompt, repeat, missed-run policy, project, isolation, model, mode, effort and the Enabled switch are all editable there. Chips and menus save at once, text half a second after you stop typing, anything invalid (a bad cron, a missing folder) is never saved, and "Saved · Undo" puts the previous values back for a few seconds. The card has a hover pencil, double-click and E for a quick name, prompt and repeat edit; a single click still just selects.
 - **Planned agents**: park a task as a card that hasn't started. Edit on the card (or E) makes its prompt editable in place, and in the pane you click the prompt to edit it and use the model, mode and effort pills. Edits save as you type, and a click on a card still just selects it.
 
+- **Notes**: ⌥⌘J opens a scratchpad drawer along the bottom, beside the chat pane, on a fresh note (an empty one is reused) with the caret in it. Each note is a plain markdown file named by a random id in Dashy's own data folder (`notes/`), not in any repo, so it also opens in any editor and changes made there show up. The first line is the title. Markdown is styled as you type (headings, bold, italic, code, fences, quotes, links, lists) with the markup dimmed, and a click on `[ ]` ticks a task. It saves as you type; Esc closes. The list on the left has every note, newest edit first. Deleting moves the file to `notes/.trash`.
+
   <img src="https://github.com/user-attachments/assets/0eeb5bba-2259-4bb9-899b-93cfece80dbf" alt="A plan awaiting approval in the focus pane" />
 
 - **Review**: diff with line comments you can send back to the agent, a commit-history review and a file browser, for both jj and git, including workspaces.
@@ -91,7 +93,7 @@ swift build --build-system native                   # everything
 .build/debug/dashy-cli session "Reply with ok" --cwd /tmp/scratch   # drive a real agent headlessly
 ```
 
-Snapshot scenes: `overview`, `narrow`, `pinned`, `plannededit`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `compaction`, `question`, `plan`, `reading`, `voice`, `newagent`, `newagent-message`, `newlink`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `quickstart-link`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
+Snapshot scenes: `overview`, `notes`, `narrow`, `pinned`, `plannededit`, `bookmarks`, `schedules`, `newschedule`, `scheduleedit`, `focus`, `tabs` (`tabs-background`, `tabs-subagents`, `tabs-links`, `tabs-files`), `summary`, `compaction`, `question`, `plan`, `reading`, `voice`, `newagent`, `newagent-message`, `newlink`, `review`, `review-multi`, `review-fold`, `files`, `terminal`, `switcher`, `switcher-message`, `quickstart`, `quickstart-card`, `quickstart-link`, `menubar`, `menubar-compose`, `menubar-search`, `empty`.
 `dashy-cli` has two kinds of commands. Remote control of the running app: `agents`, `show`, `new`, `send` (both take `--attach`), `wait`, `approve`, `deny`, `stop`, `begin`, `fork`, `compact`, `btw`, `bookmark`, `pin`, `tag`, `env`, `archive`, `delete`, `schedule`, `remote`. Dev harness: `handshake`, `prompt`, `session`, `quickask`, `list`, `resume`, `store`, `control`, `shared`, `compactcheck`. Run `dashy-cli help`.
 Performance: `.build/release/dashy --bench` times the main interactions against your real state (see docs/agents/testing-and-debugging.md).
 
@@ -108,6 +110,7 @@ Notes for this toolchain:
 | ⌘N | New agent |
 | ⇧⌘N | Quick agent: ↩ answers a question inline or starts a task as a card, ⌘↩ always starts an agent, ⌘⇧↩ always answers inline, ⇧↩ new line |
 | ⌘J | Highlight the next agent that needs you |
+| ⌥⌘J | Notes drawer: open on a new note, again (or Esc) to close |
 | ⌘K | Go to an agent: type, ↩ goes, ⌘↩ turns the field into a message for the highlighted agent (↩ send and go, ⌘↩ send and stay, ⌥↩ open in composer); empty ↩ = previous agent |
 | ⇧⌘F | Filter agents |
 | double-click / space | Focus the highlighted agent's message box in the pane |
