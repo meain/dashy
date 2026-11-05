@@ -87,6 +87,19 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Use the on-device model to suggest the quick-reply pills on cards (nil = off).
     public var onDeviceReplies: Bool?
     public var aiRepliesEnabled: Bool { onDeviceReplies ?? false }
+    /// Read-aloud voice (an AVSpeechSynthesisVoice identifier; nil = the system voice for your language).
+    public var speechVoice: String?
+    /// Read-aloud speed, 0.5 to 3 (nil = 1).
+    public var speechRate: Double?
+    public var speechSpeed: Double { min(max(speechRate ?? 1, 0.5), 3) }
+    /// What is highlighted while reading: "off", "sentence" or "word" (nil = word).
+    public var speechHighlight: String?
+    /// Scroll the chat along with the voice (nil = on).
+    public var speechFollow: Bool?
+    public var speechFollows: Bool { speechFollow ?? true }
+    /// Code blocks and tables while reading: "skip" or "announce" (nil = skip).
+    public var speechCode: String?
+    public var speechCodeMode: SpeechCodeMode { speechCode.flatMap(SpeechCodeMode.init(rawValue:)) ?? .skip }
     public init() { notifications = true }
 }
 
