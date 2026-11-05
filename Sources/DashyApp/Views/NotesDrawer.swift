@@ -3,7 +3,7 @@ import DashyCore
 import SwiftUI
 
 /// The text view of a note: in markdown a click on a `[ ]` ticks it. Esc does nothing here (⇧⌘J closes the drawer).
-final class NotesTextView: NSTextView {
+final class NotesTextView: VimTextView {
     var ticksCheckboxes = true
 
     override func mouseDown(with event: NSEvent) {
@@ -30,6 +30,8 @@ struct NoteEditor: NSViewRepresentable {
     @Binding var text: String
     var ext: String
     var focusToken: Int
+    var vim = false
+    var onVimStatus: (String?) -> Void = { _ in }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -45,8 +47,12 @@ struct NoteEditor: NSViewRepresentable {
             guard let tv = notification.object as? NSTextView else { return }
             synced = tv.string
             parent.text = tv.string
+            (tv as? VimTextView)?.vimTextDidChange()
             rehighlight(delay: 0.25)
         }
+
+        /// Vim keeps its own undo stack so one command (or insert session) is one step.
+        func undoManager(for view: NSTextView) -> UndoManager? { (view as? VimTextView)?.activeUndoManager }
 
         func rehighlight(delay: Double = 0) {
             pending?.cancel()
@@ -94,6 +100,8 @@ struct NoteEditor: NSViewRepresentable {
         tv.delegate = context.coordinator
         tv.ticksCheckboxes = ext == "md"
         tv.string = text
+        tv.onVimStatus = onVimStatus
+        tv.setVim(vim)
         context.coordinator.synced = text
         context.coordinator.lastExt = ext
         context.coordinator.textView = tv
@@ -107,6 +115,8 @@ struct NoteEditor: NSViewRepresentable {
         c.parent = self
         guard let tv = scroll.documentView as? NotesTextView else { return }
         tv.ticksCheckboxes = ext == "md"
+        tv.onVimStatus = onVimStatus
+        tv.setVim(vim)
         if text != c.synced {
             // Changed on disk (or by an agent) while the note was open.
             let caret = tv.selectedRange()
@@ -174,6 +184,8 @@ struct NoteBody: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var confirmDelete = false
+    /// The vim command being typed (`2d`) or `/` pattern, shown in the footer.
+    @ViewState private var vimStatus: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -206,7 +218,9 @@ struct NoteBody: View {
                 NoteEditor(
                     text: Binding(get: { model.notes.note(id)?.text ?? "" }, set: { model.notes.update(id, text: $0) }),
                     ext: note.ext,
-                    focusToken: focusToken)
+                    focusToken: focusToken,
+                    vim: model.store.settings.vimNotes != false,
+                    onVimStatus: { vimStatus = $0 })
                     .id(id)
             }
         } else {
@@ -232,6 +246,9 @@ struct NoteBody: View {
                 .buttonStyle(.dashy).help("Show the markdown rendered (⌥⌘P)")
             }
             Text("\(lines) line\(lines == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            if let vimStatus {
+                Text(vimStatus).font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            }
             Spacer()
             let pinned = model.notes.isPinned(noteId)
             Button { model.notes.setPinned(noteId, !pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }

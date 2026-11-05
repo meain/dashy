@@ -340,7 +340,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "notify sound alert"
         case .shortcuts: "keyboard keys keybindings hotkeys cheat sheet notes review chat"
         case .remote: "phone android mobile pair qr tailscale port devices revoke"
-        case .system: "menu bar hotkey shortcut keep awake power sleep"
+        case .system: "menu bar hotkey shortcut keep awake power sleep notes vim"
         }
     }
 
@@ -628,6 +628,13 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(Palette.error)
                 }
                 Text("Global shortcut that opens the menu bar popover to find an agent and message it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Notes") {
+                Toggle("Vim keys in the notes editor", isOn: Binding(get: { store.settings.vimNotes != false },
+                                                                    set: { store.settings.vimNotes = $0 }))
+                    .toggleStyle(DashyCheckboxStyle())
+                Text("Normal, insert, visual and visual-line modes with motions, operators, text objects, / search and dot repeat. The caret is a line in insert mode and a block otherwise; a new note starts in insert mode.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Power") {

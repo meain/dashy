@@ -34,6 +34,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var keepAwakeWhileWorking: Bool?
     /// With keep-awake on, also hold the display on, which keeps the screensaver off (nil = on).
     public var keepScreenOnWhileWorking: Bool?
+    /// Vim keys in the notes editor (nil = on).
+    public var vimNotes: Bool?
     /// Give agents the `dashy` MCP tools (status, widgets, notifications) when they start or resume (nil = on).
     public var dashyTools: Bool?
     /// Start agents with the project's direnv environment, so their commands see the same tools as your

@@ -227,6 +227,17 @@ private final class Driver {
         #expect(l.text == "a\nb\na\na")
     }
 
+    @Test func pastesWhatWasCopiedElsewhere() {
+        let d = Driver("ab")
+        d.e.setRegister("xy")
+        d.keys("p")
+        #expect(d.text == "axyb")
+        let l = Driver("a\nb")
+        l.e.setRegister("line\n")
+        l.keys("p")
+        #expect(l.text == "a\nline\nb")
+    }
+
     @Test func linewisePasteAbove() {
         let d = Driver("a\nb", caret: 2)
         d.keys("yyP")

@@ -91,6 +91,11 @@ public final class VimEngine {
     /// Every match of the last search while highlighting is on.
     public var highlights: [NSRange] { highlightsOn ? matches() : [] }
 
+    /// Text copied elsewhere (the system clipboard) becomes what `p` pastes. Ending in a newline it pastes as whole lines.
+    public func setRegister(_ s: String) {
+        register = (s, s.hasSuffix("\n"))
+    }
+
     // MARK: Syncing with the view
 
     /// Tells the engine what the view holds now (typing in insert mode, a click, an arrow key, a reload from disk).

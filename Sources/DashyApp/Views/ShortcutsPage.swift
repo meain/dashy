@@ -23,6 +23,7 @@ struct ShortcutsPage: View {
             ("⌘P", "Find a note by title or text (↩ open, ⌘↩ new note with that title)"),
             ("⌥⌘N  ⌘W", "New note, close the tab (the note stays)"),
             ("⌥⌘L  ⌥⌘P", "Language of the note, preview markdown"),
+            ("Esc  i a o  /", "Vim in a note: Esc for normal mode, i a o to type, / to search, u to undo (off in Settings → System)"),
             ("Click [ ]", "Tick or untick a task (markdown)"),
             ("Double-click tab", "Open that note in its own window (also: drag the tab out, or right-click)"),
         ]),
