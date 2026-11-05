@@ -163,6 +163,22 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
 }
 
 @MainActor
+@Test func subagentStartAddsToolRowToParentThread() {
+    let s = AgentSession.fixture(record: rec(), updates: [
+        SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "c1", "title": "Explore",
+                             "description": "list files", "state": ["state": "running"]]),
+    ])
+    #expect(s.entries.compactMap(\.toolCallId) == ["subagent-c1"])
+    #expect(s.tools["subagent-c1"]?.toolName == "Agent")
+    #expect(s.tools["subagent-c1"]?.title == "list files")
+    #expect(s.tools["subagent-c1"]?.status == .inProgress)
+    s.handle(SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "c1",
+                                  "state": ["state": "idle", "stopReason": "end_turn"]]))
+    #expect(s.entries.compactMap(\.toolCallId).count == 1)
+    #expect(s.tools["subagent-c1"]?.status == .completed)
+}
+
+@MainActor
 @Test func subagentsNestAndBubbleNeedsYou() {
     let s = AgentSession.fixture(record: rec(), updates: [
         SessionUpdate(json: ["sessionUpdate": "subagent_spawned", "subagentSessionId": "child-1", "name": "Explore", "task": "find"]),

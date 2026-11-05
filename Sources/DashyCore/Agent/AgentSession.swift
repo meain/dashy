@@ -1251,12 +1251,13 @@ public final class AgentSession: Identifiable {
         case .subagentSpawned(let sid, let name, let task):
             _ = child(for: sid, name: name, task: task)
         case .subagentState(let sid, let state):
-            child(for: sid, name: nil, task: nil)?.subagentState = state
+            if let c = child(for: sid, name: nil, task: nil) { c.subagentState = state; syncSubagentTool(c) }
         case .subagentUpdate(let sid, let title, let description, let state, _):
             guard let c = child(for: sid, name: title, task: description) else { return }
             if let title, !title.isEmpty { c.subagentName = title; c.record.title = title }
             if let description, !description.isEmpty { c.subagentTask = description }
             if let state { c.subagentState = state }
+            syncSubagentTool(c)
         case .asyncTaskSpawned(let id, let name, let taskType, let description, let canStop, let toolCallId, let outputFilePath):
             guard !id.isEmpty else { return }
             sawAsyncTasks = true
@@ -1303,7 +1304,40 @@ public final class AgentSession: Identifiable {
         c.onPending = { [weak self] s, p in self?.onPending?(s, p) }
         children.append(c)
         runtime?.register(c)
+        announceSubagent(c)
         return c
+    }
+
+    /// The adapter sends no `tool_call` for the Agent tool on the parent's session, only `subagent_*` updates,
+    /// so the parent's thread would show nothing when a subagent starts. Add a tool row for it here (unless
+    /// the adapter did send one), and keep its status in step with the child's.
+    private func announceSubagent(_ c: AgentSession) {
+        guard let sid = c.sessionId else { return }
+        let task = c.subagentTask ?? ""
+        let hasReal = tools.values.contains {
+            ($0.toolName == "Agent" || $0.toolName == "Task") && !$0.id.hasPrefix("subagent-")
+                && ($0.rawInput?["prompt"]?.stringValue).map { !task.isEmpty && ($0 == task || $0.hasPrefix(task) || task.hasPrefix($0)) } == true
+        }
+        guard !hasReal else { return }
+        let id = "subagent-\(sid)"
+        var t = ToolCallState(id: id, title: c.subagentLabel, kind: .think, status: .inProgress, turn: turn)
+        t.toolName = "Agent"
+        tools[id] = t
+        toolOrder.append(id)
+        appendEntry(TranscriptEntry(kind: .tool(id), turn: turn))
+    }
+
+    /// Mirror a subagent's label and state onto its row in this thread.
+    private func syncSubagentTool(_ c: AgentSession) {
+        guard let sid = c.sessionId, var t = tools["subagent-\(sid)"] else { return }
+        t.title = c.subagentLabel
+        switch c.subagentState {
+        case "running", nil: t.status = .inProgress
+        case "failed", "error": t.status = .failed
+        default: t.status = .completed
+        }
+        if t.status == .completed || t.status == .failed { t.finishedAt = t.finishedAt ?? Date() }
+        tools[t.id] = t
     }
 
     /// Ids of user messages sent while a turn was running. The adapter holds them until that turn ends, so
