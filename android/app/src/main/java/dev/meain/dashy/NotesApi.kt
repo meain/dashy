@@ -14,13 +14,20 @@ data class NoteItem(
     val chars: Int = 0,
     val modified: String = "",
     val pinned: Boolean = false,
+    /** The note's tab was closed on the Mac. */
+    val archived: Boolean = false,
     val text: String = "",
 )
 
 @Serializable data class NoteList(val notes: List<NoteItem> = emptyList())
 
-suspend fun RemoteClient.notes(query: String = ""): List<NoteItem> =
-    call("notes", buildJsonObject { if (query.isNotBlank()) put("query", query) }).decode<NoteList>().notes
+/** [archived] picks one list: the notes still open, or the ones whose tab was closed. */
+suspend fun RemoteClient.notes(query: String = "", archived: Boolean = false): List<NoteItem> =
+    call("notes", buildJsonObject { if (query.isNotBlank()) put("query", query); put("state", if (archived) "archived" else "active") }).decode<NoteList>().notes
+
+suspend fun RemoteClient.archiveNote(id: String, on: Boolean) {
+    call("note.archive", buildJsonObject { put("id", id); put("on", on) })
+}
 
 suspend fun RemoteClient.readNote(id: String): NoteItem = call("note.read", buildJsonObject { put("id", id) }).decode()
 

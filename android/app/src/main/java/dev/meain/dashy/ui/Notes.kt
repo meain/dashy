@@ -63,6 +63,7 @@ import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.NoteItem
 import dev.meain.dashy.addNote
+import dev.meain.dashy.archiveNote
 import dev.meain.dashy.editNote
 import dev.meain.dashy.notes
 import dev.meain.dashy.orderNotes
@@ -76,12 +77,16 @@ import kotlinx.coroutines.delay
 fun NotesTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     var list by remember { mutableStateOf<List<NoteItem>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(enabled, query) {
+    // Archived notes are their own list, never mixed in with the open ones.
+    var archived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(enabled, query, archived) {
         if (!enabled) return@LaunchedEffect
+        list = null
         if (query.isNotBlank()) delay(250)
-        vm.remote({ it.notes(query) }) { list = it?.let(::orderNotes) ?: list }
+        vm.remote({ it.notes(query, archived) }) { list = it?.let(::orderNotes) ?: list }
     }
     Column(Modifier.fillMaxSize()) {
+        Segmented(listOf("Notes", "Archived"), if (archived) 1 else 0) { archived = it == 1 }
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
             placeholder = { Text("Search notes") }, shape = RoundedCornerShape(50),
@@ -89,12 +94,17 @@ fun NotesTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
         val l = list
         LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (l == null) item { Text(if (enabled) "Loading…" else "Waiting for the Mac…", color = DC.muted, modifier = Modifier.padding(24.dp)) }
-            if (l != null && l.isEmpty()) item { Text(if (query.isBlank()) "No notes. Tap + to write one." else "No notes match.", color = DC.muted, modifier = Modifier.padding(24.dp)) }
+            if (l != null && l.isEmpty()) item {
+                Text(
+                    when { query.isNotBlank() -> "No notes match."; archived -> "Nothing archived."; else -> "No notes. Tap + to write one." },
+                    color = DC.muted, modifier = Modifier.padding(24.dp),
+                )
+            }
             val pinned = l.orEmpty().filter { it.pinned }
             val rest = l.orEmpty().filter { !it.pinned }
             if (pinned.isNotEmpty()) item { Section("Pinned") }
             items(pinned, key = { "p" + it.id }) { NoteCard(it, onOpen) }
-            if (rest.isNotEmpty()) item { Section(if (pinned.isEmpty()) "Notes" else "Recent") }
+            if (rest.isNotEmpty() && pinned.isNotEmpty()) item { Section("Recent") }
             items(rest, key = { "r" + it.id }) { NoteCard(it, onOpen) }
         }
     }
@@ -129,6 +139,7 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
     val st by vm.settings.collectAsState()
     var language by rememberSaveable { mutableStateOf(if (noteId == null) st.notesType else "md") }
     var pinned by rememberSaveable { mutableStateOf(false) }
+    var archivedNote by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -138,7 +149,7 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
     LaunchedEffect(noteId, enabled) {
         val n = noteId
         if (n != null && enabled && !loaded) vm.remote({ it.readNote(n) }) { r ->
-            if (r != null) { field = TextFieldValue(r.text); saved = r.text; language = r.language; pinned = r.pinned; loaded = true }
+            if (r != null) { field = TextFieldValue(r.text); saved = r.text; language = r.language; pinned = r.pinned; archivedNote = r.archived; loaded = true }
         }
     }
 
@@ -186,6 +197,11 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
                                 menu = false
                                 val n = id ?: return@DropdownMenuItem
                                 vm.remote({ it.pinNote(n, !pinned) }) { if (it != null) pinned = !pinned }
+                            })
+                            DropdownMenuItem(text = { Text(if (archivedNote) "Unarchive" else "Archive") }, enabled = enabled && id != null && (archivedNote || !pinned), onClick = {
+                                menu = false
+                                val n = id ?: return@DropdownMenuItem
+                                vm.remote({ it.archiveNote(n, !archivedNote) }) { if (it != null) archivedNote = !archivedNote }
                             })
                             DropdownMenuItem(text = { Text("Send to an agent…") }, enabled = text.isNotBlank(), onClick = { menu = false; save(); onSendToAgent(text) })
                             DropdownMenuItem(text = { Text("Share") }, enabled = text.isNotBlank(), onClick = {
