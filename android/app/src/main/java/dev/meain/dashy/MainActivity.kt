@@ -53,7 +53,7 @@ import dev.meain.dashy.ui.BrowseScreen
 import dev.meain.dashy.ui.CommentsScreen
 import dev.meain.dashy.ui.MainScreen
 import dev.meain.dashy.ui.ReviewScreen
-import dev.meain.dashy.ui.ScheduleEditorScreen
+import dev.meain.dashy.ui.ScheduleSheet
 import dev.meain.dashy.ui.NewAgentSheet
 import dev.meain.dashy.ui.NoteScreen
 import dev.meain.dashy.ui.PairScreen
@@ -76,6 +76,8 @@ class MainActivity : FragmentActivity() {
     private var shared by mutableStateOf<Shared?>(null)
     private var shareTick by mutableStateOf(0)
     private var newOpen by mutableStateOf(false)
+    /** The schedule sheet: the schedule's name (null for a new one) and a prompt to start it with. */
+    private var scheduleOpen by mutableStateOf<Pair<String?, String>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,19 +144,21 @@ class MainActivity : FragmentActivity() {
                         composable("home") {
                             MainScreen(
                                 vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") },
-                                onSchedule = { name -> nav.navigate(if (name == null) "schedule" else "schedule?name=${Uri.encode(name)}") },
+                                onSchedule = { name -> scheduleOpen = name to "" },
                                 onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
                             )
                             if (newOpen) key(shareTick) {
                                 NewAgentSheet(
                                     vm, shared, onDismiss = { shared = null; newOpen = false },
-                                    onSchedule = { shared = null; newOpen = false; nav.navigate("schedule") },
+                                    onSchedule = { text -> shared = null; newOpen = false; scheduleOpen = null to text },
                                 ) { id ->
                                     shared = null
                                     newOpen = false
                                     nav.navigate("thread/$id")
                                 }
                             }
+                            // Editing or creating a schedule is a sheet over Home, like starting an agent.
+                            scheduleOpen?.let { (name, prompt) -> ScheduleSheet(vm, name, prompt) { scheduleOpen = null } }
                         }
                         composable(
                             "thread/{id}?ro={ro}",
@@ -180,12 +184,6 @@ class MainActivity : FragmentActivity() {
                         }
                         composable("browse/{id}") { e ->
                             BrowseScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
-                        }
-                        composable(
-                            "schedule?name={name}",
-                            arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
-                        ) { e ->
-                            ScheduleEditorScreen(vm, e.arguments?.getString("name"), snackbar) { nav.popBackStack() }
                         }
                         composable(
                             "note?id={id}",

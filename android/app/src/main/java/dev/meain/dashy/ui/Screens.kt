@@ -106,9 +106,14 @@ internal fun OptionPicker(label: String, options: List<ValueName>, current: Stri
     if (options.isEmpty()) return
     Column {
         Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Plain text choices; the selected one is accent and bold.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             options.forEach { o ->
-                FilterChip(selected = o.value == current, onClick = { onPick(o.value) }, label = { Text(o.name.ifBlank { o.value }) })
+                val on = o.value == current
+                Text(
+                    o.name.ifBlank { o.value }, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.accent else DC.muted,
+                    modifier = Modifier.clickable { onPick(o.value) }.padding(vertical = 8.dp),
+                )
             }
         }
     }

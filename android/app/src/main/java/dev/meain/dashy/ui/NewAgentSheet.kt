@@ -98,7 +98,7 @@ private fun PageHeader(title: String, onBack: () -> Unit) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onSchedule: () -> Unit, onStarted: (String) -> Unit) {
+fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onSchedule: (String) -> Unit, onStarted: (String) -> Unit) {
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
     var projects by remember { mutableStateOf<List<Project>?>(null) }
@@ -181,7 +181,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(text = { Text(if (planOnly) "Start now instead" else "Plan for later") }, onClick = { menu = false; planOnly = !planOnly })
                                 DropdownMenuItem(text = { Text("Resume a past chat") }, enabled = selected != null, onClick = { menu = false; page = NewPage.Resume })
-                                DropdownMenuItem(text = { Text("Schedule…") }, onClick = { menu = false; onSchedule() })
+                                DropdownMenuItem(text = { Text("Schedule…") }, onClick = { menu = false; onSchedule(prompt) })
                                 DropdownMenuItem(text = { Text("Set a title") }, onClick = { menu = false; titling = true })
                             }
                         }
