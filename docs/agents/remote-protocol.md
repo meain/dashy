@@ -14,7 +14,7 @@ How a phone talks to the running app. The transport is a WebSocket on a TCP port
 
 - Mac: `RemoteIroh` (`DashyCore/Remote/RemoteIroh.swift`) runs `dashy-iroh listen --key <data folder>/iroh.key --target 127.0.0.1:<remote port>` while the remote is on and Settings → Remote → "Also reach it from anywhere (iroh)" is on (default). Each iroh stream becomes one loopback TCP connection to the server, so the server sees a loopback peer. The key file keeps the endpoint id stable. The binary is bundled as `Contents/MacOS/dashy-iroh` (`make app` builds it; `make iroh` builds it alone), or found through `DASHY_IROH_BIN` or `iroh/target/{release,debug}`. The sidecar prints JSON status lines (`starting`, `ready`, `peer`, `error`) and exits when its stdin closes.
 - Phone: the app runs `dashy-iroh connect --node <endpoint id>` (packaged as `libdashy_iroh.so`, built by `scripts/build-iroh-android.sh`, which looks for the NDK under `$DASHY_ANDROID_SDK` or `~/Android/sdk-dashy`), which listens on a loopback port and dials the Mac per connection. The WebSocket client connects to `ws://127.0.0.1:<port>/ws`. The client tries the LAN address first (3 s), then iroh, and tries the route that worked last first.
-- Pairing link: `dashy://pair?node=<endpoint id>&code=<code>&lan=<url>&name=<mac>` (the QR in Settings → Remote when iroh is online; `dashy-cli remote pair` prints it as `iroh link`). The older `http://host:port/#pair=<code>` link still works. `remote` status has `iroh: {online, id, error}`.
+- Pairing link: `dashy://pair?node=<endpoint id>&code=<code>&lan=<url>&name=<mac>[&debug=1]` (`debug=1` only from a debug instance, whose remote port defaults to 7879 so it can run next to the primary one; the QR in Settings → Remote when iroh is online; `dashy-cli remote pair` prints it as `iroh link`). The older `http://host:port/#pair=<code>` link still works. `remote` status has `iroh: {online, id, error}`.
 - Trust: anyone who knows the endpoint id can reach the `hello`/`pair` gate, the same as anyone on the LAN. Pairing codes are single use with five tries, and every other command needs a token.
 
 ## Frames
@@ -27,7 +27,7 @@ How a phone talks to the running app. The transport is a WebSocket on a TCP port
 
 The first request must be one of these, anything else gets an error and the socket is closed.
 
-- `hello {protocol: 1, token}` → `{protocol, host, device: {id, name}}`
+- `hello {protocol: 1, token}` → `{protocol, host, debug, device: {id, name}}`. `debug` is true for a debug instance (`DashyPaths.isDebugInstance`); the phone marks it with an orange DEBUG badge. `pair` replies with `debug` too.
 - `pair {code, name}` → `{token, deviceId, host}`. The code is shown on the Mac (Settings → Remote), is single use and expires in 5 minutes. Five wrong tries burn it. The token is kept by the phone; the Mac stores only its hash.
 
 After either succeeds the server sends an `agents` event.

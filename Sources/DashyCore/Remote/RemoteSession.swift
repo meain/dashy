@@ -101,7 +101,7 @@ final class RemoteSession {
             }
             device = d
             channel.maxMessage = 16 << 20
-            return ["protocol": 1, "host": .string(host.hostName), "device": ["id": .string(d.id), "name": .string(d.name)]]
+            return ["protocol": 1, "host": .string(host.hostName), "debug": .bool(DashyPaths.isDebugInstance), "device": ["id": .string(d.id), "name": .string(d.name)]]
         case "pair":
             guard let code = args["code"]?.stringValue,
                   let r = host.devices.pair(code: code, name: args["name"]?.stringValue ?? "Phone") else {
@@ -111,7 +111,7 @@ final class RemoteSession {
             channel.maxMessage = 16 << 20
             host.clearPairCode()
             host.audit(r.device.name, "paired")
-            return ["token": .string(r.token), "deviceId": .string(r.device.id), "host": .string(host.hostName)]
+            return ["token": .string(r.token), "deviceId": .string(r.device.id), "host": .string(host.hostName), "debug": .bool(DashyPaths.isDebugInstance)]
         default: break
         }
         // A revoked device can still have messages queued: check it is still paired on every command.

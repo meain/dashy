@@ -37,6 +37,11 @@ class IrohTest {
         assertEquals("My Mac", t.name)
     }
 
+    @Test fun debugFlagInLink() {
+        assertEquals(true, parsePairTarget("dashy://pair?node=$NODE&code=ABCD2345&debug=1")!!.debug)
+        assertEquals(false, parsePairTarget("dashy://pair?node=$NODE&code=ABCD2345")!!.debug)
+    }
+
     @Test fun parsesLanOnlyAndOldLinks() {
         val t = parsePairTarget("http://192.168.1.6:7878/#pair=ABCD2345")!!
         assertEquals("http://192.168.1.6:7878", t.lan)

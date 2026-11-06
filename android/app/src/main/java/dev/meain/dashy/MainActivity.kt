@@ -144,6 +144,7 @@ class MainActivity : FragmentActivity() {
                         composable("home") {
                             MainScreen(
                                 vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") },
+                                onAddInstance = { nav.navigate("addinstance") },
                                 onSchedule = { name -> scheduleOpen = name to "" },
                                 onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
                             )
@@ -195,7 +196,12 @@ class MainActivity : FragmentActivity() {
                                 onSendToAgent = { text -> shared = Shared(text, null); shareTick++ },
                             )
                         }
-                        composable("settings") { SettingsScreen(vm, snackbar) { nav.popBackStack() } }
+                        composable("settings") { SettingsScreen(vm, snackbar, onAddInstance = { nav.navigate("addinstance") }) { nav.popBackStack() } }
+                        composable("addinstance") {
+                            PairScreen(vm, snackbar, adding = true, onBack = { nav.popBackStack() }) {
+                                nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                            }
+                        }
                     }
                     if (locked) LockScreen { promptUnlock() }
                 }

@@ -14,7 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -41,7 +44,11 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     val settings = prefs.settings
     val client = dashy.client
     val connection: StateFlow<ConnectionState> = client.state
-    val hostName: StateFlow<String?> = client.hostName
+    val instances: StateFlow<InstanceList> = prefs.instances
+    /** The active instance's name: the user's own, else what the Mac calls itself. */
+    val hostName: StateFlow<String?> = combine(client.hostName, prefs.instances) { mac, l ->
+        l.active?.takeIf { it.name.isNotBlank() }?.name ?: mac ?: l.active?.label
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val route: StateFlow<String?> = client.route
 
     private val _agents = MutableStateFlow<List<AgentCard>>(emptyList())
@@ -393,10 +400,16 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     // Pairing and settings
 
-    fun pair(base: String?, code: String, name: String, node: String? = null, done: (String?) -> Unit) {
+    /** Pairs and adds the instance (named [instanceName] when given), making it the active one. */
+    fun pair(
+        base: String?, code: String, name: String, node: String? = null, instanceName: String = "", debug: Boolean = false,
+        done: (String?) -> Unit,
+    ) {
         viewModelScope.launch {
             try {
-                client.pair(base, code, name, node)
+                client.pair(base, code, name, node, debug)
+                if (instanceName.isNotBlank()) prefs.instances.value.activeId?.let { prefs.rename(it, instanceName) }
+                clearInstanceState()
                 done(null)
             } catch (e: Exception) {
                 done(e.message ?: "Pairing failed")
@@ -404,15 +417,40 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun forget() {
-        client.forget()
-        prefs.update { it.copy(stayConnected = false) }
-        ConnectionService.sync(app, false)
+    /** What the Mac sent belongs to one instance, so none of it may outlive a switch. */
+    private fun clearInstanceState() {
         _agents.value = emptyList()
         _archived.value = emptyList()
         _schedules.value = emptyList()
+        _quick.value = emptyList()
         archivedLoaded = false
         closeThread()
+    }
+
+    /** Makes [id] the active instance and reconnects to it. */
+    fun switchTo(id: String) {
+        if (id == prefs.instances.value.activeId) return
+        prefs.switchTo(id)
+        clearInstanceState()
+        client.reload()
+        if (settings.value.stayConnected) ConnectionService.sync(app, true)
+    }
+
+    fun renameInstance(id: String, name: String) = prefs.rename(id, name)
+
+    /** Forgets the active instance; another saved one takes over, or the phone goes back to pairing. */
+    fun forget() {
+        client.forget()
+        clearInstanceState()
+        if (prefs.token == null) {
+            prefs.update { it.copy(stayConnected = false) }
+            ConnectionService.sync(app, false)
+        }
+    }
+
+    /** Forgets any saved instance, active or not. */
+    fun forget(id: String) {
+        if (id == prefs.instances.value.activeId) forget() else prefs.forget(id)
     }
 
     // Images

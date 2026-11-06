@@ -6,7 +6,8 @@ import Observation
 @MainActor
 @Observable
 public final class RemoteHost {
-    public static let defaultPort = 7878
+    /// A debug instance defaults to 7879 so it can run next to the primary one (7878).
+    public static var defaultPort: Int { DashyPaths.isDebugInstance ? 7879 : 7878 }
 
     public let store: AgentStore
     public let devices: RemoteDevices
@@ -86,6 +87,7 @@ public final class RemoteHost {
         comps.queryItems = [URLQueryItem(name: "node", value: id), URLQueryItem(name: "code", value: c.code)]
             + (urls().first.map { [URLQueryItem(name: "lan", value: $0)] } ?? [])
             + [URLQueryItem(name: "name", value: hostName)]
+            + (DashyPaths.isDebugInstance ? [URLQueryItem(name: "debug", value: "1")] : [])
         return comps.string
     }
 

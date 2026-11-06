@@ -16,7 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** What a pairing QR carries: a LAN address and/or the Mac's iroh endpoint id, plus the one-time code. */
-data class PairTarget(val lan: String?, val node: String?, val code: String, val name: String? = null)
+data class PairTarget(val lan: String?, val node: String?, val code: String, val name: String? = null, val debug: Boolean = false)
 
 private val NODE_ID = Regex("^[0-9a-f]{64}$")
 
@@ -37,7 +37,7 @@ fun parsePairTarget(text: String): PairTarget? {
         val node = q["node"]?.lowercase()?.takeIf { isNodeId(it) }
         val lan = q["lan"]?.takeIf { it.isNotBlank() }
         if (node == null && lan == null) return null
-        return PairTarget(lan, node, code, q["name"])
+        return PairTarget(lan, node, code, q["name"], debug = q["debug"] == "1")
     }
     return parsePairLink(t)?.let { PairTarget(it.first, null, it.second) }
 }

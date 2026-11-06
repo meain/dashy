@@ -46,6 +46,24 @@ interface Credentials {
     var node: String?
         get() = null
         set(_) {}
+
+    /** A pairing succeeded: save it (the phone keeps one entry per instance) and make it the active one. */
+    fun paired(host: String?, node: String?, token: String, name: String, hostName: String?, debug: Boolean) {
+        this.host = host
+        this.node = node
+        this.token = token
+        this.deviceName = name
+    }
+
+    /** What the Mac says it is, learned on every hello. */
+    fun hostInfo(hostName: String?, debug: Boolean) {}
+
+    /** Forgets the active instance; the phone falls back to another saved one when there is one. */
+    fun forgetActive() {
+        token = null
+        host = null
+        node = null
+    }
 }
 
 sealed interface ConnectionState {
@@ -223,6 +241,7 @@ class RemoteClient(
                 return if (e.message == NOT_PAIRED) Outcome.UNAUTHORIZED else Outcome.FAILED
             }
             _hostName.value = r["host"]?.jsonPrimitive?.contentOrNull
+            creds.hostInfo(_hostName.value, r["debug"]?.jsonPrimitive?.booleanOrNull == true)
             lastSeen = clock()
             conn = c
             _state.value = ConnectionState.Connected
@@ -330,7 +349,7 @@ class RemoteClient(
      * Pairs with the Mac at [base] (a LAN address) and/or its iroh endpoint [node], using the code shown there,
      * stores the token and connects. Either may be missing; the LAN is tried first, then iroh.
      */
-    suspend fun pair(base: String?, code: String, name: String, node: String? = null) {
+    suspend fun pair(base: String?, code: String, name: String, node: String? = null, debugHint: Boolean = false) {
         stop()
         val lanBase = base?.takeIf { it.isNotBlank() }
         val c = try {
@@ -344,25 +363,37 @@ class RemoteClient(
         try {
             val r = c.call("pair", buildJsonObject { put("code", code.trim().uppercase()); put("name", name) }, 10_000)
             val token = r["token"]?.jsonPrimitive?.contentOrNull ?: throw RemoteException("No token in pair reply")
-            creds.host = lanBase?.let(::normalizeBase)
-            creds.node = node
-            creds.token = token
-            creds.deviceName = name
-            _hostName.value = r["host"]?.jsonPrimitive?.contentOrNull
+            val hostName = r["host"]?.jsonPrimitive?.contentOrNull
+            creds.paired(
+                lanBase?.let(::normalizeBase), node, token, name, hostName,
+                debug = r["debug"]?.jsonPrimitive?.booleanOrNull == true || debugHint,
+            )
+            _hostName.value = hostName
         } finally {
             c.close()
             start()
         }
     }
 
-    fun forget() {
+    /** Drops the connection and the route so the next [start] dials whatever [creds] now points at. */
+    private fun reset() {
         stop()
         tunnel?.stop()
-        creds.token = null
-        creds.host = null
-        creds.node = null
+        preferIroh = false
         _route.value = null
         _hostName.value = null
-        _state.value = ConnectionState.Unpaired
+        lastSeen = null
+        _state.value = if (creds.token == null) ConnectionState.Unpaired else ConnectionState.Connecting
+    }
+
+    /** The active instance changed (switch or forget): reconnect to the new one. */
+    fun reload() {
+        reset()
+        start()
+    }
+
+    fun forget() {
+        creds.forgetActive()
+        reload()
     }
 }

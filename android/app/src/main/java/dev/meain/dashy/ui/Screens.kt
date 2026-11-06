@@ -120,10 +120,13 @@ internal fun OptionPicker(label: String, options: List<ValueName>, current: Stri
 }
 
 @Composable
-fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> Unit) {
+fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, adding: Boolean = false, onBack: (() -> Unit)? = null, onPaired: () -> Unit) {
     val ctx = LocalContext.current
-    var host by rememberSaveable { mutableStateOf(vm.prefs.host.orEmpty()) }
-    var node by rememberSaveable { mutableStateOf(vm.prefs.node.orEmpty()) }
+    // Adding an instance starts blank: a prefilled address would match, and overwrite, the active one.
+    var host by rememberSaveable { mutableStateOf(if (adding) "" else vm.prefs.host.orEmpty()) }
+    var node by rememberSaveable { mutableStateOf(if (adding) "" else vm.prefs.node.orEmpty()) }
+    var instanceName by rememberSaveable { mutableStateOf("") }
+    var debugHint by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var busy by remember { mutableStateOf(false) }
@@ -133,15 +136,16 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
     fun pair(h: String, n: String, c: String) {
         busy = true
         error = null
-        vm.pair(h.ifBlank { null }, c, name.ifBlank { vm.prefs.deviceName }, n.trim().lowercase().ifBlank { null }) { err ->
+        vm.pair(h.ifBlank { null }, c, name.ifBlank { vm.prefs.deviceName }, n.trim().lowercase().ifBlank { null }, instanceName.trim(), debugHint) { err ->
             busy = false
             if (err == null) onPaired() else error = err
         }
     }
 
-    Page("Pair with your Mac", snackbar, null, vm) { pad ->
+    Page(if (adding) "Add instance" else "Pair with your Mac", snackbar, onBack, vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("On the Mac open Dashy, Settings, Remote and show the pairing QR code.", color = DC.muted)
+            Text("On the Mac open Dashy, Settings, Remote and show the pairing QR code. For a debug instance, use its own Settings, Remote.", color = DC.muted)
+            PlainField(instanceName, { instanceName = it }, Modifier.fillMaxWidth(), label = "Name for this instance (optional)", placeholder = "Dashy debug")
             Button(
                 onClick = {
                     GmsBarcodeScanning.getClient(ctx as Activity).startScan()
@@ -151,7 +155,7 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
                                 host = parsed.lan.orEmpty()
                                 node = parsed.node.orEmpty()
                                 code = parsed.code
-                                parsed.name?.let { if (name.isBlank()) name = it }
+                                debugHint = parsed.debug
                                 pair(host, node, code)
                             } else error = "That QR code is not a Dashy pairing code"
                         }

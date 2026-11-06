@@ -61,7 +61,7 @@ import dev.meain.dashy.formatMinutes
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -> Unit) {
+fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onAddInstance: () -> Unit = {}, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val s by vm.settings.collectAsState()
@@ -70,7 +70,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
     val route by vm.route.collectAsState()
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var confirm by remember { mutableStateOf(false) }
-    var repair by remember { mutableStateOf(false) }
+    val instances by vm.instances.collectAsState()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     fun say(m: String) = scope.launch { snackbar.showSnackbar(m) }
 
@@ -124,13 +124,19 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                         }
                     }
                     Column(Modifier.fillMaxWidth().card()) {
-                        NavRow("Mac and connection", vm.prefs.host ?: "Pairing, address, route") { page = SettingsPage.Connection }
+                        NavRow("Instances", instances.items.joinToString(", ") { it.label }.ifBlank { "None paired" }) { page = SettingsPage.Instances }
+                        NavRow("Connection", vm.prefs.host ?: "Address, route, device name") { page = SettingsPage.Connection }
                         NavRow("Notifications", if (s.alerts) "On" + if (s.quiet.enabled) " · quiet ${formatMinutes(s.quiet.startMin)} to ${formatMinutes(s.quiet.endMin)}" else "" else "Off") { page = SettingsPage.Notifications }
                         NavRow("Appearance", s.theme.replaceFirstChar { it.uppercase() }) { page = SettingsPage.Appearance }
                         NavRow("Security", if (s.appLock) "App lock on" else "App lock off") { page = SettingsPage.Security }
                         NavRow("Notes", "Editor and defaults") { page = SettingsPage.Notes }
                         NavRow("About", "Version $version", last = true) { page = SettingsPage.About }
                     }
+                }
+                SettingsPage.Instances -> {
+                    InstanceRows(vm)
+                    OutlinedButton(onClick = onAddInstance, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Add instance") }
+                    Text("Tap an instance to switch to it. Notifications and background connection follow the active one.", fontSize = 12.sp, color = DC.muted)
                 }
                 SettingsPage.Connection -> {
                     Info("Mac", mac ?: "-")
@@ -144,11 +150,11 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                         label = "Device name (used when pairing)",
                     )
                     Spacer(Modifier.height(4.dp))
-                    OutlinedButton(onClick = { repair = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("Pair a different Mac…")
+                    OutlinedButton(onClick = onAddInstance, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("Add instance")
                     }
                     OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("Forget this Mac", color = DC.err)
+                        Text("Forget this instance", color = DC.err)
                     }
                 }
                 SettingsPage.Appearance -> {
@@ -236,16 +242,9 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
             }
         }
     }
-    if (repair) AlertDialog(
-        onDismissRequest = { repair = false },
-        title = { Text("Pair a different Mac?") },
-        text = { Text("This phone forgets the current Mac and opens pairing, where you scan the other Mac's code.") },
-        confirmButton = { TextButton({ repair = false; vm.forget() }) { Text("Continue") } },
-        dismissButton = { TextButton({ repair = false }) { Text("Cancel") } },
-    )
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("Forget this Mac?") },
+        title = { Text("Forget ${instances.active?.label ?: "this instance"}?") },
         text = { Text("You will need to pair again with a new code.") },
         confirmButton = { TextButton({ confirm = false; vm.forget() }) { Text("Forget", color = DC.err) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
@@ -253,7 +252,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
 }
 
 private enum class SettingsPage(val label: String) {
-    Root("Settings"), Connection("Mac and connection"), Notifications("Notifications"), Appearance("Appearance"), Security("Security"), Notes("Notes"), About("About"),
+    Root("Settings"), Instances("Instances"), Connection("Connection"), Notifications("Notifications"), Appearance("Appearance"), Security("Security"), Notes("Notes"), About("About"),
 }
 
 @Composable

@@ -23,33 +23,60 @@ data class AppSettings(
 
 class Prefs(ctx: Context) : Credentials {
     private val sp = ctx.getSharedPreferences("dashy", Context.MODE_PRIVATE)
+    // The paired instances. Tokens are encrypted (when the keystore works) inside the stored JSON.
+    private val _instances = MutableStateFlow(loadInstances())
+    val instances: StateFlow<InstanceList> = _instances
+
+    private fun seal(i: Instance) = i.copy(token = i.token?.let { t -> TokenVault.encrypt(t)?.let { "enc:$it" } ?: t })
+    private fun open(i: Instance) = i.copy(token = i.token?.let { t -> if (t.startsWith("enc:")) TokenVault.decrypt(t.removePrefix("enc:")) else t })
+
+    private fun loadInstances(): InstanceList {
+        InstanceList.fromJson(sp.getString("instances", null))?.let { l -> return l.copy(items = l.items.map(::open)) }
+        // Migrate the single pairing of an older version into the first instance.
+        val enc = sp.getString("token_enc", null)
+        val token = enc?.let { TokenVault.decrypt(it) } ?: sp.getString("token", null)
+        val host = sp.getString("host", null)
+        val node = sp.getString("node", null)
+        if (token == null && host == null && node == null) return InstanceList()
+        val inst = Instance(java.util.UUID.randomUUID().toString(), host = host, node = node, token = token)
+        return InstanceList(listOf(inst), inst.id).also { save(it) }
+    }
+
+    private fun save(l: InstanceList) {
+        sp.edit().putString("instances", l.copy(items = l.items.map(::seal)).toJson())
+            .remove("host").remove("node").remove("token").remove("token_enc").apply()
+    }
+
+    private fun change(f: (InstanceList) -> InstanceList) {
+        val l = f(_instances.value)
+        if (l != _instances.value) { save(l); _instances.value = l }
+    }
+
     override var host: String?
-        get() = sp.getString("host", null)
-        set(v) = sp.edit().putString("host", v).apply()
+        get() = _instances.value.active?.host
+        set(v) = change { it.withHost(v) }
     override var token: String?
-        get() {
-            sp.getString("token_enc", null)?.let { return TokenVault.decrypt(it) }
-            // Migrate a token stored in plain text by an older version.
-            val plain = sp.getString("token", null) ?: return null
-            TokenVault.encrypt(plain)?.let { sp.edit().putString("token_enc", it).remove("token").apply() }
-            return plain
-        }
-        set(v) {
-            val e = sp.edit().remove("token")
-            if (v == null) e.remove("token_enc")
-            else {
-                val enc = TokenVault.encrypt(v)
-                if (enc != null) e.putString("token_enc", enc) else e.remove("token_enc").putString("token", v)
-            }
-            e.apply()
-        }
+        get() = _instances.value.active?.token
+        set(v) = change { it.withToken(v) }
+    override var node: String?
+        get() = _instances.value.active?.node
+        set(v) = change { it.withNode(v) }
+
+    override fun paired(host: String?, node: String?, token: String, name: String, hostName: String?, debug: Boolean) {
+        deviceName = name
+        change { it.paired(host, node, token, hostName, debug) { java.util.UUID.randomUUID().toString() } }
+    }
+
+    override fun hostInfo(hostName: String?, debug: Boolean) = change { it.withHostInfo(hostName, debug) }
+    override fun forgetActive() = change { l -> l.activeId?.let { l.forget(it) } ?: l }
+
+    fun switchTo(id: String) = change { it.activate(id) }
+    fun rename(id: String, name: String) = change { it.rename(id, name) }
+    fun forget(id: String) = change { it.forget(id) }
 
     /** Random per-install secret that notification PendingIntents carry so only they can open a thread. */
     val openNonce: String
         get() = sp.getString("openNonce", null) ?: java.util.UUID.randomUUID().toString().also { sp.edit().putString("openNonce", it).apply() }
-    override var node: String?
-        get() = sp.getString("node", null)
-        set(v) = sp.edit().putString("node", v).apply()
     /** Path of the project the last agent was started in; the new-agent sheet preselects it. */
     var lastProject: String?
         get() = sp.getString("lastProject", null)

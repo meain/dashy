@@ -159,7 +159,7 @@ class ConnectionService : Service() {
         app.notifier.createChannels()
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         try {
-            ServiceCompat.startForeground(this, CONNECTION_ID, build(app.client.state.value, app.client.hostName.value), type)
+            ServiceCompat.startForeground(this, CONNECTION_ID, build(app.client.state.value, app.prefs.instances.value.active?.label ?: app.client.hostName.value), type)
         } catch (e: Exception) {
             stopSelf()
             return START_NOT_STICKY
@@ -169,7 +169,7 @@ class ConnectionService : Service() {
         job = app.scope.launch {
             app.client.state.collect { st ->
                 if (st is ConnectionState.Unpaired) return@collect stopSelf()
-                runCatching { getSystemService(NotificationManager::class.java).notify(CONNECTION_ID, build(st, app.client.hostName.value)) }
+                runCatching { getSystemService(NotificationManager::class.java).notify(CONNECTION_ID, build(st, app.prefs.instances.value.active?.label ?: app.client.hostName.value)) }
             }
         }
         return START_STICKY

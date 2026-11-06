@@ -130,10 +130,13 @@ private fun LibraryTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}, onNote: (String?) -> Unit = {}) {
+fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}, onNote: (String?) -> Unit = {}, onAddInstance: () -> Unit = {}) {
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
+    val instances by vm.instances.collectAsState()
+    val debug = instances.active?.debug == true
+    var switcher by rememberSaveable { mutableStateOf(false) }
     val enabled = conn is ConnectionState.Connected
     var tab by rememberSaveable { mutableStateOf(Tab.Agents) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +161,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                             Column {
                                 Text(tab.label, fontWeight = FontWeight.Bold)
                                 // The connection is a dot beside the Mac's name; a banner only shows when it is down.
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable { switcher = true }.padding(end = 6.dp)) {
                                     val dot = when (conn) {
                                         is ConnectionState.Connected -> DC.work
                                         is ConnectionState.Connecting, is ConnectionState.Reconnecting -> DC.need
@@ -167,6 +170,8 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                                     Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
                                     Spacer(Modifier.width(5.dp))
                                     Text(host ?: "Mac", fontSize = 11.sp, color = DC.muted, fontWeight = FontWeight.Normal, maxLines = 1)
+                                    if (debug) { Spacer(Modifier.width(5.dp)); DebugBadge() }
+                                    Text(" ▾", fontSize = 11.sp, color = DC.muted)
                                 }
                             }
                         }
@@ -177,7 +182,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                         }
                         IconButton(onSettings) { Icon(Icons.Default.Settings, "Settings") }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = DC.bg),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = if (debug) DC.needBg else DC.bg),
                 )
                 ConnectionStrip(conn, host)
             }
@@ -206,6 +211,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             )
         },
     ) { pad ->
+        if (switcher) InstanceSwitcherSheet(vm, { switcher = false }, onAddInstance, onSettings)
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
                 Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", searching, onOpen)
