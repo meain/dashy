@@ -412,7 +412,8 @@ final class SubmitTextView: NSTextView {
         }
         let isReturn = event.keyCode == 36 || event.keyCode == 76
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if mods.isEmpty {
+        // Arrow keys always carry .function (and .numericPad), so those flags don't count as modifiers here.
+        if mods.subtracting([.function, .numericPad, .capsLock]).isEmpty {
             let menuKey: SlashMenu.Key? = switch event.keyCode {
             case 126: .up
             case 125: .down
