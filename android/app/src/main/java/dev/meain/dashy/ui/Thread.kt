@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -85,6 +86,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -136,26 +138,42 @@ import dev.meain.dashy.ImagePayload
 import dev.meain.dashy.Meta
 import dev.meain.dashy.Span
 import dev.meain.dashy.Tool
+import dev.meain.dashy.foldSummary
+import dev.meain.dashy.foldedRuns
 import dev.meain.dashy.parseInline
 import dev.meain.dashy.parseMarkdown
+import dev.meain.dashy.toolArg
+import dev.meain.dashy.toolDetail
+import dev.meain.dashy.toolName
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
 private sealed interface Item {
-    data class E(val e: Entry) : Item
-    data class Divider(val key: String, val label: String) : Item
+    val key: String
+    data class E(val e: Entry) : Item { override val key get() = e.id }
+    data class Divider(override val key: String, val label: String) : Item
+    /** A finished run of tool calls (and thoughts between them), folded into one row. */
+    data class Run(val entries: List<Entry>) : Item { override val key get() = "run-${entries.first().id}" }
 }
 
 private fun buildItems(entries: List<Entry>): List<Item> {
     val out = mutableListOf<Item>()
-    entries.forEachIndexed { j, e ->
+    val runs = foldedRuns(entries).associateBy { it.first }
+    var j = 0
+    while (j < entries.size) {
+        val e = entries[j]
         val prev = entries.getOrNull(j - 1)
         if (e.kind == "turnEnd") {
             out += Item.Divider("div-${e.id}", e.text.ifBlank { "Turn ${e.turn}" })
         } else {
             if (prev != null && prev.turn != e.turn && prev.kind != "turnEnd" && e.turn > 0) out += Item.Divider("turn-${e.id}", "Turn ${e.turn}")
-            out += Item.E(e)
+            val run = runs[j]
+            if (run != null) {
+                out += Item.Run(entries.slice(run))
+                j = run.last
+            } else out += Item.E(e)
         }
+        j++
     }
     return out
 }
@@ -233,7 +251,8 @@ fun ThreadScreen(
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub) {
+    val openDiff = remember { { p: String -> diffPath = p } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub, LocalOpenDiff provides openDiff) {
     Scaffold(
         containerColor = DC.bg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -242,14 +261,14 @@ fun ThreadScreen(
                 TopAppBar(
                     navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                     title = {
-                        Column {
-                            Text(meta.title.ifBlank { card?.title.orEmpty() }.ifBlank { "Thread" }, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val sub = meta.activity.ifBlank { card?.activity.orEmpty() }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                StateDot(state, 7)
-                                Spacer(Modifier.width(6.dp))
-                                Text(sub.ifBlank { state }, fontSize = 12.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                        // The state dot says working or idle; what the agent is doing shows in the thread itself.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                meta.title.ifBlank { card?.title.orEmpty() }.ifBlank { "Thread" }, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                                lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            StateDot(state, 8)
                         }
                     },
                     actions = {
@@ -318,10 +337,11 @@ fun ThreadScreen(
                         }
                     }
                 }
-                items(items.size, key = { (items[it] as? Item.E)?.e?.id ?: (items[it] as Item.Divider).key }) { idx ->
+                items(items.size, key = { items[it].key }) { idx ->
                     when (val it = items[idx]) {
                         is Item.E -> EntryView(it.e, entryActions)
                         is Item.Divider -> TurnDivider(it.label)
+                        is Item.Run -> FoldedRun(it)
                     }
                 }
                 item(key = "end") { Spacer(Modifier.height(4.dp)) }
@@ -378,6 +398,7 @@ fun ThreadScreen(
 }
 
 val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
+val LocalOpenDiff = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
 enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Session("Session") }
 
@@ -676,15 +697,12 @@ private fun EntryView(e: Entry, actions: EntryActions?) {
                 )
             }
         }
-        "agent" -> Box(Modifier.fillMaxWidth(), Alignment.CenterStart) {
-            EntryMenu(e, actions) { press ->
-                Box(Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)).then(press).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    MarkdownText(e.text)
-                }
-            }
+        // Agent text is plain, full width; only the user's messages sit in a bubble.
+        "agent" -> EntryMenu(e, actions) { press ->
+            Box(Modifier.fillMaxWidth().then(press).padding(horizontal = 4.dp, vertical = 2.dp)) { MarkdownText(e.text) }
         }
         "thought" -> ThoughtRow(e)
-        "tool" -> e.tool?.let { ToolRow(it) }
+        "tool" -> e.tool?.let { ToolRow(it, dense = false) }
         "error" -> Text(
             e.text, color = DC.err, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp),
@@ -721,31 +739,92 @@ private fun toolIcon(kind: String): ImageVector = when (kind) {
     else -> Icons.Default.Build
 }
 
+/** A finished run folded into one row; open it for the calls as dense lines. */
 @Composable
-private fun ToolRow(t: Tool) {
-    val openSub = LocalOpenSub.current
-    var open by rememberSaveable(t.id) { mutableStateOf(false) }
-    val (chipText, chipColor) = when (t.status) {
-        "failed" -> "failed" to DC.err
-        "completed" -> "done" to DC.work
-        "in_progress" -> "running" to DC.accent
-        else -> t.status.ifBlank { "pending" } to DC.faint
-    }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.toolBg)) {
-        Row(Modifier.fillMaxWidth().clickable { t.subagent?.let { openSub(it) } ?: run { open = !open } }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(toolIcon(t.kind), null, tint = DC.muted, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(t.title.ifBlank { t.kind }, fontFamily = Mono, fontSize = 12.sp, color = DC.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            Text(chipText, fontSize = 11.sp, color = chipColor, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(chipColor.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 1.dp))
+private fun FoldedRun(run: Item.Run) {
+    var open by rememberSaveable(run.key) { mutableStateOf(false) }
+    val sum = remember(run) { foldSummary(run.entries.mapNotNull { it.tool }) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, DC.line, RoundedCornerShape(8.dp)).clickable { open = !open }.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (open) Icons.Default.ExpandMore else Icons.Default.ChevronRight, null, tint = DC.faint, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(sum.text, fontSize = 12.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (sum.failed > 0) Text(" · ${sum.failed} failed", fontSize = 12.sp, color = DC.err, maxLines = 1)
         }
-        if (open) Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            t.subagent?.let { id -> TextButton({ openSub(id) }) { Text("Open subagent") } }
+        if (open) Column(Modifier.padding(start = 6.dp, top = 2.dp)) {
+            run.entries.forEach { e ->
+                when (e.kind) {
+                    "thought" -> ThoughtRow(e)
+                    else -> e.tool?.let { ToolRow(it, dense = true) }
+                }
+            }
+        }
+    }
+}
+
+/** Running spinner or a red cross; nothing for a finished call, since done is the normal case. */
+@Composable
+private fun ToolMark(status: String) {
+    when (status) {
+        "in_progress" -> CircularProgressIndicator(Modifier.size(12.dp), color = DC.accent, strokeWidth = 1.5.dp)
+        "failed" -> Text("✕", color = DC.err, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        "completed" -> {}
+        else -> Box(Modifier.size(6.dp).clip(CircleShape).background(DC.faint))
+    }
+}
+
+/**
+ * One tool call as text, no card. [dense] is the one-line form inside an opened fold; otherwise the named form with
+ * a muted second line, used while the agent is still working. A tap opens a command's output, an edit's diff, or a subagent.
+ */
+@Composable
+private fun ToolRow(t: Tool, dense: Boolean) {
+    val openSub = LocalOpenSub.current
+    val openDiff = LocalOpenDiff.current
+    var open by rememberSaveable(t.id) { mutableStateOf(false) }
+    val name = toolName(t)
+    val arg = toolArg(t)
+    val editPath = if (t.kind == "edit") t.paths.firstOrNull() else null
+    val added = t.diffs.sumOf { it.added }
+    val removed = t.diffs.sumOf { it.removed }
+    val counts: @Composable () -> Unit = {
+        if (added + removed > 0) {
+            Text("  +$added", fontFamily = Mono, fontSize = 11.sp, color = DC.work)
+            Text(" −$removed", fontFamily = Mono, fontSize = 11.sp, color = DC.err)
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                .clickable { t.subagent?.let { openSub(it) } ?: editPath?.let { openDiff(it) } ?: run { open = !open } }
+                .padding(vertical = if (dense) 4.dp else 3.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (dense) {
+                Icon(toolIcon(t.kind), null, tint = DC.muted, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Column(Modifier.weight(1f, fill = false)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (name.isNotEmpty()) Text("$name ", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                    Text(arg, fontSize = 13.sp, color = if (name.isEmpty()) DC.text else DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    counts()
+                }
+                if (!dense) toolDetail(t)?.let { Text(it, fontFamily = Mono, fontSize = 11.sp, color = DC.faint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.padding(top = 2.dp)) { ToolMark(t.status) }
+        }
+        if (open) Column(Modifier.padding(start = if (dense) 24.dp else 4.dp, end = 4.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             t.command?.takeIf { it.isNotBlank() }?.let { CodeBox(it) }
-            t.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = DC.muted) }
+            if (t.command.isNullOrBlank()) t.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = DC.muted) }
             if (t.paths.isNotEmpty()) Text(t.paths.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = DC.muted)
-            t.output?.takeIf { it.isNotBlank() }?.let { CodeBox(it, maxHeight = 220) }
+            t.output?.takeIf { it.isNotBlank() }?.let { OutputBox(it) }
             t.exitCode?.let { if (it != 0) Text("exit code $it", color = DC.err, fontSize = 12.sp) }
+            if (t.output.isNullOrBlank() && t.kind == "execute" && t.status == "completed") Text("No output", color = DC.faint, fontSize = 12.sp)
             t.diffs.forEach { d ->
                 Text("${d.path}  +${d.added} -${d.removed}", fontFamily = Mono, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 Column(
@@ -759,6 +838,23 @@ private fun ToolRow(t: Tool) {
                 }
             }
         }
+    }
+}
+
+/** The tail of a command's output (the Mac sends the last 4000 characters) with a copy button. */
+@Composable
+private fun OutputBox(text: String) {
+    val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    Column {
+        CodeBox(text, maxHeight = 220)
+        Text(
+            "Copy", fontSize = 12.sp, color = DC.accent,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                clip.setText(AnnotatedString(text))
+                Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
+            }.padding(vertical = 4.dp, horizontal = 2.dp),
+        )
     }
 }
 

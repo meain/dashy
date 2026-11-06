@@ -247,3 +247,67 @@ class AlertTracker {
 /** "28 Oct 2026" in [zone], or "" when the date does not parse. */
 fun shortDate(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String =
     parseIso(iso)?.let { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US).withZone(zone).format(it) }.orEmpty()
+
+// Thread tool runs
+
+private fun isRunEntry(e: Entry) = e.kind == "tool" || e.kind == "thought"
+
+/**
+ * Index ranges of tool runs to fold: consecutive tool and thought entries with at least two tool calls that
+ * something else follows (an agent message, the next turn). The run at the very end stays open, since the agent
+ * may still be working through it.
+ */
+fun foldedRuns(entries: List<Entry>): List<IntRange> {
+    val out = mutableListOf<IntRange>()
+    var i = 0
+    while (i < entries.size) {
+        if (!isRunEntry(entries[i])) { i++; continue }
+        var j = i
+        while (j < entries.size && isRunEntry(entries[j])) j++
+        if (j < entries.size && (i until j).count { entries[it].kind == "tool" && entries[it].tool != null } >= 2) out += i until j
+        i = j
+    }
+    return out
+}
+
+/** The text of a folded run's row, and how many of its calls failed (shown in red after it). */
+data class FoldSummary(val text: String, val failed: Int)
+
+fun foldSummary(tools: List<Tool>): FoldSummary {
+    fun bucket(t: Tool) = if (t.subagent != null) "other" else if (t.kind in setOf("edit", "execute", "read", "search", "fetch", "delete")) t.kind else "other"
+    val names = mapOf(
+        "edit" to ("edit" to "edits"), "execute" to ("command" to "commands"), "read" to ("read" to "reads"),
+        "search" to ("search" to "searches"), "fetch" to ("fetch" to "fetches"), "delete" to ("delete" to "deletes"), "other" to ("other" to "other"),
+    )
+    val counts = tools.groupingBy(::bucket).eachCount()
+    val parts = names.keys.mapNotNull { k -> counts[k]?.let { n -> "$n " + names.getValue(k).let { (one, many) -> if (n == 1) one else many } } }
+    val head = if (tools.size == 1) "1 tool call" else "${tools.size} tool calls"
+    return FoldSummary((listOf(head) + parts).joinToString(" · "), tools.count { it.status == "failed" })
+}
+
+/** The short bold name before a tool's argument, or "" when the title says it all (MCP tools, subagents, todo lists). */
+fun toolName(t: Tool): String = when {
+    t.subagent != null -> ""
+    else -> when (t.kind) {
+        "read" -> "Read"; "edit" -> "Edit"; "execute" -> "Bash"; "search" -> "Search"
+        "fetch" -> "Fetch"; "delete" -> "Delete"; else -> ""
+    }
+}
+
+/** What the tool acted on: a file name, a command's description (or its first line), or the title without a repeated name. */
+fun toolArg(t: Tool): String {
+    val name = toolName(t)
+    val title = t.title.trim().let { if (name.isNotEmpty() && it.startsWith("$name ", ignoreCase = true)) it.substring(name.length + 1).trim() else it }
+    return when (t.kind) {
+        "execute" -> t.description?.takeIf { it.isNotBlank() } ?: t.command?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim() ?: title
+        "read", "edit" -> t.paths.firstOrNull()?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: title
+        else -> title.ifBlank { t.kind }
+    }
+}
+
+/** The muted second line: the command under its description, or the end of the folder a file is in. */
+fun toolDetail(t: Tool): String? = when (t.kind) {
+    "execute" -> t.command?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.takeIf { it != toolArg(t) }
+    "read", "edit" -> t.paths.firstOrNull()?.takeIf { '/' in it }?.substringBeforeLast('/')?.let { if (it.length > 40) "…" + it.takeLast(39) else it }
+    else -> null
+}
