@@ -213,17 +213,17 @@ struct EntryView: View, Equatable {
             HStack {
                 Spacer(minLength: 80)
                 VStack(alignment: .trailing, spacing: 4) {
-                    if !entry.images.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(entry.images) { img in EntryImageView(image: img) }
-                        }
-                    }
                     if !entry.text.isEmpty {
                         Text(entry.text)
                             .textSelection(.enabled)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    if !entry.images.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(entry.images) { img in EntryImageView(image: img) }
+                        }
                     }
                     HStack(spacing: 10) {
                         copyButton
@@ -492,7 +492,9 @@ struct ToolCallView: View {
         if let c = tool.command {
             CommandBlock(command: c)
         }
-        if !tool.fileDiffs.isEmpty {
+        if tool.kind == .read, let p = tool.paths.first, tool.command == nil, tool.fileDiffs.isEmpty {
+            ReadPreview(path: p, fallback: tool.textContent.isEmpty ? (tool.rawInput?.prettyString ?? "") : tool.textContent)
+        } else if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
                 DiffHunksView(hunks: fd.hunks, maxLines: 60)
             }
@@ -757,6 +759,8 @@ struct EntryImageView: View {
         return img
     }
 
+    @ViewState private var zoomed = false
+
     var body: some View {
         if let img = nsImage {
             Image(nsImage: img)
@@ -764,6 +768,103 @@ struct EntryImageView: View {
                 .scaledToFit()
                 .frame(maxWidth: 360, maxHeight: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
+                .onTapGesture { zoomed = true }
+                .sheet(isPresented: $zoomed) { ZoomedImage(image: img) { zoomed = false } }
         }
+    }
+}
+
+/// What a Read tool call read, loaded from disk when the card is open: an image as an image, text highlighted in a
+/// scrolling block. Falls back to `fallback` when the file is gone, binary or unreadable.
+struct ReadPreview: View {
+    let path: String
+    let fallback: String
+    private enum Loaded { case loading, image(NSImage), text([CodeSpan], truncated: Bool), none }
+    @ViewState private var loaded = Loaded.loading
+    @ViewState private var zoomed = false
+
+    /// Lines shown at most; a long file would make one huge `Text`.
+    nonisolated private static let maxLines = 400
+    nonisolated private static let maxBytes = 200_000
+
+    var body: some View {
+        Group {
+            switch loaded {
+            case .loading:
+                Color.clear.frame(height: 20)
+            case .image(let img):
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 420, maxHeight: 320, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .onTapGesture { zoomed = true }
+                    .sheet(isPresented: $zoomed) { ZoomedImage(image: img) { zoomed = false } }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .text(let spans, let truncated):
+                VStack(alignment: .leading, spacing: 0) {
+                    ScrollView {
+                        codeText(spans)
+                            .font(Typo.ui(size: 11.5, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                    }
+                    .frame(height: 240)
+                    if truncated {
+                        Text("Showing the first \(Self.maxLines) lines")
+                            .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.bottom, 6)
+                    }
+                }
+                .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            case .none:
+                if !fallback.isEmpty { OutputBlock(text: fallback) }
+            }
+        }
+        .task(id: path) { await load() }
+    }
+
+    private func load() async {
+        let path = path
+        let url = URL(fileURLWithPath: path)
+        let ext = url.pathExtension.lowercased()
+        if ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(ext) {
+            let img = await Task.detached { NSImage(contentsOf: url) }.value
+            loaded = img.map { .image($0) } ?? .none
+            return
+        }
+        let read: (text: String, truncated: Bool)? = await Task.detached {
+            guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? h.close() }
+            guard let data = try? h.read(upToCount: Self.maxBytes + 1), !data.contains(0) else { return nil }
+            var text = String(decoding: data.prefix(Self.maxBytes), as: UTF8.self)
+            var cut = data.count > Self.maxBytes
+            let lines = text.components(separatedBy: "\n")
+            if lines.count > Self.maxLines { text = lines.prefix(Self.maxLines).joined(separator: "\n"); cut = true }
+            return (text, cut)
+        }.value
+        guard let read else { loaded = .none; return }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let lines = await CodeHighlighter.shared.lines(read.text, path: path, dark: dark)
+        let spans = lines.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
+        loaded = .text(spans, truncated: read.truncated)
+    }
+}
+
+/// An image at full size in a large sheet; a click or Esc closes it.
+struct ZoomedImage: View {
+    let image: NSImage
+    let close: () -> Void
+
+    var body: some View {
+        Image(nsImage: image)
+            .resizable()
+            .scaledToFit()
+            .padding(16)
+            .frame(minWidth: 700, idealWidth: 1100, maxWidth: .infinity, minHeight: 500, idealHeight: 800, maxHeight: .infinity)
+            .background(Palette.subtle)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: close)
+            .onExitCommand(perform: close)
     }
 }
