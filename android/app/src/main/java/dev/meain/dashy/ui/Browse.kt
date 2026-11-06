@@ -21,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -85,6 +88,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     LaunchedEffect(rv.comments) { if (rv.commentsLoaded) vm.setDrafts(draftCount(rv.comments)) }
 
     var askDiscard by rememberSaveable { mutableStateOf(false) }
+    var showSource by rememberSaveable { mutableStateOf(false) }
     val editing = rv.editing
     val draft = rv.draft
     val path = rv.openPath
@@ -105,6 +109,13 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
         title = path?.substringAfterLast('/') ?: "Files", subtitle = path?.substringBeforeLast('/', "") ?: rv.treeRoot?.substringAfterLast('/'),
         snackbar = snackbar, onBack = back, vm = vm, rv = rv,
         actions = {
+            if (path != null && !editing) {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                IconButton({ rv.fetchRaw(path) { openInOtherApp(ctx, path, it) } }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in another app") }
+                if (isHtmlPath(path) && file?.text != null) IconButton({ showSource = !showSource }) {
+                    Icon(if (showSource) Icons.Default.Language else Icons.Default.Code, if (showSource) "Show rendered" else "Show source")
+                }
+            }
             if (path != null && file != null && !editing && !file.binary && !file.tooLarge && file.text != null) {
                 IconButton({ rv.draft = file.text.orEmpty(); rv.editing = true }) { Icon(Icons.Default.Edit, "Edit") }
             }
@@ -114,7 +125,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
             when {
                 path == null -> TreeView(rv, enabled)
                 editing -> EditView(rv, file, draft, { rv.draft = it }, dirty, enabled, onDiscard = { if (dirty) askDiscard = true else rv.editing = false }) { rv.editing = false }
-                else -> FileView(rv, path, file)
+                else -> FileView(rv, path, file, showSource)
             }
         }
     }
@@ -177,11 +188,13 @@ private fun TreeView(rv: ReviewViewModel, enabled: Boolean) {
 }
 
 @Composable
-private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?) {
+private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSource: Boolean) {
     var sel by remember(path) { mutableStateOf<Selection?>(null) }
     var composing by remember(path) { mutableStateOf(false) }
     when {
         file == null -> Text(if (rv.fileLoading) "Loading…" else "Could not open the file.", color = DC.muted, modifier = Modifier.padding(24.dp))
+        isImagePath(path) && file.data != null -> ImageFileView(file)
+        isHtmlPath(path) && !showSource && file.text != null -> HtmlFileView(file.text)
         file.binary -> Text("Binary file (${humanSize(file.size)}), not shown.", color = DC.muted, modifier = Modifier.padding(24.dp))
         file.tooLarge || file.text == null -> Text("Too large to open here (${humanSize(file.size)}, the limit is 1 MB).", color = DC.muted, modifier = Modifier.padding(24.dp))
         else -> {

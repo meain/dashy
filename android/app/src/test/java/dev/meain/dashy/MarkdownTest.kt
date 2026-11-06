@@ -35,4 +35,14 @@ class MarkdownTest {
     @Test fun unmatchedMarkersStayLiteral() {
         assertEquals(listOf(Span.Text("2 * 3 ** 4 `x")), parseInline("2 * 3 ** 4 `x"))
     }
+
+    @Test fun tables() {
+        val b = parseMarkdown("before\n\n| a | b |\n|---|:-:|\n| 1 | `x` |\n| 2 |\n\nafter")
+        val t = b.filterIsInstance<Block.Table>().single()
+        assertEquals(2, t.header.size)
+        assertEquals(2, t.rows.size)
+        assertEquals(listOf(Span.Code("x")), t.rows[0][1])
+        assertEquals(emptyList<Span>(), t.rows[1][1])
+        assertEquals(3, b.size)
+    }
 }

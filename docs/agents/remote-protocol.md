@@ -69,7 +69,7 @@ After either succeeds the server sends an `agents` event.
 ### Files (the repo browser)
 
 - `fs.list {agent, repo?}` → `{repo, files: [path], truncated}` (tracked and untracked, minus ignored).
-- `fs.read {agent, repo?, path}` → `{path, size, binary, tooLarge?, text?, etag?}` (text files up to 1 MB).
+- `fs.read {agent, repo?, path, raw?}` → `{path, size, binary, tooLarge?, text?, etag?, data?}` (text files up to 1 MB). With `raw`, any file up to 8 MB comes back as base64 in `data` (images, "open in another app").
 - `fs.write {agent, repo?, path, text, etag?}` → `{etag}`. Paths are confined to the agent's repositories: no `..`, no symlink out, nothing in `.git` or `.jj`. With `etag`, the write is refused if the file changed since it was read.
 
 ### Managing agents and starting them
@@ -123,6 +123,7 @@ Tool
 id, title, kind (read, edit, execute, search, ...), status (pending, in_progress, completed, failed),
 command?, description?, paths: [string], exitCode?, output? (last 4000 chars),
 diffs: [{path, added, removed, lines: [{t: "+" | "-" | " ", text}]}]  (lines capped at 80 per file)
+subagent?: id from meta.subagents (on the thread's row for a subagent)
 ```
 
 Meta

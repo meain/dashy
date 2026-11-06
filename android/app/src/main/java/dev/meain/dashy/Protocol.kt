@@ -96,6 +96,7 @@ data class Tool(
     val exitCode: Int? = null,
     val output: String? = null,
     val diffs: List<Diff> = emptyList(),
+    val subagent: String? = null,
 )
 
 @Serializable

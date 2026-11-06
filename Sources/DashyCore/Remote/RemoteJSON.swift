@@ -58,7 +58,13 @@ enum RemoteJSON {
             "i": .int(i), "id": .string(e.id), "kind": .string(kind), "text": .string(text),
             "turn": .int(e.turn), "date": .string(iso.string(from: e.date)),
         ]
-        if let id = e.toolCallId, let t = s.tools[id] { o["tool"] = tool(t) }
+        if let id = e.toolCallId, let t = s.tools[id] {
+            var tj = tool(t)
+            // The thread's row for a subagent opens it: `subagent` is the id from `meta.subagents`.
+            if id.hasPrefix("subagent-"), let c = s.children.first(where: { "subagent-\($0.sessionId ?? "")" == id }),
+               case .object(var d) = tj { d["subagent"] = .string(c.id.uuidString); tj = .object(d) }
+            o["tool"] = tj
+        }
         return .object(o)
     }
 

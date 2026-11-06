@@ -328,13 +328,18 @@ final class RemoteReview {
         SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
+    static let rawLimit = 8 << 20
+
     func read(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
         let (_, real) = try await realRoot(s, args["repo"]?.stringValue)
         let full = try safePath(real, args["path"]?.stringValue ?? "", forWrite: false)
         // Look before reading: a FIFO would hang the app and a huge file would fill memory.
         let attrs = try Self.regularFile(full)
-        guard attrs.size <= 1 << 20 else { return ["path": args["path"] ?? "", "size": .int(attrs.size), "binary": false, "tooLarge": true] }
+        // `raw` asks for the bytes (base64) of any file, for images, HTML and "open in another app".
+        let raw = args["raw"]?.boolValue == true
+        guard attrs.size <= (raw ? Self.rawLimit : 1 << 20) else { return ["path": args["path"] ?? "", "size": .int(attrs.size), "binary": false, "tooLarge": true] }
         guard let data = FileManager.default.contents(atPath: full) else { throw ControlError("Can't read that file") }
+        if raw { return ["path": args["path"] ?? "", "size": .int(data.count), "binary": true, "data": .string(data.base64EncodedString())] }
         if data.prefix(8000).contains(0) || String(data: data, encoding: .utf8) == nil {
             return ["path": args["path"] ?? "", "size": .int(data.count), "binary": true]
         }

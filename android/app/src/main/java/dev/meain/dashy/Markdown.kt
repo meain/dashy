@@ -14,6 +14,7 @@ sealed interface Block {
     data class Para(val spans: List<Span>) : Block
     data class Bullet(val indent: Int, val marker: String, val spans: List<Span>) : Block
     data class CodeBlock(val lang: String, val text: String) : Block
+    data class Table(val header: List<List<Span>>, val rows: List<List<List<Span>>>) : Block
 }
 
 private val headingRe = Regex("""^(#{1,6})\s+(.*)$""")
@@ -44,6 +45,19 @@ fun parseMarkdown(src: String): List<Block> {
             i++ // closing fence (or end of input while streaming)
             continue
         }
+        if (isTableRow(line) && i + 1 < lines.size && isTableSep(lines[i + 1])) {
+            flush()
+            val header = splitRow(line).map { parseInline(it) }
+            val rows = mutableListOf<List<List<Span>>>()
+            i += 2
+            while (i < lines.size && isTableRow(lines[i])) {
+                val cells = splitRow(lines[i]).map { parseInline(it) }
+                rows += List(header.size) { cells.getOrElse(it) { emptyList() } }
+                i++
+            }
+            out += Block.Table(header, rows)
+            continue
+        }
         val h = headingRe.matchEntire(line)
         val b = bulletRe.matchEntire(line)
         when {
@@ -64,6 +78,10 @@ fun parseMarkdown(src: String): List<Block> {
     flush()
     return out
 }
+
+private fun isTableRow(l: String) = l.contains('|') && l.isNotBlank()
+private fun isTableSep(l: String) = l.contains('-') && l.trim().trim('|').split('|').all { it.trim().matches(Regex(":?-{1,}:?")) }
+private fun splitRow(l: String): List<String> = l.trim().removePrefix("|").removeSuffix("|").split(Regex("(?<!\\\\)\\|")).map { it.trim().replace("\\|", "|") }
 
 private val urlRe = Regex("""https?://[^\s<>()\[\]]+[^\s<>()\[\].,;:!?'"]""")
 

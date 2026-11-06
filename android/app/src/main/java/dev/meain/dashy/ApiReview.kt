@@ -107,6 +107,7 @@ data class FsFile(
     val tooLarge: Boolean = false,
     val text: String? = null,
     val etag: String? = null,
+    val data: String? = null,
 )
 
 @Serializable data class FsWritten(val etag: String = "")
@@ -169,8 +170,8 @@ suspend fun RemoteClient.reviewSend(agent: String, ids: List<String>? = null): I
 suspend fun RemoteClient.fsList(agent: String, repo: String? = null): FsList =
     call("fs.list", buildJsonObject { put("agent", agent); repo?.let { put("repo", it) } }, 30_000).decode()
 
-suspend fun RemoteClient.fsRead(agent: String, repo: String?, path: String): FsFile =
-    call("fs.read", buildJsonObject { put("agent", agent); repo?.let { put("repo", it) }; put("path", path) }, 30_000).decode()
+suspend fun RemoteClient.fsRead(agent: String, repo: String?, path: String, raw: Boolean = false): FsFile =
+    call("fs.read", buildJsonObject { put("agent", agent); repo?.let { put("repo", it) }; put("path", path); if (raw) put("raw", true) }, if (raw) 120_000 else 30_000).decode()
 
 suspend fun RemoteClient.fsWrite(agent: String, repo: String?, path: String, text: String, etag: String?): String =
     call("fs.write", buildJsonObject {

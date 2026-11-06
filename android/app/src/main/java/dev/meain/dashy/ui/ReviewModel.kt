@@ -320,12 +320,27 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         fileLoading = true
         viewModelScope.launch {
             try {
-                val f = client.fsRead(id, treeRoot, path)
+                val f = client.fsRead(id, treeRoot, path, raw = isImagePath(path))
                 if (openPath == path) openFile = f
             } catch (e: Exception) {
                 say(e.message)
             }
             if (openPath == path) fileLoading = false
+        }
+    }
+
+    /** Fetches the bytes (any type, up to 8 MB) and passes them to [then] on the main thread. */
+    fun fetchRaw(path: String, then: (ByteArray) -> Unit) {
+        val id = agent ?: return
+        toast("Fetching…")
+        viewModelScope.launch {
+            try {
+                val f = client.fsRead(id, treeRoot, path, raw = true)
+                val b = fileBytes(f)
+                if (b == null) say(if (f.tooLarge) "Too large to open (limit 8 MB)." else "Could not read the file.") else then(b)
+            } catch (e: Exception) {
+                say(e.message)
+            }
         }
     }
 

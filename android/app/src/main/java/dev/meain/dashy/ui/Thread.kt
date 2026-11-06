@@ -235,6 +235,7 @@ fun ThreadScreen(
         }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub) {
     Scaffold(
         containerColor = DC.bg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -337,6 +338,7 @@ fun ThreadScreen(
             }
         }
     }
+    }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
     if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
         renaming = false
@@ -368,6 +370,8 @@ fun ThreadScreen(
         )
     }
 }
+
+val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
 enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents") }
 
@@ -654,6 +658,7 @@ private fun toolIcon(kind: String): ImageVector = when (kind) {
 
 @Composable
 private fun ToolRow(t: Tool) {
+    val openSub = LocalOpenSub.current
     var open by rememberSaveable(t.id) { mutableStateOf(false) }
     val (chipText, chipColor) = when (t.status) {
         "failed" -> "failed" to DC.err
@@ -670,6 +675,7 @@ private fun ToolRow(t: Tool) {
             Text(chipText, fontSize = 11.sp, color = chipColor, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(chipColor.copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 1.dp))
         }
         if (open) Column(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            t.subagent?.let { id -> TextButton({ openSub(id) }) { Text("Open subagent") } }
             t.command?.takeIf { it.isNotBlank() }?.let { CodeBox(it) }
             t.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = DC.muted) }
             if (t.paths.isNotEmpty()) Text(t.paths.joinToString("\n"), fontFamily = Mono, fontSize = 11.sp, color = DC.muted)
@@ -707,7 +713,25 @@ fun MarkdownText(src: String) {
                     Text(toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp)
                 }
                 is Block.CodeBlock -> CodeBox(b.text, maxHeight = 320)
+                is Block.Table -> MdTable(b)
             }
+        }
+    }
+}
+
+@Composable
+private fun MdTable(t: Block.Table) {
+    Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(6.dp)).border(1.dp, DC.line, RoundedCornerShape(6.dp))) {
+        (listOf(t.header) + t.rows).forEachIndexed { r, row ->
+            Row(Modifier.background(if (r == 0) DC.toolBg else Color.Transparent).height(IntrinsicSize.Min)) {
+                row.forEachIndexed { c, cell ->
+                    Text(
+                        toAnnotated(cell), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier.widthIn(min = 64.dp, max = 220.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+            }
+            if (r < t.rows.size) Box(Modifier.fillMaxWidth().height(1.dp).background(DC.line))
         }
     }
 }
