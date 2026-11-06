@@ -44,14 +44,14 @@ struct RepoFileList: View {
         let filtering = !state.fileFilter.isEmpty
         return Button {
             if row.isDir {
-                if state.collapsedDirs.contains(row.path) { state.collapsedDirs.remove(row.path) } else { state.collapsedDirs.insert(row.path) }
+                if state.expandedDirs.contains(row.path) { state.expandedDirs.remove(row.path) } else { state.expandedDirs.insert(row.path) }
             } else {
                 state.selectRepoFile(row.path)
             }
         } label: {
             HStack(spacing: 6) {
                 if row.isDir {
-                    Image(systemName: state.collapsedDirs.contains(row.path) ? "chevron.right" : "chevron.down")
+                    Image(systemName: state.expandedDirs.contains(row.path) ? "chevron.down" : "chevron.right")
                         .font(Typo.ui(size: 9, weight: .semibold)).foregroundStyle(.secondary).frame(width: 10)
                 } else {
                     Color.clear.frame(width: 10, height: 1)
@@ -84,7 +84,7 @@ struct RepoFileList: View {
                 dir = dir.isEmpty ? part : dir + "/" + part
                 if hidden { break }
                 if seen.insert(dir).inserted { out.append(TreeRow(path: dir, name: part, depth: i, isDir: true)) }
-                if state.collapsedDirs.contains(dir) { hidden = true }
+                if !state.expandedDirs.contains(dir) { hidden = true }
             }
             if !hidden { out.append(TreeRow(path: path, name: parts.last ?? path, depth: parts.count - 1, isDir: false)) }
         }

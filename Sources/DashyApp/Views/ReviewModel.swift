@@ -137,7 +137,17 @@ final class ReviewState {
     // Files tab
     var filesRepoRoot: String?
     var repoFiles: [String] = []
-    var collapsedDirs: Set<String> = []
+    /// Folders opened in the Files tree; everything starts folded.
+    var expandedDirs: Set<String> = []
+
+    /// Opens the folders above [path] so a file chosen from outside the tree (a link, a comment) is visible.
+    func expandAncestors(of path: String) {
+        var dir = ""
+        for part in path.split(separator: "/").dropLast() {
+            dir = dir.isEmpty ? String(part) : dir + "/" + part
+            expandedDirs.insert(dir)
+        }
+    }
     var fileFilter = ""
     var selectedRepoFile: String?
     /// Shows the selected file in a popup over the review instead of switching to the Files tab.
@@ -797,6 +807,7 @@ final class ReviewState {
     func setFilesRepo(_ r: RepoReview) {
         filesRepoRoot = r.root
         selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil
+        expandedDirs = []
         Task { await loadFiles() }
     }
 
@@ -804,6 +815,7 @@ final class ReviewState {
     func showFullFile(repo: String, path: String) {
         filesRepoRoot = repo
         selectedRepoFile = path
+        expandAncestors(of: path)
         fileText = nil; editText = nil; selection = nil; reveal = nil
         Task { await loadFiles() }
     }
