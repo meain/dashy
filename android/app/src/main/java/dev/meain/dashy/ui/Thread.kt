@@ -832,47 +832,59 @@ private fun Composer(
                 }
             }
         }
-        if (chips.isNotEmpty() && slash.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            chips.forEach { c ->
-                Text(
-                    c.label, fontSize = 13.sp, maxLines = 1, color = if (enabled) DC.accent else DC.faint,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, DC.accent.copy(alpha = 0.4f), RoundedCornerShape(50))
-                        .clickable(enabled = enabled) { buzz(); vm.send(agentId, c.prompt) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-        }
-        if (atts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            atts.forEachIndexed { i, (_, bmp) ->
-                Box {
-                    Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                    Icon(
-                        Icons.Default.Close, "Remove",
-                        Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(Color(0xAA000000)).clickable { atts.removeAt(i) }.padding(2.dp),
-                        tint = Color.White,
+        // One card holds the quick replies (plain text), the attachments, the text and the tools row.
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, DC.line, RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (chips.isNotEmpty() && slash.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                chips.forEach { c ->
+                    Text(
+                        c.label, fontSize = 14.sp, maxLines = 1, color = if (enabled) DC.accent else DC.faint,
+                        modifier = Modifier.clickable(enabled = enabled) { buzz(); vm.send(agentId, c.prompt) }.padding(vertical = 4.dp),
                     )
                 }
             }
-        }
-        Row(verticalAlignment = Alignment.Bottom) {
-            IconButton(
-                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                enabled = atts.size < 4,
-            ) { Icon(Icons.Default.AddPhotoAlternate, "Attach image", tint = DC.muted) }
-            OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f), placeholder = { Text("Message") },
-                maxLines = 5, shape = RoundedCornerShape(20.dp),
-            )
-            if (working) IconButton(onClick = { vm.stop(agentId) }, enabled = enabled) {
-                Icon(Icons.Default.Stop, "Stop", tint = if (enabled) DC.err else DC.faint)
+            if (atts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                atts.forEachIndexed { i, (_, bmp) ->
+                    Box {
+                        Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                        Icon(
+                            Icons.Default.Close, "Remove",
+                            Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(Color(0xAA000000)).clickable { atts.removeAt(i) }.padding(2.dp),
+                            tint = Color.White,
+                        )
+                    }
+                }
             }
-            val canSend = enabled && (text.isNotBlank() || atts.isNotEmpty())
-            IconButton(
-                onClick = {
-                    buzz()
-                    vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; atts.clear() } }
-                },
-                enabled = canSend,
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }
+            androidx.compose.foundation.text.BasicTextField(
+                text, { text = it }, Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 24.dp, max = 190.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = DC.text, lineHeight = 22.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent), maxLines = 8,
+                decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message", fontSize = 16.sp, color = DC.faint); inner() } },
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    enabled = atts.size < 4,
+                ) { Icon(Icons.Default.AddPhotoAlternate, "Attach image", tint = DC.muted) }
+                // A "/" key: slash commands are hard to type on a phone keyboard.
+                IconButton({ if (!text.startsWith("/")) text = "/" + text }, enabled = meta.commands.isNotEmpty()) {
+                    Text("/", fontFamily = Mono, fontSize = 18.sp, color = if (meta.commands.isNotEmpty()) DC.muted else DC.faint)
+                }
+                Spacer(Modifier.weight(1f))
+                if (working) IconButton(onClick = { vm.stop(agentId) }, enabled = enabled) {
+                    Icon(Icons.Default.Stop, "Stop", tint = if (enabled) DC.err else DC.faint)
+                }
+                val canSend = enabled && (text.isNotBlank() || atts.isNotEmpty())
+                IconButton(
+                    onClick = {
+                        buzz()
+                        vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; atts.clear() } }
+                    },
+                    enabled = canSend,
+                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }
+            }
         }
     }
 }
