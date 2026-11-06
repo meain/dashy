@@ -152,42 +152,16 @@ struct SlashMenu: View {
 
     enum Key { case up, down, tab, enter }
 
-    /// The `/word` the caret is in: it starts the text or follows whitespace, and `range` runs to the end of the word.
-    /// `query` is what was typed before the caret, without the slash.
     static func token(in text: String, caret: Int) -> (range: NSRange, query: String)? {
-        let ns = text as NSString
-        let caret = max(0, min(caret, ns.length))
-        let space = CharacterSet.whitespacesAndNewlines
-        var start = caret
-        while start > 0, !isSpace(ns.character(at: start - 1), space) { start -= 1 }
-        // A caret right before the slash (start == caret) is outside the command, and would give a negative query length.
-        guard start < caret, ns.character(at: start) == 0x2F else { return nil }
-        var end = caret
-        while end < ns.length, !isSpace(ns.character(at: end), space) { end += 1 }
-        return (NSRange(location: start, length: end - start), ns.substring(with: NSRange(location: start + 1, length: caret - start - 1)))
+        SlashCompletion.token(in: text, caret: caret)
     }
 
-    private static func isSpace(_ c: unichar, _ set: CharacterSet) -> Bool {
-        guard let s = Unicode.Scalar(c) else { return false }
-        return set.contains(s)
-    }
-
-    /// Replaces the word at the caret with `/name ` and returns the new text and caret.
     static func apply(_ command: AvailableCommand, to text: String, caret: Int) -> (text: String, caret: Int) {
-        guard let t = token(in: text, caret: caret) else { return ("/\(command.name) ", command.name.utf16.count + 2) }
-        let insert = "/\(command.name) "
-        let out = (text as NSString).replacingCharacters(in: t.range, with: insert)
-        return (out, t.range.location + insert.utf16.count)
+        SlashCompletion.apply(command, to: text, caret: caret)
     }
 
     static func matches(_ text: String, caret: Int, in all: [AvailableCommand]) -> [AvailableCommand] {
-        guard let t = token(in: text, caret: caret) else { return [] }
-        let q = t.query.lowercased()
-        guard !q.isEmpty else { return Array(all.prefix(8)) }
-        // Substring match anywhere in the name; prefix matches first.
-        let hits = all.filter { $0.name.lowercased().contains(q) }
-        let prefixed = hits.filter { $0.name.lowercased().hasPrefix(q) }
-        return Array((prefixed + hits.filter { !$0.name.lowercased().hasPrefix(q) }).prefix(8))
+        SlashCompletion.matches(text, caret: caret, in: all)
     }
 
     /// Returns true when the key was used by the menu (so the text view should ignore it).

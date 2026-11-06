@@ -801,6 +801,8 @@ struct ReadPreview: View {
                     .onTapGesture { zoomed = true }
                     .sheet(isPresented: $zoomed) { ZoomedImage(image: img) { zoomed = false } }
                     .frame(maxWidth: .infinity, alignment: .leading)
+            case .text(let spans, _) where spans.isEmpty:
+                Text("Empty file").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(8)
             case .text(let spans, let truncated):
                 VStack(alignment: .leading, spacing: 0) {
                     ScrollView {
@@ -824,8 +826,20 @@ struct ReadPreview: View {
         .task(id: path) { await load() }
     }
 
+    /// The path as it exists on disk. The adapter turns the narrow no-break space macOS puts before AM/PM in screenshot
+    /// names into a plain space, so a missing file is matched in its folder with those spaces normalised.
+    nonisolated static func resolved(_ path: String) -> String {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: path) else { return path }
+        let dir = (path as NSString).deletingLastPathComponent
+        func plain(_ s: String) -> String { s.replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ") }
+        let want = plain((path as NSString).lastPathComponent)
+        guard let hit = (try? fm.contentsOfDirectory(atPath: dir))?.first(where: { plain($0) == want }) else { return path }
+        return (dir as NSString).appendingPathComponent(hit)
+    }
+
     private func load() async {
-        let path = path
+        let path = Self.resolved(path)
         let url = URL(fileURLWithPath: path)
         let ext = url.pathExtension.lowercased()
         if ["png", "jpg", "jpeg", "gif", "webp", "heic", "tiff", "bmp"].contains(ext) {
@@ -836,7 +850,9 @@ struct ReadPreview: View {
         let read: (text: String, truncated: Bool)? = await Task.detached {
             guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
             defer { try? h.close() }
-            guard let data = try? h.read(upToCount: Self.maxBytes + 1), !data.contains(0) else { return nil }
+            // read(upToCount:) returns nil at end of file, so an empty file is no data rather than an error.
+            let data = (try? h.read(upToCount: Self.maxBytes + 1)) ?? Data()
+            guard !data.contains(0) else { return nil }
             var text = String(decoding: data.prefix(Self.maxBytes), as: UTF8.self)
             var cut = data.count > Self.maxBytes
             let lines = text.components(separatedBy: "\n")
