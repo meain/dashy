@@ -25,7 +25,7 @@ class VimTextView: NSTextView {
     func setVim(_ on: Bool) {
         if on {
             guard vim == nil else { return }
-            vim = VimEngine(text: string, caret: selectedRange().location, mode: .insert)
+            vim = VimEngine(text: string, caret: selectedRange().location, mode: .normal)
         } else {
             guard vim != nil else { return }
             closeUndoGroup()
