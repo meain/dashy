@@ -957,40 +957,42 @@ extension AgentStore {
         save()
     }
 
-    /// Create or replace a widget by id.
+    /// A widget set again keeps its place, the user's open or collapsed choice and (unless it says otherwise) its pin;
+    /// a new one goes first. Expired widgets are dropped on the way.
     public func setWidget(_ s: AgentSession, _ w: AgentWidget) throws {
-        var list = s.record.widgets ?? []
+        var w = w
+        var list = (s.record.widgets ?? []).filter { !$0.isExpired() }
         if let i = list.firstIndex(where: { $0.id == w.id }) {
+            w.open = list[i].open
+            if w.pin == nil { w.pin = list[i].pin }
             list[i] = w
         } else {
             guard list.count < WidgetLimits.widgetsPerAgent else {
                 throw ControlError("This agent already has \(WidgetLimits.widgetsPerAgent) widgets. Remove one first.")
             }
-            list.append(w)
+            list.insert(w, at: 0)
         }
         s.record.widgets = list
         save()
     }
 
-    /// Replace blocks by index (an index equal to the count appends) and optionally retitle.
-    public func patchWidget(_ s: AgentSession, id: String, title: String?, blocks: [(Int, WidgetBlock)]) throws {
+    /// Edit blocks (by id or index: replace, insert, remove, add rows, update a row, add log lines) and optionally
+    /// retitle, change the summary (empty text clears it), pin or set an expiry (0 clears it). Returns the widget.
+    @discardableResult
+    public func patchWidget(_ s: AgentSession, id: String, title: String?, summary: WidgetSummary? = nil, pin: Bool? = nil,
+                            ttlMinutes: Int? = nil, edits: [WidgetEdit]) throws -> AgentWidget {
         guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }) else { throw ControlError("No widget \"\(id)\"") }
         var w = list[i]
-        for (index, block) in blocks {
-            if index == w.blocks.count {
-                guard w.blocks.count < WidgetLimits.blocksPerWidget else { throw ControlError("Too many blocks (limit \(WidgetLimits.blocksPerWidget))") }
-                w.blocks.append(block)
-            } else if w.blocks.indices.contains(index) {
-                w.blocks[index] = block
-            } else {
-                throw ControlError("Block index \(index) is out of range (widget has \(w.blocks.count) blocks)")
-            }
-        }
+        for e in edits { try w.apply(e) }
         if let title { w.title = title }
+        if let summary { w.summary = summary.text.isEmpty ? nil : summary }
+        if let pin { w.pin = pin ? true : nil }
+        if let ttlMinutes { w.expiresAt = try AgentWidget.expiry(ttlMinutes) }
         w.updatedAt = Date()
         list[i] = w
         s.record.widgets = list
         save()
+        return w
     }
 
     @discardableResult
@@ -1000,6 +1002,29 @@ extension AgentStore {
         s.record.widgets = list.isEmpty ? nil : list
         save()
         return true
+    }
+
+    /// The user opened or collapsed a card, or pinned it.
+    public func setWidgetView(_ s: AgentSession, id: String, open: Bool? = nil, pin: Bool? = nil) {
+        guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }) else { return }
+        if let open { list[i].open = open }
+        if let pin { list[i].pin = pin ? true : nil }
+        s.record.widgets = list
+        save()
+    }
+
+    /// The user ticked (or unticked) a checklist row. Returns the row's text, whether it is now done and whether
+    /// the block wants the agent told, or nil when the row is gone.
+    public func toggleWidgetItem(_ s: AgentSession, widget id: String, block: Int, item: Int) -> (text: String, done: Bool, notify: Bool)? {
+        guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }),
+              list[i].blocks.indices.contains(block), list[i].blocks[block].type == "checklist",
+              var items = list[i].blocks[block].items, items.indices.contains(item) else { return nil }
+        let now = items[item].done != true
+        items[item].done = now
+        list[i].blocks[block].items = items
+        s.record.widgets = list
+        save()
+        return (items[item].text, now, list[i].blocks[block].notify == true)
     }
 
     /// Bookmarked agents that are still open, and bookmarked ones that were archived.

@@ -8,7 +8,7 @@ extension ControlHandler {
         case "whoami":
             let s = try resolve(args)
             var o = summary(s).objectValue ?? [:]
-            o["widgets"] = .int(s.record.widgets?.count ?? 0)
+            o["widgets"] = .int(s.record.liveWidgets.count)
             return .object(o)
         case "status":
             let s = try resolve(args)
@@ -51,19 +51,21 @@ extension ControlHandler {
             return ["commit": .string(c.id), "subject": .string(c.subject), "repo": .string(root)]
         case "widget.set":
             let s = try resolve(args)
-            let w = try AgentWidget.parse(id: args["id"]?.stringValue ?? "", title: args["title"]?.stringValue, blocks: args["blocks"])
+            let w = try AgentWidget.parse(id: args["id"]?.stringValue ?? "", title: args["title"]?.stringValue, blocks: args["blocks"],
+                                          summary: args["summary"], pin: args["pin"]?.boolValue, ttlMinutes: args["ttl_minutes"]?.intValue)
             try store.setWidget(s, w)
-            return ["id": .string(w.id), "blocks": .int(w.blocks.count)]
+            return widgetResult(w)
         case "widget.patch":
             let s = try resolve(args)
             guard let id = args["id"]?.stringValue else { throw ControlError("Missing widget id") }
-            let edits = try (args["blocks"]?.arrayValue ?? []).map { e -> (Int, WidgetBlock) in
-                guard let i = e["index"]?.intValue, let b = e["block"] else { throw ControlError("Each edit needs an index and a block") }
-                return (i, try WidgetBlock.parse(b))
+            let edits = try (args["blocks"]?.arrayValue ?? []).map(WidgetEdit.parse)
+            let title = args["title"]?.stringValue, pin = args["pin"]?.boolValue, ttl = args["ttl_minutes"]?.intValue
+            let summary = try WidgetSummary.parse(args["summary"])
+            guard !edits.isEmpty || title != nil || summary != nil || pin != nil || ttl != nil else {
+                throw ControlError("Nothing to change: pass blocks, a title, a summary, pin or ttl_minutes")
             }
-            guard !edits.isEmpty || args["title"]?.stringValue != nil else { throw ControlError("Nothing to change: pass blocks or a title") }
-            try store.patchWidget(s, id: id, title: args["title"]?.stringValue, blocks: edits)
-            return ["id": .string(id)]
+            let w = try store.patchWidget(s, id: id, title: title, summary: summary, pin: pin, ttlMinutes: ttl, edits: edits)
+            return widgetResult(w)
         case "note.ls", "note.read", "note.add", "note.edit", "note.rm", "note.pin", "note.archive":
             return try noteCommand(cmd, args)
         case "widget.rm":
@@ -73,9 +75,21 @@ extension ControlHandler {
             return ["removed": .string(id)]
         case "widget.ls":
             let s = try resolve(args)
-            return .array((s.record.widgets ?? []).map { w in
-                ["id": .string(w.id), "title": .string(w.title ?? ""), "blocks": .int(w.blocks.count),
-                 "types": .array(w.blocks.map { .string($0.type) })]
+            return .array(s.record.orderedWidgets.map { w in
+                var o: JSONValue = ["id": .string(w.id), "title": .string(w.title ?? ""), "blocks": .int(w.blocks.count),
+                                    "types": .array(w.blocks.map { .string($0.type) })]
+                if let t = w.effectiveSummary?.text { o = o.setting("summary", .string(t)) }
+                if w.isPinned { o = o.setting("pinned", .bool(true)) }
+                let ids = w.blocks.map { $0.id.map(JSONValue.string) ?? .null }
+                if ids.contains(where: { !$0.isNull }) { o = o.setting("block_ids", .array(ids)) }
+                // Checklists the user may have ticked: what is still open.
+                let lists = w.blocks.enumerated().filter { $0.element.type == "checklist" }.map { i, b -> JSONValue in
+                    let items = b.items ?? []
+                    return ["block": .int(i), "done": .int(items.filter { $0.done == true }.count), "total": .int(items.count),
+                            "open": .array(items.filter { $0.done != true }.map { .string($0.text) })]
+                }
+                if !lists.isEmpty { o = o.setting("checklists", .array(lists)) }
+                return o
             })
         case "file.show":
             let s = try resolve(args)
@@ -139,6 +153,14 @@ extension ControlHandler {
     }
 
     /// A review comment of this agent by the id the prompt gave it (8 characters, or any unique prefix of 4+).
+    /// What widget_set and widget_patch answer: the id, the block count and anything that will read badly in the narrow pane.
+    func widgetResult(_ w: AgentWidget) -> JSONValue {
+        var o: JSONValue = ["id": .string(w.id), "blocks": .int(w.blocks.count)]
+        let lint = w.lint
+        if !lint.isEmpty { o = o.setting("warnings", .array(lint.map { .string($0) })) }
+        return o
+    }
+
     func resolveComment(_ args: JSONValue, for s: AgentSession) throws -> ReviewComment {
         let ref = (args["id"]?.stringValue ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[] ")).lowercased()
         let mine = store.comments(for: s.id)

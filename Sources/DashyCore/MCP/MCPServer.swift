@@ -26,16 +26,21 @@ public final class MCPServer: @unchecked Sendable {
 
     static let blockSchema: JSONValue = [
         "type": "object",
-        "description": "One block. type=markdown: text. progress: label, value (0 to 1), detail. metric: label, value, detail, tone. checklist: items [{text, done}]. table: columns [..], rows [[..]]. links: items [{text, url, note}]. code: text. file: path. buttons: buttons [{label, action}], where action is the message sent to you when it is clicked.",
+        "description": "One block. markdown: text. progress: label, value (0 to 1), detail. metric: label, value, detail, tone, since (ISO 8601, shown as a live age), trend ([numbers], a sparkline). stats: items [{text (the label), value, tone}], 2 to 4 numbers on one row. steps: items [{text, state (done|running|todo|failed|held), note}], a pipeline. checklist: items [{text, done}], notify (a tick is sent to you). table: columns, rows [[..]]. compare: columns [Test, Before, After], rows (a before and after table). kv: items [{text (the key), value}]. chips: items [text]. callout: text, tone, buttons (the one thing waiting on the user). links: items [{text, url, note}]. code: text. file: path. log: lines, max (a rolling tail). buttons: buttons [{label, and exactly one of action (a message sent to you), open (an http link) or copy (text for the clipboard)}, confirm, primary]. Any block may have an id so widget_patch can address it.",
         "properties": [
-            "type": ["type": "string", "enum": ["markdown", "progress", "metric", "checklist", "table", "links", "code", "file", "buttons"]],
+            "type": ["type": "string", "enum": ["markdown", "progress", "metric", "stats", "steps", "checklist", "table", "compare", "kv", "chips", "callout", "links", "code", "file", "log", "buttons"]],
+            "id": ["type": "string", "description": "Optional name for patching."],
             "text": ["type": "string"], "label": ["type": "string"], "detail": ["type": "string"],
             "value": ["description": "A number from 0 to 1 for progress; text or a number for metric."],
             "tone": ["type": "string", "enum": ["ok", "warn", "error"]],
+            "since": ["type": "string"], "trend": ["type": "array", "items": ["type": "number"]],
             "items": ["type": "array", "items": ["type": "object"]],
             "columns": ["type": "array", "items": ["type": "string"]],
             "rows": ["type": "array", "items": ["type": "array"]],
-            "buttons": ["type": "array", "items": ["type": "object", "properties": ["label": ["type": "string"], "action": ["type": "string"]]]],
+            "lines": ["type": "array", "items": ["type": "string"]], "max": ["type": "integer"],
+            "notify": ["type": "boolean"],
+            "buttons": ["type": "array", "items": ["type": "object", "properties": ["label": ["type": "string"], "action": ["type": "string"], "open": ["type": "string"], "copy": ["type": "string"],
+                                                                                   "confirm": ["type": "boolean"], "primary": ["type": "boolean"]]]],
             "path": ["type": "string"],
         ],
         "required": ["type"],
@@ -60,13 +65,22 @@ public final class MCPServer: @unchecked Sendable {
                           "level": ["type": "string", "enum": ["info", "warn", "error"]]], required: ["body"]),
         Tool(name: "open", description: "Switch your own tab to thread, widgets or files (never moves the window), or select yourself in Dashy (agent) or open your Review (review), which do move it. Use agent and review sparingly.",
              properties: ["target": ["type": "string", "enum": ["agent", "thread", "widgets", "files", "review"]]]),
-        Tool(name: "widget_set", description: "Create or replace a widget in your Widgets tab. Use it for structured results the user will look at or come back to: progress, tables, checklists, links, buttons. Up to 12 widgets and 30 blocks each.",
+        Tool(name: "widget_set", description: "Create or replace a widget in your Widgets tab. Use it for structured results the user will look at or come back to. The pane is narrow (about 300pt): aim for 4 blocks or fewer, tables of 3 columns with cells under 16 characters, and give the widget a short summary (shown in its header when collapsed). Recipes: a pipeline is stats + steps; an alert or review is a callout + steps or checklist; a fix-and-retest is a compare table + a metric; a rollout is a progress + steps. Use show_file for anything long. Up to 12 widgets and 30 blocks each. The reply lists warnings when something will read badly.",
              properties: ["id": ["type": "string", "description": "Stable id; setting the same id again replaces the widget."],
                           "title": ["type": "string"],
+                          "summary": ["description": "One line (60 characters) for the card header and, when pinned, the Overview card: text, or {text, tone}. Defaults to the first callout, progress or metric."],
+                          "pin": ["type": "boolean", "description": "Keep it first and open."],
+                          "ttl_minutes": ["type": "integer", "description": "Hide and drop the widget after this long."],
                           "blocks": ["type": "array", "items": blockSchema]], required: ["id", "blocks"]),
-        Tool(name: "widget_patch", description: "Change part of a widget without resending it: replace blocks by index (an index equal to the block count appends) and optionally retitle.",
+        Tool(name: "widget_patch", description: "Change part of a widget without resending it. Each edit addresses a block by id (set on the block) or index and does one thing: block replaces it (an index equal to the block count appends); block + insert puts a block before it; remove deletes it; add_rows appends rows to a table or compare; update_row {match, row} replaces the row whose first cell is match (or adds it); add_lines appends lines to a log. Also retitle, set summary (empty text clears), pin or ttl_minutes (0 clears).",
              properties: ["id": ["type": "string"], "title": ["type": "string"],
-                          "blocks": ["type": "array", "items": ["type": "object", "properties": ["index": ["type": "integer"], "block": blockSchema], "required": ["index", "block"]]]],
+                          "summary": ["description": "Text, or {text, tone}. Empty text clears it."],
+                          "pin": ["type": "boolean"], "ttl_minutes": ["type": "integer"],
+                          "blocks": ["type": "array", "items": ["type": "object", "properties": [
+                              "index": ["type": "integer"], "id": ["type": "string", "description": "The block's id."], "block": blockSchema,
+                              "insert": ["type": "boolean"], "remove": ["type": "boolean"],
+                              "add_rows": ["type": "array", "items": ["type": "array"]], "add_lines": ["type": "array", "items": ["type": "string"]],
+                              "update_row": ["type": "object", "properties": ["match": ["type": "string"], "row": ["type": "array"]]]]]]],
              required: ["id"]),
         Tool(name: "widget_remove", description: "Remove one of your widgets.", properties: ["id": ["type": "string"]], required: ["id"]),
         Tool(name: "widget_list", description: "List the widgets you have up.", properties: [:], readOnly: true),
@@ -134,8 +148,10 @@ public final class MCPServer: @unchecked Sendable {
         case "set_tag": return ("tag", with([("tag", a["tag"])]))
         case "notify": return ("notify", with([("body", a["body"]), ("title", a["title"]), ("level", a["level"])]))
         case "open": return ("open", with([("target", a["target"])]))
-        case "widget_set": return ("widget.set", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
-        case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
+        case "widget_set": return ("widget.set", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"]), ("summary", a["summary"]),
+                                                       ("pin", a["pin"]), ("ttl_minutes", a["ttl_minutes"])]))
+        case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"]), ("summary", a["summary"]),
+                                                           ("pin", a["pin"]), ("ttl_minutes", a["ttl_minutes"])]))
         case "widget_remove": return ("widget.rm", with([("id", a["id"])]))
         case "widget_list": return ("widget.ls", me)
         case "note_list": return ("note.ls", with([("query", a["query"]), ("language", a["language"])]))

@@ -159,9 +159,8 @@ struct WidgetBlockView: View {
     private var buttons: some View {
         FlowRow(spacing: 6) {
             ForEach(Array((block.buttons ?? []).enumerated()), id: \.offset) { _, b in
-                Button(b.label) { model.store.send(b.action, to: agent) }
+                Button(b.label) { if let a = b.action { model.store.send(a, to: agent) } }
                     .buttonStyle(.dashy).controlSize(.small)
-                    .help("Sends “\(b.action)” to the agent")
             }
         }
     }
