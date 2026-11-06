@@ -159,7 +159,10 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                             )
                         } else {
                             Column {
-                                Text(tab.label, fontWeight = FontWeight.Bold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(tab.label, fontWeight = FontWeight.Bold)
+                                    if (debug) { Spacer(Modifier.width(8.dp)); DebugBadge() }
+                                }
                                 // The connection is a dot beside the Mac's name; a banner only shows when it is down.
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clip(RoundedCornerShape(99.dp)).clickable { switcher = true }.padding(end = 6.dp)) {
                                     val dot = when (conn) {
@@ -170,7 +173,6 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                                     Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
                                     Spacer(Modifier.width(5.dp))
                                     Text(host ?: "Mac", fontSize = 11.sp, color = DC.muted, fontWeight = FontWeight.Normal, maxLines = 1)
-                                    if (debug) { Spacer(Modifier.width(5.dp)); DebugBadge() }
                                     Text(" ▾", fontSize = 11.sp, color = DC.muted)
                                 }
                             }
@@ -182,7 +184,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                         }
                         IconButton(onSettings) { Icon(Icons.Default.Settings, "Settings") }
                     },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = if (debug) DC.needBg else DC.bg),
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = DC.bg),
                 )
                 ConnectionStrip(conn, host)
             }
