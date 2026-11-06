@@ -272,7 +272,11 @@ fun ThreadScreen(
                 )
                 ConnectionStrip(conn, host)
                 MetaStrip(meta)
-                DetailChips(meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size) { detail = it }
+                // Mode, model and effort first, then what the agent produced; both are in one scrolling row at the top.
+                val showConfig = !readOnly && meta.config.isNotEmpty()
+                DetailChips(meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size, showConfig, { detail = it }) {
+                    if (showConfig) ConfigSummary(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
+                }
             }
         },
         bottomBar = {
@@ -291,7 +295,6 @@ fun ThreadScreen(
                         more = requests.size - 1,
                     )
                 }
-                ConfigSummary(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
                 Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject) { inject = null }
             }
         },
@@ -378,15 +381,16 @@ enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Link
 
 /** Small chips for what the agent produced (files, links, background, subagents); only the non-empty ones show. */
 @Composable
-private fun DetailChips(meta: Meta, files: Int, onOpen: (ThreadTab) -> Unit) {
+private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (ThreadTab) -> Unit, leading: @Composable () -> Unit) {
     val chips = listOf(
         Triple(ThreadTab.Files, files, if (files == 1) "1 file" else "$files files"),
         Triple(ThreadTab.Links, meta.links.size, "${meta.links.size} links".replace("1 links", "1 link")),
         Triple(ThreadTab.Background, meta.background.size, "${meta.background.size} background"),
         Triple(ThreadTab.Subagents, meta.subagents.size, "${meta.subagents.size} subagents".replace("1 subagents", "1 subagent")),
     ).filter { it.second > 0 }
-    if (chips.isEmpty()) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (chips.isEmpty() && !hasLeading) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        leading()
         chips.forEach { (tab, _, text) ->
             Text(
                 text, fontSize = 12.sp, color = DC.muted,
@@ -435,14 +439,12 @@ private fun DetailSheet(
 private fun ConfigSummary(config: List<ConfigItem>, enabled: Boolean, onSet: (id: String, value: String) -> Unit) {
     if (config.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp, end = 12.dp)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(config.joinToString(" · ") { it.currentName }, fontSize = 12.sp, color = if (enabled) DC.text else DC.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
-        }
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(config.joinToString(" · ") { it.currentName }, fontSize = 12.sp, color = if (enabled) DC.text else DC.faint, maxLines = 1)
+        Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = DC.card) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
