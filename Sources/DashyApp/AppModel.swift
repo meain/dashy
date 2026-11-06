@@ -170,11 +170,26 @@ final class AppModel {
     var poppedNotes: Set<String> = []
     @ObservationIgnored private var notesPoll: Task<Void, Never>?
 
-    /// ⇧⌘J: opens on the note you were last on (or the newest tab, or a fresh one); again closes.
+    /// ⇧⌘J: opens on the note you were last on (or the newest tab, or a fresh one). With the drawer open but
+    /// the caret elsewhere it moves the caret into the note; with the caret already there it closes.
     func toggleNotes() {
-        if notesOpen { closeNotes(); return }
+        if notesOpen {
+            if let window = NSApp.keyWindow, let editor = Self.notesEditor(in: window.contentView), window.firstResponder !== editor {
+                window.makeFirstResponder(editor)
+                return
+            }
+            closeNotes()
+            return
+        }
         notes.reload()
         openNotes(selecting: notes.lastOpened ?? notes.visibleTabs.last ?? notes.emptyOrNew())
+    }
+
+    private static func notesEditor(in view: NSView?) -> NotesTextView? {
+        guard let view else { return nil }
+        if let tv = view as? NotesTextView { return tv }
+        for sub in view.subviews { if let found = notesEditor(in: sub) { return found } }
+        return nil
     }
 
     /// ⌥⌘J: opens on a fresh note (an empty one is reused), so jotting starts at once; again closes.
