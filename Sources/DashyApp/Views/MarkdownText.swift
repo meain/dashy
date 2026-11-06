@@ -307,6 +307,18 @@ enum MarkdownCache {
     }
 }
 
+/// Keeps its text container as wide as the frame it is given, so the wrap always matches the size SwiftUI picked.
+private final class WrappingTextView: NSTextView {
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if newSize.width > 0, textContainer?.containerSize.width != newSize.width {
+            textContainer?.containerSize = NSSize(width: newSize.width, height: .greatestFiniteMagnitude)
+            layoutManager?.ensureLayout(for: textContainer!)
+            needsDisplay = true
+        }
+    }
+}
+
 /// Text with links, drawn by AppKit so it gets the pointing-hand cursor over links, click handling and selection.
 /// SwiftUI's `Text` can't show the link cursor while selection is on.
 private struct LinkText: NSViewRepresentable {
@@ -327,7 +339,7 @@ private struct LinkText: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSTextView {
-        let tv = NSTextView(frame: .zero)
+        let tv = WrappingTextView(frame: .zero)
         tv.isEditable = false
         tv.isSelectable = true
         tv.drawsBackground = false
@@ -342,24 +354,20 @@ private struct LinkText: NSViewRepresentable {
     }
 
     func updateNSView(_ tv: NSTextView, context: Context) {
-        apply(to: tv)
-        // Re-wrap at the width the view really has, so new content never lays out at a stale width.
-        if let container = tv.textContainer, tv.bounds.width > 20 {
-            container.containerSize = NSSize(width: tv.bounds.width, height: .greatestFiniteMagnitude)
-        }
-        tv.layoutManager?.ensureLayout(for: tv.textContainer!)
-    }
-
-    private func apply(to tv: NSTextView) {
         let built = build()
         if let storage = tv.textStorage, !storage.isEqual(to: built) { storage.setAttributedString(built) }
     }
 
+    /// Measures on a scratch text stack. SwiftUI probes `sizeThatFits` with several widths, and measuring on the
+    /// visible view left it wrapping at whichever width was asked last, not the one it was given.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         let width = max(20, proposal.width ?? 400)
-        guard let container = tv.textContainer, let lm = tv.layoutManager else { return nil }
-        apply(to: tv)   // measure the content that will be shown, not the previous one
-        container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        let storage = NSTextStorage(attributedString: build())
+        let lm = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        lm.addTextContainer(container)
+        storage.addLayoutManager(lm)
         lm.ensureLayout(for: container)
         return CGSize(width: width, height: ceil(lm.usedRect(for: container).height))
     }
