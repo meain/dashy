@@ -22,9 +22,11 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
     public var turn: Int
     /// On a `.compaction` entry: the `CompactionMark` it shows (nil for a compaction Dashy has no mark for).
     public var compactionId: String?
+    /// Images sent with a user message, shown instead of a "📎 name" line.
+    public var images: [EntryImage] = []
 
     public init(id: String = UUID().uuidString, kind: Kind, text: String = "", messageId: String? = nil,
-                date: Date = Date(), turn: Int = 0, compactionId: String? = nil)
+                date: Date = Date(), turn: Int = 0, compactionId: String? = nil, images: [EntryImage] = [])
     {
         self.id = id
         self.kind = kind
@@ -33,6 +35,7 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
         self.date = date
         self.turn = turn
         self.compactionId = compactionId
+        self.images = images
     }
 
     public var toolCallId: String? {
@@ -157,4 +160,21 @@ public struct ChangedFile: Identifiable, Sendable, Hashable {
     public var removed: Int
     public var isNew: Bool
     public var id: String { path }
+}
+
+/// An image attached to a user message (base64, as sent to the agent). Hashes by id so big payloads stay cheap.
+public struct EntryImage: Identifiable, Sendable, Hashable {
+    public let id = UUID()
+    public let base64: String
+    public let mimeType: String
+    public init(base64: String, mimeType: String) { self.base64 = base64; self.mimeType = mimeType }
+    public static func == (a: EntryImage, b: EntryImage) -> Bool { a.id == b.id }
+    public func hash(into h: inout Hasher) { h.combine(id) }
+}
+
+extension EntryImage {
+    public init?(block: ContentBlock) {
+        guard case .image(let data, let mime) = block, !data.isEmpty else { return nil }
+        self.init(base64: data, mimeType: mime)
+    }
 }

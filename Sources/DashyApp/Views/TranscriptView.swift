@@ -213,11 +213,18 @@ struct EntryView: View, Equatable {
             HStack {
                 Spacer(minLength: 80)
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text(entry.text)
-                        .textSelection(.enabled)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                    if !entry.images.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(entry.images) { img in EntryImageView(image: img) }
+                        }
+                    }
+                    if !entry.text.isEmpty {
+                        Text(entry.text)
+                            .textSelection(.enabled)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                    }
                     HStack(spacing: 10) {
                         copyButton
                         rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
@@ -736,3 +743,27 @@ struct DiffLineRow: View {
     }
 }
 
+
+/// An image sent with a user message, decoded once and shown at a capped size.
+struct EntryImageView: View {
+    let image: EntryImage
+    private static let cache = NSCache<NSUUID, NSImage>()
+
+    private var nsImage: NSImage? {
+        let key = image.id as NSUUID
+        if let hit = Self.cache.object(forKey: key) { return hit }
+        guard let data = Data(base64Encoded: image.base64), let img = NSImage(data: data) else { return nil }
+        Self.cache.setObject(img, forKey: key)
+        return img
+    }
+
+    var body: some View {
+        if let img = nsImage {
+            Image(nsImage: img)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 360, maxHeight: 280)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}

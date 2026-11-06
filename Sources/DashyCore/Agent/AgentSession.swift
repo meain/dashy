@@ -538,7 +538,7 @@ public final class AgentSession: Identifiable {
     /// `silent` is for prompts Dashy sends on its own (compaction): no user message, no turn number, no
     /// "finished" notification, and the agent's place in Overview doesn't change.
     public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil,
-                     silent: Bool = false)
+                     silent: Bool = false, shown: [ContentBlock]? = nil)
     {
         guard let rt = runtime, let sid = record.sessionId else { return }
         lastError = nil
@@ -557,7 +557,8 @@ public final class AgentSession: Identifiable {
         let thisTurn = turn
         if !silent { onTurnStart?(self, thisTurn) }
         if !silent {
-            let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn)
+            let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn,
+                                      images: (shown ?? blocks).compactMap(EntryImage.init(block:)))
             if inFlightPrompts > 0 {
                 queuedUserIds.append(userEntry.id)
                 queuedPrompts[userEntry.id] = prompt
@@ -684,7 +685,7 @@ public final class AgentSession: Identifiable {
         // The adapter drops every queued prompt on cancel, so they go out again ahead of this one.
         let dropped = queuedUserIds.flatMap { queuedPrompts[$0] ?? [] }
         let c = cancel()
-        send(blocks: dropped + blocks, display: display, after: c)
+        send(blocks: dropped + blocks, display: display, after: c, shown: blocks)
     }
 
     public func markRead() { unread = false }
@@ -1196,7 +1197,9 @@ public final class AgentSession: Identifiable {
         switch update {
         case .userMessageChunk(let b, let mid):
             // Only replays (session/load) echo user messages; live prompts are added locally.
-            if isReplaying { appendChunk(.user, b.text ?? "", messageId: mid) }
+            if isReplaying {
+                if let img = EntryImage(block: b) { appendUserImage(img, messageId: mid) } else { appendChunk(.user, b.text ?? "", messageId: mid) }
+            }
         case .agentMessageChunk(let b, let mid):
             if !isReplaying { lastRequestAt = Date() }
             appendChunk(.agent, b.text ?? "", messageId: mid)
@@ -1356,6 +1359,16 @@ public final class AgentSession: Identifiable {
 
     private func appendEntry(_ e: TranscriptEntry) {
         if queuedUserIds.isEmpty { entries.append(e) } else { entries.insert(e, at: tailIndex ?? entries.count) }
+    }
+
+    private func appendUserImage(_ img: EntryImage, messageId: String?) {
+        if let i = tailIndex.map({ $0 - 1 }), i >= 0, entries[i].kind == .user,
+           messageId == nil || entries[i].messageId == nil || entries[i].messageId == messageId
+        {
+            entries[i].images.append(img)
+        } else {
+            appendEntry(TranscriptEntry(kind: .user, messageId: messageId, turn: turn, images: [img]))
+        }
     }
 
     private func appendChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {

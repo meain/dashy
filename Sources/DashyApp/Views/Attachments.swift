@@ -62,7 +62,6 @@ struct Attachment: Identifiable {
             switch a.payload {
             case .image(let data, let mime):
                 images.append(.image(data: data, mimeType: mime))
-                notes.append("📎 \(a.name)")
             case .file(let path):
                 body += (body.isEmpty ? "" : "\n\n") + "Attached file: \(path)"
                 notes.append("📎 \(a.name)")
