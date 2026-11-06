@@ -540,7 +540,9 @@ struct ToolCallView: View {
 struct CommandBlock: View {
     let command: String
     @ViewState private var full = false
-    @ViewState private var spans: [CodeSpan] = []
+    /// Highlighted spans for `colored`'s text; until they arrive the plain text shows, so the block is never empty.
+    @ViewState private var highlighted: [CodeSpan] = []
+    @ViewState private var colored = ""
     private static let clampLines = 3
 
     private var statements: [String] { ShellCommand.statements(command) }
@@ -551,7 +553,7 @@ struct CommandBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            (Text("$ ").foregroundColor(.secondary) + codeText(spans))
+            (Text("$ ").foregroundColor(.secondary) + codeText(highlighted.isEmpty || colored != shown ? [CodeSpan(text: shown, rgb: nil)] : highlighted))
                 .lineLimit(full ? nil : Self.clampLines)
                 .font(Typo.ui(size: 11.5, design: .monospaced))
                 .textSelection(.enabled)
@@ -566,11 +568,10 @@ struct CommandBlock: View {
         .padding(8)
         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
         .task(id: shown) {
-            let plain = CodeHighlighter.plain(shown)
-            spans = plain.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
             let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let lines = await CodeHighlighter.shared.lines(shown, path: "command.sh", dark: dark)
-            spans = lines.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
+            highlighted = lines.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
+            colored = shown
         }
     }
 }
