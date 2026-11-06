@@ -208,7 +208,9 @@ struct NoteBody: View {
     @ViewBuilder private var content: some View {
         if let note = model.notes.note(noteId) {
             let id = noteId
-            if preview && note.ext == "md" {
+            if preview && note.ext == "html" {
+                NoteHTMLView(text: note.text)
+            } else if preview && note.ext == "md" {
                 ScrollView {
                     MarkdownText(text: note.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -239,11 +241,11 @@ struct NoteBody: View {
             }
             .buttonStyle(.dashy).help("Language (⌥⌘L)")
             .popover(isPresented: $languageOpen, arrowEdge: .top) { LanguageMenu(noteId: noteId, isPresented: $languageOpen) }
-            if note?.ext == "md" {
+            if note?.ext == "md" || note?.ext == "html" {
                 Button { preview.toggle() } label: {
                     Label(preview ? "Edit" : "Preview", systemImage: preview ? "pencil" : "eye").font(Typo.ui(size: 11))
                 }
-                .buttonStyle(.dashy).help("Show the markdown rendered (⌥⌘P)")
+                .buttonStyle(.dashy).help(note?.ext == "html" ? "Show the page rendered (⌥⌘P)" : "Show the markdown rendered (⌥⌘P)")
             }
             Text("\(lines) line\(lines == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             if let vimStatus {
