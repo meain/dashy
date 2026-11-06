@@ -101,7 +101,9 @@ struct NoteEditor: NSViewRepresentable {
         tv.ticksCheckboxes = ext == "md"
         tv.string = text
         tv.onVimStatus = onVimStatus
-        tv.setVim(vim)
+        // A new note (empty, or just a title line) starts in insert mode so you can type at once.
+        let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: true)
+        tv.setVim(vim, startInsert: lines.isEmpty || (lines.count == 1 && lines[0].hasPrefix("#") && text.hasSuffix("\n")))
         context.coordinator.synced = text
         context.coordinator.lastExt = ext
         context.coordinator.textView = tv
@@ -323,6 +325,7 @@ private struct NoteTab: View {
             if pinned { Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(.secondary) }
             Text(note.title).font(Typo.ui(size: 12, weight: selected ? .medium : .regular)).lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
+                .help(note.title)
             if popped { Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(Color.accentColor).help("Open in its own window") }
             if !pinned {
                 Button { model.closeNoteTab(note.id) } label: { Image(systemName: "xmark").imageScale(.small) }
@@ -352,6 +355,11 @@ private struct NoteTab: View {
             return true
         }
         .contextMenu {
+            Button("Copy name") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(note.title, forType: .string)
+            }
+            Divider()
             Button("Move left") { model.notes.shiftTab(note.id, by: -1) }
             Button("Move right") { model.notes.shiftTab(note.id, by: 1) }
             Divider()

@@ -70,6 +70,11 @@ struct RootView: View {
                 else if app?.notesOpen == true, NSApp.keyWindow?.firstResponder is NotesTextView { app?.closeCurrentNoteTab() }
                 else { app?.archiveActive() }
             }
+            KeyRouter.shared.noteStep = { [weak app] step in
+                guard let app, app.notesOpen, AppModel.caretInDrawerNote else { return false }
+                app.stepNote(step)
+                return true
+            }
             KeyRouter.shared.setEscape { [weak app] in
                 guard let app, app.expandedId != nil else { return false }
                 app.collapse()

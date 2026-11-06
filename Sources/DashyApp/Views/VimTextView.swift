@@ -22,10 +22,10 @@ class VimTextView: NSTextView {
     private var appliedHighlights: [NSRange] = []
     private var lastPasteboardCount = -1
 
-    func setVim(_ on: Bool) {
+    func setVim(_ on: Bool, startInsert: Bool = false) {
         if on {
             guard vim == nil else { return }
-            vim = VimEngine(text: string, caret: selectedRange().location, mode: .normal)
+            vim = VimEngine(text: string, caret: selectedRange().location, mode: startInsert ? .insert : .normal)
         } else {
             guard vim != nil else { return }
             closeUndoGroup()

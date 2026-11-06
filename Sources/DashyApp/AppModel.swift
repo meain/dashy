@@ -152,6 +152,8 @@ final class AppModel {
     var selectedNoteId: String?
     /// Bump to put the caret in the open note.
     var notesFocusToken = 0
+    /// The caret was in the drawer's note when the app lost focus.
+    var notesHadFocus = false
     var notesHeight: CGFloat = {
         let v = UserDefaults.standard.double(forKey: "notesHeight")
         return v >= 140 ? CGFloat(v) : 280
@@ -267,6 +269,19 @@ final class AppModel {
         guard id == selectedNoteId else { return }
         let next = tabs.firstIndex(of: id).flatMap { i in tabs.indices.contains(i + 1) ? tabs[i + 1] : (i > 0 ? tabs[i - 1] : nil) }
         selectNote(next ?? notes.emptyOrNew())
+    }
+
+    /// ⌘[ and ⌘] with the caret in a note: the previous or next tab, wrapping around.
+    func stepNote(_ step: Int) {
+        let tabs = notes.visibleTabs
+        guard tabs.count > 1, let id = selectedNoteId, let i = tabs.firstIndex(of: id) else { return }
+        selectNote(tabs[(i + step + tabs.count) % tabs.count])
+    }
+
+    /// Whether the caret is in the drawer's note editor (not a note's own window).
+    static var caretInDrawerNote: Bool {
+        guard let w = NSApp.keyWindow, !(w.identifier?.rawValue.lowercased().contains("note") ?? false) else { return false }
+        return w.firstResponder is NotesTextView
     }
 
     /// ⌘W with the caret in a note.

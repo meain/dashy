@@ -89,12 +89,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.isActive = true
         // A turn that finished while you were away is read once you're looking at it.
         if let s = model.expanded ?? (model.overviewPaneOpen ? model.selected : nil) { s.markRead() }
+        // Left from a note: come back to it.
+        if model.notesHadFocus, model.notesOpen {
+            model.notesHadFocus = false
+            model.notesFocusToken += 1
+            return
+        }
         // Coming back lands in the active agent's message box, unless a sheet or the switcher is up.
         if model.selected != nil, !model.switcherOpen, !model.quickStartOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
             model.composerFocusToken += 1
         }
     }
-    func applicationDidResignActive(_ notification: Notification) { model.isActive = false }
+    func applicationDidResignActive(_ notification: Notification) {
+        model.isActive = false
+        // The first responder outlives the window losing key, so this still sees the note's caret.
+        model.notesHadFocus = model.notesOpen && NSApp.windows.contains { w in
+            w.isVisible && !(w.identifier?.rawValue.lowercased().contains("note") ?? false) && w.firstResponder is NotesTextView
+        }
+    }
 
     /// `dashy://` links. The store is restored in init, so a link that launched the app is safe to handle here.
     func application(_ application: NSApplication, open urls: [URL]) {

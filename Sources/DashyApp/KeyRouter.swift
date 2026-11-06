@@ -27,6 +27,8 @@ final class KeyRouter {
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             let isEscape = e.keyCode == 53
             let handled = MainActor.assumeIsolated {
+                // ⌘[ and ⌘] in a note switch notes instead of stepping cards.
+                if mods == .command, chars == "[" || chars == "]", let h = self.noteStep, h(chars == "]" ? 1 : -1) { return true }
                 // ⌘W archives and ⇧⌘W undoes it. Taken here, ahead of the menu, so the window isn't closed;
                 // sheets, Settings and pop-out terminals keep ⌘W as their close.
                 // Menu chords (⌘J, ⌘], ⌘W, …) would change the selection under the panel. Text editing, ⌘K, ⌘Q and ⌘↩ stay.
@@ -41,6 +43,9 @@ final class KeyRouter {
             return handled ? nil : e
         }
     }
+
+    /// ⌘[ (-1) and ⌘] (1) with the caret in a note. Returns whether it handled the key.
+    var noteStep: ((Int) -> Bool)?
 
     /// ⌘W (false) and ⇧⌘W (true).
     var archive: ((_ undo: Bool) -> Void)?

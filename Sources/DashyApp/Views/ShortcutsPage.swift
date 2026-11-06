@@ -21,7 +21,7 @@ struct ShortcutsPage: View {
             ("⇧⌘J", "Open the notes drawer on the note you were last on; with the caret elsewhere it focuses the note, again to close (notes save as you type)"),
             ("⌥⌘J", "Open the drawer on a new note (an empty one is reused); again to close"),
             ("⌘P", "Find a note by title or text (↩ open, ⌘↩ new note with that title)"),
-            ("⌥⌘N  ⌘W", "New note, close the tab (the note stays)"),
+            ("⌥⌘N  ⌘W  ⌘[ ⌘]", "New note, close the tab (the note stays), previous or next note"),
             ("⌥⌘L  ⌥⌘P", "Language of the note, preview markdown"),
             ("Esc  i a o  /", "Vim in a note: Esc for normal mode, i a o to type, / to search, u to undo (off in Settings → System)"),
             ("Click [ ]", "Tick or untick a task (markdown)"),
