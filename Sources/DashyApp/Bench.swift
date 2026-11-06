@@ -31,8 +31,7 @@ enum BenchRunner {
         print("agents: \(sessions.count), entries: \(sessions.map(\.entries.count).reduce(0, +))")
 
         let size = NSSize(width: 1440, height: 900)
-        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size),
-                              styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = OffscreenWindow(size: size, styleMask: [.titled, .closable, .resizable, .fullSizeContentView])
         let host = NSHostingView(rootView: RootView().environment(model).font(Typo.ui(size: 13)).frame(width: size.width, height: size.height))
         window.contentView = host
         window.orderFrontRegardless()
@@ -63,7 +62,7 @@ enum BenchRunner {
         // Settings: build a fresh window's worth of the Appearance section (the font pickers) each time.
         var settings: [Double] = []
         for _ in 0..<3 {
-            let w = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 580, height: 680), styleMask: [.titled], backing: .buffered, defer: false)
+            let w = OffscreenWindow(size: NSSize(width: 580, height: 680), styleMask: [.titled])
             let t0 = CFAbsoluteTimeGetCurrent()
             let h = NSHostingView(rootView: Form { AppearanceSection() }.formStyle(.grouped).environment(model).frame(width: 580, height: 680))
             w.contentView = h

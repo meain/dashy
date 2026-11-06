@@ -2,6 +2,22 @@ import AppKit
 import DashyCore
 import SwiftUI
 
+/// A window for offscreen rendering that never shows up. AppKit clamps titled windows onto a visible
+/// screen, so a window parked at (-4000,-4000) still appeared on top of the user's windows. Keeping the
+/// frame as asked, fully transparent and click-through, makes it invisible while SwiftUI still lays out.
+final class OffscreenWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    convenience init(size: NSSize, styleMask: NSWindow.StyleMask) {
+        self.init(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size),
+                  styleMask: styleMask, backing: .buffered, defer: false)
+        alphaValue = 0
+        ignoresMouseEvents = true
+        hasShadow = false
+        collectionBehavior = [.transient, .ignoresCycle, .stationary]
+    }
+}
+
 /// `dashy --snapshot <scene> <out.png>` renders a scene with fixture data, for visual checks.
 /// Scenes: focus, overview, narrow, newagent, review, history, terminal, question, plan, empty, menubar
 @MainActor
@@ -217,9 +233,8 @@ enum SnapshotRunner {
             break
         }
 
-        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -4000, y: -4000), size: size),
-                              styleMask: scene == "menubar" ? [.borderless] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
-                              backing: .buffered, defer: false)
+        let window = OffscreenWindow(size: size,
+                                     styleMask: scene == "menubar" ? [.borderless] : [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView])
         window.appearance = NSAppearance(named: .aqua)
         let host = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
         window.contentView = host
