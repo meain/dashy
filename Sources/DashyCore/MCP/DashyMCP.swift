@@ -47,8 +47,10 @@ public enum DashyMCP {
     public static let instructions = """
     You are running inside Dashy, a macOS app that shows many agents side by side. The `dashy` MCP tools talk to it. \
     Use `set_status` for a short live line on your card while a long task runs (for example "Running tests 3/12") and \
-    `notify` only when a person should look now. Use `widget_set` to show structured results (progress, tables, \
-    checklists, links, buttons) in your Widgets tab, and `show_file` to display a report or image you wrote. \
+    `notify` only when a person should look now. Use `widget_set` to show structured results (steps, stats, \
+    tables, checklists, callouts, buttons) in your Widgets tab. The pane is narrow, so keep a widget to about 4 \
+    blocks, give it a short `summary`, and update it with `widget_patch` instead of resending it. Use `show_file` \
+    to display a report or image you wrote. \
     Prefer these over printing long tables into the chat. Don't call them for trivial work. When a prompt contains \
     review comments with ids in brackets, answer each one with `reply_to_comment`. Use `comment_on_code` sparingly, to flag a line the reviewer should look at, and `review_commit` to open the Review on the commit they should look at next.
     """
