@@ -342,12 +342,23 @@ private struct LinkText: NSViewRepresentable {
     }
 
     func updateNSView(_ tv: NSTextView, context: Context) {
-        tv.textStorage?.setAttributedString(build())
+        apply(to: tv)
+        // Re-wrap at the width the view really has, so new content never lays out at a stale width.
+        if let container = tv.textContainer, tv.bounds.width > 20 {
+            container.containerSize = NSSize(width: tv.bounds.width, height: .greatestFiniteMagnitude)
+        }
+        tv.layoutManager?.ensureLayout(for: tv.textContainer!)
+    }
+
+    private func apply(to tv: NSTextView) {
+        let built = build()
+        if let storage = tv.textStorage, !storage.isEqual(to: built) { storage.setAttributedString(built) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         let width = max(20, proposal.width ?? 400)
         guard let container = tv.textContainer, let lm = tv.layoutManager else { return nil }
+        apply(to: tv)   // measure the content that will be shown, not the previous one
         container.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
         lm.ensureLayout(for: container)
         return CGSize(width: width, height: ceil(lm.usedRect(for: container).height))
