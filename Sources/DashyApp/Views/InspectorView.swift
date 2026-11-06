@@ -10,6 +10,7 @@ struct InspectorView: View {
     @ViewState private var log = LogStats()
     @ViewState private var tools = ToolStats()
     @ViewState private var touched: [TouchedDirectory] = []
+    @ViewState private var exportOpen = false
 
     var body: some View {
         ScrollView {
@@ -296,6 +297,8 @@ struct InspectorView: View {
                     }
                 }
                 if let file { Button("Reveal log") { NSWorkspace.shared.activateFileViewerSelecting([file]) } }
+                Button("Export…") { exportOpen = true }
+                    .popover(isPresented: $exportOpen, arrowEdge: .bottom) { ChatExportPopover(agent: agent, isPresented: $exportOpen) }
             }
             .buttonStyle(.dashy).controlSize(.small)
         }

@@ -674,10 +674,3 @@ struct DiffLineRow: View {
     }
 }
 
-extension JSONValue {
-    var prettyString: String {
-        let e = JSONEncoder()
-        e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return (try? String(decoding: e.encode(self), as: UTF8.self)) ?? compactString
-    }
-}
