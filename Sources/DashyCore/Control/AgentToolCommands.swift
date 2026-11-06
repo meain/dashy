@@ -198,6 +198,8 @@ extension ControlHandler {
             }
             let id = notes.create(text: try checked(text))
             notes.flush()
+            // A note made for the user shows in the tab bar, not only in search.
+            notes.openTab(id)
             return ["id": .string(id), "title": .string(notes.note(id)?.title ?? "")]
         case "note.edit":
             let n = try find()

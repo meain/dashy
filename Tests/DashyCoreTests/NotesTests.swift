@@ -182,6 +182,7 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         let id = try #require(made["id"]?.stringValue)
         #expect(made["title"]?.stringValue == "Plan")
         #expect(notes.note(id)?.text == "# Plan\n- one")
+        #expect(notes.visibleTabs.contains(id))
 
         let list = try await h.handle("note.ls", [:])
         #expect(list.arrayValue?.count == 1 && list.arrayValue?[0]["preview"]?.stringValue == "- one")
