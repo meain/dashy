@@ -301,7 +301,9 @@ fun ThreadScreen(
             }
         },
         bottomBar = {
-            if (!readOnly) Column(Modifier.background(DC.bg)) {
+            // The composer is the whole bottom section: full width, a line above it, no card.
+            if (!readOnly) Column(Modifier.fillMaxWidth().background(DC.card)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(DC.line))
                 if (meta.paused) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Paused. Sending a message resumes it.", fontSize = 13.sp, color = DC.muted, modifier = Modifier.weight(1f))
                     TextButton({ vm.resume(agentId) }, enabled = enabled) { Text("Resume") }
@@ -932,7 +934,7 @@ private fun Composer(
             for (u in uris) if (atts.size < 4) vm.encodeFile(u)?.let { atts.add(it to null) }
         }
     }
-    Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(Modifier.padding(horizontal = 8.dp).padding(top = 6.dp)) {
         if (slash.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(DC.chip)) {
             slash.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { text = "/${commandName(c)} " }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -941,9 +943,9 @@ private fun Composer(
                 }
             }
         }
-        // One card holds the quick replies (plain text), the attachments, the text and the tools row.
+        // Quick replies (plain text), the attachments, the text and the tools row, stacked flat.
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 0.dp, bottom = 2.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (chips.isNotEmpty() && slash.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
