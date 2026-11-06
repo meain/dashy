@@ -61,8 +61,14 @@ enum RemoteJSON {
         if let id = e.toolCallId, let t = s.tools[id] {
             var tj = tool(t)
             // The thread's row for a subagent opens it: `subagent` is the id from `meta.subagents`.
-            if id.hasPrefix("subagent-"), let c = s.children.first(where: { "subagent-\($0.sessionId ?? "")" == id }),
-               case .object(var d) = tj { d["subagent"] = .string(c.id.uuidString); tj = .object(d) }
+            // Our own row is `subagent-<sid>`; the adapter's Agent/Task call is matched by its prompt.
+            let prompt = t.rawInput?["prompt"]?.stringValue
+            let child = s.children.first { c in
+                if id == "subagent-\(c.sessionId ?? "")" { return true }
+                guard t.toolName == "Agent" || t.toolName == "Task", let p = prompt, let task = c.subagentTask, !task.isEmpty else { return false }
+                return p == task || p.hasPrefix(task) || task.hasPrefix(p)
+            }
+            if let c = child, case .object(var d) = tj { d["subagent"] = .string(c.id.uuidString); tj = .object(d) }
             o["tool"] = tj
         }
         return .object(o)

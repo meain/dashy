@@ -667,7 +667,7 @@ private fun ToolRow(t: Tool) {
         else -> t.status.ifBlank { "pending" } to DC.faint
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.toolBg)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable { t.subagent?.let { openSub(it) } ?: run { open = !open } }.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(toolIcon(t.kind), null, tint = DC.muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(t.title.ifBlank { t.kind }, fontFamily = Mono, fontSize = 12.sp, color = DC.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))

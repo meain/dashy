@@ -78,8 +78,16 @@ final class RemoteSession {
 
     /// A thread to read: any agent, and also a subagent by its exact id.
     private func threadSession(_ args: JSONValue) throws -> AgentSession {
-        if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref), let s = host.store.agents.first(where: { $0.id == id }) {
-            return s
+        if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref) {
+            // Subagents are not in the store's list, only under their parent (at any depth).
+            func find(_ list: [AgentSession]) -> AgentSession? {
+                for s in list {
+                    if s.id == id { return s }
+                    if let c = find(s.children) { return c }
+                }
+                return nil
+            }
+            if let s = find(host.store.agents) { return s }
         }
         return try host.handler.resolve(args)
     }
