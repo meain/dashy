@@ -94,7 +94,7 @@ AgentCard
 
 ```
 id, title, state, project, cwd, turn, cost, pending (count), bookmarked, updated (ISO 8601),
-tag?, model?, mode?, lastMessage?, error?, schedule?,
+tag?, model?, mode?, lastMessage? (the agent's last reply on one line), lastUser? (your last message on one line), error?, schedule?,
 activity (one line: what it is doing now), context (0..1 used fraction),
 pendingRequests: [Request]
 ```

@@ -200,6 +200,7 @@ public final class ControlHandler {
         if let m = s.record.mode { o["mode"] = .string(m) }
         o["env"] = .string(s.envState.label)
         if let t = s.lastAgentSnippet { o["lastMessage"] = .string(t) }
+        if let t = s.lastUserSnippet { o["lastUser"] = .string(t) }
         if let e = s.lastError { o["error"] = .string(e) }
         if let sid = s.record.scheduleId, let name = store.schedules.first(where: { $0.id == sid })?.name { o["schedule"] = .string(name) }
         if let p = s.record.plannedPrompt { o["plannedPrompt"] = .string(p) }

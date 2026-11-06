@@ -263,6 +263,19 @@ import Testing
         #expect(after["notes"]?.arrayValue?.isEmpty == true)
     }
 
+    @Test func agentCardsCarryTheLastExchange() async throws {
+        let (host, sessions, port) = try await makeHost(["Alpha"])
+        defer { host.stop() }
+        host.newPairCode()
+        let c = Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+        sessions[0].addFixtureEntry(TranscriptEntry(kind: .user, text: "Fix the crash\non cold start", turn: 1))
+        sessions[0].addFixtureEntry(TranscriptEntry(kind: .agent, text: "Done. **Tests** pass.", turn: 1))
+        let card = try await c.call("agents")["agents"]?.arrayValue?.first
+        #expect(card?["lastUser"]?.stringValue == "Fix the crash on cold start")
+        #expect(card?["lastMessage"]?.stringValue == "Done. Tests pass.")
+    }
+
     @Test func servesTheWebClientAndStreamsThreadUpdates() async throws {
         let (host, sessions, port) = try await makeHost(["Chatty"])
         defer { host.stop() }
