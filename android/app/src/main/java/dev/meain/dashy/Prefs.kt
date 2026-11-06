@@ -12,6 +12,13 @@ data class AppSettings(
     val quiet: QuietHours = QuietHours(),
     val appLock: Boolean = false,
     val secure: Boolean = false,
+    /** Multiplier on the system font size; 0 follows the system. */
+    val textScale: Float = 0f,
+    /** File type of a new note: md or txt. */
+    val notesType: String = "md",
+    val notesWrap: Boolean = true,
+    val notesKeyRow: Boolean = true,
+    val notesMono: Boolean = true,
 )
 
 class Prefs(ctx: Context) : Credentials {
@@ -61,6 +68,11 @@ class Prefs(ctx: Context) : Credentials {
         quiet = QuietHours(sp.getBoolean("quiet", false), sp.getInt("quietStart", 22 * 60), sp.getInt("quietEnd", 7 * 60)),
         appLock = sp.getBoolean("appLock", false),
         secure = sp.getBoolean("secure", false),
+        textScale = sp.getFloat("textScale", 0f),
+        notesType = sp.getString("notesType", "md") ?: "md",
+        notesWrap = sp.getBoolean("notesWrap", true),
+        notesKeyRow = sp.getBoolean("notesKeyRow", true),
+        notesMono = sp.getBoolean("notesMono", true),
     )
 
     fun update(f: (AppSettings) -> AppSettings) {
@@ -68,7 +80,9 @@ class Prefs(ctx: Context) : Credentials {
         sp.edit()
             .putString("theme", s.theme).putBoolean("stayConnected", s.stayConnected).putBoolean("alerts", s.alerts)
             .putBoolean("quiet", s.quiet.enabled).putInt("quietStart", s.quiet.startMin).putInt("quietEnd", s.quiet.endMin)
-            .putBoolean("appLock", s.appLock).putBoolean("secure", s.secure).apply()
+            .putBoolean("appLock", s.appLock).putBoolean("secure", s.secure)
+            .putFloat("textScale", s.textScale).putString("notesType", s.notesType).putBoolean("notesWrap", s.notesWrap)
+            .putBoolean("notesKeyRow", s.notesKeyRow).putBoolean("notesMono", s.notesMono).apply()
         _settings.value = s
     }
 }

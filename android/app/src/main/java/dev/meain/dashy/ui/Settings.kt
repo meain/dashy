@@ -54,6 +54,7 @@ import dev.meain.dashy.ConnectionService
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.PROTOCOL_VERSION
+import dev.meain.dashy.ValueName
 import dev.meain.dashy.UNENCRYPTED_WARNING
 import dev.meain.dashy.isUnencryptedExposed
 import dev.meain.dashy.formatMinutes
@@ -69,6 +70,8 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
     val route by vm.route.collectAsState()
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var confirm by remember { mutableStateOf(false) }
+    var repair by remember { mutableStateOf(false) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     fun say(m: String) = scope.launch { snackbar.showSnackbar(m) }
 
     // Battery exemption state changes outside the app, so re-read it on resume.
@@ -125,6 +128,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                         NavRow("Notifications", if (s.alerts) "On" + if (s.quiet.enabled) " · quiet ${formatMinutes(s.quiet.startMin)} to ${formatMinutes(s.quiet.endMin)}" else "" else "Off") { page = SettingsPage.Notifications }
                         NavRow("Appearance", s.theme.replaceFirstChar { it.uppercase() }) { page = SettingsPage.Appearance }
                         NavRow("Security", if (s.appLock) "App lock on" else "App lock off") { page = SettingsPage.Security }
+                        NavRow("Notes", "Editor and defaults") { page = SettingsPage.Notes }
                         NavRow("About", "Version $version", last = true) { page = SettingsPage.About }
                     }
                 }
@@ -140,16 +144,32 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                         label = { Text("Device name (used when pairing)") }, singleLine = true,
                     )
                     Spacer(Modifier.height(4.dp))
+                    OutlinedButton(onClick = { repair = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("Pair a different Mac…")
+                    }
                     OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                         Text("Forget this Mac", color = DC.err)
                     }
                 }
                 SettingsPage.Appearance -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("light" to "Light", "dark" to "Dark", "system" to "System").forEach { (k, label) ->
-                            FilterChip(selected = s.theme == k, onClick = { vm.prefs.update { it.copy(theme = k) } }, label = { Text(label) })
-                        }
+                    OptionPicker("Theme", listOf(ValueName("light", "Light"), ValueName("dark", "Dark"), ValueName("system", "System")), s.theme) { k -> vm.prefs.update { it.copy(theme = k) } }
+                    OptionPicker(
+                        "Text size",
+                        listOf(ValueName("0.0", "System"), ValueName("0.85", "Small"), ValueName("1.0", "Default"), ValueName("1.15", "Large"), ValueName("1.3", "Larger")),
+                        s.textScale.toString(),
+                    ) { k -> vm.prefs.update { it.copy(textScale = k.toFloat()) } }
+                    Text("System follows the font size in Android's display settings.", fontSize = 12.sp, color = DC.muted)
+                    Column(Modifier.fillMaxWidth().card().padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Preview", fontSize = 11.sp, color = DC.faint, fontWeight = FontWeight.Bold)
+                        Text("Fix review crash", fontWeight = FontWeight.SemiBold)
+                        Text("Needs you · dashy · 2m", fontSize = 12.sp, color = DC.muted)
                     }
+                }
+                SettingsPage.Notes -> {
+                    OptionPicker("New notes are", listOf(ValueName("md", "Markdown"), ValueName("txt", "Plain text")), s.notesType) { k -> vm.prefs.update { it.copy(notesType = k) } }
+                    Toggle("Wrap long lines", "Off scrolls a long line sideways instead.", s.notesWrap) { on -> vm.prefs.update { it.copy(notesWrap = on) } }
+                    Toggle("Markdown key row", "A row of heading, list, checkbox and code keys above the keyboard.", s.notesKeyRow) { on -> vm.prefs.update { it.copy(notesKeyRow = on) } }
+                    Toggle("Monospace editor", "Off writes in the normal app font.", s.notesMono) { on -> vm.prefs.update { it.copy(notesMono = on) } }
                 }
                 SettingsPage.Notifications -> {
                     Toggle("Stay connected in background", "Keeps a connection to the Mac with a quiet notification, so alerts arrive while the app is closed.", s.stayConnected) { on ->
@@ -198,10 +218,31 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                 SettingsPage.About -> {
                     Info("Version", version)
                     Info("Protocol", "dashy-remote/$PROTOCOL_VERSION")
+                    // For bug reports: no token, no pairing code, no notes or agent content.
+                    OutlinedButton(
+                        onClick = {
+                            val text = listOf(
+                                "Dashy Android $version", "Protocol dashy-remote/$PROTOCOL_VERSION",
+                                "Phone ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}",
+                                "Mac ${mac ?: "-"}", "Connection $connLabel via ${route ?: "-"}",
+                                "Background connection ${if (s.stayConnected) "on" else "off"}, alerts ${if (s.alerts) "on" else "off"}, battery optimisation ${if (ignoring) "off" else "on"}",
+                            ).joinToString("\n")
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))
+                            say("Copied diagnostics")
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) { Text("Copy diagnostics") }
                 }
             }
         }
     }
+    if (repair) AlertDialog(
+        onDismissRequest = { repair = false },
+        title = { Text("Pair a different Mac?") },
+        text = { Text("This phone forgets the current Mac and opens pairing, where you scan the other Mac's code.") },
+        confirmButton = { TextButton({ repair = false; vm.forget() }) { Text("Continue") } },
+        dismissButton = { TextButton({ repair = false }) { Text("Cancel") } },
+    )
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Forget this Mac?") },
@@ -212,7 +253,7 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
 }
 
 private enum class SettingsPage(val label: String) {
-    Root("Settings"), Connection("Mac and connection"), Notifications("Notifications"), Appearance("Appearance"), Security("Security"), About("About"),
+    Root("Settings"), Connection("Mac and connection"), Notifications("Notifications"), Appearance("Appearance"), Security("Security"), Notes("Notes"), About("About"),
 }
 
 @Composable

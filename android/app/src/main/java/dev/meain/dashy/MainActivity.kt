@@ -102,7 +102,7 @@ class MainActivity : FragmentActivity() {
         })
         setContent {
             val settings by vm.settings.collectAsState()
-            DashyTheme(settings.theme) {
+            DashyTheme(settings.theme, settings.textScale) {
                 val view = LocalView.current
                 SideEffect {
                     window.setBackgroundDrawable(ColorDrawable(DC.bg.toArgb()))

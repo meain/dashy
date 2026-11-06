@@ -103,10 +103,14 @@ fun stateColor(state: String): Color = when (state) {
 }
 
 @Composable
-fun DashyTheme(theme: String = "light", content: @Composable () -> Unit) {
+fun DashyTheme(theme: String = "light", textScale: Float = 0f, content: @Composable () -> Unit) {
     val dark = theme == "dark" || (theme == "system" && isSystemInDarkTheme())
     DC.dark = dark
     val base = if (dark) darkColorScheme() else lightColorScheme()
+    // A chosen text size replaces the system font scale; 0 keeps following the system.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val scaled = if (textScale > 0f) androidx.compose.ui.unit.Density(density.density, textScale) else density
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides scaled) {
     MaterialTheme(
         colorScheme = base.copy(
             primary = DC.accent, onPrimary = DC.onAccent, background = DC.bg, onBackground = DC.text,
@@ -116,6 +120,7 @@ fun DashyTheme(theme: String = "light", content: @Composable () -> Unit) {
         ),
         content = content,
     )
+    }
 }
 
 @Composable

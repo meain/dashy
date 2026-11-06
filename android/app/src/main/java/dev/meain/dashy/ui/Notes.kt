@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -124,7 +126,8 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
     var field by remember { mutableStateOf(TextFieldValue("")) }
     var loaded by remember { mutableStateOf(noteId == null) }
     var saved by rememberSaveable { mutableStateOf("") }
-    var language by rememberSaveable { mutableStateOf("md") }
+    val st by vm.settings.collectAsState()
+    var language by rememberSaveable { mutableStateOf(if (noteId == null) st.notesType else "md") }
     var pinned by rememberSaveable { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -197,7 +200,7 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
             )
         },
         bottomBar = {
-            if (!preview) Row(
+            if (!preview && st.notesKeyRow) Row(
                 Modifier.fillMaxWidth().background(DC.card).imePadding().padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -214,12 +217,20 @@ fun NoteScreen(vm: DashyViewModel, noteId: String?, snackbar: SnackbarHostState,
             when {
                 !loaded -> Text(if (enabled) "Loading…" else "Waiting for the Mac…", color = DC.muted, modifier = Modifier.padding(16.dp))
                 preview -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { MarkdownText(text) }
-                else -> BasicTextField(
-                    field, { field = it }, Modifier.fillMaxSize().padding(16.dp),
-                    textStyle = TextStyle(fontFamily = Mono, fontSize = 14.sp, color = DC.text, lineHeight = 21.sp),
-                    cursorBrush = SolidColor(DC.accent), readOnly = !enabled,
-                    decorationBox = { inner -> Box { if (text.isEmpty()) Text("Write something…", fontFamily = Mono, fontSize = 14.sp, color = DC.faint); inner() } },
-                )
+                else -> {
+                    val family = if (st.notesMono) Mono else androidx.compose.ui.text.font.FontFamily.Default
+                    val editor: @Composable (Modifier) -> Unit = { m ->
+                        BasicTextField(
+                            field, { field = it }, m,
+                            textStyle = TextStyle(fontFamily = family, fontSize = 14.sp, color = DC.text, lineHeight = 21.sp),
+                            cursorBrush = SolidColor(DC.accent), readOnly = !enabled,
+                            decorationBox = { inner -> Box { if (text.isEmpty()) Text("Write something…", fontFamily = family, fontSize = 14.sp, color = DC.faint); inner() } },
+                        )
+                    }
+                    // Inside a horizontal scroll the width is unbounded, so lines stop wrapping.
+                    if (st.notesWrap) editor(Modifier.fillMaxSize().padding(16.dp))
+                    else Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) { editor(Modifier.fillMaxHeight().padding(16.dp)) }
+                }
             }
         }
     }
