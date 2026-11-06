@@ -162,6 +162,8 @@ public final class NoteStore {
         public var types: Set<String>?
         /// No `lang:` in the query, so only markdown notes are kept.
         public var isDefault: Bool
+        /// `state:archived` was given: only notes whose tab was closed are searched. Otherwise those are left out.
+        public var archived = false
     }
 
     /// `lang:go` (an extension or a language name, repeatable) narrows to those languages, `lang:all` lifts the filter.
@@ -170,15 +172,17 @@ public final class NoteStore {
         var words: [String] = []
         var types: Set<String> = []
         var all = false
+        var archived = false
         for w in query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) {
+            if w == "state:archived" { archived = true; continue }
             guard w.hasPrefix("lang:") else { words.append(w); continue }
             let v = String(w.dropFirst(5)).trimmingCharacters(in: CharacterSet(charactersIn: "."))
             if v.isEmpty { continue }
             if v == "all" || v == "*" { all = true } else { types.insert(typeKey(v)) }
         }
-        if all { return Query(words: words, types: nil, isDefault: false) }
-        if types.isEmpty { return Query(words: words, types: [NoteLanguage.markdown.ext], isDefault: true) }
-        return Query(words: words, types: types, isDefault: false)
+        if all { return Query(words: words, types: nil, isDefault: false, archived: archived) }
+        if types.isEmpty { return Query(words: words, types: [NoteLanguage.markdown.ext], isDefault: true, archived: archived) }
+        return Query(words: words, types: types, isDefault: false, archived: archived)
     }
 
     /// The extension a `lang:` value stands for: `markdown` and `md` are the same, an unknown value is its own extension.
@@ -200,7 +204,8 @@ public final class NoteStore {
     }
 
     /// Notes of the wanted types whose title or text contain every word of `query`: title matches first, then pinned, then newest.
-    /// With no words: pinned notes, then the rest newest first. See `parse` for the `lang:` filter.
+    /// With no words: pinned notes, then the rest newest first. Closed (archived) notes are left out unless `state:archived` is given.
+    /// See `parse` for the `lang:` filter.
     public func search(_ query: String) -> [Hit] {
         let q = Self.parse(query)
         let words = q.words
@@ -210,6 +215,7 @@ public final class NoteStore {
         }
         let matches = notes.filter { n in
             if let types = q.types, !types.contains(NoteLanguage.forExt(n.ext).ext) { return false }
+            if closed.contains(n.id) != q.archived { return false }
             let hay = n.text.lowercased()
             return words.allSatisfy { hay.contains($0) }
         }

@@ -315,6 +315,19 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(NoteLanguage.forExt("py").name == "Python" && NoteLanguage.forExt("zig").name == "zig")
     }
 
+    @Test func searchSkipsClosedNotesUnlessStateArchived() {
+        let s = NoteStore(directory: tempDir())
+        let open = s.create(text: "Open one\nplan")
+        let gone = s.create(text: "Closed one\nplan")
+        s.openTab(gone)
+        s.closeTab(gone)
+        #expect(s.search("plan").map(\.id) == [open])
+        #expect(s.search("plan state:archived").map(\.id) == [gone])
+        #expect(s.search("state:archived lang:all").map(\.id) == [gone])
+        s.openTab(gone)
+        #expect(Set(s.search("plan").map(\.id)) == [open, gone])
+    }
+
     @Test func searchMatchesTitleAndBodyWithSnippets() {
         let s = NoteStore(directory: tempDir())
         let body = s.create(text: "Release notes\nadded exponential backoff to the net package")

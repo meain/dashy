@@ -380,7 +380,7 @@ private struct NoteSwitcher: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
-                TextField("Find a note by title or text…  (lang:go, lang:all)", text: Bindable(model).notesQuery)
+                TextField("Find a note by title or text…  (lang:go, lang:all, state:archived)", text: Bindable(model).notesQuery)
                     .textFieldStyle(.plain).font(Typo.ui(size: 13.5))
                     .focused($focused)
                     .onChange(of: model.notesQuery) { model.notesCursor = 0 }
@@ -467,7 +467,7 @@ private struct NoteSwitcher: View {
     private func footer(completing: Bool) -> String {
         if completing { return "↩ or ⇥ pick a language · esc close" }
         let base = "↩ open · ⌘↩ new note with this title · esc close"
-        return NoteStore.parse(model.notesQuery).isDefault ? "markdown only · lang: picks another, lang:all every language · " + base : base
+        return NoteStore.parse(model.notesQuery).isDefault ? "markdown only · lang: picks another, lang:all every language, state:archived closed notes · " + base : base
     }
 
     private func row(_ hit: NoteStore.Hit, highlighted: Bool) -> some View {
