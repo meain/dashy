@@ -4,6 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import dev.meain.dashy.formatCost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -262,11 +268,11 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, filte
             }
             if (show("work") && work.isNotEmpty()) {
                 item { Section("Working") }
-                items(work, key = { "w" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+                items(work, key = { "w" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
             }
             if (show("done") && done.isNotEmpty()) {
                 item { Section("Done") }
-                items(done, key = { "d" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+                items(done, key = { "d" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
             }
             if (show("idle") && plan.isNotEmpty()) {
                 item { Section("Planned") }
@@ -274,7 +280,7 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, filte
             }
             if (show("idle") && idl.isNotEmpty()) {
                 item { Section("Idle") }
-                items(idl, key = { "i" + it.id }) { CompactRow(it, vm, enabled, onOpen) }
+                items(idl, key = { "i" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
             }
         }
     }
@@ -316,6 +322,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             }
             AgentMenu(a, vm, enabled)
         }
+        AskQuote(a)
         val req = a.pendingRequests.firstOrNull()
         when {
             req != null -> RequestPanel(
@@ -328,6 +335,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             isErr -> Text(a.error ?: a.activity.ifBlank { "Error" }, color = DC.err, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             else -> Text(a.activity.ifBlank { "Waiting for you" }, color = DC.muted, fontSize = 13.sp)
         }
+        MetaLine(a)
     }
 }
 
@@ -366,20 +374,47 @@ private fun PlannedCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOp
     }
 }
 
+/** What you last asked, as a quote with a bar at its left; nothing when the card has no user message yet. */
 @Composable
-internal fun CompactRow(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().card().clickable { onOpen(a.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        StateDot(a.state)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = if (working(a)) a.activity.ifBlank { a.lastMessage.orEmpty() } else a.lastMessage?.takeIf { it.isNotBlank() } ?: a.activity
-            if (sub.isNotBlank()) Text(sub.lines().first(), fontSize = 12.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun AskQuote(a: AgentCard) {
+    val ask = a.lastUser?.takeIf { it.isNotBlank() } ?: return
+    Row(Modifier.height(IntrinsicSize.Min)) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(DC.line))
+        Text(ask, fontSize = 12.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+/** Model, how much of the context is used, and the cost, in small grey text. */
+@Composable
+private fun MetaLine(a: AgentCard) {
+    val bits = listOfNotNull(
+        a.model?.takeIf { it.isNotBlank() }, "${(a.context * 100).toInt()}%".takeIf { a.context > 0 }, formatCost(a.cost).takeIf { it.isNotBlank() },
+    )
+    if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 11.sp, color = DC.faint)
+}
+
+/** A working, done or idle agent as the last exchange: your ask, the agent's reply (or what it is doing), a meta line. */
+@Composable
+internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().card().clickable { onOpen(a.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StateDot(a.state)
+            Spacer(Modifier.width(8.dp))
+            Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(relTime(a.updated).takeIf { it.isNotBlank() }, a.project.takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, color = DC.faint, maxLines = 1)
+            AgentMenu(a, vm, enabled)
         }
-        Text(relTime(a.updated), fontSize = 11.sp, color = DC.faint)
-        AgentMenu(a, vm, enabled)
+        Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            AskQuote(a)
+            val reply = a.lastMessage?.takeIf { it.isNotBlank() }
+            if (working(a) && a.activity.isNotBlank() || reply != null) Text(
+                buildAnnotatedString {
+                    if (working(a) && a.activity.isNotBlank()) { withStyle(SpanStyle(color = DC.work)) { append(a.activity) }; if (reply != null) append(". ") }
+                    if (reply != null) append(reply)
+                },
+                fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            MetaLine(a)
+        }
     }
 }

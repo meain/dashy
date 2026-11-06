@@ -67,6 +67,8 @@ data class AgentCard(
     val model: String? = null,
     val mode: String? = null,
     val lastMessage: String? = null,
+    /** Your last message, on one line. */
+    val lastUser: String? = null,
     val error: String? = null,
     val schedule: String? = null,
     val activity: String = "",
