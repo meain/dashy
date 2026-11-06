@@ -314,7 +314,7 @@ struct ComposerTextView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
-            reportCaret(tv)
+            reportCaret(tv, now: true)
             parent.text = tv.string
             recalc()
         }
@@ -324,11 +324,14 @@ struct ComposerTextView: NSViewRepresentable {
             reportCaret(tv)
         }
 
-        private func reportCaret(_ tv: NSTextView) {
+        /// `now` is for typing, so the caret and text change together. Selection changes can arrive during a view
+        /// update, where state must not be written, so those go on the next turn.
+        private func reportCaret(_ tv: NSTextView, now: Bool = false) {
             guard let binding = parent.caret else { return }
             let loc = tv.selectedRange().location
             reportedCaret = loc
-            if binding.wrappedValue != loc { Task { @MainActor in binding.wrappedValue = loc } }
+            guard binding.wrappedValue != loc else { return }
+            if now { binding.wrappedValue = loc } else { Task { @MainActor in binding.wrappedValue = loc } }
         }
 
         func recalc() {
