@@ -74,10 +74,12 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["query": ["type": "string", "description": "Only notes containing this text (case-insensitive)."]], readOnly: true),
         Tool(name: "note_read", description: "Read one note in full.",
              properties: ["id": ["type": "string", "description": "Note id, or a unique prefix of 3+ characters."]], required: ["id"], readOnly: true),
-        Tool(name: "note_create", description: "Add a note to the user's notes drawer. Markdown; the first line is the title. Use it to jot something down for the user when asked.",
-             properties: ["text": ["type": "string", "description": "The note, up to 100000 characters."]], required: ["text"]),
-        Tool(name: "note_edit", description: "Change a note. Pass `text` to replace all of it, `find` and `replace` to swap one unique piece, or `append` to add to the end. Read it first: the user may have edited it.",
-             properties: ["id": ["type": "string"], "text": ["type": "string"], "find": ["type": "string"], "replace": ["type": "string"], "append": ["type": "string"]],
+        Tool(name: "note_create", description: "Add a note to the user's notes drawer and open it as a tab. Markdown by default, with the first line as the title. Pass `language` for another file type (html shows a rendered preview). Use it to jot something down for the user when asked.",
+             properties: ["text": ["type": "string", "description": "The note, up to 100000 characters."],
+                          "language": ["type": "string", "description": "File extension of the note's type, for example md (default), html, json, py, txt. Any type works."]], required: ["text"]),
+        Tool(name: "note_edit", description: "Change a note. Pass `text` to replace all of it, `find` and `replace` to swap one unique piece, or `append` to add to the end. Pass `language` (a file extension) to change its file type. Read it first: the user may have edited it.",
+             properties: ["id": ["type": "string"], "text": ["type": "string"], "find": ["type": "string"], "replace": ["type": "string"], "append": ["type": "string"],
+                          "language": ["type": "string", "description": "New file extension, for example html."]],
              required: ["id"]),
         Tool(name: "note_delete", description: "Delete a note (the file moves to the notes .trash folder). Only when the user asked for it.",
              properties: ["id": ["type": "string"]], required: ["id"]),
@@ -137,8 +139,8 @@ public final class MCPServer: @unchecked Sendable {
         case "widget_list": return ("widget.ls", me)
         case "note_list": return ("note.ls", with([("query", a["query"])]))
         case "note_read": return ("note.read", with([("id", a["id"])]))
-        case "note_create": return ("note.add", with([("text", a["text"])]))
-        case "note_edit": return ("note.edit", with([("id", a["id"]), ("text", a["text"]), ("find", a["find"]), ("replace", a["replace"]), ("append", a["append"])]))
+        case "note_create": return ("note.add", with([("text", a["text"]), ("language", a["language"])]))
+        case "note_edit": return ("note.edit", with([("id", a["id"]), ("text", a["text"]), ("find", a["find"]), ("replace", a["replace"]), ("append", a["append"]), ("language", a["language"])]))
         case "note_delete": return ("note.rm", with([("id", a["id"])]))
         case "list_comments": return ("comment.ls", with([("all", a["all"])]))
         case "reply_to_comment": return ("comment.reply", with([("id", a["id"]), ("text", a["text"])]))

@@ -202,6 +202,28 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(notes.notes.isEmpty)
     }
 
+    @Test func anyFileTypeCanBeCreatedReadAndChanged() async throws {
+        let (h, notes) = handler()
+        let page = "<!doctype html><html><head><title>Report</title></head><body><h1>Hi</h1></body></html>"
+        let made = try await h.handle("note.add", ["text": .string(page), "language": "html"])
+        let id = try #require(made["id"]?.stringValue)
+        #expect(made["language"]?.stringValue == "html" && made["title"]?.stringValue == "Report")
+        #expect(notes.note(id)?.ext == "html")
+        #expect(FileManager.default.fileExists(atPath: notes.directory.appendingPathComponent("\(id).html").path))
+        #expect(try await h.handle("note.read", ["id": .string(id)])["language"]?.stringValue == "html")
+        #expect(try await h.handle("note.ls", [:]).arrayValue?[0]["language"]?.stringValue == "html")
+
+        // Unlisted types work too, and the file is renamed when the type changes.
+        let toml = try #require(try await h.handle("note.add", ["text": "a = 1", "language": ".Zig"])["id"]?.stringValue)
+        #expect(notes.note(toml)?.ext == "zig")
+        _ = try await h.handle("note.edit", ["id": .string(toml), "language": "json"])
+        #expect(notes.note(toml)?.ext == "json" && notes.note(toml)?.text == "a = 1")
+        #expect(FileManager.default.fileExists(atPath: notes.directory.appendingPathComponent("\(toml).json").path))
+
+        await #expect(throws: ControlError.self) { try await h.handle("note.add", ["text": "x", "language": "../etc"]) }
+        #expect(NoteStore.title(of: "<html><h1> A <b>big</b>\n title</h1></html>", ext: "html") == "A big title")
+    }
+
     @Test func badInputIsRefusedWithAMessage() async throws {
         let (h, _) = handler()
         let id = try #require(try await h.handle("note.add", ["text": "a a"])["id"]?.stringValue)

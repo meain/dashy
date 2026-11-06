@@ -15,7 +15,7 @@ public final class NoteStore {
         /// File extension without the dot; `md` for notes made here.
         public var ext: String
 
-        public var title: String { NoteStore.title(of: text) }
+        public var title: String { NoteStore.title(of: text, ext: ext) }
         public var preview: String { NoteStore.preview(of: text) }
     }
 
@@ -123,9 +123,17 @@ public final class NoteStore {
 
     // MARK: Language
 
+    /// A usable file extension (letters and digits, up to 12), lowercased and without a dot; nil if there is none.
+    /// Any type is allowed, not only the ones in `NoteLanguage.all`.
+    public nonisolated static func cleanExtension(_ ext: String) -> String? {
+        let e = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard !e.isEmpty, e.count <= 12, e.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        return e
+    }
+
     /// Changes the language, which is the file extension: the file is renamed.
     public func setExtension(_ id: String, _ ext: String) {
-        let new = ext.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard let new = Self.cleanExtension(ext) else { return }
         guard let i = notes.firstIndex(where: { $0.id == id }), !new.isEmpty, notes[i].ext != new else { return }
         if dirty.contains(id) { save(id); dirty.remove(id) }
         let fm = FileManager.default
@@ -219,9 +227,9 @@ public final class NoteStore {
 
     /// A new, empty note. It is written once it has text.
     @discardableResult
-    public func create(text: String = "") -> String {
+    public func create(text: String = "", ext: String = "md") -> String {
         let id = Self.randomId()
-        notes.insert(Note(id: id, text: text, modified: Date(), ext: "md"), at: 0)
+        notes.insert(Note(id: id, text: text, modified: Date(), ext: Self.cleanExtension(ext) ?? "md"), at: 0)
         if !text.isEmpty { markDirty(id) }
         return id
     }
@@ -323,7 +331,18 @@ public final class NoteStore {
     }
 
     /// The first line with its markdown lead (`#`, `-`, `[ ]`, `>`) removed.
-    nonisolated static func title(of text: String) -> String {
+    nonisolated static func title(of text: String, ext: String = "md") -> String {
+        // An HTML page is titled by its <title>, else its first <h1>, rather than by `<!doctype html>`.
+        if ["html", "htm"].contains(ext.lowercased()) {
+            for tag in ["title", "h1"] {
+                guard let open = text.range(of: "<\(tag)[^>]*>", options: [.regularExpression, .caseInsensitive]),
+                      let close = text.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) else { continue }
+                let inner = text[open.upperBound..<close.lowerBound]
+                    .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if !inner.isEmpty { return inner }
+            }
+        }
         for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             while let c = line.first, "#>-*+ ".contains(c) { line.removeFirst() }

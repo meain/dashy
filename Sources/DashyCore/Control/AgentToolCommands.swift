@@ -178,8 +178,14 @@ extension ControlHandler {
             guard text.count <= Self.noteLimit else { throw ControlError("A note is limited to \(Self.noteLimit) characters") }
             return text
         }
+        /// The optional `language` argument: a file extension such as `html`, `json` or `py`; any type is accepted.
+        func language() throws -> String? {
+            guard let raw = args["language"]?.stringValue, !raw.isEmpty else { return nil }
+            guard let ext = NoteStore.cleanExtension(raw) else { throw ControlError("language must be a file extension like md, html or json") }
+            return ext
+        }
         func line(_ n: NoteStore.Note) -> JSONValue {
-            ["id": .string(n.id), "title": .string(n.title), "preview": .string(String(n.preview.prefix(120))),
+            ["id": .string(n.id), "title": .string(n.title), "language": .string(n.ext), "preview": .string(String(n.preview.prefix(120))),
              "chars": .int(n.text.count), "modified": .string(ISO8601DateFormatter().string(from: n.modified))]
         }
         switch cmd {
@@ -196,14 +202,22 @@ extension ControlHandler {
             guard let text = args["text"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ControlError("note_create needs text")
             }
-            let id = notes.create(text: try checked(text))
+            let id = notes.create(text: try checked(text), ext: try language() ?? "md")
             notes.flush()
             // A note made for the user shows in the tab bar, not only in search.
             notes.openTab(id)
-            return ["id": .string(id), "title": .string(notes.note(id)?.title ?? "")]
+            return ["id": .string(id), "title": .string(notes.note(id)?.title ?? ""), "language": .string(notes.note(id)?.ext ?? "md")]
         case "note.edit":
             let n = try find()
             var text = n.text
+            let newLanguage = try language()
+            if let newLanguage {
+                notes.setExtension(n.id, newLanguage)
+                if args["text"] == nil, args["find"] == nil, args["append"] == nil {
+                    notes.flush()
+                    return ["id": .string(n.id), "title": .string(notes.note(n.id)?.title ?? ""), "language": .string(newLanguage)]
+                }
+            }
             if let whole = args["text"]?.stringValue {
                 text = whole
             } else if let old = args["find"]?.stringValue, !old.isEmpty {
