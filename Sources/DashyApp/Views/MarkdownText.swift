@@ -57,7 +57,7 @@ struct MarkdownText: View {
     @ViewBuilder private func rich(_ s: String, size: CGFloat, weight: Font.Weight? = nil, lineSpacing: CGFloat = 0,
                                    highlight: SpeechCursor? = nil) -> some View {
         let a = MarkdownText.inline(s)
-        if MarkdownText.hasLink(a) {
+        if MarkdownText.hasLink(a) || MarkdownText.hasBullet(s) {
             LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing, highlight: highlight)
         } else {
             Text(MarkdownText.highlighted(MarkdownText.monoCode(a, size: size), highlight)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
@@ -142,6 +142,12 @@ struct MarkdownText: View {
 
     static func hasLink(_ a: AttributedString) -> Bool {
         a.runs.contains { $0.link != nil }
+    }
+
+    /// Bullet lines (rewritten to "• " by `parseBlocks`) are drawn by AppKit, where a wrapped line can be
+    /// indented under the text instead of under the bullet. SwiftUI's `Text` has no per-line indent.
+    static func hasBullet(_ s: String) -> Bool {
+        s.range(of: #"(^|\n) *• "#, options: .regularExpression) != nil
     }
 
     private static let urlDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -249,7 +255,12 @@ struct MarkdownText: View {
 extension MarkdownText {
     /// Flattens markdown into one styled string so a card can clamp it with `lineLimit`.
     static func preview(_ text: String, size: CGFloat) -> AttributedString {
-        monoCode(MarkdownCache.preview.value(text, buildPreview), size: size)
+        monoCode(previewPlain(text), size: size)
+    }
+
+    /// The flattened preview before `monoCode`, for the AppKit text view, which reads the code intent itself.
+    static func previewPlain(_ text: String) -> AttributedString {
+        MarkdownCache.preview.value(text, buildPreview)
     }
 
     private static func buildPreview(_ text: String) -> AttributedString {
@@ -307,8 +318,33 @@ enum MarkdownCache {
     }
 }
 
+/// A card's markdown preview, clamped to `lines`. Plain text stays SwiftUI; text with bullets is drawn by AppKit
+/// (clicks pass through to the card) so a wrapped bullet line hangs under its text.
+struct MarkdownPreview: View {
+    let text: String
+    let size: CGFloat
+    let lines: Int
+    var secondary = false
+
+    var body: some View {
+        let plain = MarkdownText.previewPlain(text)
+        if MarkdownText.hasBullet(String(plain.characters)) {
+            LinkText(text: plain, size: size, maxLines: lines, color: secondary ? .secondaryLabelColor : .labelColor, passive: true)
+        } else if secondary {
+            Text(MarkdownText.preview(text, size: size)).font(Typo.ui(size: size)).foregroundStyle(.secondary).lineLimit(lines)
+        } else {
+            Text(MarkdownText.preview(text, size: size)).font(Typo.ui(size: size)).lineLimit(lines)
+        }
+    }
+}
+
 /// Keeps its text container as wide as the frame it is given, so the wrap always matches the size SwiftUI picked.
 private final class WrappingTextView: NSTextView {
+    /// A preview inside a card: it never takes the click, so the card underneath still gets it.
+    var passive = false
+
+    override func hitTest(_ point: NSPoint) -> NSView? { passive ? nil : super.hitTest(point) }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if newSize.width > 0, textContainer?.containerSize.width != newSize.width {
@@ -327,6 +363,10 @@ private struct LinkText: NSViewRepresentable {
     var weight: NSFont.Weight = .regular
     var lineSpacing: CGFloat = 0
     var highlight: SpeechCursor?
+    /// Zero for no limit; otherwise the text is cut with an ellipsis after this many lines.
+    var maxLines = 0
+    var color: NSColor = .labelColor
+    var passive = false
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -354,6 +394,10 @@ private struct LinkText: NSViewRepresentable {
     }
 
     func updateNSView(_ tv: NSTextView, context: Context) {
+        tv.textContainer?.maximumNumberOfLines = maxLines
+        tv.textContainer?.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
+        tv.isSelectable = !passive
+        (tv as? WrappingTextView)?.passive = passive
         let built = build()
         if let storage = tv.textStorage, !storage.isEqual(to: built) { storage.setAttributedString(built) }
     }
@@ -366,10 +410,47 @@ private struct LinkText: NSViewRepresentable {
         let lm = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = maxLines
+        container.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
         lm.addTextContainer(container)
         storage.addLayoutManager(lm)
         lm.ensureLayout(for: container)
         return CGSize(width: width, height: ceil(lm.usedRect(for: container).height))
+    }
+
+    /// A wrapped bullet line starts under the bullet's text, not at the left edge, and a nested bullet starts
+    /// under its parent's text. The level comes from how far the line is indented compared with the bullets
+    /// above it (2 or 4 spaces both read as one level). Lines indented below a bullet are its continuation.
+    private func hangBullets(in out: NSMutableAttributedString, para: NSParagraphStyle, font: NSFont) {
+        let ns = out.string as NSString
+        guard ns.range(of: "• ").location != NSNotFound else { return }
+        let markerWidth = ("• " as NSString).size(withAttributes: [.font: font]).width
+        let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
+        var leads: [Int] = []
+        var textIndent: CGFloat?
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: .byLines) { line, _, enclosing, _ in
+            guard let line else { return }
+            let lead = line.prefix { $0 == " " }.count
+            let style = para.mutableCopy() as! NSMutableParagraphStyle
+            if line.dropFirst(lead).hasPrefix("• ") {
+                while let top = leads.last, top > lead { leads.removeLast() }
+                if leads.last != lead { leads.append(lead) }
+                let indent = CGFloat(leads.count - 1) * markerWidth
+                textIndent = indent + markerWidth
+                style.firstLineHeadIndent = indent
+                style.headIndent = indent + markerWidth
+            } else if lead > 0, let t = textIndent {
+                style.firstLineHeadIndent = t
+                style.headIndent = t
+            } else {
+                textIndent = nil
+                leads = []
+                return
+            }
+            out.addAttribute(.paragraphStyle, value: style, range: enclosing)
+            // The source indent stays in the text (speech offsets count it) but takes no width: the level sets the indent.
+            if lead > 0 { out.addAttribute(.kern, value: -spaceWidth, range: NSRange(location: enclosing.location, length: lead)) }
+        }
     }
 
     private func build() -> NSAttributedString {
@@ -385,12 +466,13 @@ private struct LinkText: NSViewRepresentable {
             if intent.contains(.stronglyEmphasized) || weight >= .semibold { traits.insert(.boldFontMask) }
             if intent.contains(.emphasized) { traits.insert(.italicFontMask) }
             if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
-            var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor, .paragraphStyle: para]
+            var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: para]
             if intent.contains(.code) { attrs[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.08) }
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
             if let link = run.link { attrs[.link] = link }
             out.append(NSAttributedString(string: s, attributes: attrs))
         }
+        hangBullets(in: out, para: para, font: fs.nsUI(size: size))
         if let h = highlight {
             // Offsets are characters; NSAttributedString counts UTF-16 units.
             let plain = out.string
