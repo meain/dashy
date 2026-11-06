@@ -23,7 +23,8 @@ extension AgentSession {
         let session = AgentTabItem(tab: .session, title: "Session")
         // A resuming session replays its history, and processes and subagents come and go meanwhile.
         guard !isReplaying else { return items + [session] }
-        if let widgets = record.widgets, !widgets.isEmpty {
+        let widgets = record.liveWidgets
+        if !widgets.isEmpty {
             items.append(AgentTabItem(tab: .widgets, title: "Widgets", badge: "\(widgets.count)"))
         }
         let processes = backgroundProcesses

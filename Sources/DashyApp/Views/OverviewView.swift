@@ -939,6 +939,7 @@ struct OverviewCard: View {
     @ViewBuilder private func exchange(userLines: Int, agentLines: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if let status = agent.visibleStatus { AgentStatusView(status: status) }
+            if let highlight = agent.record.widgetHighlight { WidgetHighlightView(highlight: highlight) }
             if userLines > 0, let sent = lastSent {
                 MarkdownPreview(text: sent, size: 12, lines: userLines, secondary: true)
             }

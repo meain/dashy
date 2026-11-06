@@ -75,6 +75,16 @@ enum SnapshotRunner {
             if let id = model.store.selectedId {
                 model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files][scene] ?? .thread
             }
+        case "widgets", "widgets-open", "widgets-gallery":
+            // The Widgets tab: pinned first, the newest open and the rest folded; widgets-open has every card open,
+            // widgets-gallery shows only the card with the kv, chips, log, code and links blocks.
+            let a = Fixtures.tabs()
+            a.record.widgets = Fixtures.widgets()
+            if scene == "widgets-gallery" { a.record.widgets = a.record.widgets?.filter { $0.id == "gallery" } }
+            if scene != "widgets" { a.record.widgets = a.record.widgets?.map { var w = $0; w.open = true; return w } }
+            model.store.load(fixtures: [a] + Fixtures.all())
+            model.store.selectedId = a.id
+            model.agentTabs[a.id] = .widgets
         case "summary":
             // Agent whose review rounds were folded into a summary that waits for the next message.
             model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())

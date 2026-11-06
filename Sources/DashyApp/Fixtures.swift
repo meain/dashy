@@ -277,6 +277,48 @@ enum Fixtures {
         return [done, armed, restored]
     }
 
+    /// Widgets covering every block type, for the `widgets` scenes. They go through the real parser.
+    static func widgets() -> [AgentWidget] {
+        func make(_ id: String, _ title: String, _ blocks: JSONValue, summary: JSONValue? = nil, pin: Bool? = nil) -> AgentWidget {
+            try! AgentWidget.parse(id: id, title: title, blocks: blocks, summary: summary, pin: pin)
+        }
+        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-192 * 60))
+        // Oldest first: the last one is the newest, so it is the one that starts open.
+        return [
+            make("gallery", "Gallery", [
+                ["type": "kv", "items": [["key": "Env", "value": "dev"], ["key": "Image", "value": "9f3a1c"], ["key": "Branch", "value": "meain/fix-e2e"]]],
+                ["type": "chips", "items": ["prod", "eu-sw", "DP-1234"]],
+                ["type": "log", "lines": ["14:41 stage eu ok", "14:55 stage us 3/5 pods", "15:02 stage us 4/5 pods", "15:08 stage us 5/5 pods"], "max": 3],
+                ["type": "code", "text": "go test ./... -run TestQueryReports"],
+                ["type": "links", "items": [["text": "PR 7291", "url": "https://example.com/7291", "note": "failing run"], ["text": "No url", "note": "plain"]]],
+                ["type": "markdown", "text": "Likely a **slow query**; see `cache.go:48`."],
+                ["type": "progress", "label": "Regions", "value": 0.5, "detail": "2 of 4 on the new image"],
+            ]),
+            make("review", "Review comments", [
+                ["type": "checklist", "items": [["text": "cache.go: TTL from config", "done": true], ["text": "cache.go: drop mutex", "done": true],
+                                                ["text": "handler: nil check", "done": true], ["text": "docs: flags", "done": true],
+                                                ["text": "store_test: miss path"], ["text": "handler: rename (ask)"]]],
+            ]),
+            make("fix", "Dev e2e fix", [
+                ["type": "metric", "label": "Dev e2e", "value": "4 failing", "tone": "error", "since": .string(since), "trend": [3, 3, 4, 4, 5, 4]],
+                ["type": "compare", "columns": ["Test", "Before", "After"], "rows": [["QueryHistory", "fail", "pass"], ["QuerySummary", "fail", "pending"], ["AuthzMock", "n/a", "running"]]],
+            ], summary: ["text": "4 failing · 1 fixed", "tone": "warn"]),
+            make("alerts", "On-call alerts", [
+                ["type": "callout", "text": "Promote stage to prod?", "tone": "warn",
+                 "buttons": [["label": "Promote", "action": "promote", "primary": true], ["label": "Hold", "action": "hold"], ["label": "Open PR", "open": "https://example.com/pr"],
+                             ["label": "Delete", "action": "delete", "confirm": true]]],
+                ["type": "stats", "items": [["text": "Firing", "value": 2, "tone": "error"], ["text": "EARN", "value": 1], ["text": "ATLAS", "value": 1]]],
+                ["type": "steps", "items": [["text": "adx-throttled", "state": "running", "note": "looking"], ["text": "eventhub-lag", "state": "done", "note": "fixed"], ["text": "disk-full", "state": "failed"]]],
+            ], pin: true),
+            make("rollout", "Rollout", [
+                ["type": "progress", "label": "Stage regions", "value": 0.5],
+                ["type": "steps", "items": [["text": "dev", "state": "done"], ["text": "stage eu", "state": "done"], ["text": "stage us", "state": "3/5 pods"], ["text": "prod", "state": "held", "note": "needs OK"]]],
+                ["type": "table", "columns": ["Region", "Pods", "State"], "rows": [["eu", "5/5", "done"], ["us", "3/5", "running"], ["asia", "0/5", "todo"]]],
+                ["type": "metric", "label": "5xx", "detail": "last 15 min", "value": "0.2%", "tone": "ok"],
+            ]),
+        ].reversed()
+    }
+
     /// An agent with everything the tabs show: two running processes (with output files) and a finished one,
     /// two subagents, edited files, and links with and without markdown titles.
     static func tabs() -> AgentSession {
