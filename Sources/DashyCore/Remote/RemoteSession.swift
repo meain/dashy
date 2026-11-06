@@ -209,6 +209,11 @@ final class RemoteSession {
             host.audit(who, "send to \(name(s)): \(text.prefix(120))")
             host.store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "resume":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "resume \(name(s))")
+            host.store.ensureStarted(s)
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "stop":
             let s = try host.handler.resolve(args)
             host.audit(who, "stop \(name(s))")

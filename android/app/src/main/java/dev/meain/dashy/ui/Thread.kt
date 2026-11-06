@@ -22,6 +22,7 @@ import dev.meain.dashy.DiffLine
 import dev.meain.dashy.FileChange
 import dev.meain.dashy.LinkItem
 import dev.meain.dashy.Subagent
+import dev.meain.dashy.AgentCard
 import dev.meain.dashy.commandName
 import dev.meain.dashy.linkLabel
 import dev.meain.dashy.quickChips
@@ -195,11 +196,8 @@ fun ThreadScreen(
     val requests = if (readOnly) emptyList() else meta.pendingRequests.ifEmpty { card?.pendingRequests.orEmpty() }
     var tab by rememberSaveable { mutableStateOf(ThreadTab.Thread) }
     val tabs = buildList {
-        add(ThreadTab.Thread)
-        if (thread.files.isNotEmpty() || meta.changedFiles.isNotEmpty()) add(ThreadTab.Files)
-        if (meta.links.isNotEmpty()) add(ThreadTab.Links)
-        if (meta.background.isNotEmpty()) add(ThreadTab.Background)
-        if (meta.subagents.isNotEmpty()) add(ThreadTab.Subagents)
+        // Always all of them: after a relaunch the lists are empty for a while and the tabs must not vanish.
+        ThreadTab.entries.forEach { add(it) }
     }
     val shownTab = if (tab in tabs) tab else ThreadTab.Thread
     var diffPath by remember { mutableStateOf<String?>(null) }
@@ -279,6 +277,10 @@ fun ThreadScreen(
         },
         bottomBar = {
             if (!readOnly) Column(Modifier.background(DC.card).border(1.dp, DC.line)) {
+                if (meta.paused) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Paused. Sending a message resumes it.", fontSize = 13.sp, color = DC.muted, modifier = Modifier.weight(1f))
+                    TextButton({ vm.resume(agentId) }, enabled = enabled) { Text("Resume") }
+                }
                 requests.firstOrNull()?.let { req ->
                     RequestPanel(
                         req, enabled,
@@ -299,6 +301,7 @@ fun ThreadScreen(
                 ThreadTab.Links -> LinksTab(meta.links)
                 ThreadTab.Background -> BackgroundTab(meta.background, enabled) { vm.stopProcess(agentId, it) }
                 ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
+                ThreadTab.Session -> SessionTab(meta, card, agentId)
                 ThreadTab.Thread -> Unit
             }
             if (shownTab == ThreadTab.Thread && thread.loading && thread.entries.isEmpty()) {
@@ -373,7 +376,7 @@ fun ThreadScreen(
 
 val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
-enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents") }
+enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Session("Session") }
 
 @Composable
 private fun TabRow(selected: ThreadTab, tabs: List<ThreadTab>, meta: Meta, files: Int, onSelect: (ThreadTab) -> Unit) {
@@ -464,6 +467,7 @@ private fun FilesTab(
 private fun LinksTab(links: List<LinkItem>) {
     val ctx = LocalContext.current
     TabList {
+        if (links.isEmpty()) item { EmptyTab("No links yet.") }
         items(links, key = { it.url }) { l ->
             Column(
                 Modifier.fillMaxWidth().card().clickable {
@@ -479,6 +483,7 @@ private fun LinksTab(links: List<LinkItem>) {
 
 @Composable
 private fun BackgroundTab(rows: List<Background>, enabled: Boolean, onStop: (String) -> Unit) = TabList {
+    if (rows.isEmpty()) item { EmptyTab("No background processes.") }
     items(rows, key = { it.id }) { b ->
         Row(Modifier.fillMaxWidth().card().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             StateDot("background", 8)
@@ -493,7 +498,39 @@ private fun BackgroundTab(rows: List<Background>, enabled: Boolean, onStop: (Str
 }
 
 @Composable
+private fun EmptyTab(text: String) = Text(text, color = DC.muted, fontSize = 14.sp, modifier = Modifier.padding(12.dp))
+
+@Composable
+private fun SessionTab(meta: Meta, card: AgentCard?, agentId: String) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val rows = buildList {
+        add("State" to (meta.state.ifBlank { card?.state.orEmpty() } + if (meta.paused) " (paused)" else ""))
+        card?.project?.takeIf { it.isNotBlank() }?.let { add("Project" to it) }
+        card?.cwd?.takeIf { it.isNotBlank() }?.let { add("Folder" to it) }
+        meta.model?.let { add("Model" to it) }
+        meta.mode?.let { add("Mode" to it) }
+        add("Context" to "${(meta.context * 100).toInt()}% used")
+        add("Cost" to "$" + String.format("%.2f", meta.cost))
+        if (meta.sessionId.isNotBlank()) add("Session id" to meta.sessionId)
+        add("Agent id" to agentId)
+    }
+    TabList {
+        items(rows, key = { it.first }) { (k, v) ->
+            Column(Modifier.fillMaxWidth().card().clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(v)) }.padding(12.dp)) {
+                Text(k, fontSize = 12.sp, color = DC.muted)
+                Text(v, fontFamily = Mono, fontSize = 13.sp)
+            }
+        }
+        if (meta.plan.isNotEmpty()) {
+            item { Text("Plan", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp)) }
+            items(meta.plan) { p -> Text("${if (p.status == "completed") "✓" else "·"} ${p.content}", fontSize = 13.sp, color = if (p.status == "completed") DC.muted else DC.text) }
+        }
+    }
+}
+
+@Composable
 private fun SubagentsTab(rows: List<Subagent>, enabled: Boolean, onOpen: (String) -> Unit) = TabList {
+    if (rows.isEmpty()) item { EmptyTab("No subagents in this session (only those the Mac has tracked since it started it).") }
     items(rows, key = { it.id }) { s ->
         Row(Modifier.fillMaxWidth().card().clickable(enabled = enabled) { onOpen(s.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             StateDot(s.state, 8)

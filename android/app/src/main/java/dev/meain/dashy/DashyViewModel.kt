@@ -265,6 +265,8 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
             if (images.isNotEmpty()) put("images", JsonArray(images.map { buildJsonObject { put("mime", it.mime); put("data", it.data) } }))
         }) { done(it != null) }
 
+    fun resume(agent: String) = act("resume", buildJsonObject { put("agent", agent) })
+
     fun stop(agent: String) = act("stop", buildJsonObject { put("agent", agent) })
 
     /** [request] is always sent: the Mac rejects it with "That request is gone" if it was already answered (shown as a toast). */

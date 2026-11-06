@@ -111,6 +111,9 @@ enum RemoteJSON {
                 ["id": .string($0.id.uuidString), "label": .string($0.subagentLabel), "state": .string($0.subagentState ?? "")]
             }),
             "changedFiles": .array(s.changedFiles.map { .string($0.path) }),
+            // Paused: no adapter session behind it (after a relaunch, say); sending a message or `resume` starts it again.
+            "paused": .bool((s.status == .notStarted || s.status == .stopped) && s.record.plannedPrompt == nil),
+            "sessionId": .string(s.sessionId ?? ""),
         ]
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let m = s.record.model { o["model"] = .string(m) }

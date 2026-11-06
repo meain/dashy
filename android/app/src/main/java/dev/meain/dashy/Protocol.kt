@@ -145,6 +145,8 @@ data class Meta(
     val commands: List<SlashCommand> = emptyList(),
     val config: List<ConfigItem> = emptyList(),
     val links: List<LinkItem> = emptyList(),
+    val paused: Boolean = false,
+    val sessionId: String = "",
 )
 
 @Serializable data class SlashCommand(val name: String = "", val description: String = "")

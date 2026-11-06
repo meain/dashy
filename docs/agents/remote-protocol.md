@@ -40,6 +40,7 @@ After either succeeds the server sends an `agents` event.
 - `close {}` → stops thread events.
 - `send {agent, text, interrupt?, images?: [{mime, data}]}` → `{agent: AgentCard}`. Images are base64, at most 4 and 10 MB each; the Mac saves them and adds "Attached file" lines. Answering a question or form is also `send` (it declines the question and sends the text).
 - `stop {agent}`: interrupts the turn.
+- `resume {agent}`: starts a paused agent (`meta.paused`: no live session, e.g. after the Mac app restarted) without sending a message; sending one also resumes it.
 - `approve {agent, request?, option?}` and `deny {agent, request?}`: permissions only. No "always allow" from the phone: `approve` without `option` picks allow-once.
 - `start {project, prompt, plan?}` → `{agent: AgentCard}`. `project` must be one of the paths from `projects`.
 - `projects {}` → `{projects: [{path, name}]}`: recent and indexed projects.
@@ -131,7 +132,7 @@ Meta
 ```
 state, title, activity, context, cost, mode?, model?,
 plan: [{content, status}], background: [{id, title, state, canStop}],
-subagents: [{id, label, state}], changedFiles: [string], pendingRequests: [Request],
+subagents: [{id, label, state}], paused (bool), sessionId, changedFiles: [string], pendingRequests: [Request],
 suggestedReplies: [string], commands: [{name, description}] (slash commands),
 config: [{id, name, category, current, options: [{value, name}]}],
 links: [{url, title?, count}]
