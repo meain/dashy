@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.MoreVert
@@ -88,6 +89,7 @@ private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a) &&
 private enum class Tab(val label: String, val icon: ImageVector) {
     Agents("Agents", Icons.Default.Forum),
     Schedules("Schedules", Icons.Default.Schedule),
+    Notes("Notes", Icons.Default.Edit),
     Library("Library", Icons.Default.Folder),
 }
 
@@ -121,7 +123,7 @@ private fun LibraryTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}) {
+fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}, onNote: (String?) -> Unit = {}) {
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
@@ -191,11 +193,11 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             }
         },
         floatingActionButton = {
-            if (tab == Tab.Agents || tab == Tab.Schedules) ExtendedFloatingActionButton(
-                onClick = { if (enabled) { if (tab == Tab.Agents) onNew() else onSchedule(null) } },
+            if (tab == Tab.Agents || tab == Tab.Schedules || tab == Tab.Notes) ExtendedFloatingActionButton(
+                onClick = { if (enabled) { when (tab) { Tab.Agents -> onNew(); Tab.Notes -> onNote(null); else -> onSchedule(null) } } },
                 containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White,
                 icon = { Icon(Icons.Default.Add, null) },
-                text = { Text("New", fontWeight = FontWeight.Bold) },
+                text = { Text(if (tab == Tab.Notes) "Note" else "New", fontWeight = FontWeight.Bold) },
             )
         },
     ) { pad ->
@@ -203,6 +205,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             when (tab) {
                 Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", searching, onOpen)
                 Tab.Schedules -> SchedulesTab(vm, enabled, onSchedule)
+                Tab.Notes -> NotesTab(vm, enabled) { onNote(it) }
                 Tab.Library -> LibraryTab(vm, enabled, onOpen)
             }
         }

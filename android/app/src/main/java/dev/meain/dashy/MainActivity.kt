@@ -55,6 +55,7 @@ import dev.meain.dashy.ui.MainScreen
 import dev.meain.dashy.ui.ReviewScreen
 import dev.meain.dashy.ui.ScheduleEditorScreen
 import dev.meain.dashy.ui.NewAgentSheet
+import dev.meain.dashy.ui.NoteScreen
 import dev.meain.dashy.ui.PairScreen
 import dev.meain.dashy.ui.SettingsScreen
 import dev.meain.dashy.ui.ThreadScreen
@@ -139,9 +140,11 @@ class MainActivity : FragmentActivity() {
                             PairScreen(vm, snackbar) { nav.navigate("home") { popUpTo("pair") { inclusive = true } } }
                         }
                         composable("home") {
-                            MainScreen(vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") }) { name ->
-                                nav.navigate(if (name == null) "schedule" else "schedule?name=${Uri.encode(name)}")
-                            }
+                            MainScreen(
+                                vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") },
+                                onSchedule = { name -> nav.navigate(if (name == null) "schedule" else "schedule?name=${Uri.encode(name)}") },
+                                onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
+                            )
                             if (newOpen) key(shareTick) {
                                 NewAgentSheet(
                                     vm, shared, onDismiss = { shared = null; newOpen = false },
@@ -183,6 +186,16 @@ class MainActivity : FragmentActivity() {
                             arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) { e ->
                             ScheduleEditorScreen(vm, e.arguments?.getString("name"), snackbar) { nav.popBackStack() }
+                        }
+                        composable(
+                            "note?id={id}",
+                            arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        ) { e ->
+                            NoteScreen(
+                                vm, e.arguments?.getString("id"), snackbar, onBack = { nav.popBackStack() },
+                                // The note's text becomes the prompt of the new-agent sheet, over Home.
+                                onSendToAgent = { text -> shared = Shared(text, null); shareTick++ },
+                            )
                         }
                         composable("settings") { SettingsScreen(vm, snackbar) { nav.popBackStack() } }
                     }
