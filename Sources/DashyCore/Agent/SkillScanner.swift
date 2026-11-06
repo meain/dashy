@@ -33,7 +33,8 @@ public enum SkillScanner {
     }
 
     private static func entries(_ dir: URL) -> [URL] {
-        (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil,
+        // `~/.claude/skills` is often a symlink (into dotfiles); listing the link itself fails with "Not a directory".
+        (try? FileManager.default.contentsOfDirectory(at: dir.resolvingSymlinksInPath(), includingPropertiesForKeys: nil,
                                                       options: [.skipsHiddenFiles])) ?? []
     }
 

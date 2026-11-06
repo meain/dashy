@@ -17,4 +17,19 @@ import Testing
         #expect(found.map(\.name) == ["jira", "orchestrate"])
         #expect(found[0].description == "Manage issues. Second line.")
     }
+
+    @Test func followsASymlinkedSkillsFolder() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("skills-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let real = root.appendingPathComponent("dotfiles/skills/bro")
+        try fm.createDirectory(at: real, withIntermediateDirectories: true)
+        try "---\nname: bro\ndescription: Simplify.\n---\n".write(to: real.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+        let claude = root.appendingPathComponent("home/.claude")
+        try fm.createDirectory(at: claude, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: claude.appendingPathComponent("skills"), withDestinationURL: root.appendingPathComponent("dotfiles/skills"))
+
+        let found = SkillScanner.commands(project: nil, home: root.appendingPathComponent("home").path)
+        #expect(found.map(\.name) == ["bro"])
+    }
 }
