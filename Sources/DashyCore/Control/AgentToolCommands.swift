@@ -64,7 +64,7 @@ extension ControlHandler {
             guard !edits.isEmpty || args["title"]?.stringValue != nil else { throw ControlError("Nothing to change: pass blocks or a title") }
             try store.patchWidget(s, id: id, title: args["title"]?.stringValue, blocks: edits)
             return ["id": .string(id)]
-        case "note.ls", "note.read", "note.add", "note.edit", "note.rm":
+        case "note.ls", "note.read", "note.add", "note.edit", "note.rm", "note.pin":
             return try noteCommand(cmd, args)
         case "widget.rm":
             let s = try resolve(args)
@@ -186,7 +186,8 @@ extension ControlHandler {
         }
         func line(_ n: NoteStore.Note) -> JSONValue {
             ["id": .string(n.id), "title": .string(n.title), "language": .string(n.ext), "preview": .string(String(n.preview.prefix(120))),
-             "chars": .int(n.text.count), "modified": .string(ISO8601DateFormatter().string(from: n.modified))]
+             "chars": .int(n.text.count), "modified": .string(ISO8601DateFormatter().string(from: n.modified)),
+             "pinned": .bool(notes.isPinned(n.id))]
         }
         switch cmd {
         case "note.ls":
@@ -238,6 +239,10 @@ extension ControlHandler {
             let n = try find()
             notes.delete(n.id)
             return ["deleted": .string(n.id)]
+        case "note.pin":
+            let n = try find()
+            notes.setPinned(n.id, args["on"]?.boolValue ?? true)
+            return ["id": .string(n.id), "pinned": .bool(notes.isPinned(n.id))]
         default: throw ControlError("Unknown command \(cmd)")
         }
     }

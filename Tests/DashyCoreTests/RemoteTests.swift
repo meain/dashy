@@ -231,6 +231,29 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await c.call("schedule", ["name": "none", "action": "delete"]) }
     }
 
+    @Test func phoneCanListReadWritePinAndDeleteNotes() async throws {
+        let (host, _, port) = try await makeHost(["Alpha"])
+        defer { host.stop() }
+        host.store.notes = NoteStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("dashy-remote-notes-\(UUID().uuidString)"))
+        host.newPairCode()
+        let c = Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+
+        let made = try await c.call("note.add", ["text": "# Groceries\n- [ ] milk"])
+        let id = try #require(made["id"]?.stringValue)
+        let listed = try await c.call("notes")
+        #expect(listed["notes"]?.arrayValue?.first?["title"]?.stringValue == "Groceries")
+        #expect(listed["notes"]?.arrayValue?.first?["pinned"]?.boolValue == false)
+        let pinned = try await c.call("note.pin", ["id": .string(id), "on": true])
+        #expect(pinned["pinned"]?.boolValue == true)
+        _ = try await c.call("note.edit", ["id": .string(id), "text": "# Groceries\n- [x] milk"])
+        let read = try await c.call("note.read", ["id": .string(id)])
+        #expect(read["text"]?.stringValue == "# Groceries\n- [x] milk")
+        _ = try await c.call("note.rm", ["id": .string(id)])
+        let after = try await c.call("notes")
+        #expect(after["notes"]?.arrayValue?.isEmpty == true)
+    }
+
     @Test func servesTheWebClientAndStreamsThreadUpdates() async throws {
         let (host, sessions, port) = try await makeHost(["Chatty"])
         defer { host.stop() }

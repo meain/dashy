@@ -52,6 +52,7 @@ After either succeeds the server sends an `agents` event.
 - `stop-process {agent, id}`: stops one background process listed in `meta.background`.
 - `set {agent, option, value}`: changes a picker listed in `meta.config` (mode, model, effort); returns the card.
 - `quick-replies {}` → `{replies: [{id, label, prompt, when}]}`, the Mac's quick-reply chips with the user's wording.
+- `notes {query?, language?}` → `{notes: [{id, title, language, preview, chars, modified, pinned}]}` (newest edit first, at most 100); `note.read {id}` → the same fields plus `text`; `note.add {text, language?}` → `{id, title, language}`; `note.edit {id, text? | find+replace? | append?, language?}`; `note.rm {id}` (moves the file to `notes/.trash`); `note.pin {id, on}`. These are the same commands the `note_*` MCP tools use (`ControlHandler.noteCommand`), so a note is limited to 100,000 characters and `id` may be a prefix of 3 or more characters. Edits made on the Mac show up on the next `notes` call.
 - `open` and `history` also accept the id of a subagent from `meta.subagents` (read-only thread).
 
 `agent` is the id from AgentCard.

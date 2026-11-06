@@ -384,6 +384,13 @@ final class RemoteSession {
             let what = ["project", "when", "mode", "isolation"].compactMap { k in args[k]?.stringValue.map { "\(k)=\($0)" } }.joined(separator: " ")
             host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "") \(what) prompt: \(args["prompt"]?.stringValue?.prefix(80) ?? "")")
             return try await host.handler.handle(cmd, args)
+        case "notes":
+            return ["notes": try await host.handler.handle("note.ls", args)]
+        case "note.read":
+            return try await host.handler.handle(cmd, args)
+        case "note.add", "note.edit", "note.rm", "note.pin":
+            host.audit(who, "\(cmd) \(args["id"]?.stringValue ?? "")")
+            return try await host.handler.handle(cmd, args)
         default:
             throw ControlError("Unknown command \"\(cmd)\"")
         }
