@@ -324,6 +324,9 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(s.search("plan").map(\.id) == [open])
         #expect(s.search("plan state:archived").map(\.id) == [gone])
         #expect(s.search("state:archived lang:all").map(\.id) == [gone])
+        #expect(s.search("plan state:active").map(\.id) == [open])
+        #expect(s.stateCompletions(prefix: "ar").map(\.ext) == ["archived"])
+        #expect(s.stateCompletions(prefix: "").map(\.count) == [1, 1])
         s.openTab(gone)
         #expect(Set(s.search("plan").map(\.id)) == [open, gone])
     }

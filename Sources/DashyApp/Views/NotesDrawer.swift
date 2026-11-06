@@ -376,7 +376,7 @@ private struct NoteSwitcher: View {
     var body: some View {
         let hits = model.notes.search(model.notesQuery)
         let completions = typeCompletions()
-        let count = completions.isEmpty ? hits.count : completions.count
+        let count = completions.items.isEmpty ? hits.count : completions.items.count
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
@@ -388,15 +388,15 @@ private struct NoteSwitcher: View {
                     .onKeyPress(.upArrow) { model.notesCursor = max(0, model.notesCursor - 1); return .handled }
                     .onKeyPress(.escape) { model.closeNotesSwitcher(); return .handled }
                     .onKeyPress(.tab) {
-                        guard completions.indices.contains(model.notesCursor) else { return .ignored }
-                        complete(completions[model.notesCursor].ext)
+                        guard completions.items.indices.contains(model.notesCursor) else { return .ignored }
+                        complete(completions.items[model.notesCursor].ext, key: completions.key)
                         return .handled
                     }
                     .onKeyPress(.return, phases: .down) { press in
                         if press.modifiers.contains(.command) {
                             model.newNote(titled: model.notesQuery)
-                        } else if completions.indices.contains(model.notesCursor) {
-                            complete(completions[model.notesCursor].ext)
+                        } else if completions.items.indices.contains(model.notesCursor) {
+                            complete(completions.items[model.notesCursor].ext, key: completions.key)
                         } else if hits.indices.contains(model.notesCursor) {
                             model.selectNote(hits[model.notesCursor].id)
                             model.closeNotesSwitcher()
@@ -405,9 +405,9 @@ private struct NoteSwitcher: View {
                     }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            if !completions.isEmpty {
+            if !completions.items.isEmpty {
                 VStack(spacing: 1) {
-                    ForEach(Array(completions.enumerated()), id: \.element.ext) { i, c in
+                    ForEach(Array(completions.items.enumerated()), id: \.element.ext) { i, c in
                         HStack(spacing: 8) {
                             Text(c.ext).font(Typo.mono(size: 11)).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
                             Text(c.name).font(Typo.ui(size: 12.5))
@@ -417,7 +417,7 @@ private struct NoteSwitcher: View {
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(i == model.notesCursor ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
-                        .onTapGesture { complete(c.ext) }
+                        .onTapGesture { complete(c.ext, key: completions.key) }
                     }
                 }
             } else if hits.isEmpty {
@@ -433,7 +433,7 @@ private struct NoteSwitcher: View {
                 }
                 .frame(height: min(190, CGFloat(min(hits.count, 30)) * 29))
             }
-            Text(footer(completing: !completions.isEmpty)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).padding(.horizontal, 8)
+            Text(footer(completing: completions.key)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).padding(.horizontal, 8)
         }
         .padding(8)
         .frame(width: 520)
@@ -451,23 +451,24 @@ private struct NoteSwitcher: View {
     }
 
     /// Suggestions for the `lang:` word being typed (the last word, with no space after it yet).
-    private func typeCompletions() -> [(ext: String, name: String, count: Int)] {
+    private func typeCompletions() -> (key: String?, items: [(ext: String, name: String, count: Int)]) {
         let q = model.notesQuery
-        guard let last = q.split(separator: " ", omittingEmptySubsequences: false).last,
-              last.lowercased().hasPrefix("lang:") else { return [] }
-        return model.notes.typeCompletions(prefix: String(last.dropFirst(5)))
+        guard let last = q.split(separator: " ", omittingEmptySubsequences: false).last?.lowercased() else { return (nil, []) }
+        if last.hasPrefix("lang:") { return ("lang", model.notes.typeCompletions(prefix: String(last.dropFirst(5)))) }
+        if last.hasPrefix("state:") { return ("state", model.notes.stateCompletions(prefix: String(last.dropFirst(6)))) }
+        return (nil, [])
     }
 
-    private func complete(_ ext: String) {
+    private func complete(_ ext: String, key: String?) {
         var words = model.notesQuery.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
         if !words.isEmpty { words.removeLast() }
-        model.notesQuery = (words + ["lang:\(ext) "]).joined(separator: " ")
+        model.notesQuery = (words + ["\(key ?? "lang"):\(ext) "]).joined(separator: " ")
     }
 
-    private func footer(completing: Bool) -> String {
-        if completing { return "↩ or ⇥ pick a language · esc close" }
+    private func footer(completing key: String?) -> String {
+        if let key { return "↩ or ⇥ pick a \(key == "state" ? "state" : "language") · esc close" }
         let base = "↩ open · ⌘↩ new note with this title · esc close"
-        return NoteStore.parse(model.notesQuery).isDefault ? "markdown only · lang: picks another, lang:all every language, state:archived closed notes · " + base : base
+        return NoteStore.parse(model.notesQuery).isDefault ? "markdown only · lang: picks another, lang:all every language, state:archived closed notes (state:active is the default) · " + base : base
     }
 
     private func row(_ hit: NoteStore.Hit, highlighted: Bool) -> some View {

@@ -175,6 +175,7 @@ public final class NoteStore {
         var archived = false
         for w in query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) {
             if w == "state:archived" { archived = true; continue }
+            if w == "state:active" { archived = false; continue }
             guard w.hasPrefix("lang:") else { words.append(w); continue }
             let v = String(w.dropFirst(5)).trimmingCharacters(in: CharacterSet(charactersIn: "."))
             if v.isEmpty { continue }
@@ -201,6 +202,15 @@ public final class NoteStore {
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.ext < $1.ext }
         if p.isEmpty || "all".hasPrefix(p) { out.insert((ext: "all", name: "Every type", count: notes.count), at: 0) }
         return out
+    }
+
+    /// The `state:` values that fit a partly typed one, with how many notes each has. `active` is the default.
+    public func stateCompletions(prefix: String) -> [(ext: String, name: String, count: Int)] {
+        let p = prefix.lowercased()
+        let archived = notes.filter { closed.contains($0.id) }.count
+        return [(ext: "active", name: "Open notes (default)", count: notes.count - archived),
+                (ext: "archived", name: "Closed notes", count: archived)]
+            .filter { p.isEmpty || $0.ext.hasPrefix(p) }
     }
 
     /// Notes of the wanted types whose title or text contain every word of `query`: title matches first, then pinned, then newest.
