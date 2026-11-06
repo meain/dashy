@@ -81,11 +81,7 @@ private fun ScheduleCard(s: Schedule, vm: DashyViewModel, enabled: Boolean, onEd
     Column(Modifier.fillMaxWidth().card().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(s.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val c = if (s.enabled) DC.work else DC.faint
-            Text(
-                if (s.enabled) "Enabled" else "Paused", color = c, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.14f)).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            androidx.compose.material3.Switch(s.enabled, { buzz(); vm.scheduleAction(s.name, if (s.enabled) "pause" else "resume") }, enabled = enabled)
             Box {
                 IconButton({ menu = true }, enabled = enabled, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.MoreVert, "More", tint = DC.faint) }
                 DropdownMenu(menu, { menu = false }) {
@@ -96,16 +92,14 @@ private fun ScheduleCard(s: Schedule, vm: DashyViewModel, enabled: Boolean, onEd
         }
         Text(specWords(s.spec), fontSize = 13.sp)
         if (s.project.isNotBlank()) Text(s.project.substringAfterLast('/'), fontSize = 12.sp, color = DC.muted)
-        if (s.enabled) Text("Next: " + nextRunText(s.next), fontSize = 12.sp, color = DC.muted)
-        Text("Last: " + lastRunText(s.lastResult, s.lastRun), fontSize = 12.sp, color = if (s.lastResult?.startsWith("failed") == true) DC.err else DC.muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (s.enabled) "Next: " + nextRunText(s.next) else "Paused", fontSize = 12.sp, color = if (s.enabled) DC.work else DC.faint)
+                Text("Last: " + lastRunText(s.lastResult, s.lastRun), fontSize = 12.sp, color = if (s.lastResult?.startsWith("failed") == true) DC.err else DC.muted)
+            }
             OutlinedButton(
-                onClick = { buzz(); vm.scheduleAction(s.name, if (s.enabled) "pause" else "resume") }, enabled = enabled,
-                modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp),
-            ) { Text(if (s.enabled) "Pause" else "Resume") }
-            Button(
                 onClick = { buzz(); vm.scheduleAction(s.name, "run") }, enabled = enabled,
-                modifier = Modifier.weight(1f).height(40.dp), shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(36.dp), shape = RoundedCornerShape(18.dp),
             ) { Text("Run now") }
         }
     }

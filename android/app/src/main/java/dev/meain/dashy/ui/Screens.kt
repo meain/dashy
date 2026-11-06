@@ -123,6 +123,7 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var manual by rememberSaveable { mutableStateOf(false) }
 
     fun pair(h: String, n: String, c: String) {
         busy = true
@@ -149,14 +150,16 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
                                 pair(host, node, code)
                             } else error = "That QR code is not a Dashy pairing code"
                         }
-                        .addOnFailureListener { error = "Scanner unavailable: ${it.message}. Enter the details below." }
+                        .addOnFailureListener { manual = true; error = "Scanner unavailable: ${it.message}. Enter the details below." }
                 },
                 enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Icon(Icons.Default.QrCodeScanner, null)
                 Text("  Scan QR code")
             }
-            Text("Or enter it by hand", fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+            OutlinedButton({ manual = !manual }, Modifier.fillMaxWidth().height(44.dp)) { Text(if (manual) "Hide details ▴" else "Enter details by hand ▾") }
+            error?.let { Text(it, color = DC.err) }
+            if (manual) {
             OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Mac address on this network, e.g. 192.168.1.6:7878") }, singleLine = true)
             if (isUnencryptedExposed(host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
             OutlinedTextField(node, { node = it.trim() }, Modifier.fillMaxWidth(), label = { Text("iroh endpoint id (optional, works anywhere)") }, singleLine = true)
@@ -166,13 +169,13 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("This phone's name") }, singleLine = true)
-            error?.let { Text(it, color = DC.err) }
             OutlinedButton(
                 onClick = { pair(host, node, code) },
                 enabled = !busy && (host.isNotBlank() || isNodeId(node)) && code.isNotBlank() && (node.isBlank() || isNodeId(node)),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Text(if (busy) "Pairing…" else "Pair")
+            }
             }
         }
     }
