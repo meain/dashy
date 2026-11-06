@@ -141,6 +141,8 @@ fun clockTime(ms: Long?): String =
 
 @Composable
 fun ConnectionStrip(state: ConnectionState, host: String?) {
+    // Connected is shown as a small dot beside the Mac's name on Home; only problems get a banner.
+    if (state is ConnectionState.Connected) return
     val (bgc, fg, label) = when (state) {
         is ConnectionState.Connected -> Triple(DC.okBg, DC.work, "Connected" + (host?.let { " to $it" } ?: ""))
         is ConnectionState.Connecting -> Triple(DC.needBg, DC.need, "Connecting…")

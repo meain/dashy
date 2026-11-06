@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
@@ -34,7 +35,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -87,8 +88,35 @@ private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a) &&
 private enum class Tab(val label: String, val icon: ImageVector) {
     Agents("Agents", Icons.Default.Forum),
     Schedules("Schedules", Icons.Default.Schedule),
-    Saved("Saved", Icons.Default.Star),
-    Archived("Archived", Icons.Default.Archive),
+    Library("Library", Icons.Default.Folder),
+}
+
+/** Saved and Archived share the Library tab behind a two-way switch. */
+private enum class LibraryPane(val label: String) { Saved("Saved"), Archived("Archived") }
+
+@Composable
+private fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(CircleShape).background(DC.chip).padding(2.dp)) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).clip(CircleShape).background(if (on) DC.card else Color.Transparent).clickable { onSelect(i) }.padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.text else DC.muted) }
+        }
+    }
+}
+
+@Composable
+private fun LibraryTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
+    var pane by rememberSaveable { mutableStateOf(LibraryPane.Saved) }
+    Column(Modifier.fillMaxSize()) {
+        Segmented(LibraryPane.entries.map { it.label }, pane.ordinal) { pane = LibraryPane.entries[it] }
+        when (pane) {
+            LibraryPane.Saved -> SavedTab(vm, enabled, onOpen)
+            LibraryPane.Archived -> ArchivedTab(vm, enabled)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,13 +148,18 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                             )
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (tab == Tab.Agents) "Dashy" else tab.label, fontWeight = FontWeight.Bold)
-                                if (tab == Tab.Agents && needCount > 0) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Box(Modifier.clip(CircleShape).background(DC.need).padding(horizontal = 8.dp, vertical = 1.dp)) {
-                                        Text("$needCount", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Column {
+                                Text(tab.label, fontWeight = FontWeight.Bold)
+                                // The connection is a dot beside the Mac's name; a banner only shows when it is down.
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val dot = when (conn) {
+                                        is ConnectionState.Connected -> DC.work
+                                        is ConnectionState.Connecting, is ConnectionState.Reconnecting -> DC.need
+                                        else -> DC.faint
                                     }
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(host ?: "Mac", fontSize = 11.sp, color = DC.muted, fontWeight = FontWeight.Normal, maxLines = 1)
                                 }
                             }
                         }
@@ -158,27 +191,26 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
             }
         },
         floatingActionButton = {
-            if (tab == Tab.Agents) FloatingActionButton(onClick = { if (enabled) onNew() }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
-                Icon(Icons.Default.Add, "New agent")
-            }
-            if (tab == Tab.Schedules) FloatingActionButton(onClick = { if (enabled) onSchedule(null) }, containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White) {
-                Icon(Icons.Default.Add, "New schedule")
-            }
+            if (tab == Tab.Agents || tab == Tab.Schedules) ExtendedFloatingActionButton(
+                onClick = { if (enabled) { if (tab == Tab.Agents) onNew() else onSchedule(null) } },
+                containerColor = if (enabled) DC.accent else DC.faint, contentColor = Color.White,
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("New", fontWeight = FontWeight.Bold) },
+            )
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", onOpen)
+                Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", searching, onOpen)
                 Tab.Schedules -> SchedulesTab(vm, enabled, onSchedule)
-                Tab.Saved -> SavedTab(vm, enabled, onOpen)
-                Tab.Archived -> ArchivedTab(vm, enabled)
+                Tab.Library -> LibraryTab(vm, enabled, onOpen)
             }
         }
     }
 }
 
 @Composable
-private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpen: (String) -> Unit) {
+private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, filtersOpen: Boolean, onOpen: (String) -> Unit) {
     val all by vm.agents.collectAsState()
     var filter by remember { mutableStateOf("all") }
     var project by rememberSaveable { mutableStateOf<String?>(null) }
@@ -192,7 +224,9 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
     val plan = agents.filter(::planned)
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Filters only show while searching; closing search clears them so a hidden filter can't hide agents.
+        LaunchedEffect(filtersOpen) { if (!filtersOpen) { filter = "all"; project = null } }
+        if (filtersOpen) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 "all" to "All ${agents.size}", "need" to "Needs you ${need.size}", "work" to "Working ${work.size}",
                 "done" to "Done ${done.size}", "idle" to "Idle ${idl.size}",
