@@ -32,6 +32,13 @@ class MarkdownTest {
         assertEquals("snake_case_name", (s.last() as Span.Text).text.trim().substringAfterLast(' '))
     }
 
+    @Test fun urlsKeepUnderscoresAndParens() {
+        val a = parseInline("open https://x.y/_a_/b_c here")
+        assertTrue(a.contains(Span.Link("https://x.y/_a_/b_c", "https://x.y/_a_/b_c")))
+        val b = parseInline("[w](https://en.wikipedia.org/wiki/Foo_(bar)) ok")
+        assertTrue(b.contains(Span.Link("w", "https://en.wikipedia.org/wiki/Foo_(bar)")))
+    }
+
     @Test fun unmatchedMarkersStayLiteral() {
         assertEquals(listOf(Span.Text("2 * 3 ** 4 `x")), parseInline("2 * 3 ** 4 `x"))
     }

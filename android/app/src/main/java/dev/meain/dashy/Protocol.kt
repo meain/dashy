@@ -227,7 +227,8 @@ data class ThreadEvent(
 
 @Serializable data class AgentResult(val agent: AgentCard? = null)
 
-@Serializable data class ImagePayload(val mime: String, val data: String)
+/** An attachment: a photo, or any picked file when [name] is set (the Mac keeps the name). */
+@Serializable data class ImagePayload(val mime: String, val data: String, val name: String? = null)
 
 inline fun <reified T> JsonElement.decode(): T = ProtoJson.decodeFromJsonElement(this)
 

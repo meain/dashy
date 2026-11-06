@@ -396,7 +396,15 @@ final class RemoteSession {
         }
     }
 
-    /// Phone photos go into a Dashy-owned folder and reach the agent as "Attached file" lines.
+    /// The last path component of an uploaded file name with anything odd replaced, or nil if nothing usable is left.
+    static func safeFileName(_ name: String) -> String? {
+        let base = (name as NSString).lastPathComponent
+        let cleaned = String(base.unicodeScalars.map { $0.properties.isAlphabetic || ("0"..."9").contains($0) || ".-_ ".unicodeScalars.contains($0) ? Character($0) : "_" })
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return cleaned.isEmpty ? nil : String(cleaned.suffix(80))
+    }
+
+    /// Phone photos and files go into a Dashy-owned folder and reach the agent as "Attached file" lines.
     private func saveImages(_ value: JSONValue?, leading: Bool) throws -> String {
         guard let list = value?.arrayValue, !list.isEmpty else { return "" }
         guard list.count <= Self.maxImages else { throw ControlError("At most \(Self.maxImages) images") }
@@ -405,10 +413,17 @@ final class RemoteSession {
         var out = ""
         for item in list {
             guard let b64 = item["data"]?.stringValue, let data = Data(base64Encoded: b64) else { throw ControlError("Bad image data") }
-            guard data.count <= Self.maxImageBytes else { throw ControlError("Image over 10 MB") }
+            guard data.count <= Self.maxImageBytes else { throw ControlError("Attachment over 10 MB") }
             let mime = item["mime"]?.stringValue ?? "image/jpeg"
             let ext = mime.contains("png") ? "png" : (mime.contains("webp") ? "webp" : "jpg")
-            let url = dir.appendingPathComponent("\(UUID().uuidString.prefix(8)).\(ext)")
+            let id = UUID().uuidString.prefix(8)
+            let url: URL
+            if let name = item["name"]?.stringValue, let safe = Self.safeFileName(name) {
+                // A picked file keeps its own name so the agent can tell what it is.
+                url = dir.appendingPathComponent("\(id)-\(safe)")
+            } else {
+                url = dir.appendingPathComponent("\(id).\(ext)")
+            }
             try data.write(to: url)
             out += (out.isEmpty && leading ? "" : "\n\n") + "Attached file: \(url.path)"
         }

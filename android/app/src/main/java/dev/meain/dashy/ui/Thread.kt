@@ -62,6 +62,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -135,6 +136,7 @@ import dev.meain.dashy.ImagePayload
 import dev.meain.dashy.Meta
 import dev.meain.dashy.Span
 import dev.meain.dashy.Tool
+import dev.meain.dashy.parseInline
 import dev.meain.dashy.parseMarkdown
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -280,7 +282,8 @@ fun ThreadScreen(
             }
         },
         bottomBar = {
-            if (!readOnly) Column(Modifier.background(DC.card).border(1.dp, DC.line)) {
+            if (!readOnly) Column(Modifier.background(DC.card)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(DC.line))
                 if (meta.paused) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Paused. Sending a message resumes it.", fontSize = 13.sp, color = DC.muted, modifier = Modifier.weight(1f))
                     TextButton({ vm.resume(agentId) }, enabled = enabled) { Text("Resume") }
@@ -457,15 +460,15 @@ private fun ConfigSummary(config: List<ConfigItem>, enabled: Boolean, onSet: (id
 }
 
 @Composable
-private fun TabList(content: LazyListScope.() -> Unit) =
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize(), content = content)
+private fun TabList(gap: androidx.compose.ui.unit.Dp = 8.dp, content: LazyListScope.() -> Unit) =
+    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxSize(), content = content)
 
 @Composable
 private fun FilesTab(
     files: List<FileChange>, readOnly: Boolean, drafts: Int, onReview: () -> Unit, onBrowse: () -> Unit, onOpen: (String) -> Unit,
-) = TabList {
+) = TabList(gap = 0.dp) {
     if (!readOnly) item(key = "review-buttons") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onReview, modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(12.dp)) {
                 Text(if (drafts > 0) "Review ($drafts)" else "Review")
             }
@@ -473,10 +476,14 @@ private fun FilesTab(
         }
     }
     items(files, key = { it.path }) { f ->
-        Row(Modifier.fillMaxWidth().card().clickable { onOpen(f.path) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth().clickable { onOpen(f.path) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(f.path.substringAfterLast('/'), fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if ('/' in f.path) Text(f.path.substringBeforeLast('/'), fontFamily = Mono, fontSize = 11.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Show the end of the folder, where the useful part is, not the start.
+                if ('/' in f.path) Text(
+                    f.path.substringBeforeLast('/').let { if (it.length > 40) "…" + it.takeLast(39) else it },
+                    fontFamily = Mono, fontSize = 11.sp, color = DC.muted, maxLines = 1,
+                )
             }
             if (f.isNew) Text("new  ", fontSize = 11.sp, color = DC.accent)
             Text("+${f.added}", fontFamily = Mono, fontSize = 12.sp, color = DC.work)
@@ -536,11 +543,11 @@ private fun SessionTab(meta: Meta, card: AgentCard?, agentId: String) {
         if (meta.sessionId.isNotBlank()) add("Session id" to meta.sessionId)
         add("Agent id" to agentId)
     }
-    TabList {
+    TabList(gap = 0.dp) {
         items(rows, key = { it.first }) { (k, v) ->
-            Column(Modifier.fillMaxWidth().card().clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(v)) }.padding(12.dp)) {
-                Text(k, fontSize = 12.sp, color = DC.muted)
-                Text(v, fontFamily = Mono, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth().clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(v)) }.padding(vertical = 4.dp)) {
+                Text(k, fontSize = 12.sp, color = DC.muted, modifier = Modifier.width(84.dp))
+                Text(v, fontFamily = Mono, fontSize = 13.sp, modifier = Modifier.weight(1f))
             }
         }
         if (meta.plan.isNotEmpty()) {
@@ -798,8 +805,9 @@ private fun MdTable(t: Block.Table) {
 private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedString {
     for (s in spans) when (s) {
         is Span.Text -> append(s.text)
-        is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(s.text) }
-        is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
+        // Emphasis can wrap links, so its content is parsed again.
+        is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(toAnnotated(parseInline(s.text))) }
+        is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(toAnnotated(parseInline(s.text))) }
         is Span.Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
         is Span.Link -> withLink(LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = DC.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
     }
@@ -816,11 +824,17 @@ private fun Composer(
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
     val slash = slashMatches(text, meta.commands)
-    val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap>>() }
+    // A photo carries its thumbnail; a picked file has none and shows its name.
+    val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap?>>() }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         scope.launch {
             for (u in uris) if (atts.size < 4) vm.encodeImage(u)?.let { atts.add(it) }
+        }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        scope.launch {
+            for (u in uris) if (atts.size < 4) vm.encodeFile(u)?.let { atts.add(it to null) }
         }
     }
     Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -846,9 +860,12 @@ private fun Composer(
                 }
             }
             if (atts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                atts.forEachIndexed { i, (_, bmp) ->
+                atts.forEachIndexed { i, (payload, bmp) ->
                     Box {
-                        Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                        if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                        else Box(Modifier.height(56.dp).widthIn(max = 140.dp).clip(RoundedCornerShape(8.dp)).background(DC.chip).padding(start = 8.dp, end = 22.dp), contentAlignment = Alignment.CenterStart) {
+                            Text(payload.name ?: "file", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                         Icon(
                             Icons.Default.Close, "Remove",
                             Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(Color(0xAA000000)).clickable { atts.removeAt(i) }.padding(2.dp),
@@ -868,6 +885,9 @@ private fun Composer(
                     onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     enabled = atts.size < 4,
                 ) { Icon(Icons.Default.AddPhotoAlternate, "Attach image", tint = DC.muted) }
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = atts.size < 4) {
+                    Icon(Icons.Default.AttachFile, "Attach file", tint = DC.muted)
+                }
                 // A "/" key: slash commands are hard to type on a phone keyboard.
                 IconButton({ if (!text.startsWith("/")) text = "/" + text }, enabled = meta.commands.isNotEmpty()) {
                     Text("/", fontFamily = Mono, fontSize = 18.sp, color = if (meta.commands.isNotEmpty()) DC.muted else DC.faint)

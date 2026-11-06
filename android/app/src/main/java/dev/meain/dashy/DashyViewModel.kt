@@ -269,7 +269,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         act("send", buildJsonObject {
             put("agent", agent)
             put("text", text)
-            if (images.isNotEmpty()) put("images", JsonArray(images.map { buildJsonObject { put("mime", it.mime); put("data", it.data) } }))
+            if (images.isNotEmpty()) put("images", JsonArray(images.map { buildJsonObject { put("mime", it.mime); put("data", it.data); it.name?.let { n -> put("name", n) } } }))
         }) { done(it != null) }
 
     fun resume(agent: String) = act("resume", buildJsonObject { put("agent", agent) })
@@ -454,6 +454,30 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // Images
+
+    /** Reads any picked file as an attachment (the Mac accepts up to 10 MB); null, with a toast, if it is too big or unreadable. */
+    suspend fun encodeFile(uri: Uri): ImagePayload? = withContext(Dispatchers.IO) {
+        val cr = app.contentResolver
+        val name = cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        } ?: uri.lastPathSegment ?: "file"
+        val max = 10 shl 20
+        val bytes = runCatching {
+            cr.openInputStream(uri)!!.use { s ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = s.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    if (out.size() > max) return@use null
+                }
+                out.toByteArray()
+            }
+        }.getOrNull()
+        if (bytes == null) { say("$name is over 10 MB or unreadable"); return@withContext null }
+        ImagePayload(cr.getType(uri) ?: "application/octet-stream", Base64.encodeToString(bytes, Base64.NO_WRAP), name)
+    }
 
     suspend fun encodeImage(uri: Uri): Pair<ImagePayload, Bitmap>? = withContext(Dispatchers.Default) {
         val cr = app.contentResolver

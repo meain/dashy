@@ -117,9 +117,14 @@ fun parseInline(s: String): List<Span> {
                     text(); out += Span.Italic(s.substring(i + 1, end)); i = end + 1; continue
                 }
             }
+            c == 'h' && (i == 0 || !s[i - 1].isLetterOrDigit()) && urlRe.matchAt(s, i) != null -> {
+                // A bare URL is taken whole, so `_` or `*` inside it can't start emphasis.
+                val m = urlRe.matchAt(s, i)!!
+                text(); out += Span.Link(m.value, m.value); i += m.value.length; continue
+            }
             c == '[' -> {
                 val close = s.indexOf("](", i + 1)
-                val end = if (close > 0) s.indexOf(')', close + 2) else -1
+                val end = if (close > 0) closingParen(s, close + 2) else -1
                 if (close > 0 && end > 0 && !s.substring(i + 1, close).contains('\n')) {
                     text()
                     out += Span.Link(s.substring(i + 1, close), s.substring(close + 2, end))
@@ -132,6 +137,17 @@ fun parseInline(s: String): List<Span> {
     }
     text()
     return out
+}
+
+/** Index of the `)` that closes a link target starting at [from], allowing balanced parentheses in the URL. */
+private fun closingParen(s: String, from: Int): Int {
+    var depth = 0
+    for (j in from until s.length) when (s[j]) {
+        '(' -> depth++
+        ')' -> if (depth == 0) return j else depth--
+        '\n' -> return -1
+    }
+    return -1
 }
 
 private fun addTextWithUrls(t: String, out: MutableList<Span>) {

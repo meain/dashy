@@ -38,7 +38,7 @@ After either succeeds the server sends an `agents` event.
 - `open {agent, limit?}` → `{agent: AgentCard, entries: [Entry], total, hasMore, meta: Meta}`; subscribes this connection to `thread` events for that agent (one open agent per connection). Default limit 80 newest entries.
 - `history {agent, before, limit?}` → `{entries, hasMore}`: entries with index `i` lower than `before`.
 - `close {}` → stops thread events.
-- `send {agent, text, interrupt?, images?: [{mime, data}]}` → `{agent: AgentCard}`. Images are base64, at most 4 and 10 MB each; the Mac saves them and adds "Attached file" lines. Answering a question or form is also `send` (it declines the question and sends the text).
+- `send {agent, text, interrupt?, images?: [{mime, data, name?}]}` → `{agent: AgentCard}`. Attachments are base64, at most 4 and 10 MB each; the Mac saves them and adds "Attached file" lines. With `name` (a picked file, not a photo) the saved file keeps that name after an id prefix. Answering a question or form is also `send` (it declines the question and sends the text).
 - `stop {agent}`: interrupts the turn.
 - `resume {agent}`: starts a paused agent (`meta.paused`: no live session, e.g. after the Mac app restarted) without sending a message; sending one also resumes it.
 - `approve {agent, request?, option?}` and `deny {agent, request?}`: permissions only. No "always allow" from the phone: `approve` without `option` picks allow-once.
