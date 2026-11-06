@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -194,12 +195,9 @@ fun ThreadScreen(
     val state = meta.state.ifBlank { card?.state.orEmpty() }
     val working = state in ACTIVE_STATES
     val requests = if (readOnly) emptyList() else meta.pendingRequests.ifEmpty { card?.pendingRequests.orEmpty() }
-    var tab by rememberSaveable { mutableStateOf(ThreadTab.Thread) }
-    val tabs = buildList {
-        // Always all of them: after a relaunch the lists are empty for a while and the tabs must not vanish.
-        ThreadTab.entries.forEach { add(it) }
-    }
-    val shownTab = if (tab in tabs) tab else ThreadTab.Thread
+    // The thread is the only page; files, links, background, subagents and session info open in one sheet.
+    var detail by rememberSaveable { mutableStateOf<ThreadTab?>(null) }
+    val shownTab = ThreadTab.Thread
     var diffPath by remember { mutableStateOf<String?>(null) }
     val items = remember(thread.entries) { buildItems(thread.entries) }
     val listState = rememberLazyListState()
@@ -264,6 +262,9 @@ fun ThreadScreen(
                                 DropdownMenuItem(text = { Text("Browse files") }, onClick = { menu = false; onBrowse() })
                                 DropdownMenuItem(text = { Text("Rename") }, enabled = enabled, onClick = { menu = false; renaming = true })
                                 DropdownMenuItem(text = { Text("Tag") }, enabled = enabled, onClick = { menu = false; tagging = true })
+                                DropdownMenuItem(text = { Text("Session info") }, onClick = { menu = false; detail = ThreadTab.Session })
+                                DropdownMenuItem(text = { Text("Fork") }, enabled = enabled, onClick = { menu = false; vm.fork(agentId) })
+                                DropdownMenuItem(text = { Text("Archive") }, enabled = enabled, onClick = { menu = false; vm.archive(agentId); onBack() })
                             }
                         }
                     },
@@ -271,8 +272,7 @@ fun ThreadScreen(
                 )
                 ConnectionStrip(conn, host)
                 MetaStrip(meta)
-                if (!readOnly) ConfigChips(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
-                if (tabs.size > 1) TabRow(shownTab, tabs, meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size) { tab = it }
+                DetailChips(meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size) { detail = it }
             }
         },
         bottomBar = {
@@ -291,19 +291,12 @@ fun ThreadScreen(
                         more = requests.size - 1,
                     )
                 }
+                ConfigSummary(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
                 Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject) { inject = null }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            when (shownTab) {
-                ThreadTab.Files -> FilesTab(thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, readOnly, drafts, onReview, onBrowse) { diffPath = it }
-                ThreadTab.Links -> LinksTab(meta.links)
-                ThreadTab.Background -> BackgroundTab(meta.background, enabled) { vm.stopProcess(agentId, it) }
-                ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
-                ThreadTab.Session -> SessionTab(meta, card, agentId)
-                ThreadTab.Thread -> Unit
-            }
             if (shownTab == ThreadTab.Thread && thread.loading && thread.entries.isEmpty()) {
                 Text("Loading…", color = DC.muted, modifier = Modifier.align(Alignment.Center))
             }
@@ -342,6 +335,11 @@ fun ThreadScreen(
         }
     }
     }
+    detail?.let { d ->
+        DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
+            onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() },
+            onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) }) { diffPath = it }
+    }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
     if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
         renaming = false
@@ -378,58 +376,85 @@ val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) ->
 
 enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Session("Session") }
 
+/** Small chips for what the agent produced (files, links, background, subagents); only the non-empty ones show. */
 @Composable
-private fun TabRow(selected: ThreadTab, tabs: List<ThreadTab>, meta: Meta, files: Int, onSelect: (ThreadTab) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        tabs.forEach { t ->
-            val n = when (t) {
-                ThreadTab.Files -> files
-                ThreadTab.Links -> meta.links.size
-                ThreadTab.Background -> meta.background.size
-                ThreadTab.Subagents -> meta.subagents.size
-                else -> 0
-            }
-            val on = t == selected
-            Column(Modifier.clickable { onSelect(t) }.padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(t.label + if (n > 0) " $n" else "", fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.accent else DC.muted)
-                Box(Modifier.padding(top = 4.dp).height(2.dp).fillMaxWidth().background(if (on) DC.accent else Color.Transparent))
+private fun DetailChips(meta: Meta, files: Int, onOpen: (ThreadTab) -> Unit) {
+    val chips = listOf(
+        Triple(ThreadTab.Files, files, if (files == 1) "1 file" else "$files files"),
+        Triple(ThreadTab.Links, meta.links.size, "${meta.links.size} links".replace("1 links", "1 link")),
+        Triple(ThreadTab.Background, meta.background.size, "${meta.background.size} background"),
+        Triple(ThreadTab.Subagents, meta.subagents.size, "${meta.subagents.size} subagents".replace("1 subagents", "1 subagent")),
+    ).filter { it.second > 0 }
+    if (chips.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        chips.forEach { (tab, _, text) ->
+            Text(
+                text, fontSize = 12.sp, color = DC.muted,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable { onOpen(tab) }.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** One sheet for the detail lists, switched with a segmented control; the sheet keeps the thread visible behind it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailSheet(
+    current: ThreadTab, meta: Meta, files: List<FileChange>, card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
+    onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit,
+    onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onDiff: (String) -> Unit,
+) {
+    val available = buildList {
+        if (files.isNotEmpty()) add(ThreadTab.Files)
+        if (meta.links.isNotEmpty()) add(ThreadTab.Links)
+        if (meta.background.isNotEmpty()) add(ThreadTab.Background)
+        if (meta.subagents.isNotEmpty()) add(ThreadTab.Subagents)
+        add(ThreadTab.Session)
+    }
+    val shown = if (current in available) current else available.first()
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            if (available.size > 1) Segmented(available.map { it.label }, available.indexOf(shown)) { onSwitch(available[it]) }
+            Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 520.dp)) {
+                when (shown) {
+                    ThreadTab.Files -> FilesTab(files, readOnly, drafts, onReview, onBrowse, onDiff)
+                    ThreadTab.Links -> LinksTab(meta.links)
+                    ThreadTab.Background -> BackgroundTab(meta.background, enabled, onStop)
+                    ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
+                    ThreadTab.Session -> SessionTab(meta, card, agentId)
+                    ThreadTab.Thread -> Unit
+                }
             }
         }
     }
 }
 
-/** One chip per picker in meta.config (mode, model, effort); tapping opens the options. */
+/** The mode, model and effort in one chip above the composer; tapping opens every picker in a sheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ConfigChips(config: List<ConfigItem>, enabled: Boolean, onSet: (id: String, value: String) -> Unit) {
+private fun ConfigSummary(config: List<ConfigItem>, enabled: Boolean, onSet: (id: String, value: String) -> Unit) {
     if (config.isEmpty()) return
-    var open by remember { mutableStateOf<String?>(null) }
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        config.forEach { c ->
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = c.id }.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(c.name.ifBlank { c.id } + ": ", fontSize = 12.sp, color = DC.muted)
-                Text(c.currentName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DC.text else DC.faint, maxLines = 1)
-                Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
-            }
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp, end = 12.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(config.joinToString(" · ") { it.currentName }, fontSize = 12.sp, color = if (enabled) DC.text else DC.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
         }
     }
-    config.firstOrNull { it.id == open }?.let { c ->
-        ModalBottomSheet({ open = null }, containerColor = DC.card) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Text(c.name.ifBlank { c.id }, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-                c.options.forEach { o ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = enabled) { open = null; if (o.value != c.current) onSet(c.id, o.value) }.padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(o.value == c.current, null, Modifier.padding(8.dp))
-                        Text(o.name.ifBlank { o.value })
+    if (open) ModalBottomSheet({ open = false }, containerColor = DC.card) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            config.forEach { c ->
+                Text(c.name.ifBlank { c.id }.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    c.options.forEach { o ->
+                        FilterChip(selected = o.value == c.current, onClick = { if (o.value != c.current) onSet(c.id, o.value) }, enabled = enabled, label = { Text(o.name.ifBlank { o.value }) })
                     }
                 }
             }
+            Button({ open = false }, Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(20.dp)) { Text("Done") }
         }
     }
 }

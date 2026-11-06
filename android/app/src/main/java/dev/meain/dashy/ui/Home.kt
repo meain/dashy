@@ -95,7 +95,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 private enum class LibraryPane(val label: String) { Saved("Saved"), Archived("Archived") }
 
 @Composable
-private fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(CircleShape).background(DC.chip).padding(2.dp)) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
