@@ -293,6 +293,7 @@ private struct NoteTabStrip: View {
                 }
                 .padding(.horizontal, 6)
             }
+            .wheelScrollsHorizontally()
             Spacer(minLength: 0)
             Button { model.toggleNotesSwitcher() } label: {
                 HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
@@ -372,19 +373,28 @@ private struct NoteSwitcher: View {
 
     var body: some View {
         let hits = model.notes.search(model.notesQuery)
+        let completions = typeCompletions()
+        let count = completions.isEmpty ? hits.count : completions.count
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
-                TextField("Find a note by title or text…", text: Bindable(model).notesQuery)
+                TextField("Find a note by title or text…  (lang:go, lang:all)", text: Bindable(model).notesQuery)
                     .textFieldStyle(.plain).font(Typo.ui(size: 13.5))
                     .focused($focused)
                     .onChange(of: model.notesQuery) { model.notesCursor = 0 }
-                    .onKeyPress(.downArrow) { model.notesCursor = min(model.notesCursor + 1, max(0, hits.count - 1)); return .handled }
+                    .onKeyPress(.downArrow) { model.notesCursor = min(model.notesCursor + 1, max(0, count - 1)); return .handled }
                     .onKeyPress(.upArrow) { model.notesCursor = max(0, model.notesCursor - 1); return .handled }
                     .onKeyPress(.escape) { model.closeNotesSwitcher(); return .handled }
+                    .onKeyPress(.tab) {
+                        guard completions.indices.contains(model.notesCursor) else { return .ignored }
+                        complete(completions[model.notesCursor].ext)
+                        return .handled
+                    }
                     .onKeyPress(.return, phases: .down) { press in
                         if press.modifiers.contains(.command) {
                             model.newNote(titled: model.notesQuery)
+                        } else if completions.indices.contains(model.notesCursor) {
+                            complete(completions[model.notesCursor].ext)
                         } else if hits.indices.contains(model.notesCursor) {
                             model.selectNote(hits[model.notesCursor].id)
                             model.closeNotesSwitcher()
@@ -393,7 +403,22 @@ private struct NoteSwitcher: View {
                     }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            if hits.isEmpty {
+            if !completions.isEmpty {
+                VStack(spacing: 1) {
+                    ForEach(Array(completions.enumerated()), id: \.element.ext) { i, c in
+                        HStack(spacing: 8) {
+                            Text(c.ext).font(Typo.mono(size: 11)).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
+                            Text(c.name).font(Typo.ui(size: 12.5))
+                            Spacer(minLength: 6)
+                            Text("\(c.count)").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(i == model.notesCursor ? Palette.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { complete(c.ext) }
+                    }
+                }
+            } else if hits.isEmpty {
                 Text("No note matches. ⌘↩ makes one with this title.").font(Typo.ui(size: 12)).foregroundStyle(.tertiary).padding(8)
             } else {
                 ScrollView {
@@ -406,7 +431,7 @@ private struct NoteSwitcher: View {
                 }
                 .frame(height: min(190, CGFloat(min(hits.count, 30)) * 29))
             }
-            Text("↩ open · ⌘↩ new note with this title · esc close").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).padding(.horizontal, 8)
+            Text(footer(completing: !completions.isEmpty)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).padding(.horizontal, 8)
         }
         .padding(8)
         .frame(width: 520)
@@ -423,12 +448,34 @@ private struct NoteSwitcher: View {
         }
     }
 
+    /// Suggestions for the `lang:` word being typed (the last word, with no space after it yet).
+    private func typeCompletions() -> [(ext: String, name: String, count: Int)] {
+        let q = model.notesQuery
+        guard let last = q.split(separator: " ", omittingEmptySubsequences: false).last,
+              last.lowercased().hasPrefix("lang:") else { return [] }
+        return model.notes.typeCompletions(prefix: String(last.dropFirst(5)))
+    }
+
+    private func complete(_ ext: String) {
+        var words = model.notesQuery.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        if !words.isEmpty { words.removeLast() }
+        model.notesQuery = (words + ["lang:\(ext) "]).joined(separator: " ")
+    }
+
+    private func footer(completing: Bool) -> String {
+        if completing { return "↩ or ⇥ pick a language · esc close" }
+        let base = "↩ open · ⌘↩ new note with this title · esc close"
+        return NoteStore.parse(model.notesQuery).isDefault ? "markdown only · lang: picks another, lang:all every language · " + base : base
+    }
+
     private func row(_ hit: NoteStore.Hit, highlighted: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: model.notes.isPinned(hit.id) ? "pin.fill" : "note.text").imageScale(.small).foregroundStyle(.tertiary).frame(width: 14)
             Text(hit.note.title).font(Typo.ui(size: 12.5, weight: .medium)).lineLimit(1)
             Text(hit.snippet).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 6)
+            let ext = NoteLanguage.forExt(hit.note.ext).ext
+            if ext != NoteLanguage.markdown.ext { Text(ext).font(Typo.mono(size: 10)).foregroundStyle(.secondary) }
             Text(NoteAge.text(hit.note.modified)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 8).padding(.vertical, 5)

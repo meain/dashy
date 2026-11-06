@@ -329,6 +329,24 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         s.setPinned(other, true)
         #expect(s.search("").first?.id == other)
     }
+
+    @Test func searchFiltersByTypeAndDefaultsToMarkdown() {
+        let s = NoteStore(directory: tempDir())
+        let md = s.create(text: "Deploy notes\nrun it")
+        let sh = s.create(text: "deploy.sh\nkubectl apply", ext: "sh")
+        let sql = s.create(text: "deploys\nselect 1", ext: "sql")
+        #expect(s.search("deploy").map(\.id) == [md])
+        #expect(s.search("deploy lang:sh").map(\.id) == [sh])
+        #expect(s.search("lang:shell deploy").map(\.id) == [sh])
+        #expect(Set(s.search("deploy lang:sh lang:sql").map(\.id)) == [sh, sql])
+        #expect(Set(s.search("deploy lang:all").map(\.id)) == [md, sh, sql])
+        #expect(s.search("lang:markdown deploy").map(\.id) == [md])
+        #expect(NoteStore.parse("deploy").isDefault)
+        #expect(!NoteStore.parse("deploy lang:sh").isDefault)
+        let c = s.typeCompletions(prefix: "s")
+        #expect(Set(c.map(\.ext)) == ["sh", "sql"])
+        #expect(s.typeCompletions(prefix: "").first?.ext == "all")
+    }
 }
 
 @Suite(.serialized) @MainActor struct NotePruneTests {

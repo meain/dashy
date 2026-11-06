@@ -155,15 +155,61 @@ public final class NoteStore {
         public var id: String { note.id }
     }
 
-    /// Notes whose title or text contain every word of `query`: title matches first, then pinned, then newest.
-    /// With no query: pinned notes, then the rest newest first.
+    /// A query split into its words and its `lang:` filter.
+    public struct Query: Equatable {
+        public var words: [String]
+        /// Extensions to keep; nil keeps every language (`lang:all`).
+        public var types: Set<String>?
+        /// No `lang:` in the query, so only markdown notes are kept.
+        public var isDefault: Bool
+    }
+
+    /// `lang:go` (an extension or a language name, repeatable) narrows to those languages, `lang:all` lifts the filter.
+    /// Without any `lang:` word only markdown notes are searched.
+    public nonisolated static func parse(_ query: String) -> Query {
+        var words: [String] = []
+        var types: Set<String> = []
+        var all = false
+        for w in query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) {
+            guard w.hasPrefix("lang:") else { words.append(w); continue }
+            let v = String(w.dropFirst(5)).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            if v.isEmpty { continue }
+            if v == "all" || v == "*" { all = true } else { types.insert(typeKey(v)) }
+        }
+        if all { return Query(words: words, types: nil, isDefault: false) }
+        if types.isEmpty { return Query(words: words, types: [NoteLanguage.markdown.ext], isDefault: true) }
+        return Query(words: words, types: types, isDefault: false)
+    }
+
+    /// The extension a `lang:` value stands for: `markdown` and `md` are the same, an unknown value is its own extension.
+    nonisolated static func typeKey(_ v: String) -> String {
+        NoteLanguage.all.first { $0.ext == v || $0.name.lowercased() == v }?.ext ?? v
+    }
+
+    /// The `lang:` values that fit a partly typed one, with how many notes each has; `all` comes first.
+    /// Only types in use are offered.
+    public func typeCompletions(prefix: String) -> [(ext: String, name: String, count: Int)] {
+        let p = prefix.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        var counts: [String: Int] = [:]
+        for n in notes { counts[NoteLanguage.forExt(n.ext).ext, default: 0] += 1 }
+        var out = counts.map { (ext: $0.key, name: NoteLanguage.forExt($0.key).name, count: $0.value) }
+            .filter { p.isEmpty || $0.ext.hasPrefix(p) || $0.name.lowercased().hasPrefix(p) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.ext < $1.ext }
+        if p.isEmpty || "all".hasPrefix(p) { out.insert((ext: "all", name: "Every type", count: notes.count), at: 0) }
+        return out
+    }
+
+    /// Notes of the wanted types whose title or text contain every word of `query`: title matches first, then pinned, then newest.
+    /// With no words: pinned notes, then the rest newest first. See `parse` for the `lang:` filter.
     public func search(_ query: String) -> [Hit] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let q = Self.parse(query)
+        let words = q.words
         func rank(_ n: Note) -> (Int, Int, Date) {
             let titleHit = !words.isEmpty && words.allSatisfy { n.title.lowercased().contains($0) }
             return (titleHit ? 0 : 1, pinned.contains(n.id) ? 0 : 1, n.modified)
         }
         let matches = notes.filter { n in
+            if let types = q.types, !types.contains(NoteLanguage.forExt(n.ext).ext) { return false }
             let hay = n.text.lowercased()
             return words.allSatisfy { hay.contains($0) }
         }
