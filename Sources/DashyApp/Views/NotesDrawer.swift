@@ -200,6 +200,8 @@ struct NoteBody: View {
             }
             .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
         }
+        // An HTML note opens rendered; Edit in the footer (⌥⌘P) switches to the source.
+        .onAppear { if model.notes.note(noteId)?.ext == "html" { preview = true } }
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { model.deleteNote(noteId) }
         } message: { Text("The file moves to the notes .trash folder.") }
