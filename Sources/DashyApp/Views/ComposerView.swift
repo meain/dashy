@@ -14,8 +14,18 @@ struct ComposerView: View {
     /// Dashy's own command, offered next to the agent's.
     static let btwCommand = AvailableCommand(name: "btw", description: "Ask a side question without interrupting the agent")
 
+    @ViewState private var caret = 0
+
     private var commandMatches: [AvailableCommand] {
-        SlashMenu.matches(text, in: agent.availableCommands + [Self.btwCommand])
+        // /btw only means something at the very start of the text.
+        let atStart = SlashMenu.token(in: text, caret: caret)?.range.location == 0
+        return SlashMenu.matches(text, caret: caret, in: agent.availableCommands + (atStart ? [Self.btwCommand] : []))
+    }
+
+    private func pickCommand(_ c: AvailableCommand) {
+        let r = SlashMenu.apply(c, to: text, caret: caret)
+        caret = r.caret
+        text = r.text
     }
 
     /// The question after `/btw `, or nil when the text isn't a /btw command.
@@ -27,7 +37,7 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !commandMatches.isEmpty {
-                SlashMenu(commands: commandMatches, selected: commandIndex) { text = "/\($0.name) " }
+                SlashMenu(commands: commandMatches, selected: commandIndex) { pickCommand($0) }
                     .padding(.bottom, 6)
             }
             if model.linkDrafts.contains(agent.id), !text.isEmpty {
@@ -47,7 +57,7 @@ struct ComposerView: View {
                     }
                 }
                 ComposerTextView(text: $text, height: $height, placeholder: placeholder,
-                                 focusToken: model.composerFocusToken,
+                                 focusToken: model.composerFocusToken, caret: $caret,
                                  onPaste: { pb in
                                      let found = pb.attachments()
                                      guard !found.isEmpty else { return false }
@@ -57,7 +67,7 @@ struct ComposerView: View {
                                  onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: submit,
                                  onMenuKey: { key in
-                                     SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { text = "/\($0.name) " }
+                                     SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { pickCommand($0) }
                                  },
                                  onEscape: {
                                      guard agent.isWorking else { return false }
@@ -142,9 +152,36 @@ struct SlashMenu: View {
 
     enum Key { case up, down, tab, enter }
 
-    static func matches(_ text: String, in all: [AvailableCommand]) -> [AvailableCommand] {
-        guard text.hasPrefix("/"), !text.contains(" "), !text.contains("\n") else { return [] }
-        let q = text.dropFirst().lowercased()
+    /// The `/word` the caret is in: it starts the text or follows whitespace, and `range` runs to the end of the word.
+    /// `query` is what was typed before the caret, without the slash.
+    static func token(in text: String, caret: Int) -> (range: NSRange, query: String)? {
+        let ns = text as NSString
+        let caret = max(0, min(caret, ns.length))
+        let space = CharacterSet.whitespacesAndNewlines
+        var start = caret
+        while start > 0, !isSpace(ns.character(at: start - 1), space) { start -= 1 }
+        guard start < ns.length, ns.character(at: start) == 0x2F else { return nil }
+        var end = caret
+        while end < ns.length, !isSpace(ns.character(at: end), space) { end += 1 }
+        return (NSRange(location: start, length: end - start), ns.substring(with: NSRange(location: start + 1, length: caret - start - 1)))
+    }
+
+    private static func isSpace(_ c: unichar, _ set: CharacterSet) -> Bool {
+        guard let s = Unicode.Scalar(c) else { return false }
+        return set.contains(s)
+    }
+
+    /// Replaces the word at the caret with `/name ` and returns the new text and caret.
+    static func apply(_ command: AvailableCommand, to text: String, caret: Int) -> (text: String, caret: Int) {
+        guard let t = token(in: text, caret: caret) else { return ("/\(command.name) ", command.name.utf16.count + 2) }
+        let insert = "/\(command.name) "
+        let out = (text as NSString).replacingCharacters(in: t.range, with: insert)
+        return (out, t.range.location + insert.utf16.count)
+    }
+
+    static func matches(_ text: String, caret: Int, in all: [AvailableCommand]) -> [AvailableCommand] {
+        guard let t = token(in: text, caret: caret) else { return [] }
+        let q = t.query.lowercased()
         guard !q.isEmpty else { return Array(all.prefix(8)) }
         // Substring match anywhere in the name; prefix matches first.
         let hits = all.filter { $0.name.lowercased().contains(q) }
@@ -192,6 +229,8 @@ struct ComposerTextView: NSViewRepresentable {
     @Binding var height: CGFloat
     var placeholder: String
     var focusToken: Int
+    /// The caret as a UTF-16 offset, kept in step with the text view. Setting it from outside (with new text) moves the caret.
+    var caret: Binding<Int>?
     /// Called on ⌘V and on a drop; return true when the pasteboard held attachments and was consumed.
     var onPaste: (NSPasteboard) -> Bool = { _ in false }
     /// Files or images are being dragged over the text.
@@ -242,7 +281,14 @@ struct ComposerTextView: NSViewRepresentable {
         guard let tv = scroll.documentView as? SubmitTextView else { return }
         let font = FontSettings.shared.nsUI(size: fontSize)
         if tv.font != font { tv.font = font; context.coordinator.recalc() }
-        if tv.string != text { tv.string = text; context.coordinator.recalc() }
+        if tv.string != text {
+            tv.string = text
+            // A caret set from outside (a menu pick) differs from the last one we reported.
+            if let c = caret?.wrappedValue, c != context.coordinator.reportedCaret {
+                tv.setSelectedRange(NSRange(location: min(c, (text as NSString).length), length: 0))
+            }
+            context.coordinator.recalc()
+        }
         tv.placeholder = placeholder
         tv.needsDisplay = true
         if context.coordinator.lastFocusToken != focusToken {
@@ -258,6 +304,7 @@ struct ComposerTextView: NSViewRepresentable {
         var parent: ComposerTextView
         weak var textView: SubmitTextView?
         var lastFocusToken: Int
+        var reportedCaret = 0
 
         init(_ p: ComposerTextView) {
             parent = p
@@ -266,8 +313,21 @@ struct ComposerTextView: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let tv = textView else { return }
+            reportCaret(tv)
             parent.text = tv.string
             recalc()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let tv = textView else { return }
+            reportCaret(tv)
+        }
+
+        private func reportCaret(_ tv: NSTextView) {
+            guard let binding = parent.caret else { return }
+            let loc = tv.selectedRange().location
+            reportedCaret = loc
+            if binding.wrappedValue != loc { Task { @MainActor in binding.wrappedValue = loc } }
         }
 
         func recalc() {

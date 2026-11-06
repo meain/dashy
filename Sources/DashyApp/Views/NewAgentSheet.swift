@@ -90,7 +90,14 @@ struct NewAgentSheet: View {
         _step = ViewState(initialValue: startAtMessage ? .message : .project)
     }
 
-    private var slashMatches: [AvailableCommand] { SlashMenu.matches(prompt, in: skills) }
+    @ViewState private var promptCaret = 0
+    private var slashMatches: [AvailableCommand] { SlashMenu.matches(prompt, caret: promptCaret, in: skills) }
+
+    private func pickSlash(_ c: AvailableCommand) {
+        let r = SlashMenu.apply(c, to: prompt, caret: promptCaret)
+        promptCaret = r.caret
+        prompt = r.text
+    }
 
     static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
     static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -211,14 +218,14 @@ struct NewAgentSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 if !slashMatches.isEmpty {
-                    SlashMenu(commands: slashMatches, selected: slashIndex) { prompt = "/\($0.name) " }
+                    SlashMenu(commands: slashMatches, selected: slashIndex) { pickSlash($0) }
                 }
                 if !attachments.isEmpty {
                     AttachmentStrip(attachments: attachments) { a in attachments.removeAll { $0.id == a.id } }
                 }
                 ComposerTextView(text: $prompt, height: $promptHeight,
                                  placeholder: placeholder,
-                                 focusToken: focusToken,
+                                 focusToken: focusToken, caret: $promptCaret,
                                  onPaste: { pb in
                                      let found = pb.attachments()
                                      guard !found.isEmpty else { return false }
@@ -230,7 +237,7 @@ struct NewAgentSheet: View {
                                      if repeating { createSchedule() } else if canStart { start() }
                                  },
                                  onMenuKey: { key in
-                                     SlashMenu.handle(key, matches: slashMatches, index: $slashIndex) { prompt = "/\($0.name) " }
+                                     SlashMenu.handle(key, matches: slashMatches, index: $slashIndex) { pickSlash($0) }
                                  },
                                  onEscape: { false },
                                  autofocus: true, fontSize: 15, returnInsertsNewline: true,
