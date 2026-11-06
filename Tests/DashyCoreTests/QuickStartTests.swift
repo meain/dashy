@@ -76,9 +76,13 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     let m = QuickStart.sessionMeta(system: "s", forceAgent: false)
     #expect(m["claudeCode"]?["options"]?["tools"]?.arrayValue?.compactMap(\.stringValue) == ["Bash", "WebSearch", "WebFetch"])
     #expect(m["claudeCode"]?["options"]?["persistSession"]?.boolValue == false)
+    let allowed = m["claudeCode"]?["options"]?["allowedTools"]?.arrayValue?.compactMap(\.stringValue) ?? []
+    #expect(allowed.contains("Bash(dashy-cli agents:*)") && allowed.contains("Bash(wc:*)") && allowed.contains("Bash(gh pr view:*)"))
+    #expect(!allowed.contains { $0.hasPrefix("Bash(rm") || $0.hasPrefix("Bash(find") || $0.hasPrefix("Bash(fd") })
     #expect(m["systemPrompt"]?.stringValue == "s")
     let agent = QuickStart.sessionMeta(system: "s", forceAgent: true)
     #expect(agent["claudeCode"]?["options"]?["tools"]?.arrayValue?.compactMap(\.stringValue) == ["Bash"])
+    #expect(agent["claudeCode"]?["options"]?["allowedTools"]?.arrayValue?.compactMap(\.stringValue).contains("Bash(wc:*)") == false)
     let open = QuickStart.sessionMeta(system: "s", forceAgent: false, forceAnswer: true)
     #expect(open["claudeCode"]?["options"]?["tools"] == nil)
     #expect(open["claudeCode"]?["options"]?["allowedTools"] == nil)

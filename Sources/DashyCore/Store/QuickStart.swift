@@ -148,6 +148,18 @@ public enum QuickStart {
     static let allowedTools = ["Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr checks:*)", "Bash(gh issue view:*)",
                                "Bash(gh issue list:*)", "Bash(gh repo view:*)", "Bash(gh run list:*)", "Bash(gh run view:*)"]
 
+    /// Read-only local lookups for questions about the machine or Dashy itself ("how many archived agents are
+    /// there?"). Only for the answer path: an agent pick never needs them. Nothing here writes, deletes or runs
+    /// user code (no `find`/`fd`, which can `-exec`).
+    static let shellTools = [
+        "Bash(dashy-cli agents:*)", "Bash(dashy-cli show:*)", "Bash(dashy-cli schedule ls:*)", "Bash(dashy-cli ping:*)",
+        "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(rg:*)", "Bash(jq:*)",
+        "Bash(sort:*)", "Bash(uniq:*)", "Bash(date:*)", "Bash(pwd:*)", "Bash(du:*)", "Bash(df:*)", "Bash(uname:*)",
+        "Bash(sw_vers:*)", "Bash(which:*)", "Bash(pgrep:*)",
+        "Bash(jj log:*)", "Bash(jj status:*)", "Bash(jj show:*)", "Bash(jj diff:*)", "Bash(jj bookmark list:*)",
+        "Bash(git log:*)", "Bash(git status:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git branch:*)",
+    ]
+
     /// What the helper returns: a plain answer shown in the panel, or the picks for an agent.
     public enum Outcome: Equatable, Sendable {
         case answer(String, sources: [String])
@@ -160,10 +172,17 @@ public enum QuickStart {
     static let decide = """
         First decide "kind". Reply {"kind": "answer", "answer": "<markdown>", "sources": ["<url or name>"]} when the \
         task is a question that a few quick lookups settle, and nothing has to be changed, written, run or studied in \
-        depth. Three ways to look things up: your own knowledge; WebSearch or WebFetch for anything that may have \
-        changed (populations, prices, versions, news); and up to three read-only `gh` commands for GitHub questions \
-        (`gh pr view <url> --json state,mergedAt,mergedBy,title,reviewDecision,statusCheckRollup`, `gh pr checks`, \
-        `gh issue view`, `gh repo view`, `gh run list`). A question that has a pull request, issue or repo link in it \
+        depth. Four ways to look things up, a handful of calls in all: your own knowledge; WebSearch or WebFetch for \
+        anything that may have changed (populations, prices, versions, news); read-only `gh` commands for GitHub \
+        questions (`gh pr view <url> --json state,mergedAt,mergedBy,title,reviewDecision,statusCheckRollup`, `gh pr \
+        checks`, `gh issue view`, `gh repo view`, `gh run list`); and read-only shell commands for questions about this \
+        machine, its files, a repo or Dashy itself (`ls`, `cat`, `head`, `tail`, `wc`, `rg`, `jq`, `sort`, `uniq`, \
+        `date`, `du`, `df`, `jj log|status|show|diff`, `git log|status|show|diff|branch`, and \
+        `dashy-cli agents [--all] [--state archived|working|idle|done|needs-you|error] [--json]`, `dashy-cli show`, \
+        `dashy-cli schedule ls`). You start in a temp folder, so use absolute paths or the repo list below, and \
+        `cd <repo> && …` for jj and git. "How many archived agents are there?" is `dashy-cli agents --all --state \
+        archived | wc -l`, an answer. Anything you can settle with a few such lookups and nothing changed is an \
+        answer, even if it needs the shell. A question that has a pull request, issue or repo link in it \
         ("is this PR merged?", "what's the status of #123?", "did CI pass?") is an answer: look it up and say. List \
         what you used in sources. Keep the answer to a few sentences. Otherwise reply {"kind": "agent", ...} with the \
         fields below: it asks to change, write, run, review, investigate or debug something, or needs reading code or \
@@ -328,7 +347,7 @@ public enum QuickStart {
             return ["systemPrompt": .string(system), "claudeCode": ["options": options]]
         }
         let tools = forceAgent ? ["Bash"] : ["Bash"] + webTools
-        let allowed = allowedTools + (forceAgent ? [] : webTools)
+        let allowed = allowedTools + (forceAgent ? [] : webTools + shellTools)
         let options: JSONValue = [
             "tools": .array(tools.map { .string($0) }),
             "allowedTools": .array(allowed.map { .string($0) }),
