@@ -482,9 +482,8 @@ struct ToolCallView: View {
     }
 
     @ViewBuilder private var details: some View {
-        if tool.commandDescription != nil, let c = tool.command {
-            Text(c).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
-                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        if let c = tool.command {
+            CommandBlock(command: c)
         }
         if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
@@ -494,8 +493,11 @@ struct ToolCallView: View {
             OutputBlock(text: out)
         } else if !tool.textContent.isEmpty {
             OutputBlock(text: tool.textContent)
-        } else if let raw = tool.rawInput {
+        } else if let raw = tool.rawInput, tool.command == nil {
             OutputBlock(text: raw.prettyString)
+        }
+        if let raw = tool.rawInput, tool.command != nil || !tool.fileDiffs.isEmpty {
+            RawInputRow(text: raw.prettyString)
         }
     }
 
@@ -531,6 +533,65 @@ struct ToolCallView: View {
         if let c = tool.commandLabel { return c }
         if let p = tool.paths.first { return Format.relative(p, to: agent.record.cwd) }
         return tool.title
+    }
+}
+
+/// A Bash command, highlighted. Three lines by default; "Show full command" unfolds it one statement per line.
+struct CommandBlock: View {
+    let command: String
+    @ViewState private var full = false
+    @ViewState private var spans: [CodeSpan] = []
+    private static let clampLines = 3
+
+    private var statements: [String] { ShellCommand.statements(command) }
+    private var isLong: Bool { command.count > 160 || statements.count > 1 }
+
+    /// What is shown: the command as written, or one statement per line.
+    private var shown: String { full ? statements.joined(separator: "\n") : command }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            (Text("$ ").foregroundColor(.secondary) + codeText(spans))
+                .lineLimit(full ? nil : Self.clampLines)
+                .font(Typo.ui(size: 11.5, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if isLong {
+                Button(full ? "Show less" : "Show full command") { full = !full }
+                    .buttonStyle(.dashyBorderless)
+                    .controlSize(.small)
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+        .padding(8)
+        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .task(id: shown) {
+            let plain = CodeHighlighter.plain(shown)
+            spans = plain.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
+            let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let lines = await CodeHighlighter.shared.lines(shown, path: "command.sh", dark: dark)
+            spans = lines.enumerated().flatMap { i, l in (i > 0 ? [CodeSpan(text: "\n", rgb: nil)] : []) + l }
+        }
+    }
+}
+
+/// The tool's raw JSON input, folded away until asked for.
+struct RawInputRow: View {
+    let text: String
+    @ViewState private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { open = !open } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(Typo.ui(size: 9))
+                    Text("Raw input").font(Typo.ui(size: 11))
+                }
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            if open { OutputBlock(text: text) }
+        }
     }
 }
 
