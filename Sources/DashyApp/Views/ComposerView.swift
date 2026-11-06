@@ -160,7 +160,8 @@ struct SlashMenu: View {
         let space = CharacterSet.whitespacesAndNewlines
         var start = caret
         while start > 0, !isSpace(ns.character(at: start - 1), space) { start -= 1 }
-        guard start < ns.length, ns.character(at: start) == 0x2F else { return nil }
+        // A caret right before the slash (start == caret) is outside the command, and would give a negative query length.
+        guard start < caret, ns.character(at: start) == 0x2F else { return nil }
         var end = caret
         while end < ns.length, !isSpace(ns.character(at: end), space) { end += 1 }
         return (NSRange(location: start, length: end - start), ns.substring(with: NSRange(location: start + 1, length: caret - start - 1)))
