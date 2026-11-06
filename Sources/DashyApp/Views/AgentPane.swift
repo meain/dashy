@@ -13,6 +13,7 @@ struct AgentPane: View {
     var context: Context = .overview
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @ViewState private var isDropTargeted = false
 
     /// A shell view lives in one place only: Review draws its own full-width drawer, and a chat window
     /// takes the drawer from the pane while it is open.
@@ -41,6 +42,15 @@ struct AgentPane: View {
             }
         }
         .overlay { BtwOverlay(agent: agent) }
+        // Files and images dropped anywhere on the pane become attachments, not just on the input box.
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2).padding(2)
+            .opacity(isDropTargeted ? 1 : 0).allowsHitTesting(false))
+        .dropDestination(for: URL.self) { urls, _ in
+            let found = urls.compactMap(Attachment.from(url:))
+            guard !found.isEmpty else { return false }
+            model.attachments[agent.id, default: []] += found
+            return true
+        } isTargeted: { isDropTargeted = $0 }
         .onAppear { agent.markRead() }
     }
 

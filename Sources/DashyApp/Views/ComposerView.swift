@@ -80,10 +80,6 @@ struct ComposerView: View {
             .padding(.horizontal, 12).padding(.vertical, 10)
             .overlay(RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(isDropTargeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isDropTargeted ? 2 : 1))
-            .dropDestination(for: URL.self) { urls, _ in
-                add(urls.compactMap(Attachment.from(url:)))
-                return !urls.isEmpty
-            } isTargeted: { isDropTargeted = $0 }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 14)
