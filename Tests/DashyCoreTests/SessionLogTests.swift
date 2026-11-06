@@ -63,6 +63,31 @@ func writeLog(cwd: String, sessionId: String, lines: [JSONValue]) throws -> URL 
     #expect(s.state == .idle)
 }
 
+@MainActor
+@Test func previewKeepsImagesTheUserSent() throws {
+    let cwd = "/tmp/proj-img"
+    let root = try writeLog(cwd: cwd, sessionId: "s1", lines: [
+        ["type": "user", "uuid": "u1", "message": ["role": "user", "content": [
+            ["type": "text", "text": "look"],
+            ["type": "image", "source": ["type": "base64", "media_type": "image/jpeg", "data": "AAAA"]],
+        ]]],
+        ["type": "user", "uuid": "u2", "message": ["role": "user", "content": [
+            ["type": "tool_result", "tool_use_id": "t1", "content": [["type": "image", "source": ["type": "base64", "data": "BBBB"]]]],
+        ]]],
+    ])
+    setenv("CLAUDE_CONFIG_DIR", root.path, 1)
+    defer { unsetenv("CLAUDE_CONFIG_DIR") }
+    let p = try #require(SessionLog.preview(sessionId: "s1", cwd: cwd))
+    let s = AgentSession(record: AgentRecord(title: "New agent", cwd: cwd, projectPath: cwd))
+    s.applyPreview(p)
+    let user = try #require(s.entries.first { $0.kind == .user })
+    #expect(user.text == "look")
+    #expect(user.images.count == 1)
+    #expect(user.images.first?.base64 == "AAAA")
+    #expect(user.images.first?.mimeType == "image/jpeg")
+    #expect(s.entries.filter { $0.kind == .user }.count == 1)
+}
+
 @Test func sessionStatsCountUsagePerMessageOnce() throws {
     let cwd = "/tmp/stats"
     func assistant(_ id: String, input: Int, out: Int, read: Int, write: Int) -> JSONValue {

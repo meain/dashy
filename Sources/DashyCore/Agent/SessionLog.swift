@@ -82,6 +82,13 @@ public enum SessionLog {
                             updates.append(.userMessageChunk(.text(t), messageId: v["uuid"]?.stringValue))
                             if !countedTurn { turns += 1; countedTurn = true }
                         }
+                    case "image":
+                        // An image the user sent; images inside a tool_result are not shown here.
+                        if let src = b["source"], src["type"]?.stringValue == "base64", let data = src["data"]?.stringValue {
+                            updates.append(.userMessageChunk(.image(data: data, mimeType: src["media_type"]?.stringValue ?? "image/png"),
+                                                             messageId: v["uuid"]?.stringValue))
+                            if !countedTurn { turns += 1; countedTurn = true }
+                        }
                     case "tool_result":
                         guard let id = b["tool_use_id"]?.stringValue else { continue }
                         var f = ToolCallFields(toolCallId: id, status: b["is_error"]?.boolValue == true ? .failed : .completed)
