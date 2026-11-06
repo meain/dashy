@@ -389,13 +389,11 @@ private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (Th
         Triple(ThreadTab.Subagents, meta.subagents.size, "${meta.subagents.size} subagents".replace("1 subagents", "1 subagent")),
     ).filter { it.second > 0 }
     if (chips.isEmpty() && !hasLeading) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Plain text, not pills: the options first, then what the agent produced, each tappable.
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         leading()
         chips.forEach { (tab, _, text) ->
-            Text(
-                text, fontSize = 12.sp, color = DC.muted,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable { onOpen(tab) }.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+            Text(text, fontSize = 13.sp, color = DC.muted, modifier = Modifier.clickable { onOpen(tab) }.padding(vertical = 6.dp))
         }
     }
 }
@@ -439,11 +437,8 @@ private fun DetailSheet(
 private fun ConfigSummary(config: List<ConfigItem>, enabled: Boolean, onSet: (id: String, value: String) -> Unit) {
     if (config.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(DC.chip).clickable(enabled = enabled) { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(config.joinToString(" · ") { it.currentName }, fontSize = 12.sp, color = if (enabled) DC.text else DC.faint, maxLines = 1)
+    Row(Modifier.clickable(enabled = enabled) { open = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(config.joinToString(" · ") { it.currentName }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DC.text else DC.faint, maxLines = 1)
         Icon(Icons.Default.ExpandMore, null, tint = DC.faint, modifier = Modifier.size(16.dp))
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = DC.card) {

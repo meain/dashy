@@ -77,12 +77,11 @@ private fun label(list: List<ValueName>, value: String) = list.firstOrNull { it.
 
 @Composable
 private fun SheetChip(text: String, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = if (accent) DC.accent else DC.text
-    Row(
-        Modifier.clip(CircleShape).border(1.dp, if (accent) DC.accent else DC.line, CircleShape)
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) { Text(text, color = c, fontSize = 13.sp, fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // Plain text: the accent colour marks the project, the rest are muted until tapped.
+    val c = if (accent) DC.accent else DC.muted
+    Row(Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = c, fontSize = 14.sp, fontWeight = if (accent) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -152,7 +151,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (page) {
                 NewPage.Main -> {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         SheetChip("▾ " + (projectName ?: "Choose project"), accent = true) { page = NewPage.Project }
                         SheetChip("▾ $summary") { page = NewPage.Settings }
                     }

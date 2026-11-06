@@ -103,7 +103,7 @@ private fun NoteCard(n: NoteItem, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().card().clickable { onOpen(n.id) }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(n.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (n.language != "md") Pill(n.language, DC.faint)
+            if (n.language != "md") Text(n.language, fontSize = 11.sp, color = DC.faint)
             Text(relTime(n.modified), fontSize = 11.sp, color = DC.faint, modifier = Modifier.padding(start = 8.dp))
         }
         if (n.preview.isNotBlank()) Text(n.preview.lines().first(), fontSize = 12.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)

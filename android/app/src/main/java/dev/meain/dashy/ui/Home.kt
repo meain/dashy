@@ -98,13 +98,14 @@ private enum class LibraryPane(val label: String) { Saved("Saved"), Archived("Ar
 
 @Composable
 internal fun Segmented(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(CircleShape).background(DC.chip).padding(2.dp)) {
+    // Plain text tabs with an underline on the selected one, not a pill.
+    Row(Modifier.padding(horizontal = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState())) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
-            Box(
-                Modifier.weight(1f).clip(CircleShape).background(if (on) DC.card else Color.Transparent).clickable { onSelect(i) }.padding(vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.text else DC.muted) }
+            Column(Modifier.clickable { onSelect(i) }.padding(horizontal = 12.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, color = if (on) DC.accent else DC.muted)
+                Box(Modifier.padding(top = 4.dp).height(2.dp).fillMaxWidth().background(if (on) DC.accent else Color.Transparent))
+            }
         }
     }
 }
