@@ -54,7 +54,7 @@ import dev.meain.dashy.ui.CommentsScreen
 import dev.meain.dashy.ui.MainScreen
 import dev.meain.dashy.ui.ReviewScreen
 import dev.meain.dashy.ui.ScheduleEditorScreen
-import dev.meain.dashy.ui.NewAgentScreen
+import dev.meain.dashy.ui.NewAgentSheet
 import dev.meain.dashy.ui.PairScreen
 import dev.meain.dashy.ui.SettingsScreen
 import dev.meain.dashy.ui.ThreadScreen
@@ -74,6 +74,7 @@ class MainActivity : FragmentActivity() {
     private var openAgent by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<Shared?>(null)
     private var shareTick by mutableStateOf(0)
+    private var newOpen by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,7 +127,10 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 LaunchedEffect(shareTick) {
-                    if (shareTick > 0 && shared != null && vm.prefs.token != null) nav.navigate("new") { launchSingleTop = true }
+                    if (shareTick > 0 && shared != null && vm.prefs.token != null) {
+                        nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                        newOpen = true
+                    }
                 }
                 LaunchedEffect(locked) { if (locked) promptUnlock() }
                 Box(Modifier.fillMaxSize()) {
@@ -135,8 +139,18 @@ class MainActivity : FragmentActivity() {
                             PairScreen(vm, snackbar) { nav.navigate("home") { popUpTo("pair") { inclusive = true } } }
                         }
                         composable("home") {
-                            MainScreen(vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; nav.navigate("new") }, { nav.navigate("settings") }) { name ->
+                            MainScreen(vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") }) { name ->
                                 nav.navigate(if (name == null) "schedule" else "schedule?name=${Uri.encode(name)}")
+                            }
+                            if (newOpen) key(shareTick) {
+                                NewAgentSheet(
+                                    vm, shared, onDismiss = { shared = null; newOpen = false },
+                                    onSchedule = { shared = null; newOpen = false; nav.navigate("schedule") },
+                                ) { id ->
+                                    shared = null
+                                    newOpen = false
+                                    nav.navigate("thread/$id")
+                                }
                             }
                         }
                         composable(
@@ -169,14 +183,6 @@ class MainActivity : FragmentActivity() {
                             arguments = listOf(navArgument("name") { type = NavType.StringType; nullable = true; defaultValue = null }),
                         ) { e ->
                             ScheduleEditorScreen(vm, e.arguments?.getString("name"), snackbar) { nav.popBackStack() }
-                        }
-                        composable("new") {
-                            key(shareTick) {
-                                NewAgentScreen(vm, snackbar, shared, { shared = null; nav.popBackStack() }) { id ->
-                                    shared = null
-                                    nav.navigate("thread/$id") { popUpTo("home") }
-                                }
-                            }
                         }
                         composable("settings") { SettingsScreen(vm, snackbar) { nav.popBackStack() } }
                     }

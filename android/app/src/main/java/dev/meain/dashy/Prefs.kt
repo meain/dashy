@@ -43,6 +43,10 @@ class Prefs(ctx: Context) : Credentials {
     override var node: String?
         get() = sp.getString("node", null)
         set(v) = sp.edit().putString("node", v).apply()
+    /** Path of the project the last agent was started in; the new-agent sheet preselects it. */
+    var lastProject: String?
+        get() = sp.getString("lastProject", null)
+        set(v) = sp.edit().putString("lastProject", v).apply()
     override var deviceName: String
         get() = sp.getString("device", null) ?: Build.MODEL
         set(v) = sp.edit().putString("device", v).apply()
