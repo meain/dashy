@@ -246,6 +246,15 @@ import Testing
         #expect(listed["notes"]?.arrayValue?.first?["pinned"]?.boolValue == false)
         let pinned = try await c.call("note.pin", ["id": .string(id), "on": true])
         #expect(pinned["pinned"]?.boolValue == true)
+        // A pinned note can't be archived; once unpinned it moves to the archived list and back.
+        await #expect(throws: ControlError.self) { _ = try await c.call("note.archive", ["id": .string(id), "on": true]) }
+        _ = try await c.call("note.pin", ["id": .string(id), "on": false])
+        let archived = try await c.call("note.archive", ["id": .string(id), "on": true])
+        #expect(archived["archived"]?.boolValue == true)
+        #expect(try await c.call("notes", ["state": "active"])["notes"]?.arrayValue?.isEmpty == true)
+        #expect(try await c.call("notes", ["state": "archived"])["notes"]?.arrayValue?.count == 1)
+        let back = try await c.call("note.archive", ["id": .string(id), "on": false])
+        #expect(back["archived"]?.boolValue == false)
         _ = try await c.call("note.edit", ["id": .string(id), "text": "# Groceries\n- [x] milk"])
         let read = try await c.call("note.read", ["id": .string(id)])
         #expect(read["text"]?.stringValue == "# Groceries\n- [x] milk")

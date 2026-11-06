@@ -64,7 +64,7 @@ extension ControlHandler {
             guard !edits.isEmpty || args["title"]?.stringValue != nil else { throw ControlError("Nothing to change: pass blocks or a title") }
             try store.patchWidget(s, id: id, title: args["title"]?.stringValue, blocks: edits)
             return ["id": .string(id)]
-        case "note.ls", "note.read", "note.add", "note.edit", "note.rm", "note.pin":
+        case "note.ls", "note.read", "note.add", "note.edit", "note.rm", "note.pin", "note.archive":
             return try noteCommand(cmd, args)
         case "widget.rm":
             let s = try resolve(args)
@@ -187,13 +187,18 @@ extension ControlHandler {
         func line(_ n: NoteStore.Note) -> JSONValue {
             ["id": .string(n.id), "title": .string(n.title), "language": .string(n.ext), "preview": .string(String(n.preview.prefix(120))),
              "chars": .int(n.text.count), "modified": .string(ISO8601DateFormatter().string(from: n.modified)),
-             "pinned": .bool(notes.isPinned(n.id))]
+             "pinned": .bool(notes.isPinned(n.id)), "archived": .bool(notes.closed.contains(n.id))]
         }
         switch cmd {
         case "note.ls":
             let q = args["query"]?.stringValue?.lowercased() ?? ""
             let ext = try language()
-            let list = notes.notes.filter { (q.isEmpty || $0.text.lowercased().contains(q)) && (ext == nil || $0.ext.lowercased() == ext) }
+            // `state` is "active" or "archived" (a note whose tab was closed); leave it out for both, as the MCP tool does.
+            let state = args["state"]?.stringValue
+            let list = notes.notes.filter {
+                (q.isEmpty || $0.text.lowercased().contains(q)) && (ext == nil || $0.ext.lowercased() == ext)
+                    && (state == nil || notes.closed.contains($0.id) == (state == "archived"))
+            }
             return .array(list.prefix(100).map(line))
         case "note.read":
             let n = try find()
@@ -239,6 +244,14 @@ extension ControlHandler {
             let n = try find()
             notes.delete(n.id)
             return ["deleted": .string(n.id)]
+        case "note.archive":
+            // Archiving closes the note's tab (a pinned note stays until it is unpinned); unarchiving reopens it.
+            let n = try find()
+            if args["on"]?.boolValue ?? true {
+                if notes.isPinned(n.id) { throw ControlError("Unpin the note before archiving it") }
+                notes.closeTab(n.id)
+            } else { notes.openTab(n.id) }
+            return ["id": .string(n.id), "archived": .bool(notes.closed.contains(n.id))]
         case "note.pin":
             let n = try find()
             notes.setPinned(n.id, args["on"]?.boolValue ?? true)

@@ -388,7 +388,7 @@ final class RemoteSession {
             return ["notes": try await host.handler.handle("note.ls", args)]
         case "note.read":
             return try await host.handler.handle(cmd, args)
-        case "note.add", "note.edit", "note.rm", "note.pin":
+        case "note.add", "note.edit", "note.rm", "note.pin", "note.archive":
             host.audit(who, "\(cmd) \(args["id"]?.stringValue ?? "")")
             return try await host.handler.handle(cmd, args)
         default:
