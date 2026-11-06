@@ -75,6 +75,7 @@ import dev.meain.dashy.commentsByLine
 import dev.meain.dashy.commentsForFile
 import dev.meain.dashy.commitCounts
 import dev.meain.dashy.draftCount
+import dev.meain.dashy.draftIds
 import dev.meain.dashy.lineAnchor
 import dev.meain.dashy.progressText
 import dev.meain.dashy.tapLine
@@ -166,6 +167,15 @@ fun ReviewScreen(
     val commit = rv.commit
     var sel by remember(file, commit?.id) { mutableStateOf<Selection?>(null) }
     var composing by remember(file, commit?.id) { mutableStateOf(false) }
+    var confirmSend by remember { mutableStateOf(false) }
+    if (confirmSend) AlertDialog(
+        onDismissRequest = { confirmSend = false },
+        title = { Text("Send $drafts draft${if (drafts == 1) "" else "s"}?") },
+        text = { Text("They go to the agent as one message.") },
+        confirmButton = { TextButton({ confirmSend = false; rv.sendDrafts(draftIds(rv.comments)) {} }) { Text("Send") } },
+        dismissButton = { TextButton({ confirmSend = false }) { Text("Cancel") } },
+        containerColor = DC.card,
+    )
 
     RvPage(
         title = when {
@@ -180,6 +190,11 @@ fun ReviewScreen(
         },
         snackbar = snackbar, onBack = back, vm = vm, rv = rv,
         actions = {
+            // Drafts are sent from the header so the review loop ends where it starts.
+            if (drafts > 0 && enabled && file == null) Button(
+                { confirmSend = true }, modifier = Modifier.height(34.dp), shape = RoundedCornerShape(17.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+            ) { Text("Send $drafts", fontSize = 13.sp) }
             IconButton(onBrowse) { Icon(Icons.Default.Folder, "Browse files") }
             CommentsAction(drafts, onComments)
         },
