@@ -191,7 +191,8 @@ extension ControlHandler {
         switch cmd {
         case "note.ls":
             let q = args["query"]?.stringValue?.lowercased() ?? ""
-            let list = notes.notes.filter { q.isEmpty || $0.text.lowercased().contains(q) }
+            let ext = try language()
+            let list = notes.notes.filter { (q.isEmpty || $0.text.lowercased().contains(q)) && (ext == nil || $0.ext.lowercased() == ext) }
             return .array(list.prefix(100).map(line))
         case "note.read":
             let n = try find()

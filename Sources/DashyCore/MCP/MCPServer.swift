@@ -70,8 +70,9 @@ public final class MCPServer: @unchecked Sendable {
              required: ["id"]),
         Tool(name: "widget_remove", description: "Remove one of your widgets.", properties: ["id": ["type": "string"]], required: ["id"]),
         Tool(name: "widget_list", description: "List the widgets you have up.", properties: [:], readOnly: true),
-        Tool(name: "note_list", description: "List the user's scratch notes in Dashy's notes drawer (newest edit first): id, title, language (the file extension, md for markdown), preview. Optionally only those containing a text.",
-             properties: ["query": ["type": "string", "description": "Only notes containing this text (case-insensitive)."]], readOnly: true),
+        Tool(name: "note_list", description: "List the user's scratch notes in Dashy's notes drawer (newest edit first): id, title, language (the file extension, md for markdown), preview. Optionally only those containing a text, and/or only those of one file type.",
+             properties: ["query": ["type": "string", "description": "Only notes containing this text (case-insensitive)."],
+                          "language": ["type": "string", "description": "Only notes of this file type, as a file extension without the dot, for example html or md."]], readOnly: true),
         Tool(name: "note_read", description: "Read one note in full.",
              properties: ["id": ["type": "string", "description": "Note id, or a unique prefix of 3+ characters."]], required: ["id"], readOnly: true),
         Tool(name: "note_create", description: "Add a note to the user's notes drawer and open it as a tab. Use it to jot something down for the user when asked. The note is a plain file whose type is its extension: leave `language` out for markdown (the default, and the right choice for most notes: lists, plans, findings). Set `language` when the content is really another type, so it gets the right colours and name: `html` for a page or report the user will read rendered (the drawer has a Preview button for markdown and html only, and a note titled by its <title> or first <h1>), or `json`, `yaml`, `py`, `go`, `sh`, `sql` and so on for code and data. Any extension works. The first line is the title for markdown and other text; write the content in that type, with no wrapping code fence.",
@@ -137,7 +138,7 @@ public final class MCPServer: @unchecked Sendable {
         case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"])]))
         case "widget_remove": return ("widget.rm", with([("id", a["id"])]))
         case "widget_list": return ("widget.ls", me)
-        case "note_list": return ("note.ls", with([("query", a["query"])]))
+        case "note_list": return ("note.ls", with([("query", a["query"]), ("language", a["language"])]))
         case "note_read": return ("note.read", with([("id", a["id"])]))
         case "note_create": return ("note.add", with([("text", a["text"]), ("language", a["language"])]))
         case "note_edit": return ("note.edit", with([("id", a["id"]), ("text", a["text"]), ("find", a["find"]), ("replace", a["replace"]), ("append", a["append"]), ("language", a["language"])]))

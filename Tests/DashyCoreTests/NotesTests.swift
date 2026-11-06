@@ -212,6 +212,10 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(FileManager.default.fileExists(atPath: notes.directory.appendingPathComponent("\(id).html").path))
         #expect(try await h.handle("note.read", ["id": .string(id)])["language"]?.stringValue == "html")
         #expect(try await h.handle("note.ls", [:]).arrayValue?[0]["language"]?.stringValue == "html")
+        _ = try await h.handle("note.add", ["text": "plain"])
+        let onlyHTML = try await h.handle("note.ls", ["language": ".HTML"]).arrayValue
+        #expect(onlyHTML?.count == 1 && onlyHTML?[0]["id"]?.stringValue == id)
+        #expect(try await h.handle("note.ls", ["language": "md", "query": "report"]).arrayValue?.isEmpty == true)
 
         // Unlisted types work too, and the file is renamed when the type changes.
         let toml = try #require(try await h.handle("note.add", ["text": "a = 1", "language": ".Zig"])["id"]?.stringValue)
