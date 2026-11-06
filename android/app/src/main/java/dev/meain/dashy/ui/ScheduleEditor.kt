@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -132,24 +133,24 @@ fun ScheduleSheet(vm: DashyViewModel, name: String?, initialPrompt: String = "",
                         TextChoice("▾ " + (projectName ?: "Choose project"), accent = true) { page = SchedPage.Project }
                         TextChoice("▾ $summary") { page = SchedPage.Options }
                     }
-                    OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                    PlainField(draft.name, { draft = draft.copy(name = it) }, Modifier.fillMaxWidth(), label = "Name", placeholder = "e.g. morning report")
                     Text("REPEAT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         WHEN_PRESETS.forEach { (spec, label) -> TextChoice(label, accent = draft.`when`.trim() == spec) { draft = draft.copy(`when` = spec) } }
                     }
-                    OutlinedTextField(
-                        draft.`when`, { draft = draft.copy(`when` = it) }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text("every 30m, daily 09:00, or cron") },
-                        supportingText = { Text("Times are local to the Mac. Cron: minute hour day month weekday.") },
+                    PlainField(
+                        draft.`when`, { draft = draft.copy(`when` = it) }, Modifier.fillMaxWidth(),
+                        placeholder = "every 30m, daily 09:00, or cron",
+                        supporting = "Times are local to the Mac. Cron: minute hour day month weekday.",
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                         Text("If missed", fontSize = 14.sp, color = DC.muted)
                         TextChoice("Skip", accent = !draft.catchUp) { draft = draft.copy(catchUp = false) }
                         TextChoice("Catch up", accent = draft.catchUp) { draft = draft.copy(catchUp = true) }
                     }
-                    OutlinedTextField(
+                    PlainField(
                         draft.prompt, { draft = draft.copy(prompt = it) }, Modifier.fillMaxWidth(),
-                        placeholder = { Text("What should it do each time it runs?") }, minLines = 3, maxLines = 6,
+                        placeholder = "What should it do each time it runs?", singleLine = false, minLines = 3, maxLines = 6,
                     )
                     if (problem != null && (draft.name.isNotBlank() || draft.prompt.isNotBlank())) Text(problem, color = DC.err, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,7 +173,7 @@ fun ScheduleSheet(vm: DashyViewModel, name: String?, initialPrompt: String = "",
                 }
                 SchedPage.Project -> {
                     SchedHeader("Project") { page = SchedPage.Main }
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Filter projects") }, singleLine = true)
+                    PlainField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Filter projects", icon = androidx.compose.material.icons.Icons.Default.Search, clearable = true)
                     val list = (listOfNotNull(draft.project.takeIf { p -> p.isNotBlank() && projects.none { it.path == p } }?.let { Project(it, it.substringAfterLast('/')) }) + projects)
                         .filter { query.isBlank() || it.name.contains(query, true) || it.path.contains(query, true) }
                     LazyColumn(Modifier.heightIn(max = 340.dp)) {

@@ -139,9 +139,9 @@ fun SettingsScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onBack: () -
                     if (isUnencryptedExposed(vm.prefs.host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
                     Info("Protocol", "dashy-remote/$PROTOCOL_VERSION")
                     Info("Connection", connLabel)
-                    OutlinedTextField(
+                    PlainField(
                         name, { name = it; if (it.isNotBlank()) vm.prefs.deviceName = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Device name (used when pairing)") }, singleLine = true,
+                        label = "Device name (used when pairing)",
                     )
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(onClick = { repair = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {

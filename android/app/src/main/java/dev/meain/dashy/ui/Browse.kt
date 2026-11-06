@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -145,10 +146,9 @@ private fun TreeView(rv: ReviewViewModel, enabled: Boolean) {
     var expanded by remember { mutableStateOf(setOf<String>()) }
     val rows = remember(rv.tree, expanded, filter) { buildTreeRows(rv.tree, expanded, filter) }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
-            placeholder = { Text("Filter files") },
-            trailingIcon = { if (filter.isNotEmpty()) IconButton({ filter = "" }) { Icon(Icons.Default.Close, "Clear") } },
+        PlainField(
+            filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = "Filter files",
+            icon = Icons.Default.Search, clearable = true,
         )
         if (rv.repos.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

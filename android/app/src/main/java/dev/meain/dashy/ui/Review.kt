@@ -432,7 +432,7 @@ internal fun CommentComposer(label: String, quoted: List<String>, onDismiss: () 
                         if (quoted.size > 4) Text("… ${quoted.size - 4} more", color = DC.faint, fontSize = 11.sp)
                     }
                 }
-                OutlinedTextField(body, { body = it }, Modifier.fillMaxWidth(), label = { Text("Comment") }, minLines = 3, maxLines = 8)
+                PlainField(body, { body = it }, Modifier.fillMaxWidth(), placeholder = "Comment", singleLine = false, minLines = 3, maxLines = 8)
             }
         },
         confirmButton = {

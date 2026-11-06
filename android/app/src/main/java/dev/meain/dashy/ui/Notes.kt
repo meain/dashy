@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -87,9 +88,9 @@ fun NotesTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     }
     Column(Modifier.fillMaxSize()) {
         Segmented(listOf("Notes", "Archived"), if (archived) 1 else 0) { archived = it == 1 }
-        OutlinedTextField(
-            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true,
-            placeholder = { Text("Search notes") }, shape = RoundedCornerShape(50),
+        PlainField(
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = "Search notes",
+            icon = androidx.compose.material.icons.Icons.Default.Search, clearable = true,
         )
         val l = list
         LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

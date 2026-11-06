@@ -155,8 +155,8 @@ internal fun TextDialog(title: String, initial: String, confirm: String, onDismi
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            if (singleLine) OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true)
-            else OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8)
+            if (singleLine) PlainField(text, { text = it }, Modifier.fillMaxWidth())
+            else PlainField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 3, maxLines = 8)
         },
         confirmButton = { TextButton({ onDone(text.trim()) }, enabled = text.isNotBlank()) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },

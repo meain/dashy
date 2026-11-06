@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -157,10 +158,9 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                     }
                     val focus = remember { FocusRequester() }
                     LaunchedEffect(Unit) { if (selected != null || projects == null) focus.requestFocus() }
-                    OutlinedTextField(
-                        prompt, { prompt = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                        placeholder = { Text(if (resume != null) "Optional message to send when it resumes…" else "What should this agent do?") },
-                        minLines = 3, maxLines = 8,
+                    PlainField(
+                        prompt, { prompt = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 3, maxLines = 8, focusRequester = focus,
+                        placeholder = if (resume != null) "Optional message to send when it resumes…" else "What should this agent do?",
                     )
                     image?.let { (_, bmp) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +174,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                         if (resume != null) SheetChip("Resuming: ${resumeTitle ?: "chat"}  ✕", accent = true) { resume = null; resumeTitle = null }
                         if (titling) SheetChip((if (title.isBlank()) "Title" else "Title: $title") + "  ✕", accent = true) { titling = false; title = "" }
                     }
-                    if (titling) OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+                    if (titling) PlainField(title, { title = it }, Modifier.fillMaxWidth(), placeholder = "Title")
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = DC.muted) }
@@ -206,7 +206,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                 }
                 NewPage.Project -> {
                     PageHeader("Project") { page = NewPage.Main }
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Filter, or type a path") }, singleLine = true)
+                    PlainField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Filter, or type a path", icon = Icons.Default.Search, clearable = true)
                     val all = projects.orEmpty()
                     val shown = all.filter { query.isBlank() || it.name.contains(query, true) || it.path.contains(query, true) }
                     LazyColumn(Modifier.heightIn(max = 340.dp)) {

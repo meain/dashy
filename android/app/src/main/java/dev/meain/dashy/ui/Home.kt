@@ -144,11 +144,9 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                         if (searching && tab == Tab.Agents) {
                             val focus = remember { FocusRequester() }
                             LaunchedEffect(Unit) { focus.requestFocus() }
-                            TextField(
-                                query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                                placeholder = { Text("Title, project or message") },
-                                colors = TextFieldDefaults.colors(focusedContainerColor = DC.chip, unfocusedContainerColor = DC.chip, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                            PlainField(
+                                query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Title, project or message",
+                                icon = Icons.Default.Search, clearable = true, focusRequester = focus,
                             )
                         } else {
                             Column {

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -305,10 +309,7 @@ fun RequestPanel(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
-                        text, { text = it }, Modifier.weight(1f), placeholder = { Text("Or type an answer") },
-                        enabled = enabled, maxLines = 4,
-                    )
+                    PlainField(text, { text = it }, Modifier.weight(1f), placeholder = "Or type an answer", singleLine = false, maxLines = 4, enabled = enabled)
                     Button(
                         onClick = { onAnswer(text.trim()); text = "" }, enabled = enabled && text.isNotBlank(),
                         shape = RoundedCornerShape(12.dp),
@@ -331,3 +332,46 @@ fun rememberBuzz(): () -> Unit {
 
 fun Modifier.card(border: Color = DC.line, width: Int = 1): Modifier =
     this.clip(RoundedCornerShape(14.dp)).background(DC.card).border(width.dp, border, RoundedCornerShape(14.dp))
+
+/**
+ * The app's text field: no outline box, a hairline under it that turns accent while it has focus, 15sp text and
+ * about 40dp tall when it is one line. A small label sits above it when [label] is given, and a search field gets
+ * a leading [icon] and a clear button ([clearable]).
+ */
+@Composable
+fun PlainField(
+    value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
+    placeholder: String = "", label: String? = null, singleLine: Boolean = true,
+    minLines: Int = 1, maxLines: Int = if (singleLine) 1 else 8,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null, clearable: Boolean = false,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    supporting: String? = null, enabled: Boolean = true,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Column(modifier) {
+        if (label != null) Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
+        Row(Modifier.padding(vertical = 8.dp), verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top) {
+            if (icon != null) {
+                androidx.compose.material3.Icon(icon, null, tint = DC.faint, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp, 1.dp))
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value, onChange,
+                Modifier.weight(1f)
+                    .onFocusChanged { focused = it.isFocused }
+                    .let { m -> if (focusRequester != null) m.focusRequester(focusRequester) else m },
+                enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = if (enabled) DC.text else DC.faint),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent), keyboardOptions = keyboardOptions,
+                decorationBox = { inner -> Box { if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, fontSize = 15.sp, color = DC.faint); inner() } },
+            )
+            if (clearable && value.isNotEmpty()) androidx.compose.material3.Icon(
+                androidx.compose.material.icons.Icons.Default.Close, "Clear", tint = DC.faint,
+                modifier = Modifier.size(18.dp).clickable { onChange("") },
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(if (focused) 2.dp else 1.dp).background(if (focused) DC.accent else DC.line))
+        if (supporting != null) Text(supporting, fontSize = 11.sp, color = DC.muted, modifier = Modifier.padding(top = 3.dp))
+    }
+}

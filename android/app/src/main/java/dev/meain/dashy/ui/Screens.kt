@@ -165,15 +165,15 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onPaired: () -> 
             OutlinedButton({ manual = !manual }, Modifier.fillMaxWidth().height(44.dp)) { Text(if (manual) "Hide details ▴" else "Enter details by hand ▾") }
             error?.let { Text(it, color = DC.err) }
             if (manual) {
-            OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), label = { Text("Mac address on this network, e.g. 192.168.1.6:7878") }, singleLine = true)
+            PlainField(host, { host = it }, Modifier.fillMaxWidth(), label = "Mac address on this network", placeholder = "192.168.1.6:7878")
             if (isUnencryptedExposed(host)) Text(UNENCRYPTED_WARNING, fontSize = 12.sp, color = DC.err)
-            OutlinedTextField(node, { node = it.trim() }, Modifier.fillMaxWidth(), label = { Text("iroh endpoint id (optional, works anywhere)") }, singleLine = true)
+            PlainField(node, { node = it.trim() }, Modifier.fillMaxWidth(), label = "iroh endpoint id (optional, works anywhere)")
             if (node.isNotBlank() && !isNodeId(node)) Text("An endpoint id is 64 hex characters.", fontSize = 12.sp, color = DC.err)
-            OutlinedTextField(
-                code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = { Text("Pairing code") }, singleLine = true,
+            PlainField(
+                code, { code = it.uppercase() }, Modifier.fillMaxWidth(), label = "Pairing code",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
             )
-            OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("This phone's name") }, singleLine = true)
+            PlainField(name, { name = it }, Modifier.fillMaxWidth(), label = "This phone's name")
             OutlinedButton(
                 onClick = { pair(host, node, code) },
                 enabled = !busy && (host.isNotBlank() || isNodeId(node)) && code.isNotBlank() && (node.isBlank() || isNodeId(node)),
