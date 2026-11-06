@@ -147,12 +147,12 @@ final class RemoteSession {
             }
             return try await host.handler.handle("schedule.\(action)", ["name": .string(name)])
         case "files":
-            let s = try host.handler.resolve(args)
+            let s = try threadSession(args)
             return ["files": .array(s.changedFiles.map {
                 ["path": .string($0.path), "added": .int($0.added), "removed": .int($0.removed), "isNew": .bool($0.isNew)]
             })]
         case "diff":
-            let s = try host.handler.resolve(args)
+            let s = try threadSession(args)
             guard let path = args["path"]?.stringValue else { throw ControlError("Missing path") }
             return RemoteJSON.fileDiff(s, path: path)
         case "stop-process":

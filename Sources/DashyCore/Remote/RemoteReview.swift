@@ -298,30 +298,9 @@ final class RemoteReview {
 
     func list(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
         let (r, real) = try await realRoot(s, args["repo"]?.stringValue)
-        var paths: [String]
-        if let vcs = r.vcs, let files = try? await vcs.listFiles() {
-            paths = files
-        } else {
-            paths = []
-            paths = Self.walk(real)
-        }
-        paths.sort()
-        return ["repo": .string(r.root), "files": .array(paths.prefix(8000).map { .string($0) }), "truncated": .bool(paths.count > 8000)]
-    }
-
-    /// Files of a plain directory, repo-relative, skipping hidden and build folders.
-    private nonisolated static func walk(_ real: String) -> [String] {
-        var paths: [String] = []
-        guard let e = FileManager.default.enumerator(at: URL(fileURLWithPath: real), includingPropertiesForKeys: [.isDirectoryKey],
-                                                     options: [.skipsHiddenFiles]) else { return [] }
-        while let u = e.nextObject() as? URL, paths.count < 8001 {
-            if (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                if ["node_modules", ".build", "build", "target"].contains(u.lastPathComponent) { e.skipDescendants() }
-            } else {
-                paths.append(String(u.path.dropFirst(real.count + 1)))
-            }
-        }
-        return paths
+        // The folder as it is now, ignored and untracked files included (not just what the VCS lists).
+        let found = await Task.detached { FolderFiles.list(real) }.value
+        return ["repo": .string(r.root), "files": .array(found.paths.map { .string($0) }), "truncated": .bool(found.truncated)]
     }
 
     private static func etag(_ data: Data) -> String {
