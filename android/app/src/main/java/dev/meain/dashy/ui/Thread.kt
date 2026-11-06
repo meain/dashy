@@ -282,8 +282,7 @@ fun ThreadScreen(
             }
         },
         bottomBar = {
-            if (!readOnly) Column(Modifier.background(DC.card)) {
-                Box(Modifier.fillMaxWidth().height(1.dp).background(DC.line))
+            if (!readOnly) Column(Modifier.background(DC.bg)) {
                 if (meta.paused) Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Paused. Sending a message resumes it.", fontSize = 13.sp, color = DC.muted, modifier = Modifier.weight(1f))
                     TextButton({ vm.resume(agentId) }, enabled = enabled) { Text("Resume") }
@@ -848,7 +847,7 @@ private fun Composer(
         }
         // One card holds the quick replies (plain text), the attachments, the text and the tools row.
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, DC.line, RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DC.card).border(1.dp, DC.line, RoundedCornerShape(16.dp)).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 2.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (chips.isNotEmpty() && slash.isEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
