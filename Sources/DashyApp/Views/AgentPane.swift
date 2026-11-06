@@ -11,6 +11,8 @@ struct AgentPane: View {
 
     let agent: AgentSession
     var context: Context = .overview
+    /// Set in the pop-out window: toggles keeping the window above others.
+    var onTop: Binding<Bool>? = nil
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var isDropTargeted = false
@@ -70,6 +72,10 @@ struct AgentPane: View {
             }
             Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
                 .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
+            if let onTop {
+                Button { onTop.wrappedValue.toggle() } label: { Image(systemName: onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle") }
+                    .buttonStyle(.dashyBorderless).help("Keep this window above others")
+            }
             if context != .window {
                 Button { openWindow(id: "chat", value: agent.id) } label: { Image(systemName: "rectangle.portrait.on.rectangle.portrait") }
                     .buttonStyle(.dashyBorderless).help("Pop out chat (⌥⇧⌘↩)")
@@ -116,11 +122,13 @@ struct AgentPane: View {
 struct ChatWindow: View {
     let agentId: UUID?
     @Environment(AppModel.self) private var model
+    @ViewState private var onTop = false
 
     var body: some View {
         if let a = model.store.agent(agentId) {
-            AgentPane(agent: a, context: .window)
+            AgentPane(agent: a, context: .window, onTop: $onTop)
                 .navigationTitle(a.title)
+                .background(WindowLevelSetter(onTop: onTop))
                 .frame(minWidth: 420, minHeight: 400)
                 .background(Color(nsColor: .textBackgroundColor))
                 // While the window is open the pane hides its terminal drawer, so a shell view is only ever in one place.

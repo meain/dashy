@@ -605,7 +605,7 @@ struct NoteWindow: View {
 }
 
 /// Floats the window above others while on.
-private struct WindowLevelSetter: NSViewRepresentable {
+struct WindowLevelSetter: NSViewRepresentable {
     let onTop: Bool
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ view: NSView, context: Context) {
