@@ -149,6 +149,15 @@ final class ReviewState {
         }
     }
     var fileFilter = ""
+    /// Search file contents (ripgrep) instead of filtering names.
+    var searchContents = false
+    var contentCaseSensitive = false
+    var contentRegex = false
+    var contentResult = ContentSearchResult()
+    var contentSearching = false
+    var contentError: String?
+    @ObservationIgnored private var contentTask: Task<Void, Never>?
+    @ObservationIgnored private var revealSeq = 0
     var selectedRepoFile: String?
     /// Shows the selected file in a popup over the review instead of switching to the Files tab.
     var filePopup = false
@@ -831,11 +840,45 @@ final class ReviewState {
         else { await loadFileText() }
     }
 
-    func selectRepoFile(_ path: String) {
+    /// Selects a file, optionally scrolling to a line once its text has loaded.
+    func selectRepoFile(_ path: String, line: Int? = nil) {
+        let same = path == selectedRepoFile
         selectedRepoFile = path
-        editText = nil; saveError = nil; selection = nil; reveal = nil
+        saveError = nil; selection = nil
+        if let line { requestReveal(line, line) } else { reveal = nil }
+        if same && line != nil && editText != nil { return }
+        editText = nil
         caretLines = (1, 1)
         Task { await loadFileText() }
+    }
+
+    /// A fresh reveal request; the sequence keeps repeated requests for the same lines distinct.
+    func requestReveal(_ start: Int, _ end: Int) {
+        revealSeq += 1
+        reveal = (start, end, revealSeq)
+    }
+
+    /// Re-runs the content search for the current query after a short pause; a newer call replaces this one.
+    func scheduleContentSearch() {
+        contentTask?.cancel()
+        let q = fileFilter
+        guard searchContents, !q.trimmingCharacters(in: .whitespaces).isEmpty else {
+            contentResult = ContentSearchResult(); contentSearching = false; contentError = nil
+            return
+        }
+        contentSearching = true
+        let root = repoRoot, cs = contentCaseSensitive, re = contentRegex
+        contentTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            if Task.isCancelled { return }
+            var result = ContentSearchResult(), failure: String?
+            do { result = try await ContentSearch.search(root: root, query: q, caseSensitive: cs, regex: re) } catch { failure = "\(error)" }
+            if Task.isCancelled { return }
+            guard let self else { return }
+            contentResult = result
+            contentError = failure
+            contentSearching = false
+        }
     }
 
     /// Comments on the selected file (working-copy anchors, the same ones the diff shows for the working copy).

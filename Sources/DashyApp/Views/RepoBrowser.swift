@@ -16,20 +16,21 @@ struct RepoFileList: View {
     @Bindable var state: ReviewState
 
     var body: some View {
-        let rows = rows()
+        let rows = state.searchContents ? [] : rows()
         VStack(alignment: .leading, spacing: 0) {
-            SectionHeader("\(state.repoFiles.count) file\(state.repoFiles.count == 1 ? "" : "s")")
+            SectionHeader(headerTitle)
                 .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
-            TextField("Filter files", text: $state.fileFilter).textFieldStyle(.plain)
-                .font(Typo.ui(size: 12))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+            searchField
                 .padding(.horizontal, 10).padding(.bottom, 6)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(rows) { row in rowView(row) }
+                if state.searchContents {
+                    contentResults
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 1) {
+                        ForEach(rows) { row in rowView(row) }
+                    }
+                    .padding(.horizontal, 6).padding(.bottom, 8)
                 }
-                .padding(.horizontal, 6).padding(.bottom, 8)
             }
             if let vcs = state.vcs {
                 Text("\(vcs.kind.rawValue) in \(Format.tildify(vcs.root))").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
@@ -37,6 +38,128 @@ struct RepoFileList: View {
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+        .onChange(of: state.fileFilter) { state.scheduleContentSearch() }
+        .onChange(of: state.searchContents) { state.scheduleContentSearch() }
+        .onChange(of: state.contentCaseSensitive) { state.scheduleContentSearch() }
+        .onChange(of: state.contentRegex) { state.scheduleContentSearch() }
+    }
+
+    private var headerTitle: String {
+        guard state.searchContents else { return "\(state.repoFiles.count) file\(state.repoFiles.count == 1 ? "" : "s")" }
+        if state.fileFilter.trimmingCharacters(in: .whitespaces).isEmpty { return "Search in files" }
+        if state.contentSearching { return "Searching…" }
+        let hits = state.contentResult.hits
+        let files = Set(hits.map(\.path)).count
+        let more = state.contentResult.truncated ? "+" : ""
+        return "\(hits.count)\(more) match\(hits.count == 1 ? "" : "es") in \(files) file\(files == 1 ? "" : "s")"
+    }
+
+    private var searchField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(state.searchContents ? "Search in files" : "Filter files", text: $state.fileFilter).textFieldStyle(.plain)
+                .font(Typo.ui(size: 12))
+                .onSubmit {
+                    if state.searchContents, let h = state.contentResult.hits.first { open(h) }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+            HStack(spacing: 6) {
+                SegmentedPicker(selection: $state.searchContents, options: [(false, "Name"), (true, "Content")])
+                if state.searchContents {
+                    optionChip("Aa", on: $state.contentCaseSensitive, help: "Match case")
+                    optionChip(".*", on: $state.contentRegex, help: "Regular expression")
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func optionChip(_ title: String, on: Binding<Bool>, help: String) -> some View {
+        Button { on.wrappedValue.toggle() } label: {
+            Text(title).font(Typo.ui(size: 11, weight: .medium, design: .monospaced))
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .foregroundStyle(on.wrappedValue ? .primary : .secondary)
+                .background(on.wrappedValue ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func open(_ hit: ContentHit) {
+        state.expandAncestors(of: hit.path)
+        state.selectRepoFile(hit.path, line: hit.line)
+    }
+
+    /// Hits grouped by file, in the order ripgrep returned them.
+    @ViewBuilder
+    private var contentResults: some View {
+        let hits = state.contentResult.hits
+        if let err = state.contentError {
+            Text(err).font(Typo.ui(size: 11)).foregroundStyle(.red).padding(12)
+        } else if hits.isEmpty {
+            Text(state.contentSearching || state.fileFilter.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "No matches")
+                .font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(12)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(groups(hits), id: \.path) { g in
+                    HStack(spacing: 6) {
+                        Text((g.path as NSString).lastPathComponent).font(Typo.ui(size: 12, weight: .medium, design: .monospaced))
+                        Text((g.path as NSString).deletingLastPathComponent).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                            .lineLimit(1).truncationMode(.head)
+                        Spacer(minLength: 4)
+                        Text("\(g.hits.count)").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 2)
+                    ForEach(g.hits) { h in hitRow(h) }
+                }
+                if state.contentResult.truncated {
+                    Text("More matches than shown. Narrow the search.").font(Typo.ui(size: 11)).foregroundStyle(.tertiary).padding(8)
+                }
+            }
+            .padding(.horizontal, 6).padding(.bottom, 8)
+        }
+    }
+
+    private func groups(_ hits: [ContentHit]) -> [(path: String, hits: [ContentHit])] {
+        var order: [String] = []
+        var by: [String: [ContentHit]] = [:]
+        for h in hits {
+            if by[h.path] == nil { order.append(h.path) }
+            by[h.path, default: []].append(h)
+        }
+        return order.map { ($0, by[$0] ?? []) }
+    }
+
+    private func hitRow(_ h: ContentHit) -> some View {
+        let selected = state.selectedRepoFile == h.path && state.reveal?.start == h.line
+        return Button { open(h) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(h.line)").font(Typo.ui(size: 10, design: .monospaced)).foregroundStyle(.tertiary)
+                    .frame(minWidth: 26, alignment: .trailing)
+                Text(highlighted(h)).font(Typo.ui(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 3)
+            .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The line without its indentation, with the matches marked.
+    private func highlighted(_ h: ContentHit) -> AttributedString {
+        let lead = h.text.prefix { $0 == " " || $0 == "\t" }.count
+        let chars = Array(h.text.dropFirst(lead))
+        var s = AttributedString(String(chars))
+        let all = Array(s.characters.indices)
+        for r in h.ranges {
+            let lo = r.lowerBound - lead, hi = r.upperBound - lead
+            guard lo >= 0, hi <= chars.count, lo < hi else { continue }
+            let end = hi == all.count ? s.endIndex : all[hi]
+            s[all[lo]..<end].backgroundColor = Color.yellow.opacity(0.4)
+        }
+        return s
     }
 
     private func rowView(_ row: TreeRow) -> some View {
@@ -113,7 +236,6 @@ struct RepoFileViewer: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
-    @ViewState private var revealToken = 0
 
     var body: some View {
         if let path = state.selectedRepoFile {
@@ -194,8 +316,7 @@ struct RepoFileViewer: View {
                     }
                     ForEach(comments) { c in
                         Button {
-                            revealToken += 1
-                            state.reveal = (c.anchor.startLine, c.anchor.endLine, revealToken)
+                            state.requestReveal(c.anchor.startLine, c.anchor.endLine)
                         } label: {
                             Text("Go to \(c.anchor.lineLabel)").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                         }

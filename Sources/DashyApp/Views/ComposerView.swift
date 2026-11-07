@@ -238,6 +238,7 @@ struct ComposerTextView: NSViewRepresentable {
         tv.textContainer?.lineFragmentPadding = 0
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
+        tv.isContinuousSpellCheckingEnabled = true
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = false
         tv.textContainer?.widthTracksTextView = true
