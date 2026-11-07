@@ -29,9 +29,9 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .bottomLeading) {
-            // Overview has the debug label in its notes strip.
-            let overviewShown = !(model.expanded != nil && model.reviewOpen)
-                && !(model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty)
+            // Overview and Review have the debug label in their notes strip.
+            let overviewShown = (model.expanded != nil && model.reviewOpen)
+                || !(model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty)
             HStack(spacing: 0) {
                 if DashyPaths.isDebugInstance && !overviewShown { DebugPill() }
             }

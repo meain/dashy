@@ -20,6 +20,7 @@ struct ReviewView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NotesLauncher()
             }
             // The same pane as Overview's, so the agent's chat, tabs and controls stay beside the review.
             if model.reviewPaneOpen {
