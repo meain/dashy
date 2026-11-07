@@ -28,6 +28,33 @@ extension ControlHandler {
             }
             store.onOpen?(s, target)
             return ["ok": true]
+        case "code.open":
+            let s = try resolve(args)
+            guard let raw = args["path"]?.stringValue, !raw.isEmpty else { throw ControlError("open_file needs a path") }
+            let base = (args["repo"]?.stringValue).map { ($0 as NSString).expandingTildeInPath } ?? s.record.cwd
+            let abs = URL(fileURLWithPath: (raw as NSString).expandingTildeInPath, relativeTo: URL(fileURLWithPath: base)).standardized.path
+            let root = VCSDetector.root(of: abs)?.root ?? base
+            guard abs.hasPrefix(root + "/") else { throw ControlError("\(abs) is not inside \(root)") }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: abs, isDirectory: &isDir), !isDir.boolValue else {
+                throw ControlError("No file at \(abs)")
+            }
+            let start = args["line"]?.intValue
+            if let start, start < 1 { throw ControlError("line is 1-based") }
+            let end = start.map { max($0, args["end_line"]?.intValue ?? $0) }
+            if let end, let text = try? String(contentsOfFile: abs, encoding: .utf8) {
+                let count = text.components(separatedBy: "\n").count
+                guard end <= count else { throw ControlError("\(raw) has only \(count) lines") }
+            }
+            let rel = String(abs.dropFirst(root.count + 1))
+            store.onOpenCode?(s, root, rel, start, end)
+            return ["path": .string(rel), "repo": .string(root)]
+        case "comment.show":
+            let s = try resolve(args)
+            let c = try resolveComment(args, for: s)
+            let root = c.anchor.repoRoot ?? VCSDetector.root(of: s.record.cwd)?.root ?? s.record.cwd
+            store.onOpenCode?(s, root, c.anchor.path, c.anchor.startLine, c.anchor.endLine)
+            return ["id": .string(c.shortId), "path": .string(c.anchor.path), "lines": .string(c.anchor.lineLabel)]
         case "review.show":
             let s = try resolve(args)
             guard let ref = args["commit"]?.stringValue?.trimmingCharacters(in: .whitespaces), !ref.isEmpty else { throw ControlError("Missing commit") }

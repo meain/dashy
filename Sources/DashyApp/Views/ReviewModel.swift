@@ -829,11 +829,12 @@ final class ReviewState {
     }
 
     /// Open a file from the review in the Files tab (the working copy's version of it).
-    func showFullFile(repo: String, path: String) {
+    func showFullFile(repo: String, path: String, line: Int? = nil, endLine: Int? = nil) {
         filesRepoRoot = repo
         selectedRepoFile = path
         expandAncestors(of: path)
         fileText = nil; editText = nil; selection = nil; reveal = nil
+        if let line { requestReveal(line, max(line, endLine ?? line)) }
         Task { await loadFiles() }
     }
 

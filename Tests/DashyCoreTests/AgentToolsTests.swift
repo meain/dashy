@@ -118,6 +118,42 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         await #expect(throws: ControlError.self) { _ = try await h.handle("file.show", me.setting("path", "/tmp/definitely-missing-file.md")) }
     }
 
+    @Test func openFileAndShowCommentReachTheFilesTab() async throws {
+        let dir = tempDir("open-file")
+        try sh("jj", ["git", "init"], dir)
+        try write(dir, "a.txt", "one\ntwo\nthree\n")
+        try write(dir, "page.html", "<h1>map</h1>")
+        let store = AgentStore(persistence: nil)
+        let s = AgentSession(record: AgentRecord(title: "A", cwd: dir, projectPath: dir))
+        store.load(fixtures: [s])
+        var got: (String, String, Int?, Int?)?
+        store.onOpenCode = { _, repo, path, line, end in got = (repo, path, line, end) }
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(s.id.uuidString)]
+        let root = VCSDetector.root(of: dir)?.root ?? dir
+
+        // A file with lines, then a file without (an HTML page the agent wrote), by absolute path too.
+        let r = try await h.handle("code.open", me.setting("path", "a.txt").setting("line", 2).setting("end_line", 3))
+        #expect(r["path"]?.stringValue == "a.txt")
+        #expect(got?.0 == root && got?.1 == "a.txt" && got?.2 == 2 && got?.3 == 3)
+        _ = try await h.handle("code.open", me.setting("path", .string(dir + "/page.html")))
+        #expect(got?.1 == "page.html" && got?.2 == nil)
+
+        got = nil
+        await #expect(throws: ControlError.self) { _ = try await h.handle("code.open", me.setting("path", "missing.txt")) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("code.open", me.setting("path", "a.txt").setting("line", 99)) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("code.open", me.setting("path", "/etc/hosts")) }
+        #expect(got == nil)
+
+        // A comment the agent left takes you to its lines.
+        let c = try await h.handle("comment.add", me.setting("path", "a.txt").setting("line", 1).setting("end_line", 2).setting("text", "look"))
+        got = nil
+        let shown = try await h.handle("comment.show", me.setting("id", c["id"] ?? ""))
+        #expect(shown["path"]?.stringValue == "a.txt")
+        #expect(got?.1 == "a.txt" && got?.2 == 1 && got?.3 == 2)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("comment.show", me.setting("id", "nope")) }
+    }
+
     @Test func notifyAndOpenReachTheApp() async throws {
         let (store, sessions) = makeStore(["One"])
         let h = ControlHandler(store: store)

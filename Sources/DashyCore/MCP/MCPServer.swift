@@ -114,6 +114,14 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["commit": ["type": "string", "description": "Change id (jj), commit id or a unique prefix of 4+ characters. \"@\" is the working copy."],
                           "repo": ["type": "string", "description": "Repo root, when the commit isn't in your working directory."]],
              required: ["commit"]),
+        Tool(name: "open_file", description: "Open a file of your repo in the Review's Files tab, optionally scrolled to a line or lines (which get marked), so the user reads it next. HTML files render there (scripts off, so static HTML and inline SVG only; relative images and styles load from the repo), markdown renders, images show. Use it to point the user at code or at a page you wrote into the repo (for example under .martifacts). It moves the user's window to the Review, so use it only when the user has to look now.",
+             properties: ["path": ["type": "string", "description": "File path, relative to the repo root or absolute."],
+                          "line": ["type": "integer", "description": "First line to scroll to (1-based)."],
+                          "end_line": ["type": "integer", "description": "Last line, if a range."],
+                          "repo": ["type": "string", "description": "Repo root, when the file isn't in your working directory."]],
+             required: ["path"]),
+        Tool(name: "show_comment", description: "Take the user to one of your review comments (see comment_on_code, list_comments): opens the Review's Files tab on that file and scrolls to its lines. It moves the user's window, so use it only when they have to look now.",
+             properties: ["id": ["type": "string", "description": "The comment id, for example 3f2a9c1e."]], required: ["id"]),
         Tool(name: "show_file", description: "Show a local file in your Widgets tab: markdown or text rendered inline, images shown, HTML with a button to open it in the browser. For reports you wrote.",
              properties: ["path": ["type": "string", "description": "Absolute path, or relative to your working directory."],
                           "title": ["type": "string"], "focus": ["type": "boolean", "description": "Switch to the Widgets tab (default true)."]],
@@ -164,6 +172,8 @@ public final class MCPServer: @unchecked Sendable {
         case "comment_on_code":
             return ("comment.add", with([("path", a["path"]), ("line", a["line"]), ("end_line", a["end_line"]), ("text", a["text"]), ("repo", a["repo"])]))
         case "review_commit": return ("review.show", with([("commit", a["commit"]), ("repo", a["repo"])]))
+        case "open_file": return ("code.open", with([("path", a["path"]), ("line", a["line"]), ("end_line", a["end_line"]), ("repo", a["repo"])]))
+        case "show_comment": return ("comment.show", with([("id", a["id"])]))
         case "show_file": return ("file.show", with([("path", a["path"]), ("title", a["title"]), ("focus", a["focus"])]))
         default: throw ControlError("Unknown tool \(name)")
         }

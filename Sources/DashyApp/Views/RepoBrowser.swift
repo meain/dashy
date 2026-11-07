@@ -26,6 +26,51 @@ private struct TreeRow: Identifiable {
     var id: String { (isDir ? "d:" : "f:") + path }
 }
 
+/// Which of the review's repos the Files tab shows: a menu button (like the Review rail's repo chips, but one line)
+/// and the add-directory button. Only drawn when there is more than one repo.
+private struct FilesRepoMenu: View {
+    @Bindable var state: ReviewState
+    @ViewState private var open = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { open = true } label: {
+                HStack(spacing: 5) {
+                    Text(state.filesRepo?.name ?? "repo").font(Typo.ui(size: 12, weight: .medium))
+                        .lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.up.chevron.down").font(Typo.ui(size: 9)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 3)
+            }
+            .buttonStyle(.dashyBorderless)
+            .help(state.filesRepo.map { Format.tildify($0.root) } ?? "")
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(state.repos) { r in
+                        Button { open = false; state.setFilesRepo(r) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark").font(Typo.ui(size: 10))
+                                    .opacity(r.root == state.filesRepo?.root ? 1 : 0)
+                                Text(r.name).font(Typo.ui(size: 12)).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 4)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.dashyBorderless)
+                        .help(Format.tildify(r.root))
+                    }
+                }
+                .padding(6)
+                .frame(width: 240)
+                .dashyControls()
+            }
+            Spacer(minLength: 0)
+            AddDirectoryButton(state: state)
+        }
+    }
+}
+
 /// The repository's files as they are now, as a collapsible tree (a flat list while filtering).
 struct RepoFileList: View {
     @Bindable var state: ReviewState
@@ -33,8 +78,11 @@ struct RepoFileList: View {
     var body: some View {
         let rows = state.searchContents ? [] : rows()
         VStack(alignment: .leading, spacing: 0) {
+            if state.repos.count > 1 {
+                FilesRepoMenu(state: state).padding(.horizontal, 10).padding(.top, 10)
+            }
             SectionHeader(headerTitle)
-                .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6)
+                .padding(.horizontal, 12).padding(.top, state.repos.count > 1 ? 6 : 12).padding(.bottom, 6)
             searchField
                 .padding(.horizontal, 10).padding(.bottom, 6)
             ScrollView {

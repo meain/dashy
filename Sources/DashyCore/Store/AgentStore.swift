@@ -336,6 +336,8 @@ public final class AgentStore {
     @ObservationIgnored public var onNotify: ((AgentSession, String, String, String) -> Void)?
     /// An agent asked the UI to show something: "agent", "thread", "widgets", "files" or "review".
     @ObservationIgnored public var onOpen: ((AgentSession, String) -> Void)?
+    /// An agent asked the Review's Files tab to open a file (repo root, path relative to it, first and last line to scroll to and mark).
+    @ObservationIgnored public var onOpenCode: ((AgentSession, String, String, Int?, Int?) -> Void)?
     /// The notes drawer's store, set by the app; the `note_*` MCP tools and control commands work on it.
     @ObservationIgnored public var notes: NoteStore?
     /// An agent asked the Review to show one commit: the repo root and the commit's change id (a sha for git).

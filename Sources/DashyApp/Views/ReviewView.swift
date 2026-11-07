@@ -138,6 +138,12 @@ struct ReviewContent: View {
             model.reviewPick = nil
             state.pick(repo: p.repo, commit: p.commit)
         }
+        // A file the agent opened (open_file, show_comment).
+        .task(id: model.filePick?.token) {
+            guard let p = model.filePick, p.agent == state.agent.id else { return }
+            model.filePick = nil
+            state.showFullFile(repo: p.repo, path: p.path, line: p.line, endLine: p.endLine)
+        }
         .task(id: model.reviewTab) { if model.reviewTab == .files { await state.loadFiles() } }
         .onChange(of: state.agent.inFlightPrompts) { _, n in if n == 0 { Task { await state.reload() } } }
         .onChange(of: state.notice) { _, n in

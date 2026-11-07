@@ -346,6 +346,18 @@ final class AppModel {
         var token: Int
     }
 
+    /// A file an agent asked the Review's Files tab to open (open_file, show_comment); taken and cleared like `reviewPick`.
+    var filePick: FilePick?
+
+    struct FilePick: Equatable {
+        var agent: UUID
+        var repo: String
+        var path: String
+        var line: Int?
+        var endLine: Int?
+        var token: Int
+    }
+
     /// Unsent attachments per agent, kept alongside the draft.
     var attachments: [UUID: [Attachment]] = [:]
 
@@ -397,6 +409,14 @@ final class AppModel {
                 let tab: AgentTab = target == "widgets" ? .widgets : target == "files" ? .files : .thread
                 self.agentTabs[s.id] = tab
             }
+        }
+        store.onOpenCode = { [weak self] s, repo, path, line, endLine in
+            // The agent wants you to read a file or comment: open its Review on the Files tab and let the state take it.
+            guard let self else { return }
+            self.openReview(s)
+            self.reviewTab = .files
+            self.filePick = FilePick(agent: s.id, repo: repo, path: path, line: line, endLine: endLine,
+                                     token: (self.filePick?.token ?? 0) + 1)
         }
         store.onShowCommit = { [weak self] s, repo, commit in
             // The agent picked a commit for you to review: open its Review and let the review state select it.
