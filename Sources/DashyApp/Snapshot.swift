@@ -158,7 +158,7 @@ enum SnapshotRunner {
             // Too narrow for one row of filter pills: they wrap, and separators never start or end a row.
             size = NSSize(width: 1000, height: 640)
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
-        case "review", "review-multi", "review-fold", "files":
+        case "review", "review-multi", "review-fold", "files", "files-peek":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]
             a.record.cwd = repo
@@ -168,7 +168,8 @@ enum SnapshotRunner {
             ReviewState.initialFolds = scene == "review-fold" ? (rail: ["/tmp/dashy-demo-repo-2"], tree: ["/tmp/dashy-demo-repo"]) : ([], [])
             model.expandedId = a.id
             model.reviewOpen = true
-            model.reviewTab = scene == "files" ? .files : .review
+            model.reviewTab = scene == "files" || scene == "files-peek" ? .files : .review
+            if scene == "files-peek" { ReviewState.initialFile = ("internal/audit/shim.go", 3, "AuditV2") }
             DemoRepo.seedComments(model.store, agent: a, repo: repo)
         case "terminal":
             if let a = model.store.agents.first(where: { $0.title.contains("e2e") }) {
@@ -252,7 +253,7 @@ enum SnapshotRunner {
         window.orderFrontRegardless()
 
         // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
-        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "files", "terminal"].contains(scene) ? 4 : 1.5)
+        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "files", "files-peek", "terminal"].contains(scene) ? 4 : 1.5)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
         let view = window.contentView?.superview ?? host

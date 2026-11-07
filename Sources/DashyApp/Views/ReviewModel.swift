@@ -117,6 +117,8 @@ final class ReviewState {
     var autoAdvance = true
     /// Snapshot scenes start with these folded.
     nonisolated(unsafe) static var initialFolds: (rail: Set<String>, tree: Set<String>) = ([], [])
+    /// A snapshot scene's Files tab opens on this file, optionally with a peek on `peekWord` used at `line`.
+    nonisolated(unsafe) static var initialFile: (path: String, line: Int, peekWord: String?)?
     /// Ticking a commit's last file marks the commit too.
     var autoMarkCommit = false
     /// "Next commit" moves into the next repo when this one is done.
@@ -156,6 +158,12 @@ final class ReviewState {
     var contentResult = ContentSearchResult()
     var contentSearching = false
     var contentError: String?
+    var contentWholeWord = false
+    /// The peek-definition box over the editor.
+    var peek: DefinitionPeek?
+    /// Where ⏎ in a peek left from (file and line), newest last, for ⌃-.
+    var jumpBack: [(path: String, line: Int)] = []
+    @ObservationIgnored private var peekTask: Task<Void, Never>?
     @ObservationIgnored private var contentTask: Task<Void, Never>?
     @ObservationIgnored private var revealSeq = 0
     var selectedRepoFile: String?
@@ -836,6 +844,12 @@ final class ReviewState {
         let root = repoRoot
         repoFiles = await Task.detached { FolderFiles.list(root).paths }.value
         loading = false
+        if let s = Self.initialFile, repoFiles.contains(s.path) {   // snapshot scenes
+            Self.initialFile = nil
+            expandAncestors(of: s.path)
+            selectRepoFile(s.path)
+            if let word = s.peekWord { peekDefinition(word: word, path: s.path, line: s.line) }
+        }
         if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileText = nil; editText = nil }
         else { await loadFileText() }
     }
@@ -850,6 +864,82 @@ final class ReviewState {
         editText = nil
         caretLines = (1, 1)
         Task { await loadFileText() }
+    }
+
+    // MARK: Go to definition and usages
+
+    /// Looks for the definition of `word` (used at `line` of `path`) and opens the peek box on the best candidate.
+    func peekDefinition(word: String, path: String, line: Int) {
+        peekTask?.cancel()
+        guard DefinitionSearch.supports(path: path) else {
+            let ext = (path as NSString).pathExtension
+            peek = DefinitionPeek(word: word, searching: false,
+                                  note: ext.isEmpty ? "Go to definition doesn't know this file type." : "Go to definition doesn't know .\(ext) files.")
+            return
+        }
+        peek = DefinitionPeek(word: word, searching: true)
+        let root = repoRoot
+        peekTask = Task { [weak self] in
+            let hits = (try? await DefinitionSearch.search(root: root, word: word, currentPath: path, currentLine: line)) ?? []
+            if Task.isCancelled { return }
+            guard let self, peek?.word == word else { return }
+            peek = DefinitionPeek(word: word, hits: hits, searching: false)
+            await loadPeekSnippet()
+        }
+    }
+
+    /// Reads the lines at the peeked definition.
+    private func loadPeekSnippet() async {
+        guard let p = peek, p.index < p.hits.count else { return }
+        let hit = p.hits[p.index]
+        let full = (repoRoot as NSString).appendingPathComponent(hit.path)
+        let lines = await Task.detached { () -> [String] in
+            guard let data = FileManager.default.contents(atPath: full), data.count <= 2_000_000 else { return [] }
+            let all = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+            let from = max(hit.line - 1, 0)
+            return Array(all[min(from, all.count)..<min(from + DefinitionPeek.height, all.count)])
+        }.value
+        guard peek?.hits.indices.contains(p.index) == true, peek?.index == p.index, peek?.hits[p.index].id == hit.id else { return }
+        peek?.snippet = lines
+    }
+
+    func movePeek(_ step: Int) {
+        guard var p = peek, p.hits.count > 1 else { return }
+        p.index = (p.index + step + p.hits.count) % p.hits.count
+        p.snippet = []
+        peek = p
+        Task { await loadPeekSnippet() }
+    }
+
+    func closePeek() { peekTask?.cancel(); peek = nil }
+
+    /// Opens the peeked definition in the editor, remembering where we came from.
+    func openPeek() {
+        guard let p = peek, p.hits.indices.contains(p.index), let current = selectedRepoFile else { return }
+        let hit = p.hits[p.index]
+        jumpBack.append((current, caretLines.start))
+        if jumpBack.count > 50 { jumpBack.removeFirst() }
+        closePeek()
+        expandAncestors(of: hit.path)
+        selectRepoFile(hit.path, line: hit.line)
+    }
+
+    func goBack() {
+        guard let last = jumpBack.popLast() else { return }
+        closePeek()
+        expandAncestors(of: last.path)
+        selectRepoFile(last.path, line: last.line)
+    }
+
+    /// Whole-word search for `word` in the file list's content search.
+    func findUsages(of word: String) {
+        closePeek()
+        searchContents = true
+        contentCaseSensitive = true
+        contentRegex = false
+        contentWholeWord = true
+        fileFilter = word
+        scheduleContentSearch()
     }
 
     /// A fresh reveal request; the sequence keeps repeated requests for the same lines distinct.
@@ -867,12 +957,12 @@ final class ReviewState {
             return
         }
         contentSearching = true
-        let root = repoRoot, cs = contentCaseSensitive, re = contentRegex
+        let root = repoRoot, cs = contentCaseSensitive, re = contentRegex, word = contentWholeWord
         contentTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 200_000_000)
             if Task.isCancelled { return }
             var result = ContentSearchResult(), failure: String?
-            do { result = try await ContentSearch.search(root: root, query: q, caseSensitive: cs, regex: re) } catch { failure = "\(error)" }
+            do { result = try await ContentSearch.search(root: root, query: q, caseSensitive: cs, regex: re, wholeWord: word) } catch { failure = "\(error)" }
             if Task.isCancelled { return }
             guard let self else { return }
             contentResult = result

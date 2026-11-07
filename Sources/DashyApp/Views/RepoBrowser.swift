@@ -2,6 +2,21 @@ import DashyCore
 import SwiftUI
 import WebKit
 
+/// The peek-definition box: the candidates for an identifier and the lines at the one being shown.
+struct DefinitionPeek {
+    static let height = 14
+    var word: String
+    var hits: [DefinitionHit] = []
+    var index = 0
+    var snippet: [String] = []
+    var searching = false
+    /// Why there is nothing to show, when it isn't simply "no match".
+    var note: String?
+}
+
+/// What a key does to the peek box.
+enum PeekAction { case close, open, previous, next }
+
 /// One visible line of the file tree.
 private struct TreeRow: Identifiable {
     let path: String   // full repo-relative path (dirs without trailing slash)
@@ -42,6 +57,7 @@ struct RepoFileList: View {
         .onChange(of: state.searchContents) { state.scheduleContentSearch() }
         .onChange(of: state.contentCaseSensitive) { state.scheduleContentSearch() }
         .onChange(of: state.contentRegex) { state.scheduleContentSearch() }
+        .onChange(of: state.contentWholeWord) { state.scheduleContentSearch() }
     }
 
     private var headerTitle: String {
@@ -68,6 +84,7 @@ struct RepoFileList: View {
                 if state.searchContents {
                     optionChip("Aa", on: $state.contentCaseSensitive, help: "Match case")
                     optionChip(".*", on: $state.contentRegex, help: "Regular expression")
+                    optionChip("W", on: $state.contentWholeWord, help: "Whole word")
                 }
                 Spacer(minLength: 0)
             }
@@ -248,6 +265,13 @@ struct RepoFileViewer: View {
                     if let err = state.saveError {
                         Text(err).font(Typo.ui(size: 12)).foregroundStyle(.red).lineLimit(1)
                     }
+                    if !state.jumpBack.isEmpty {
+                        Button { state.goBack() } label: {
+                            HStack(spacing: 4) { Text("Back"); Kbd("⌃-") }
+                        }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        .help("Back to where you peeked from")
+                    }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
                     }
@@ -350,13 +374,123 @@ struct RepoFileViewer: View {
             FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "",
                        marked: Set(state.fileComments.filter(\.isOpen).flatMap { $0.anchor.startLine...max($0.anchor.startLine, $0.anchor.endLine) }),
                        reveal: state.reveal,
-                       onSelect: { state.caretLines = $0 })
+                       onSelect: { state.caretLines = $0 },
+                       onGoto: { word, line, usages in
+                           if usages { state.findUsages(of: word) }
+                           else if let path = state.selectedRepoFile { state.peekDefinition(word: word, path: path, line: line) }
+                       },
+                       onPeekKey: { action in
+                           guard state.peek != nil else { return false }
+                           switch action {
+                           case .close: state.closePeek()
+                           case .open: state.openPeek()
+                           case .previous: state.movePeek(-1)
+                           case .next: state.movePeek(1)
+                           }
+                           return true
+                       },
+                       onBack: { state.goBack() })
                 .id(state.selectedRepoFile)
                 .clipped()
+                .overlay(alignment: .bottom) {
+                    if state.peek != nil { PeekBox(state: state).padding(8) }
+                }
         } else {
             Text("Binary, non-UTF-8 or very large file").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// The editor's text view, taking ⌘-click (go to definition, with ⇧ usages) and a few keys before the usual handling.
+private final class CodeTextView: NSTextView {
+    var onGoto: ((_ offset: Int, _ usages: Bool) -> Void)?
+    var onKey: ((NSEvent) -> Bool)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option) {
+            onGoto?(characterIndexForInsertion(at: convert(event.locationInWindow, from: nil)), event.modifierFlags.contains(.shift))
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if hasMarkedText() == false, onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+}
+
+/// Peek definition: the candidate's lines in a box over the bottom of the editor.
+private struct PeekBox: View {
+    @Bindable var state: ReviewState
+    @Environment(\.colorScheme) private var scheme
+    @ViewState private var colored: AttributedString?
+
+    var body: some View {
+        if let p = state.peek {
+            let hit = p.hits.indices.contains(p.index) ? p.hits[p.index] : nil
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    if let hit {
+                        Text("\(hit.path):\(hit.line)").font(Typo.ui(size: 11, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                        Text(hit.kind).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        if p.hits.count > 1 {
+                            Button { state.movePeek(-1) } label: { Image(systemName: "chevron.left").font(Typo.ui(size: 10, weight: .semibold)) }
+                                .buttonStyle(.plain).help("Previous (⌥←)")
+                            Text("\(p.index + 1) of \(p.hits.count)").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                            Button { state.movePeek(1) } label: { Image(systemName: "chevron.right").font(Typo.ui(size: 10, weight: .semibold)) }
+                                .buttonStyle(.plain).help("Next (⌥→)")
+                        }
+                    } else {
+                        Text(p.word).font(Typo.ui(size: 11, weight: .medium, design: .monospaced))
+                    }
+                    Spacer(minLength: 4)
+                    if hit != nil {
+                        Button { state.openPeek() } label: { HStack(spacing: 4) { Text("Open"); Kbd("↩") } }
+                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
+                    }
+                    Button { state.findUsages(of: p.word) } label: { HStack(spacing: 4) { Text("Usages"); Kbd("⇧F12") } }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
+                    Button { state.closePeek() } label: { Image(systemName: "xmark").font(Typo.ui(size: 10, weight: .semibold)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Close (esc)")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                Divider()
+                if let hit {
+                    ScrollView([.horizontal, .vertical]) {
+                        HStack(alignment: .top, spacing: 10) {
+                            Text((hit.line..<(hit.line + max(p.snippet.count, 1))).map(String.init).joined(separator: "\n"))
+                                .font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.tertiary).multilineTextAlignment(.trailing)
+                            Text(colored ?? AttributedString(p.snippet.joined(separator: "\n")))
+                                .font(Typo.ui(size: 11, design: .monospaced)).lineLimit(nil)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                    }
+                    .frame(height: min(210, CGFloat(max(p.snippet.count, 1)) * 16 + 14))
+                    .task(id: "\(hit.id)#\(p.snippet.count)#\(scheme == .dark)") { await colorize(hit: hit, lines: p.snippet) }
+                } else {
+                    Text(p.searching ? "Looking for \(p.word)…" : (p.note ?? "No definition found for \(p.word)."))
+                        .font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(10)
+                }
+            }
+            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: .separatorColor)))
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+        }
+    }
+
+    private func colorize(hit: DefinitionHit, lines: [String]) async {
+        colored = nil
+        guard !lines.isEmpty else { return }
+        let text = lines.joined(separator: "\n")
+        let runs = await CodeHighlighter.shared.colors(text, path: hit.path, dark: scheme == .dark)
+        guard !runs.isEmpty, !Task.isCancelled else { return }
+        let ns = NSMutableAttributedString(string: text)
+        for run in runs where run.rgb.count == 3 && NSMaxRange(run.range) <= ns.length {
+            ns.addAttribute(.foregroundColor, value: NSColor(srgbRed: run.rgb[0], green: run.rgb[1], blue: run.rgb[2], alpha: 1), range: run.range)
+        }
+        colored = try? AttributedString(ns, including: \.appKit)
     }
 }
 
@@ -370,11 +504,55 @@ private struct FileEditor: NSViewRepresentable {
     var reveal: (start: Int, end: Int, token: Int)?
     /// The first and last line of the selection, on every caret move.
     var onSelect: ((start: Int, end: Int)) -> Void = { _ in }
+    /// ⌘-click or F12 on an identifier (with its line); `usages` for ⇧F12 and ⇧⌘-click.
+    var onGoto: (_ word: String, _ line: Int, _ usages: Bool) -> Void = { _, _, _ in }
+    /// A key for the peek box; returns false when no peek is open, so the editor gets the key.
+    var onPeekKey: (PeekAction) -> Bool = { _ in false }
+    var onBack: () -> Void = {}
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: FileEditor
         weak var textView: NSTextView?
+        /// The selection when a peek opened; moving the caret elsewhere closes it.
+        var peekAnchor: NSRange?
+
+        /// Looks up the identifier at a click (`offset`), or at the caret / selection when nil.
+        func goto(offset: Int?, usages: Bool) {
+            guard let tv = textView else { return }
+            let text = tv.string
+            let sel = tv.selectedRange()
+            var word: String?
+            var at = offset ?? sel.location
+            if offset == nil, sel.length > 0 {
+                let picked = (text as NSString).substring(with: sel)
+                if DefinitionSearch.isIdentifier(picked) { word = picked }
+            }
+            if word == nil {
+                guard let found = DefinitionSearch.identifier(in: text, at: at) else { return }
+                word = found.word
+                at = found.range.location
+            }
+            guard let word else { return }
+            peekAnchor = usages ? nil : sel
+            parent.onGoto(word, Self.line(at: at, in: text as NSString), usages)
+        }
+
+        /// F12 / ⇧F12, ⌃-, and Esc, ⏎ and ⌥←/⌥→ while a peek is open. Returns whether the key was used.
+        func handleKey(_ e: NSEvent) -> Bool {
+            let mods = e.modifierFlags.intersection([.command, .control, .option, .shift])
+            switch e.keyCode {
+            case 111 where mods.isEmpty: goto(offset: nil, usages: false); return true
+            case 111 where mods == .shift: goto(offset: nil, usages: true); return true
+            case 53 where mods.isEmpty: return parent.onPeekKey(.close)
+            case 36 where mods.isEmpty, 76 where mods.isEmpty: return parent.onPeekKey(.open)
+            case 123 where mods == .option: return parent.onPeekKey(.previous)
+            case 124 where mods == .option: return parent.onPeekKey(.next)
+            default: break
+            }
+            if mods == .control, e.charactersIgnoringModifiers == "-" { parent.onBack(); return true }
+            return false
+        }
         weak var ruler: LineNumberRuler?
         var lastRevealToken: Int?
         /// The text last exchanged with SwiftUI. `updateNSView` compares against this instead of
@@ -396,6 +574,10 @@ private struct FileEditor: NSViewRepresentable {
             guard let tv = notification.object as? NSTextView else { return }
             let s = tv.string as NSString
             let r = tv.selectedRange()
+            if let anchor = peekAnchor, anchor != r {
+                peekAnchor = nil
+                _ = parent.onPeekKey(.close)
+            }
             // A selection that ends right after a newline doesn't include the next line.
             let last = r.length > 0 ? r.location + r.length - 1 : r.location
             parent.onSelect((Self.line(at: r.location, in: s), Self.line(at: last, in: s)))
@@ -463,7 +645,10 @@ private struct FileEditor: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
-        let tv = NSTextView()
+        let tv = CodeTextView()
+        let coordinator = context.coordinator
+        tv.onGoto = { [weak coordinator] offset, usages in coordinator?.goto(offset: offset, usages: usages) }
+        tv.onKey = { [weak coordinator] e in coordinator?.handleKey(e) ?? false }
         tv.isRichText = false
         tv.allowsUndo = true
         tv.font = FontSettings.shared.nsMono(size: 11.5)

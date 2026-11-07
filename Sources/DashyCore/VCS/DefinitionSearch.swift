@@ -122,7 +122,7 @@ public enum DefinitionSearch {
         return rank(hits, currentPath: currentPath, currentLine: currentLine)
     }
 
-    static func isIdentifier(_ s: String) -> Bool {
+    public static func isIdentifier(_ s: String) -> Bool {
         guard let first = s.unicodeScalars.first, !CharacterSet.decimalDigits.contains(first) else { return false }
         return s.unicodeScalars.allSatisfy { $0 == "_" || CharacterSet.alphanumerics.contains($0) }
     }
