@@ -26,14 +26,19 @@ public enum ContentSearch {
     public static let maxHits = 500
     static let skippedDirs = [".git", ".jj", "node_modules"]
 
-    public static func search(root: String, query: String, caseSensitive: Bool, regex: Bool) async throws -> ContentSearchResult {
+    /// `globs` limit the files searched (`*.go`); `wholeWord` only matches the query as a word.
+    public static func search(root: String, query: String, caseSensitive: Bool, regex: Bool,
+                              wholeWord: Bool = false, globs: [String] = []) async throws -> ContentSearchResult
+    {
         let q = query
         guard !q.trimmingCharacters(in: .whitespaces).isEmpty else { return ContentSearchResult() }
         if ShellEnvironment.shared.which("rg") != nil {
             var args = ["--json", "--hidden", "--max-count", "50", "--max-filesize", "1M", "--max-columns", "300", "--max-columns-preview"]
             for d in skippedDirs { args += ["--glob", "!\(d)"] }
+            for g in globs { args += ["--glob", g] }
             if !caseSensitive { args.append("--ignore-case") }
             if !regex { args.append("--fixed-strings") }
+            if wholeWord { args.append("--word-regexp") }
             args += ["--", q]
             // rg exits 1 for "no matches" and 2 for a bad pattern (stderr explains); both leave stdout parseable.
             let out = try await Shell.run("rg", args, cwd: root, allowFailure: true)
@@ -41,7 +46,9 @@ public enum ContentSearch {
         }
         var args = ["-rInH", "--binary-files=without-match"]
         for d in skippedDirs { args.append("--exclude-dir=\(d)") }
+        for g in globs where !g.hasPrefix("!") { args.append("--include=\(g)") }
         if !caseSensitive { args.append("-i") }
+        if wholeWord { args.append("-w") }
         args.append(regex ? "-E" : "-F")
         args += ["-e", q, "."]
         let out = try await Shell.run("grep", args, cwd: root, allowFailure: true)
