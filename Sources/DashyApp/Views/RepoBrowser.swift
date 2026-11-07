@@ -26,6 +26,23 @@ private struct TreeRow: Identifiable {
     var id: String { (isDir ? "d:" : "f:") + path }
 }
 
+/// The name field for a new file: focused on appear, ↩ creates, esc cancels.
+private struct NewFileField: View {
+    @Binding var text: String
+    let placeholder: String
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text).textFieldStyle(.plain).font(Typo.ui(size: 12, design: .monospaced))
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .onExitCommand(perform: onCancel)
+            .onAppear { focused = true }
+    }
+}
+
 /// Which of the review's repos the Files tab shows: a menu button (like the Review rail's repo chips, but one line)
 /// and the add-directory button. Only drawn when there is more than one repo.
 private struct FilesRepoMenu: View {
@@ -81,8 +98,15 @@ struct RepoFileList: View {
             if state.repos.count > 1 {
                 FilesRepoMenu(state: state).padding(.horizontal, 10).padding(.top, 10)
             }
-            SectionHeader(headerTitle)
-                .padding(.horizontal, 12).padding(.top, state.repos.count > 1 ? 6 : 12).padding(.bottom, 6)
+            HStack(spacing: 4) {
+                SectionHeader(headerTitle)
+                Spacer(minLength: 4)
+                Button { state.beginNewFile(in: newFileTarget) } label: { Image(systemName: "plus") }
+                    .buttonStyle(.dashyBorderless).help("New file")
+                Button { state.filesCollapsed = true } label: { Image(systemName: "chevron.left.2") }
+                    .buttonStyle(.dashyBorderless).help("Hide files")
+            }
+            .padding(.horizontal, 12).padding(.top, state.repos.count > 1 ? 6 : 12).padding(.bottom, 6)
             searchField
                 .padding(.horizontal, 10).padding(.bottom, 6)
             ScrollView {
@@ -90,6 +114,7 @@ struct RepoFileList: View {
                     contentResults
                 } else {
                     LazyVStack(alignment: .leading, spacing: 1) {
+                        if let dir = state.newFileDir { newFileField(dir: dir) }
                         ForEach(rows) { row in rowView(row) }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 8)
@@ -101,11 +126,45 @@ struct RepoFileList: View {
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+        .confirmationDialog(deleteTitle, isPresented: Binding(get: { state.pendingDelete != nil }, set: { if !$0 { state.pendingDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Move to Trash", role: .destructive) {
+                if let p = state.pendingDelete?.path { Task { await state.deleteRepoPath(p) } }
+                state.pendingDelete = nil
+            }
+        }
         .onChange(of: state.fileFilter) { state.scheduleContentSearch() }
         .onChange(of: state.searchContents) { state.scheduleContentSearch() }
         .onChange(of: state.contentCaseSensitive) { state.scheduleContentSearch() }
         .onChange(of: state.contentRegex) { state.scheduleContentSearch() }
         .onChange(of: state.contentWholeWord) { state.scheduleContentSearch() }
+    }
+
+    private var deleteTitle: String {
+        guard let d = state.pendingDelete else { return "" }
+        return "Move \(d.isDir ? "folder " : "")\((d.path as NSString).lastPathComponent)\(d.isDir ? " and its contents" : "") to the Trash?"
+    }
+
+    /// Where the + button puts a new file: beside the open file, or in the root.
+    private var newFileTarget: String {
+        guard let sel = state.selectedRepoFile else { return "" }
+        return (sel as NSString).deletingLastPathComponent
+    }
+
+    private func newFileField(dir: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.badge.plus").font(Typo.ui(size: 10)).foregroundStyle(.secondary).frame(width: 10)
+                NewFileField(text: $state.newFileName, placeholder: dir.isEmpty ? "path/name.ext" : "\(dir)/…",
+                             onSubmit: { Task { await state.createNewFile() } }, onCancel: { state.cancelNewFile() })
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 7))
+            if let err = state.newFileError {
+                Text(err).font(Typo.ui(size: 11)).foregroundStyle(.red).padding(.horizontal, 8)
+            }
+        }
+        .padding(.bottom, 4)
     }
 
     private var headerTitle: String {
@@ -254,6 +313,12 @@ struct RepoFileList: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("New file here…") {
+                state.beginNewFile(in: row.isDir ? row.path : (row.path as NSString).deletingLastPathComponent)
+            }
+            Button("Move to Trash…", role: .destructive) { state.pendingDelete = (row.path, row.isDir) }
+        }
     }
 
     private func rows() -> [TreeRow] {

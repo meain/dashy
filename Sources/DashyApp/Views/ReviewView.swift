@@ -99,7 +99,18 @@ struct ReviewContent: View {
                 VStack(spacing: 0) {
                     if model.reviewTab == .files {
                         HStack(spacing: 0) {
-                            RepoFileList(state: state).frame(width: 300)
+                            if state.filesCollapsed {
+                                VStack(spacing: 0) {
+                                    Button { state.filesCollapsed = false } label: { Image(systemName: "chevron.right.2") }
+                                        .buttonStyle(.dashyBorderless).help("Show files").padding(.top, 10)
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(width: 40)
+                                .frame(maxHeight: .infinity)
+                                .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+                            } else {
+                                RepoFileList(state: state).frame(width: 300)
+                            }
                             Divider()
                             VStack(spacing: 0) {
                                 banners

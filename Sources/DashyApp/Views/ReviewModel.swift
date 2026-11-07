@@ -150,6 +150,14 @@ final class ReviewState {
             expandedDirs.insert(dir)
         }
     }
+    /// The Files tree is folded away to a thin strip.
+    var filesCollapsed = false
+    /// The folder a new file is being named in ("" for the root); nil when the name field is closed.
+    var newFileDir: String?
+    var newFileName = ""
+    var newFileError: String?
+    /// A file or folder waiting for the delete confirmation.
+    var pendingDelete: (path: String, isDir: Bool)?
     var fileFilter = ""
     /// Search file contents (ripgrep) instead of filtering names.
     var searchContents = false
@@ -1001,6 +1009,59 @@ final class ReviewState {
         guard path == selectedRepoFile else { return }
         saveError = failure
         if failure == nil { fileText = text }
+    }
+
+    /// Opens the name field for a new file in `dir` (repo-relative, "" for the root).
+    func beginNewFile(in dir: String) {
+        filesCollapsed = false
+        newFileDir = dir
+        newFileName = ""
+        newFileError = nil
+        if !dir.isEmpty { expandedDirs.insert(dir) }
+    }
+
+    func cancelNewFile() { newFileDir = nil; newFileName = ""; newFileError = nil }
+
+    /// Creates the file named in the field (a name with slashes makes the folders too), then opens it.
+    func createNewFile() async {
+        guard let dir = newFileDir else { return }
+        let name = newFileName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { cancelNewFile(); return }
+        let rel = dir.isEmpty ? name : dir + "/" + name
+        let root = repoRoot
+        let full = (root as NSString).appendingPathComponent(rel)
+        let comps = rel.split(separator: "/", omittingEmptySubsequences: false)
+        guard !name.hasPrefix("/"), !name.hasSuffix("/"), !comps.contains(".."), !comps.contains(".") else {
+            newFileError = "Not a valid file name"; return
+        }
+        let failure = await Task.detached { () -> String? in
+            let fm = FileManager.default
+            if fm.fileExists(atPath: full) { return "\(name) already exists" }
+            do {
+                try fm.createDirectory(atPath: (full as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                guard fm.createFile(atPath: full, contents: Data()) else { return "Couldn't create \(name)" }
+                return nil
+            } catch { return error.localizedDescription }
+        }.value
+        if let failure { newFileError = failure; return }
+        cancelNewFile()
+        expandAncestors(of: rel)
+        await loadFiles()
+        selectRepoFile(rel)
+    }
+
+    /// Moves a file or folder to the Trash (so it can be put back), then refreshes the tree.
+    func deleteRepoPath(_ path: String) async {
+        let full = (repoRoot as NSString).appendingPathComponent(path)
+        let failure = await Task.detached { () -> String? in
+            do { try FileManager.default.trashItem(at: URL(fileURLWithPath: full), resultingItemURL: nil); return nil }
+            catch { return error.localizedDescription }
+        }.value
+        saveError = failure
+        if failure == nil, let sel = selectedRepoFile, sel == path || sel.hasPrefix(path + "/") {
+            selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil
+        }
+        await loadFiles()
     }
 
     /// Drops unsaved edits.
