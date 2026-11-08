@@ -99,11 +99,28 @@ actor CodeHighlighter {
 }
 
 /// One line as `Text`, coloured per span.
-func codeText(_ spans: [CodeSpan]) -> Text {
+///
+/// `Text + Text` nests one level per span, and SwiftUI resolves it recursively, so a huge
+/// line (minified JS, a lockfile) overflowed the stack. Neighbouring spans of one colour are
+/// merged, and past `maxSpans` the line is shown uncoloured.
+func codeText(_ spans: [CodeSpan], defaultColor: Color? = nil) -> Text {
     guard !spans.isEmpty else { return Text(" ") }
-    return spans.reduce(Text("")) { acc, s in
-        var t = Text(s.text)
-        if let c = s.rgb, c.count == 3 { t = t.foregroundColor(Color(red: c[0], green: c[1], blue: c[2])) }
-        return acc + t
+    let maxSpans = 200
+    var merged: [CodeSpan] = []
+    for s in spans {
+        if let last = merged.last, last.rgb == s.rgb {
+            merged[merged.count - 1] = CodeSpan(text: last.text + s.text, rgb: s.rgb)
+        } else {
+            merged.append(s)
+        }
+    }
+    func plain(_ str: String) -> Text {
+        let t = Text(str)
+        return defaultColor.map { t.foregroundColor($0) } ?? t
+    }
+    if merged.count > maxSpans { return plain(merged.map(\.text).joined()) }
+    return merged.reduce(Text("")) { acc, s in
+        if let c = s.rgb, c.count == 3 { return acc + Text(s.text).foregroundColor(Color(red: c[0], green: c[1], blue: c[2])) }
+        return acc + plain(s.text)
     }
 }

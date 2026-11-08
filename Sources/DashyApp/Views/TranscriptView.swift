@@ -703,9 +703,7 @@ struct DiffLineRow: View {
     /// The code, coloured per span, or plain until the highlighter has run.
     private var code: Text {
         guard let spans, !spans.isEmpty else { return Text(line.text.isEmpty ? " " : line.text).foregroundColor(.primary) }
-        return spans.reduce(Text("")) { acc, s in
-            acc + Text(s.text).foregroundColor(s.rgb.map { Color(.sRGB, red: $0[0], green: $0[1], blue: $0[2]) } ?? .primary)
-        }
+        return codeText(spans, defaultColor: .primary)
     }
 
     var body: some View {
