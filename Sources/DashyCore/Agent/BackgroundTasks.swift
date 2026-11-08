@@ -44,14 +44,13 @@ public struct AsyncTask: Identifiable, Sendable, Hashable {
     public var title: String { [description, name].compactMap { $0 }.first { !$0.isEmpty } ?? "Background task" }
 }
 
-/// Something still going on that the current turn isn't waiting for: a subagent, a shell started with
-/// `run_in_background`, or a tool call left open.
+/// Something still going on that the current turn isn't waiting for: a shell started with
+/// `run_in_background`, an adapter task, or a tool call left open. Subagents have their own tab.
 public struct BackgroundItem: Identifiable, Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
-        case subagent, shell, task, tool
+        case shell, task, tool
         public var label: String {
             switch self {
-            case .subagent: return "subagent"
             case .shell: return "shell"
             case .task: return "task"
             case .tool: return "tool call"
@@ -63,12 +62,11 @@ public struct BackgroundItem: Identifiable, Sendable, Hashable {
     public var title: String
     public var detail: String?
     public var startedAt: Date
-    /// What stopping it means: the adapter's task id (and the session that owns it, nil for this one), or a subagent.
+    /// What stopping it means: the adapter's task id (and the session that owns it, nil for this one), 
     public var asyncTaskId: String?
     public var ownerId: UUID?
-    public var subagentId: UUID?
     public var stopping = false
-    public var canStop: Bool { subagentId != nil || asyncTaskId != nil }
+    public var canStop: Bool { asyncTaskId != nil }
 }
 
 extension AgentSession {
@@ -141,10 +139,6 @@ extension AgentSession {
                                       detail: t.taskType == "shell" ? t.id : "\(t.taskType) · \(t.id)", startedAt: t.startedAt,
                                       asyncTaskId: t.canStop ? t.id : nil, ownerId: owner, stopping: t.stopping))
         }
-        for c in runningSubagents {
-            out.append(BackgroundItem(id: "agent:\(c.id.uuidString)", kind: .subagent, title: c.subagentLabel,
-                                      detail: nil, startedAt: c.record.createdAt, subagentId: c.id))
-        }
         return out.sorted { $0.startedAt < $1.startedAt }
     }
 
@@ -215,7 +209,7 @@ extension AgentSession {
                                          command: t.toolCallId.flatMap { tools[$0]?.command }))
         }
         if !sawAsyncTasks {
-            for item in backgroundTasks where item.kind != .subagent && item.asyncTaskId == nil {
+            for item in backgroundTasks where item.asyncTaskId == nil {
                 out.append(BackgroundProcess(id: item.id, ownerId: nil, title: item.title, taskType: item.kind.label, state: "running",
                                              canStop: false, stopping: false, startedAt: item.startedAt, endedAt: nil,
                                              outputFilePath: nil, summary: nil, command: nil))
@@ -234,12 +228,10 @@ extension AgentSession {
 // MARK: Stopping
 
 extension AgentSession {
-    /// Stops one background item: cancels a subagent, or asks the adapter to stop a task. The item leaves the list
+    /// Stops one background item: asks the adapter to stop a task. The item leaves the list
     /// when the adapter reports the new state.
     public func stopBackground(_ item: BackgroundItem) {
-        if let sid = item.subagentId {
-            _ = descendant(id: sid)?.cancel()
-        } else if let tid = item.asyncTaskId {
+        if let tid = item.asyncTaskId {
             let owner = item.ownerId.flatMap { id in descendant(id: id) } ?? self
             owner.stopAsyncTask(tid)
         }

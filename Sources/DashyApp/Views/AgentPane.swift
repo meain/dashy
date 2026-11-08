@@ -140,7 +140,7 @@ struct ChatWindow: View {
     }
 }
 
-/// Stops one background shell, task or subagent. Nothing for items the adapter can't stop (a tool call left open).
+/// Stops one background shell or task. Nothing for items the adapter can't stop (a tool call left open).
 struct StopBackgroundButton: View {
     let agent: AgentSession
     let item: BackgroundItem
@@ -155,7 +155,7 @@ struct StopBackgroundButton: View {
                     .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.error.opacity(0.4)))
             }
             .buttonStyle(.plain)
-            .help(item.kind == .subagent ? "Cancel this subagent" : "Stop this background task")
+            .help("Stop this background task")
         }
     }
 }

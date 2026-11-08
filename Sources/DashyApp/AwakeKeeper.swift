@@ -35,7 +35,7 @@ final class AwakeKeeper {
     }
 
     func update() {
-        working = store.agents.filter { $0.isWorking || !$0.backgroundTasks.isEmpty }.count
+        working = store.agents.filter { $0.isWorking || !$0.backgroundTasks.isEmpty || !$0.runningSubagents.isEmpty }.count
         let want = store.settings.keepAwakeWhileWorking == true && working > 0
         if want { acquire() } else { release() }
         // The display assertion also keeps the screensaver from starting; it follows its own setting.
