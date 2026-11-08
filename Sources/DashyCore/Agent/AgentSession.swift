@@ -1305,12 +1305,33 @@ public final class AgentSession: Identifiable {
     func child(for sid: String, name: String?, task: String?) -> AgentSession? {
         guard !sid.isEmpty, sid != record.sessionId else { return nil }
         if let existing = children.first(where: { $0.sessionId == sid }) { return existing }
+        // Resuming a finished subagent (a SendMessage to it) opens a new generation under the id
+        // `<agent>:generation:N`. It is the same subagent: keep its row and thread, and follow the new id.
+        let base = Self.subagentBaseId(sid)
+        if let existing = children.first(where: { Self.subagentBaseId($0.sessionId ?? "") == base }) {
+            existing.record.sessionId = sid
+            existing.subagentState = "running"
+            if let name, !name.isEmpty { existing.subagentName = name }
+            if let task, !task.isEmpty { existing.subagentTask = task }
+            runtime?.register(existing)
+            syncSubagentTool(existing)
+            return existing
+        }
         let c = AgentSession(subagentOf: self, sessionId: sid, name: name, task: task)
+        subagentRows[c.id] = sid
         c.onPending = { [weak self] s, p in self?.onPending?(s, p) }
         children.append(c)
         runtime?.register(c)
         announceSubagent(c)
         return c
+    }
+
+    /// The id a child was first seen under, which names its row in this thread (its session id changes on a resume).
+    private var subagentRows: [UUID: String] = [:]
+
+    /// The subagent's own id without the `:generation:N` suffix the adapter adds for each resume.
+    static func subagentBaseId(_ sid: String) -> String {
+        sid.range(of: ":generation:").map { String(sid[..<$0.lowerBound]) } ?? sid
     }
 
     /// The adapter sends no `tool_call` for the Agent tool on the parent's session, only `subagent_*` updates,
@@ -1334,10 +1355,10 @@ public final class AgentSession: Identifiable {
 
     /// Mirror a subagent's label and state onto its row in this thread.
     private func syncSubagentTool(_ c: AgentSession) {
-        guard let sid = c.sessionId, var t = tools["subagent-\(sid)"] else { return }
+        guard let sid = subagentRows[c.id] ?? c.sessionId, var t = tools["subagent-\(sid)"] else { return }
         t.title = c.subagentLabel
         switch c.subagentState {
-        case "running", nil: t.status = .inProgress
+        case "running", nil: t.status = .inProgress; t.finishedAt = nil
         case "failed", "error": t.status = .failed
         default: t.status = .completed
         }

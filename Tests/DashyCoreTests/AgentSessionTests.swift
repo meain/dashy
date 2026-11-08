@@ -147,6 +147,26 @@ func chunk(_ kind: String, _ text: String, _ mid: String? = nil) -> SessionUpdat
 }
 
 @MainActor
+@Test func resumedSubagentKeepsItsRow() {
+    let s = AgentSession.fixture(record: rec(), updates: [
+        SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "abc", "title": "Explore",
+                             "description": "list files", "state": ["state": "idle", "stopReason": "end_turn"]]),
+    ])
+    #expect(s.children.count == 1)
+    s.handle(SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "abc:generation:2",
+                                  "title": "Explore", "description": "now count them",
+                                  "state": ["state": "running"]]))
+    #expect(s.children.count == 1)
+    #expect(s.children[0].sessionId == "abc:generation:2")
+    #expect(s.children[0].subagentTask == "now count them")
+    #expect(s.children[0].isWorking)
+    s.handle(SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "abc:generation:2",
+                                  "state": ["state": "idle", "stopReason": "end_turn"]]))
+    #expect(s.children.count == 1)
+    #expect(!s.children[0].isWorking)
+}
+
+@MainActor
 @Test func subagentUpdateWireFormat() {
     let s = AgentSession.fixture(record: rec(), updates: [
         SessionUpdate(json: ["sessionUpdate": "subagent_update", "sessionId": "c1", "title": "Explore",
