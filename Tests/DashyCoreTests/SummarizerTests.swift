@@ -6,6 +6,7 @@ import Testing
     #expect(Summarizer.cleanLine("**Fixed** the login `timeout`.\nSecond line") == "Fixed the login timeout.")
     #expect(Summarizer.cleanLine("  \"Needs your OK to delete 3 files\"  ") == "Needs your OK to delete 3 files")
     #expect(Summarizer.cleanLine("   \n  ") == nil)
+    #expect(Summarizer.cleanLine("Status: Tests pass") == "Tests pass")
     #expect(Summarizer.cleanLine(String(repeating: "word ", count: 80))!.count <= 160)
 }
 

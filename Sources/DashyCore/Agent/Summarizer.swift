@@ -14,16 +14,37 @@ public enum Summarizer {
         return false
     }
 
+    /// Tuned on a small corpus of tricky final messages (pending work, questions, failures, cancelled runs):
+    /// the old "what was done" wording reported plans as done ("Opened the file" for "I'll open it soon").
+    static let outcomeInstructions = """
+        You write the one-line status for a card showing a coding agent's final message. Describe where things stand \
+        when the message ends, using only facts the message states.
+        Rules:
+        - Say something happened only if the message says it is finished. Anything planned, pending, waiting on \
+        another task, or "I'll do X" is not done: say it is pending or leave it out.
+        - If the agent asks a question or needs approval or input, say what it needs.
+        - If something failed, is unfinished, or was not changed, say so; never turn it into success.
+        - Lead with the most important fact. Keep concrete names and numbers. Keep the key action verbs \
+        (committed, pushed, deleted) when they are true.
+        One plain sentence, at most 20 words. No markdown, no quotes, no preamble.
+
+        Examples (message, then your reply):
+        "I've written the report to out.md. I'll open it once the linter finishes."
+        Report written to out.md; not opened yet, waiting on the linter.
+        "Tests pass except TestAuth, which still times out. Want me to raise the timeout?"
+        TestAuth still times out; asks whether to raise the timeout.
+        "Removed the unused config keys and committed."
+        Removed the unused config keys and committed.
+        "I found 3 old branches. I haven't deleted anything. Say the word and I'll remove them."
+        Found 3 old branches; nothing deleted, waiting for your go-ahead.
+        """
+
     /// What the agent just did, or what it needs from you, in one sentence.
     public static func outcome(prompt: String?, reply: String) async -> String? {
         var input = ""
         if let prompt, !prompt.isEmpty { input += "The user asked:\n\(head(prompt, 400))\n\n" }
         input += "The agent's final message:\n\(tail(reply, 2500))"
-        let raw = await generate(instructions: """
-            You summarize the final message of a coding agent for a status card. Reply with one plain sentence \
-            of at most 20 words: what was done, or what the agent needs from the user. No markdown, no quotes, \
-            no preamble.
-            """, input: input)
+        let raw = await generate(instructions: outcomeInstructions, input: input)
         return raw.flatMap(cleanLine)
     }
 
@@ -60,7 +81,11 @@ public enum Summarizer {
 
     static func cleanLine(_ s: String) -> String? {
         let first = s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
-        let t = stripDecoration(first)
+        var t = stripDecoration(first)
+        // The model sometimes copies a "Status:" label from the prompt.
+        for label in ["status:", "summary:", "state:"] where t.lowercased().hasPrefix(label) {
+            t = String(t.dropFirst(label.count)).trimmingCharacters(in: .whitespaces)
+        }
         guard !t.isEmpty else { return nil }
         return t.count > 160 ? String(t.prefix(157)) + "…" : t
     }
