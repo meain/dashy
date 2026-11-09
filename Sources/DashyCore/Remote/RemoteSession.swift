@@ -78,18 +78,20 @@ final class RemoteSession {
 
     /// A thread to read: any agent, and also a subagent by its exact id.
     private func threadSession(_ args: JSONValue) throws -> AgentSession {
-        if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref) {
-            // Subagents are not in the store's list, only under their parent (at any depth).
-            func find(_ list: [AgentSession]) -> AgentSession? {
-                for s in list {
-                    if s.id == id { return s }
-                    if let c = find(s.children) { return c }
-                }
-                return nil
-            }
-            if let s = find(host.store.agents) { return s }
-        }
+        if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref), let s = findThread(id) { return s }
         return try host.handler.resolve(args)
+    }
+
+    /// Subagents are not in the store's list, only under their parent (at any depth).
+    private func findThread(_ id: UUID) -> AgentSession? {
+        func find(_ list: [AgentSession]) -> AgentSession? {
+            for s in list {
+                if s.id == id { return s }
+                if let c = find(s.children) { return c }
+            }
+            return nil
+        }
+        return find(host.store.agents)
     }
 
     private func dispatch(_ cmd: String, _ args: JSONValue) async throws -> JSONValue {
@@ -433,7 +435,7 @@ final class RemoteSession {
     // MARK: Thread stream
 
     func publishThread() {
-        guard let id = openId, let s = host.store.agent(id) else { return }
+        guard let id = openId, let s = findThread(id) else { return }
         let total = s.entries.count
         var upserts: [JSONValue] = []
         var reset = false
