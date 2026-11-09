@@ -112,6 +112,21 @@ private enum Trace {
                                                     scheduledAt: Date(), cancellable: false)) == nil)
     }
 
+    @Test func thePhoneSeesWakeupsAndTheFiredDivider() throws {
+        let s = session([Trace.cronCall, Trace.cronInput, Trace.cronDone, Trace.wakeupCall, Trace.wakeupInput, Trace.wakeupDone])
+        let list = try #require(RemoteJSON.wakeups(s).arrayValue)
+        #expect(list.count == 2)
+        let cron = try #require(list.first { $0["kind"]?.stringValue == "cron" })
+        #expect(cron["cancellable"]?.boolValue == true && cron["schedule"]?.stringValue == "Every 5 minutes" && cron["due"] != nil)
+        #expect(cron["prompt"]?.stringValue == "CRON-PROBE")
+        s.wakeups[1].due = Date().addingTimeInterval(-1)
+        s.handle(Trace.reply)
+        s.flushChunks()
+        let divider = try #require(s.entries.first { $0.kind == .notice(severity: "wakeup") })
+        #expect(RemoteJSON.entry(0, divider, in: s)["wakeup"]?.boolValue == true)
+        #expect(RemoteJSON.wakeups(s).arrayValue?.contains { $0["state"]?.stringValue == "fired" && $0["reply"]?.stringValue == "fired" } == true)
+    }
+
     @Test func otherAdaptersGetNoDetectorUntilOneIsWritten() {
         #expect(WakeupDetectors.detector(forAdapter: "claude-agent-acp") != nil)
         #expect(WakeupDetectors.detector(forAdapter: "codex-acp") == nil)

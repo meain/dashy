@@ -235,6 +235,8 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun stopProcess(agent: String, id: String) = act("stop-process", buildJsonObject { put("agent", agent); put("id", id) })
 
+    fun cancelWakeup(agent: String, id: String) = act("wakeup-cancel", buildJsonObject { put("agent", agent); put("id", id) })
+
     fun setOption(agent: String, option: String, value: String) {
         if (!connected) return say("Not connected to the Mac")
         viewModelScope.launch {

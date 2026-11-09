@@ -10,6 +10,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import dev.meain.dashy.formatCost
+import dev.meain.dashy.relFuture
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -398,7 +399,12 @@ private fun MetaLine(a: AgentCard) {
     val bits = listOfNotNull(
         a.model?.takeIf { it.isNotBlank() }, "${(a.context * 100).toInt()}%".takeIf { a.context > 0 }, formatCost(a.cost).takeIf { it.isNotBlank() },
     )
-    if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 11.sp, color = DC.faint)
+    val wake = a.nextWakeup
+    if (bits.isNotEmpty() || wake != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 11.sp, color = DC.faint)
+        // An idle agent that will wake itself is not finished.
+        if (wake != null) Pill(relFuture(wake.due)?.let { "wakes ~$it" } ?: "wakeup set", DC.bgy)
+    }
 }
 
 /** A working, done or idle agent as the last exchange: your ask, the agent's reply (or what it is doing), a meta line. */

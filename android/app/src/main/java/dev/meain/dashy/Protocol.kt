@@ -74,6 +74,30 @@ data class AgentCard(
     val activity: String = "",
     val context: Double = 0.0,
     val pendingRequests: List<Request> = emptyList(),
+    /** The soonest pending wakeup the agent set for itself, so an idle card doesn't look finished. */
+    val nextWakeup: NextWakeup? = null,
+)
+
+@Serializable data class NextWakeup(val title: String = "", val due: String? = null)
+
+@Serializable
+data class Wakeup(
+    @Serializable(LString::class) val id: String = "",
+    /** "wakeup" or "cron". */
+    val kind: String = "wakeup",
+    /** pending, fired, cancelled or expired. */
+    val state: String = "pending",
+    val title: String = "",
+    val prompt: String? = null,
+    val due: String? = null,
+    val firedAt: String? = null,
+    val expires: String? = null,
+    val schedule: String? = null,
+    val recurring: Boolean = false,
+    val cancellable: Boolean = false,
+    val cancelling: Boolean = false,
+    val fired: Int = 0,
+    val reply: String? = null,
 )
 
 @Serializable data class DiffLine(val t: String = " ", val text: String = "")
@@ -110,6 +134,8 @@ data class Entry(
     val turn: Int = 0,
     val date: String = "",
     val tool: Tool? = null,
+    /** A notice that marks where a wakeup fired. */
+    val wakeup: Boolean = false,
 )
 
 @Serializable data class PlanItem(val content: String = "", val status: String = "")
@@ -140,6 +166,7 @@ data class Meta(
     val model: String? = null,
     val plan: List<PlanItem> = emptyList(),
     val background: List<Background> = emptyList(),
+    val wakeups: List<Wakeup> = emptyList(),
     val subagents: List<Subagent> = emptyList(),
     val changedFiles: List<String> = emptyList(),
     val pendingRequests: List<Request> = emptyList(),

@@ -93,6 +93,22 @@ class ProtocolNewShapesTest {
         assertEquals("Explore", m.subagents[0].label)
     }
 
+    @Test fun wakeupsInMetaCardAndThread() {
+        val m = ProtoJson.parseToJsonElement(
+            """{"state":"idle","wakeups":[
+                 {"id":"w1","kind":"wakeup","state":"pending","title":"Check CI","due":"2026-11-09T15:02:00Z","cancellable":false},
+                 {"id":"c1","kind":"cron","state":"pending","title":"Poll","schedule":"Every 5 minutes","recurring":true,"cancellable":true,"fired":3},
+                 {"id":"w0","kind":"wakeup","state":"fired","title":"Wait","reply":"done","firedAt":"2026-11-09T14:00:00Z"}]}""",
+        ).decode<Meta>()
+        assertEquals(3, m.wakeups.size)
+        assertTrue(m.wakeups[1].cancellable && m.wakeups[1].recurring && m.wakeups[1].fired == 3)
+        assertEquals("done", m.wakeups[2].reply)
+        val card = ProtoJson.parseToJsonElement("""{"id":"a","nextWakeup":{"title":"Check CI","due":null}}""").decode<AgentCard>()
+        assertEquals("Check CI", card.nextWakeup?.title)
+        val e = ProtoJson.parseToJsonElement("""{"i":4,"id":"n","kind":"notice","text":"Woke up 20:32","wakeup":true}""").decode<Entry>()
+        assertTrue(e.wakeup)
+    }
+
     @Test fun oldMetaStillParses() {
         val m = ProtoJson.parseToJsonElement("""{"state":"idle"}""").decode<Meta>()
         assertTrue(m.config.isEmpty() && m.links.isEmpty() && m.commands.isEmpty() && m.suggestedReplies.isEmpty())

@@ -10,7 +10,28 @@ enum RemoteJSON {
         o["activity"] = .string(s.activityLine)
         o["context"] = .double(s.usage?.fraction ?? 0)
         o["pendingRequests"] = requests(s)
+        // The soonest pending wakeup, so the list can say an idle agent will wake itself.
+        if let w = s.nextWakeup {
+            o["nextWakeup"] = ["title": .string(w.title), "due": w.due.map { .string(iso.string(from: $0)) } ?? .null]
+        }
         return .object(o)
+    }
+
+    static func wakeups(_ s: AgentSession) -> JSONValue {
+        .array(s.wakeupsSorted.prefix(30).map { w in
+            var o: [String: JSONValue] = [
+                "id": .string(w.id), "kind": .string(w.kind.rawValue), "state": .string(w.state.rawValue),
+                "title": .string(w.title), "recurring": .bool(w.recurring), "cancellable": .bool(w.cancellable && !w.cancelling),
+                "cancelling": .bool(w.cancelling), "fired": .int(w.firedCount),
+            ]
+            if !w.promptIsSentinel { o["prompt"] = .string(w.prompt) }
+            if let d = w.due { o["due"] = .string(iso.string(from: d)) }
+            if let d = w.firedAt { o["firedAt"] = .string(iso.string(from: d)) }
+            if let d = w.expiresAt { o["expires"] = .string(iso.string(from: d)) }
+            if let t = w.scheduleText { o["schedule"] = .string(t) }
+            if w.state == .fired, let r = s.wakeupReply(w) { o["reply"] = .string(r) }
+            return .object(o)
+        })
     }
 
     static func requests(_ s: AgentSession) -> JSONValue {
@@ -58,6 +79,8 @@ enum RemoteJSON {
             "i": .int(i), "id": .string(e.id), "kind": .string(kind), "text": .string(text),
             "turn": .int(e.turn), "date": .string(iso.string(from: e.date)),
         ]
+        // The divider where a wakeup fired (see Wakeups.swift).
+        if case .notice(let severity) = e.kind, severity == "wakeup" { o["wakeup"] = .bool(true) }
         if let id = e.toolCallId, let t = s.tools[id] {
             var tj = tool(t)
             // The thread's row for a subagent opens it: `subagent` is the id from `meta.subagents`.
@@ -107,6 +130,7 @@ enum RemoteJSON {
             "background": .array(s.backgroundProcesses.map {
                 ["id": .string($0.id), "title": .string($0.title), "state": .string($0.state), "canStop": .bool($0.canStop)]
             }),
+            "wakeups": wakeups(s),
             "subagents": .array(s.children.map {
                 ["id": .string($0.id.uuidString), "label": .string($0.subagentLabel), "state": .string($0.subagentState ?? "")]
             }),

@@ -23,6 +23,9 @@ import dev.meain.dashy.DiffLine
 import dev.meain.dashy.FileChange
 import dev.meain.dashy.LinkItem
 import dev.meain.dashy.Subagent
+import dev.meain.dashy.Wakeup
+import dev.meain.dashy.relFuture
+import dev.meain.dashy.relPast
 import dev.meain.dashy.AgentCard
 import dev.meain.dashy.commandName
 import dev.meain.dashy.linkLabel
@@ -365,7 +368,8 @@ fun ThreadScreen(
     detail?.let { d ->
         DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
             onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() },
-            onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) }) { diffPath = it }
+            onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
+            onCancelWakeup = { vm.cancelWakeup(agentId, it) }) { diffPath = it }
     }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
     if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
@@ -402,7 +406,7 @@ fun ThreadScreen(
 val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 val LocalOpenDiff = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
-enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Session("Session") }
+enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Wakeups("Wakeups"), Session("Session") }
 
 /** Small chips for what the agent produced (files, links, background, subagents); only the non-empty ones show. */
 @Composable
@@ -412,6 +416,7 @@ private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (Th
         Triple(ThreadTab.Links, meta.links.size, "${meta.links.size} links".replace("1 links", "1 link")),
         Triple(ThreadTab.Background, meta.background.size, "${meta.background.size} background"),
         Triple(ThreadTab.Subagents, meta.subagents.size, "${meta.subagents.size} subagents".replace("1 subagents", "1 subagent")),
+        Triple(ThreadTab.Wakeups, meta.wakeups.count { it.state == "pending" }, "${meta.wakeups.count { it.state == "pending" }} wakeups".replace("1 wakeups", "1 wakeup")),
     ).filter { it.second > 0 }
     if (chips.isEmpty() && !hasLeading) return
     // Plain text, not pills: the options first, then what the agent produced, each tappable.
@@ -429,13 +434,14 @@ private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (Th
 private fun DetailSheet(
     current: ThreadTab, meta: Meta, files: List<FileChange>, card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
     onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit,
-    onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onDiff: (String) -> Unit,
+    onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onCancelWakeup: (String) -> Unit, onDiff: (String) -> Unit,
 ) {
     val available = buildList {
         if (files.isNotEmpty()) add(ThreadTab.Files)
         if (meta.links.isNotEmpty()) add(ThreadTab.Links)
         if (meta.background.isNotEmpty()) add(ThreadTab.Background)
         if (meta.subagents.isNotEmpty()) add(ThreadTab.Subagents)
+        if (meta.wakeups.isNotEmpty()) add(ThreadTab.Wakeups)
         add(ThreadTab.Session)
     }
     val shown = if (current in available) current else available.first()
@@ -448,6 +454,7 @@ private fun DetailSheet(
                     ThreadTab.Links -> LinksTab(meta.links)
                     ThreadTab.Background -> BackgroundTab(meta.background, enabled, onStop)
                     ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
+                    ThreadTab.Wakeups -> WakeupsTab(meta.wakeups, enabled, onCancelWakeup)
                     ThreadTab.Session -> SessionTab(meta, card, agentId)
                     ThreadTab.Thread -> Unit
                 }
@@ -544,6 +551,32 @@ private fun BackgroundTab(rows: List<Background>, enabled: Boolean, onStop: (Str
                 Text(b.state, fontSize = 12.sp, color = DC.muted)
             }
             if (b.canStop) TextButton(onClick = { onStop(b.id) }, enabled = enabled) { Text("Stop", color = if (enabled) DC.err else DC.faint) }
+        }
+    }
+}
+
+/** What the agent set to wake itself: pending ones with a countdown, then what already fired or was cancelled. */
+@Composable
+private fun WakeupsTab(rows: List<Wakeup>, enabled: Boolean, onCancel: (String) -> Unit) = TabList {
+    if (rows.isEmpty()) item { EmptyTab("Nothing is scheduled.") }
+    items(rows, key = { it.id }) { w ->
+        val pending = w.state == "pending"
+        Row(Modifier.fillMaxWidth().card().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pending) StateDot("background", 8) else StateDot(if (w.state == "fired") "working" else "idle", 8)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(w.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val detail = when {
+                    pending -> listOfNotNull(if (w.kind == "cron") "cron" else "wakeup", w.schedule, w.fired.takeIf { it > 0 }?.let { "ran ${it}×" }).joinToString(" · ")
+                    w.state == "fired" -> listOfNotNull("fired " + (relPast(w.firedAt) ?: ""), w.reply?.let { "agent replied “$it”" }).joinToString(" · ")
+                    else -> w.state
+                }
+                Text(detail, fontSize = 12.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (pending && w.due != null) Text("~" + (relFuture(w.due)?.removePrefix("in ") ?: ""), fontFamily = Mono, fontSize = 13.sp, color = DC.bgy)
+            if (pending && w.cancellable) TextButton(onClick = { onCancel(w.id) }, enabled = enabled && !w.cancelling) {
+                Text(if (w.cancelling) "Asking…" else "Cancel", color = if (enabled) DC.err else DC.faint)
+            }
         }
     }
 }
@@ -708,6 +741,15 @@ private fun EntryView(e: Entry, actions: EntryActions?) {
         "error" -> Text(
             e.text, color = DC.err, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp),
+        )
+        // Where a wakeup fired, so the reply below doesn't look unprompted.
+        "notice" -> if (e.wakeup) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(1.dp).background(DC.bgy.copy(alpha = 0.5f)))
+            Text("⏰ " + e.text, color = DC.muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 8.dp))
+            Box(Modifier.weight(1f).height(1.dp).background(DC.bgy.copy(alpha = 0.5f)))
+        } else Text(
+            e.text.ifBlank { e.kind }, color = DC.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
         else -> Text(
             e.text.ifBlank { e.kind }, color = DC.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,

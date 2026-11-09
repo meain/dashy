@@ -50,6 +50,7 @@ After either succeeds the server sends an `agents` event.
 - `schedules {}` → `{schedules: [Schedule]}`; `schedule {name, action}` with action `pause`, `resume` or `run` (run starts a run now and returns at once). Schedule: `id, name, spec, enabled, prompt, project, next?, lastRun?, lastResult?, lastAgent?`.
 - `files {agent}` → `{files: [{path, added, removed, isNew}]}`; `diff {agent, path}` → `{path, added, removed, lines: [{t, text}]}` where `t` is `+`, `-`, space, or `@` (hunk header), at most 600 lines, all of the agent's edits to that file in order.
 - `stop-process {agent, id}`: stops one background process listed in `meta.background`.
+- `wakeup-cancel {agent, id}`: asks the agent to cancel one cron listed in `meta.wakeups` (`cancellable`); it takes one turn, and `cancelling` is true until the agent confirms.
 - `set {agent, option, value}`: changes a picker listed in `meta.config` (mode, model, effort); returns the card.
 - `quick-replies {}` → `{replies: [{id, label, prompt, when}]}`, the Mac's quick-reply chips with the user's wording.
 - `notes {query?, language?, state?}` → `{notes: [{id, title, language, preview, chars, modified, pinned, archived}]}` (newest edit first, at most 100; `state` is `active` or `archived`, an archived note being one whose tab was closed, and both are returned when it is left out); `note.read {id}` → the same fields plus `text`; `note.add {text, language?}` → `{id, title, language}`; `note.edit {id, text? | find+replace? | append?, language?}`; `note.rm {id}` (moves the file to `notes/.trash`); `note.pin {id, on}`; `note.archive {id, on}` (closes or reopens the tab; a pinned note must be unpinned first). These are the same commands the `note_*` MCP tools use (`ControlHandler.noteCommand`), so a note is limited to 100,000 characters and `id` may be a prefix of 3 or more characters. Edits made on the Mac show up on the next `notes` call.
@@ -96,6 +97,7 @@ AgentCard
 id, title, state, project, cwd, turn, cost, pending (count), bookmarked, updated (ISO 8601),
 tag?, model?, mode?, lastMessage? (the agent's last reply on one line), lastUser? (your last message on one line), error?, schedule?,
 activity (one line: what it is doing now), context (0..1 used fraction),
+nextWakeup? ({title, due?}: the soonest pending wakeup, so an idle agent that will wake itself isn't read as finished),
 pendingRequests: [Request]
 ```
 
@@ -116,7 +118,7 @@ Entry
 
 ```
 i (index), id, kind: user | agent | thought | tool | notice | compaction | summary | turnEnd | error,
-text, turn, date (ISO 8601), tool? (kind == tool)
+text, turn, date (ISO 8601), tool? (kind == tool), wakeup? (true on the notice that marks where a wakeup fired)
 ```
 
 Tool
@@ -133,6 +135,7 @@ Meta
 ```
 state, title, activity, context, cost, mode?, model?,
 plan: [{content, status}], background: [{id, title, state, canStop}],
+wakeups: [{id, kind: wakeup|cron, state: pending|fired|cancelled|expired, title, prompt? (not for loop sentinels), due? (ISO, read from the adapter's text so good to a few seconds), firedAt?, expires?, schedule?, recurring, cancellable, cancelling, fired (count), reply? (first line of the agent's reply after it fired)}],
 subagents: [{id, label, state}], paused (bool), sessionId, changedFiles: [string], pendingRequests: [Request],
 suggestedReplies: [string], commands: [{name, description}] (slash commands),
 config: [{id, name, category, current, options: [{value, name}]}],

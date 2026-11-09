@@ -165,6 +165,14 @@ final class RemoteSession {
             host.audit(who, "stop process \(p.title) in \(name(s))")
             s.stopProcess(p)
             return [:]
+        case "wakeup-cancel":
+            let s = try host.handler.resolve(args)
+            guard let wid = args["id"]?.stringValue, let w = s.wakeups.first(where: { $0.id == wid }), w.isPending, w.cancellable else {
+                throw ControlError("This one can't be cancelled")
+            }
+            host.audit(who, "cancel wakeup \(w.title) in \(name(s))")
+            s.cancelWakeup(w)
+            return [:]
         case "set":
             let s = try host.handler.resolve(args)
             guard let option = args["option"]?.stringValue, let value = args["value"]?.stringValue else { throw ControlError("Missing option or value") }
