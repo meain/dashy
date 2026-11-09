@@ -207,7 +207,7 @@ Recommendation: start with ACP, pin the adapter, and keep the escape hatches.
 
 ## Not in v1
 
-- Agents other than Claude. The architecture allows them, but they aren't in v1 scope.
+- Agents other than Claude. The architecture allows them, but they aren't in v1 scope. Where an agent has its own feature Dashy shows (scheduled wakeups first), a per-agent detector reads it from ACP traffic, so other agents are added one detector at a time instead of through UI changes.
 - Cloud or remote agents, PR and CI status, merging from the app.
 - Kanban view.
 - Editing files in the app. "Open in editor" and "Open in terminal" cover it.
