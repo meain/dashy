@@ -103,6 +103,11 @@ public final class AgentSession: Identifiable {
     public private(set) var availableCommands: [AvailableCommand] = []
     public private(set) var currentModeId: String?
     public private(set) var notices: [String] = []
+    /// What this agent scheduled to wake itself (see Wakeups.swift). Not saved: they end with the agent's process.
+    public internal(set) var wakeups: [Wakeup] = []
+    /// Reads this agent kind's scheduling tools; nil for an agent we can't read. Set from the adapter's name.
+    @ObservationIgnored var wakeupDetector: WakeupDetector? = WakeupDetectors.detector(forAdapter: nil)
+    @ObservationIgnored var seenWakeupTools = Set<String>()
 
     // Turn state
     public private(set) var pending: [PendingRequest] = []
@@ -428,6 +433,7 @@ public final class AgentSession: Identifiable {
         status = .connecting
         if let old = runtime, old !== rt { unregisterAll(from: old) }
         runtime = rt
+        wakeupDetector = WakeupDetectors.detector(forAdapter: rt.initialize?.agentInfo?.name)
         do {
             if let sid = record.sessionId {
                 // A stop just before this may still be closing the same session.
@@ -1184,11 +1190,16 @@ public final class AgentSession: Identifiable {
         if !isReplaying {
             switch update {
             case .agentMessageChunk(let b, let mid):
+                // Output with no prompt of ours in flight: a wakeup firing (or a task notification).
+                if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
                 bufferChunk(.agent, b.text ?? "", messageId: mid)
                 return
             case .agentThoughtChunk(let b, let mid):
+                if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
                 bufferChunk(.thought, b.text ?? "", messageId: mid)
                 return
+            case .toolCall:
+                if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
             default: break
             }
         }
@@ -1219,6 +1230,7 @@ public final class AgentSession: Identifiable {
                 t.merge(f)
                 tools[f.toolCallId] = t
                 touch(t)
+                if !isReplaying { noteWakeupTool(t) }
             } else {
                 var t = ToolCallState(id: f.toolCallId, turn: turn)
                 t.merge(f)
@@ -1378,7 +1390,7 @@ public final class AgentSession: Identifiable {
         return i
     }
 
-    private func appendEntry(_ e: TranscriptEntry) {
+    func appendEntry(_ e: TranscriptEntry) {
         if queuedUserIds.isEmpty { entries.append(e) } else { entries.insert(e, at: tailIndex ?? entries.count) }
     }
 
