@@ -68,12 +68,15 @@ enum SnapshotRunner {
         case "focus":
             // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
             if let id = model.store.selectedId { model.agentTabs[id] = .session }
-        case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files":
+        case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files", "tabs-wakeups":
             // Overview with an agent that has processes, subagents, files and links; each scene opens one tab.
-            model.store.load(fixtures: [Fixtures.tabs()] + Fixtures.all())
+            let tabsAgent = Fixtures.tabs()
+            if scene == "tabs-wakeups" { tabsAgent.setWakeupsForFixture(Fixtures.wakeups()) }
+            model.store.load(fixtures: [tabsAgent] + Fixtures.all())
             model.store.selectedId = model.store.agents.first?.id
             if let id = model.store.selectedId {
-                model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files][scene] ?? .thread
+                model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files,
+                                       "tabs-wakeups": .wakeups][scene] ?? .thread
             }
         case "widgets", "widgets-open", "widgets-gallery":
             // The Widgets tab: pinned first, the newest open and the rest folded; widgets-open has every card open,

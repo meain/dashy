@@ -30,6 +30,16 @@ public struct Wakeup: Identifiable, Sendable, Hashable {
     /// Seconds between runs when the schedule is a plain interval, so a recurring one can show the next run.
     public var interval: TimeInterval?
 
+    public init(id: String, kind: Kind, prompt: String, reason: String? = nil, scheduleText: String? = nil, jobId: String? = nil,
+                recurring: Bool = false, scheduledAt: Date = Date(), due: Date? = nil, expiresAt: Date? = nil,
+                state: State = .pending, firedAt: Date? = nil, firedCount: Int = 0, cancellable: Bool = false, interval: TimeInterval? = nil)
+    {
+        self.id = id; self.kind = kind; self.prompt = prompt; self.reason = reason; self.scheduleText = scheduleText
+        self.jobId = jobId; self.recurring = recurring; self.scheduledAt = scheduledAt; self.due = due
+        self.expiresAt = expiresAt; self.state = state; self.firedAt = firedAt; self.firedCount = firedCount
+        self.cancellable = cancellable; self.interval = interval
+    }
+
     public var isPending: Bool { state == .pending }
 
     /// The title for a row: the reason if the agent gave one, else the prompt's first line.
@@ -239,6 +249,9 @@ extension AgentSession {
             .first { $0.kind == .agent }?.text
         return text.map { String($0.split(whereSeparator: \.isNewline).first ?? "").prefix(120).description }
     }
+
+    /// For snapshot fixtures and the phone's previews: sets the list directly.
+    public func setWakeupsForFixture(_ list: [Wakeup]) { wakeups = list }
 
     /// Asks the agent to cancel one (a cron; plain wakeups can't be cancelled).
     public func cancelWakeup(_ w: Wakeup) {

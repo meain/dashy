@@ -257,6 +257,8 @@ struct EntryView: View, Equatable {
             }
         case .tool:
             if let t = tool { ToolCallView(agent: agent, tool: t) }
+        case .notice(let severity) where severity == "wakeup":
+            WakeupDivider(text: entry.text)
         case .notice(let severity):
             Label(entry.text, systemImage: severity == "error" ? "xmark.octagon" : severity == "warning" ? "exclamationmark.triangle" : "info.circle")
                 .font(Typo.ui(size: 12))

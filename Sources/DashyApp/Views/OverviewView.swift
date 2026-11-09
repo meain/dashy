@@ -798,6 +798,7 @@ struct OverviewCard: View {
                     ScheduleChip(agent: agent)
                     AgoLabel(date: agent.record.lastActivityAt)
                     CompactionChip(agent: agent)
+                    WakeupChip(agent: agent)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Text(Format.cost(agent.cost))

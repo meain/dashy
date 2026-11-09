@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What sits under an agent's title: the thread, and one tab for each kind of thing the agent has going on.
 enum AgentTab: String, Hashable {
-    case thread, widgets, background, subagents, files, links, session
+    case thread, widgets, background, subagents, wakeups, files, links, session
 }
 
 struct AgentTabItem: Identifiable {
@@ -35,6 +35,12 @@ extension AgentSession {
         if !children.isEmpty {
             let running = runningSubagents.count
             items.append(AgentTabItem(tab: .subagents, title: "Subagents", badge: "\(running > 0 ? running : descendants.count)", live: running > 0))
+        }
+        if !wakeups.isEmpty {
+            let pending = pendingWakeups
+            // The badge counts what is waiting; yellow when one is due within five minutes.
+            let soon = pending.contains { WakeupFormat.isSoon($0, now: Date()) }
+            items.append(AgentTabItem(tab: .wakeups, title: "Wakeups", badge: "\(pending.isEmpty ? wakeups.count : pending.count)", live: soon))
         }
         let files = changedFiles.count
         if files > 0 { items.append(AgentTabItem(tab: .files, title: "Files", badge: "\(files)")) }
@@ -119,6 +125,7 @@ struct AgentTabContent: View {
         case .widgets: WidgetsTab(agent: agent)
         case .background: BackgroundTab(agent: agent)
         case .subagents: SubagentsTab(agent: agent)
+        case .wakeups: WakeupsTab(agent: agent)
         case .files: FilesTab(agent: agent)
         case .links: LinksTab(agent: agent)
         case .session: InspectorView(agent: agent)

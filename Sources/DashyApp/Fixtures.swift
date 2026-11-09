@@ -319,6 +319,23 @@ enum Fixtures {
         ].reversed()
     }
 
+    /// A wakeup due soon, a cron, and one that fired and one cancelled, for the Wakeups tab.
+    static func wakeups() -> [Wakeup] {
+        let now = Date()
+        return [
+            Wakeup(id: "w1", kind: .wakeup, prompt: "Check CI on #482 and re-run lint if it is red", reason: "Check CI on #482",
+                   scheduledAt: now.addingTimeInterval(-60), due: now.addingTimeInterval(252)),
+            Wakeup(id: "c1", kind: .cron, prompt: "Poll the deploy and report if it changed", scheduleText: "Every 5 minutes", jobId: "0c851f24",
+                   recurring: true, scheduledAt: now.addingTimeInterval(-900), due: now.addingTimeInterval(100),
+                   expiresAt: now.addingTimeInterval(7 * 86400), firedCount: 3, cancellable: true, interval: 300),
+            Wakeup(id: "w0", kind: .wakeup, prompt: "<<autonomous-loop-dynamic>>", reason: "Wait for the migration",
+                   scheduledAt: now.addingTimeInterval(-1500), due: now.addingTimeInterval(-1200), state: .fired,
+                   firedAt: now.addingTimeInterval(-1195)),
+            Wakeup(id: "c0", kind: .cron, prompt: "Summarize overnight alerts", scheduleText: "Every hour", jobId: "77aa10be",
+                   recurring: true, scheduledAt: now.addingTimeInterval(-7200), state: .cancelled),
+        ]
+    }
+
     /// An agent with everything the tabs show: two running processes (with output files) and a finished one,
     /// two subagents, edited files, and links with and without markdown titles.
     static func tabs() -> AgentSession {
