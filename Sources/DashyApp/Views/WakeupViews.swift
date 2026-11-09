@@ -60,10 +60,17 @@ struct WakeupDivider: View {
     let text: String
 
     var body: some View {
+        // The text wraps within the row (no fixedSize, no line limit), so a long reason never widens the thread
+        // and a resized pane just re-wraps it. The rules give way first.
         HStack(spacing: 8) {
-            Rectangle().fill(Palette.background.opacity(0.5)).frame(height: 1)
-            Label(text, systemImage: "clock").font(Typo.ui(size: 11)).foregroundStyle(Palette.backgroundText).lineLimit(1).fixedSize()
-            Rectangle().fill(Palette.background.opacity(0.5)).frame(height: 1)
+            Rectangle().fill(Palette.background.opacity(0.5)).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Image(systemName: "clock").font(Typo.ui(size: 10.5))
+                Text(text).font(Typo.ui(size: 11)).multilineTextAlignment(.center)
+            }
+            .foregroundStyle(Palette.backgroundText)
+            .layoutPriority(1)
+            Rectangle().fill(Palette.background.opacity(0.5)).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
         }
         .padding(.vertical, 2)
     }

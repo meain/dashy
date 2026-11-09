@@ -381,6 +381,9 @@ enum Fixtures {
             tool("e2", "Edit e2e/anchoring_test.go", kind: .edit,
                  content: [.diff(path: "\(r.cwd)/e2e/anchoring_test.go", oldText: "sleep(10)\n", newText: "waitRev(1)\n")], toolName: "Edit"),
             text("agent_message_chunk", md),
+            // A wakeup divider with a long reason: it must wrap, not widen the thread.
+            SessionUpdate(json: ["sessionUpdate": "notice", "severity": "wakeup",
+                                 "title": "Woke up 21:09 · Cron demo: reply with one short line saying the deploy is unchanged and that CI is green on all three platforms"]),
             spawn("b7k2q", "make dev-server", path: server), spawn("c9m4x", "tail -f app.log", path: logs), spawn("d1p8z", "go test ./...", path: tests),
             SessionUpdate(json: ["sessionUpdate": "async_task_state_update", "asyncTaskId": "d1p8z", "state": "failed"]),
             sub("a55e8bdd", "Explore", "Find where org anchoring is defined", "running"),

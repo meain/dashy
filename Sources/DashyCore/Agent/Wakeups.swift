@@ -238,7 +238,8 @@ extension AgentSession {
         let f = DateFormatter(); f.dateFormat = "HH:mm"
         var s = "Woke up \(f.string(from: Date()))"
         let r = w.reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !r.isEmpty { s += " · \(r)" } else if !w.promptIsSentinel, w.kind == .cron { s += " · \(Wakeup.shortPrompt(w.prompt))" }
+        let why = !r.isEmpty ? r : (!w.promptIsSentinel && w.kind == .cron ? Wakeup.shortPrompt(w.prompt) : "")
+        if !why.isEmpty { s += " · " + why }
         return s
     }
 
