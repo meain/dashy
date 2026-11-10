@@ -30,7 +30,7 @@ struct MarkdownText: View {
                 case .table(let header, let rows):
                     // Columns size to their content; a table wider than the pane scrolls sideways.
                     ViewThatFits(in: .horizontal) {
-                        tableGrid(header, rows).fixedSize(horizontal: true, vertical: false)
+                        tableGrid(header, rows)
                         ScrollView(.horizontal, showsIndicators: false) {
                             tableGrid(header, rows).fixedSize(horizontal: true, vertical: false)
                         }
@@ -100,11 +100,13 @@ struct MarkdownText: View {
     }
 
     private func tableGrid(_ header: [String], _ rows: [[String]]) -> some View {
+        // Columns keep their content width; a trailing empty column soaks up any extra width.
         Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(header.enumerated()), id: \.offset) { _, c in
-                    cell(c, bold: true).background(Palette.subtle)
+                    cell(c, bold: true)
                 }
+                Color.clear.frame(maxWidth: .infinity).frame(height: 0)
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                 Rectangle().fill(Palette.line).frame(height: 0.5)
@@ -112,8 +114,13 @@ struct MarkdownText: View {
                     ForEach(0..<header.count, id: \.self) { i in
                         cell(i < r.count ? r[i] : "", bold: false)
                     }
+                    Color.clear.frame(maxWidth: .infinity).frame(height: 0)
                 }
             }
+        }
+        // Header band: headers stay on one line, so a hidden one-line cell gives it the right height.
+        .background(alignment: .top) {
+            cell("x", bold: true).hidden().frame(maxWidth: .infinity).background(Palette.subtle)
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
@@ -123,7 +130,7 @@ struct MarkdownText: View {
         rich(s.isEmpty ? "\u{200B}" : s, size: 12.5, weight: bold ? .semibold : nil)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(alignment: .leading)
     }
 
     static func splitRow(_ line: String) -> [String] {
