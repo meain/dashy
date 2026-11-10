@@ -515,28 +515,28 @@ struct RepoFileViewer: View {
     }
 }
 
-/// Keeps the text at the left edge while the ruler and scrollers settle over the first layout passes (they can leave the clip view scrolled right by the gutter width). Stops at the first user scroll or after a short grace period.
-private final class PinnedLeftScrollView: NSScrollView {
-    private var pinned = false
+/// The line-number gutter on the left and the text scroll view filling the rest. The gutter is a sibling, not an `NSRulerView`, whose tiling varies between macOS versions (it covered the first characters or left a wide gap).
+private final class EditorContainer: NSView {
+    let gutter: LineNumberGutter
+    let scroll: NSScrollView
 
-    func pinLeft() {
-        pinned = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.pinned = false }
+    init(gutter: LineNumberGutter, scroll: NSScrollView) {
+        self.gutter = gutter
+        self.scroll = scroll
+        super.init(frame: .zero)
+        addSubview(scroll)
+        addSubview(gutter)
+        wantsLayer = true
+        layer?.masksToBounds = true
     }
 
-    override func scrollWheel(with event: NSEvent) {
-        pinned = false
-        super.scrollWheel(with: event)
-    }
+    required init?(coder: NSCoder) { fatalError() }
 
     override func layout() {
         super.layout()
-        guard pinned else { return }
-        let clip = contentView
-        if clip.bounds.origin.x != 0 {
-            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
-            reflectScrolledClipView(clip)
-        }
+        let w = LineNumberGutter.width
+        gutter.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height)
+        scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
     }
 }
 
@@ -691,7 +691,7 @@ private struct FileEditor: NSViewRepresentable {
             if mods == .control, e.charactersIgnoringModifiers == "-" { parent.onBack(); return true }
             return false
         }
-        weak var ruler: LineNumberRuler?
+        weak var ruler: LineNumberGutter?
         var lastRevealToken: Int?
         /// The text last exchanged with SwiftUI. `updateNSView` compares against this instead of
         /// `tv.string`, which bridges (copies) the whole file and compares it on every update.
@@ -778,8 +778,8 @@ private struct FileEditor: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = PinnedLeftScrollView()
+    func makeNSView(context: Context) -> NSView {
+        let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -807,25 +807,18 @@ private struct FileEditor: NSViewRepresentable {
         tv.string = text
         context.coordinator.synced = text
         scroll.documentView = tv
-        let ruler = LineNumberRuler(scrollView: scroll, textView: tv)
-        scroll.verticalRulerView = ruler
-        scroll.hasVerticalRuler = true
-        scroll.rulersVisible = true
+        let gutter = LineNumberGutter(scrollView: scroll, textView: tv)
         context.coordinator.textView = tv
-        context.coordinator.ruler = ruler
+        context.coordinator.ruler = gutter
         context.coordinator.rehighlight()
-        // The ruler is laid out after the first pass and leaves the clip view scrolled right by its width, hiding the first characters.
-        scroll.wantsLayer = true
-        scroll.layer?.masksToBounds = true
-        scroll.pinLeft()
-        return scroll
+        return EditorContainer(gutter: gutter, scroll: scroll)
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ container: NSView, context: Context) {
         let c = context.coordinator
         c.parent = self
         if let ruler = c.ruler, ruler.marked != marked { ruler.marked = marked }
-        guard let tv = scroll.documentView as? NSTextView else { return }
+        guard let tv = (container as? EditorContainer)?.scroll.documentView as? NSTextView else { return }
         // Usually the same buffer as `synced`, so this is a pointer check, not a full compare.
         if text != c.synced {
             tv.string = text   // reverted or reloaded from outside
@@ -841,13 +834,19 @@ private struct FileEditor: NSViewRepresentable {
 }
 
 /// Line numbers in a gutter beside the text view, with a dot on lines that carry an open comment.
-private final class LineNumberRuler: NSRulerView {
+private final class LineNumberGutter: NSView {
+    static let width: CGFloat = 50
     var marked: Set<Int> = [] { didSet { needsDisplay = true } }
+    private weak var scrollView: NSScrollView?
+    private weak var clientView: NSTextView?
+    private var ruleThickness: CGFloat { Self.width }
+
+    override var isFlipped: Bool { true }
 
     init(scrollView: NSScrollView, textView: NSTextView) {
-        super.init(scrollView: scrollView, orientation: .verticalRuler)
+        self.scrollView = scrollView
         clientView = textView
-        ruleThickness = 50
+        super.init(frame: .zero)
         scrollView.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(redraw), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
     }
@@ -856,14 +855,20 @@ private final class LineNumberRuler: NSRulerView {
 
     @objc private func redraw() { needsDisplay = true }
 
-    override func drawHashMarksAndLabels(in rect: NSRect) {
-        guard let tv = clientView as? NSTextView, let lm = tv.layoutManager, let tc = tv.textContainer,
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.separatorColor.withAlphaComponent(0.25).setFill()
+        NSRect(x: bounds.maxX - 1, y: 0, width: 1, height: bounds.height).fill()
+        drawHashMarksAndLabels(in: dirtyRect)
+    }
+
+    private func drawHashMarksAndLabels(in rect: NSRect) {
+        guard let tv = clientView, let lm = tv.layoutManager, let tc = tv.textContainer,
               let visible = scrollView?.contentView.bounds else { return }
         let attrs: [NSAttributedString.Key: Any] = [.font: FontSettings.shared.nsMono(size: 10.5), .foregroundColor: NSColor.tertiaryLabelColor]
         let s = tv.string as NSString
         let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
         let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        var number = LineNumberRuler.lineNumber(at: chars.location, in: s)
+        var number = LineNumberGutter.lineNumber(at: chars.location, in: s)
         var idx = s.lineRange(for: NSRange(location: min(chars.location, s.length), length: 0)).location
 
         func draw(_ n: Int, fragment: NSRect) {
