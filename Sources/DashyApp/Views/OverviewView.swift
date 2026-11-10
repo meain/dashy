@@ -635,34 +635,32 @@ struct QuickReply: View {
     /// Tells the card whether the field has focus, so the hover composer stays open while you type.
     var onFocusChange: ((Bool) -> Void)?
     @Environment(AppModel.self) private var model
-    @FocusState private var focused: Bool
+    @ViewState private var focused = false
+    @ViewState private var textHeight: CGFloat = 18
 
     var body: some View {
         let text = Binding(get: { model.drafts[agent.id] ?? "" },
                            set: { model.drafts[agent.id] = $0.isEmpty ? nil : $0 })
         HStack(spacing: 6) {
-            TextField(placeholder, text: text)
-                .textFieldStyle(.plain)
-                .font(Typo.ui(size: 12.5))
-                .focused($focused)
-                .onSubmit { send(interrupt: false) }
-                .onKeyPress(.escape) {
-                    let draftEmpty = (model.drafts[agent.id] ?? "").isEmpty
-                    if agent.isWorking && draftEmpty {
-                        agent.cancel()
-                    } else {
-                        // Leave the field and give the arrow/↩/⌫ shortcuts back to the grid.
-                        focused = false
-                        model.overviewCursor = agent.id
-                        model.overviewFocusToken += 1
-                    }
-                    return .handled
-                }
-                .onKeyPress(.return, phases: .down) { press in
-                    guard press.modifiers.contains(.command) else { return .ignored }
-                    send(interrupt: true)
-                    return .handled
-                }
+            // An NSTextView, not a TextField: a TextField clips its caret at the right edge once the text overflows.
+            // Long drafts wrap onto more lines (up to four) instead of scrolling sideways.
+            ComposerTextView(text: text, height: $textHeight, placeholder: placeholder, focusToken: 0,
+                             onSubmit: { send(interrupt: $0) },
+                             onEscape: {
+                                 let draftEmpty = (model.drafts[agent.id] ?? "").isEmpty
+                                 if agent.isWorking && draftEmpty {
+                                     agent.cancel()
+                                 } else {
+                                     // Leave the field and give the arrow/↩/⌫ shortcuts back to the grid.
+                                     NSApp.keyWindow?.makeFirstResponder(nil)
+                                     model.overviewCursor = agent.id
+                                     model.overviewFocusToken += 1
+                                 }
+                                 return true
+                             },
+                             onFocusChange: { focused = $0 },
+                             fontSize: 12.5)
+                .frame(height: min(4 * 17 * FontSettings.shared.scale, max(18 * FontSettings.shared.scale, textHeight)))
             if !(model.drafts[agent.id] ?? "").isEmpty {
                 Button { send(interrupt: false) } label: { Image(systemName: "arrow.up.circle.fill") }
                     .buttonStyle(.dashyBorderless).foregroundStyle(Color.accentColor)
@@ -794,6 +792,10 @@ struct OverviewCard: View {
                     actions
                 }
                 HStack(spacing: 6) {
+                    if pendingArchive {
+                        Text("archives when done").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Palette.need)
+                            .padding(.horizontal, 7).background(Palette.needBackground, in: Capsule()).lineLimit(1)
+                    }
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
                     AgoLabel(date: agent.record.lastActivityAt)
@@ -827,7 +829,9 @@ struct OverviewCard: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(border, lineWidth: agent.state == .needsYou || selected ? 1.5 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
+                pendingArchive && !selected ? Palette.need : border,
+                style: StrokeStyle(lineWidth: agent.state == .needsYou || selected || pendingArchive ? 1.5 : 1, dash: pendingArchive ? [5, 3] : [])))
             .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)
             .animation(.easeOut(duration: 0.15), value: showComposer)
             .onHover { hovering = $0 }
@@ -919,13 +923,19 @@ struct OverviewCard: View {
         HStack(spacing: 2) {
             iconButton("plusminus", help: "Review diff") { model.select(agent.id); model.toggleReview() }
             iconButton("terminal", help: "Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
-            iconButton("archivebox", help: "Archive") { model.archive(agent, removeWorkspace: false) }
+            if pendingArchive {
+                iconButton("archivebox.fill", help: "Archives when this turn ends. Click to cancel.", tint: Palette.need) { model.requestArchive(agent) }
+            } else {
+                iconButton("archivebox", help: agent.isWorking ? "Archive when this turn ends" : "Archive") { model.requestArchive(agent) }
+            }
         }
     }
 
-    private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    private var pendingArchive: Bool { model.archiveWhenDone.contains(agent.id) }
+
+    private func iconButton(_ symbol: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(Typo.ui(size: 11)).foregroundStyle(.secondary).frame(width: 18, height: 16)
+            Image(systemName: symbol).font(Typo.ui(size: 11)).foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)).frame(width: 18, height: 16)
         }
         .buttonStyle(.dashyBorderless)
         .help(help)

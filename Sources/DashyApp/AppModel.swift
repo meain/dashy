@@ -429,7 +429,11 @@ final class AppModel {
             // A turn that ends while you're looking at it isn't "unread".
             guard let self else { return }
             if self.isActive, self.isShowing(s) { s.markRead() }
+            // Archive was asked for mid-turn: do it now that the turn is over.
+            if self.archiveWhenDone.remove(s.id) != nil { self.archive(s, removeWorkspace: false) }
         }
+        // Sending it something new means you want it to keep going.
+        store.onUserSend = { [weak self] s in self?.archiveWhenDone.remove(s.id) }
     }
 
     /// Cut an agent's conversation back at a transcript entry. A rewound user message returns to its composer.
@@ -1111,17 +1115,25 @@ final class AppModel {
         return a?.isSubagent == true ? nil : a
     }
 
-    /// Archive menu item. An agent that is mid-turn asks first.
+    /// Archive menu item (⌘W).
     func archiveActive() {
         guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
-        if a.isWorking { confirmArchive = a.id } else { archive(a, removeWorkspace: false) }
+        requestArchive(a)
     }
 
-    /// The working agent the menu item is waiting to confirm for.
-    var confirmArchive: UUID?
+    /// Agents that archive themselves when their current turn ends. In memory only: after a quit they stay active.
+    var archiveWhenDone: Set<UUID> = []
+
+    /// Archive from the UI. A working agent isn't stopped: it is marked and archived when its turn ends,
+    /// and asking again cancels. `archive` itself (stop and archive) stays for "Archive Now".
+    func requestArchive(_ a: AgentSession) {
+        guard a.isWorking, !a.isSubagent else { archive(a, removeWorkspace: false); return }
+        if archiveWhenDone.remove(a.id) == nil { archiveWhenDone.insert(a.id) }
+    }
 
     func archive(_ a: AgentSession, removeWorkspace: Bool) {
         Perf.mark("archive")
+        archiveWhenDone.remove(a.id)
         // Highlight the neighbouring card, as shown, so several agents can be archived in a row.
         if store.selectedId == a.id {
             let ids = navigableIds

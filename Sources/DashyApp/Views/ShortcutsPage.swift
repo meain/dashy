@@ -6,7 +6,7 @@ struct ShortcutsPage: View {
         ("Agents", [
             ("⌘N", "New agent"),
             ("⇧⌘N", "Quick agent: ask or type a task (a link works). ↩ answers inline or starts a card, ⌘↩ always an agent, ⇧↩ new line"),
-            ("⌘W", "Archive the agent on screen"),
+            ("⌘W", "Archive the agent on screen (a working one archives when its turn ends)"),
             ("⇧⌘W", "Undo archive (repeat for earlier ones)"),
             ("⌘1–⌘9", "Go to the nth card"),
             ("⌘[  ⌘]", "Previous and next card"),

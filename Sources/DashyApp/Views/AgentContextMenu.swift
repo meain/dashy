@@ -36,7 +36,12 @@ struct AgentContextMenu: View {
             Button(agent.record.tag == nil ? "Add Tag…" : "Edit Tag…") { model.taggingId = agent.id }
         }
         Divider()
-        Button("Archive") { model.archive(agent, removeWorkspace: false) }
+        if agent.isWorking && !agent.isSubagent {
+            Button(model.archiveWhenDone.contains(agent.id) ? "Cancel Archive When Done" : "Archive When Done") { model.requestArchive(agent) }
+            Button("Archive Now (Stop Turn)") { model.archive(agent, removeWorkspace: false) }
+        } else {
+            Button("Archive") { model.archive(agent, removeWorkspace: false) }
+        }
         if agent.record.isolation != .sameDirectory {
             Button("Archive and Remove Workspace") { model.archive(agent, removeWorkspace: true) }
         }

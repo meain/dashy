@@ -72,6 +72,8 @@ public final class AgentStore {
     /// App hooks (notifications, dock badge).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
+    /// A message is about to be sent to an agent from the app (composer, card, CLI).
+    @ObservationIgnored public var onUserSend: ((AgentSession) -> Void)?
 
     public init(persistence: Persistence? = Persistence()) {
         self.persistence = persistence
@@ -351,6 +353,7 @@ public final class AgentStore {
 
     /// `display` is what the transcript and a restored draft show; `blocks` is what goes to the agent.
     public func send(blocks: [ContentBlock], display: String, to s: AgentSession, interrupt: Bool = false) {
+        onUserSend?(s)
         if s.status == .ready {
             if interrupt && s.isWorking { s.interrupt(blocks: blocks, display: display) } else { s.send(blocks: blocks, display: display) }
             return
