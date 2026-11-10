@@ -515,6 +515,31 @@ struct RepoFileViewer: View {
     }
 }
 
+/// Keeps the text at the left edge while the ruler and scrollers settle over the first layout passes (they can leave the clip view scrolled right by the gutter width). Stops at the first user scroll or after a short grace period.
+private final class PinnedLeftScrollView: NSScrollView {
+    private var pinned = false
+
+    func pinLeft() {
+        pinned = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.pinned = false }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        pinned = false
+        super.scrollWheel(with: event)
+    }
+
+    override func layout() {
+        super.layout()
+        guard pinned else { return }
+        let clip = contentView
+        if clip.bounds.origin.x != 0 {
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
+            reflectScrolledClipView(clip)
+        }
+    }
+}
+
 /// The editor's text view, taking ⌘-click (go to definition, with ⇧ usages) and a few keys before the usual handling.
 private final class CodeTextView: NSTextView {
     var onGoto: ((_ offset: Int, _ usages: Bool) -> Void)?
@@ -754,7 +779,7 @@ private struct FileEditor: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = PinnedLeftScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
@@ -792,11 +817,7 @@ private struct FileEditor: NSViewRepresentable {
         // The ruler is laid out after the first pass and leaves the clip view scrolled right by its width, hiding the first characters.
         scroll.wantsLayer = true
         scroll.layer?.masksToBounds = true
-        DispatchQueue.main.async { [weak scroll] in
-            guard let clip = scroll?.contentView else { return }
-            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y))
-            scroll?.reflectScrolledClipView(clip)
-        }
+        scroll.pinLeft()
         return scroll
     }
 
