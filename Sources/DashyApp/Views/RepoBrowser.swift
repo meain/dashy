@@ -532,11 +532,22 @@ private final class EditorContainer: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        arrange()
+    }
+
     override func layout() {
         super.layout()
+        arrange()
+    }
+
+    private func arrange() {
         let w = LineNumberGutter.width
-        gutter.frame = NSRect(x: 0, y: 0, width: w, height: bounds.height)
-        scroll.frame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
+        let gutterFrame = NSRect(x: 0, y: 0, width: w, height: bounds.height)
+        let scrollFrame = NSRect(x: w, y: 0, width: max(0, bounds.width - w), height: bounds.height)
+        if gutter.frame != gutterFrame { gutter.frame = gutterFrame }
+        if scroll.frame != scrollFrame { scroll.frame = scrollFrame }
     }
 }
 
