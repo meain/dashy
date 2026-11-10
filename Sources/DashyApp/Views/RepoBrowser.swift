@@ -810,6 +810,9 @@ private struct FileEditor: NSViewRepresentable {
         tv.isContinuousSpellCheckingEnabled = false
         tv.isVerticallyResizable = true
         tv.isHorizontallyResizable = true
+        // Without an explicit max, the view can't grow past its first width, so long lines have nothing to scroll to.
+        tv.minSize = NSSize(width: 0, height: 0)
+        tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.autoresizingMask = [.width, .height]
         tv.textContainer?.widthTracksTextView = false
         tv.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
