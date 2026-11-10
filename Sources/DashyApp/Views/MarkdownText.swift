@@ -100,27 +100,18 @@ struct MarkdownText: View {
     }
 
     private func tableGrid(_ header: [String], _ rows: [[String]]) -> some View {
-        // Columns keep their content width; a trailing empty column soaks up any extra width.
-        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-            GridRow {
-                ForEach(Array(header.enumerated()), id: \.offset) { _, c in
-                    cell(c, bold: true)
-                }
-                Color.clear.frame(maxWidth: .infinity).frame(height: 0)
+        // Subview order is what TableLayout expects: header band, header cells, then per body row a divider and its cells.
+        TableLayout(cols: header.count) {
+            Palette.subtle
+            ForEach(Array(header.enumerated()), id: \.offset) { _, c in
+                cell(c, bold: true)
             }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                Rectangle().fill(Palette.line).frame(height: 0.5)
-                GridRow {
-                    ForEach(0..<header.count, id: \.self) { i in
-                        cell(i < r.count ? r[i] : "", bold: false)
-                    }
-                    Color.clear.frame(maxWidth: .infinity).frame(height: 0)
+                Palette.line
+                ForEach(0..<header.count, id: \.self) { i in
+                    cell(i < r.count ? r[i] : "", bold: false)
                 }
             }
-        }
-        // Header band: headers stay on one line, so a hidden one-line cell gives it the right height.
-        .background(alignment: .top) {
-            cell("x", bold: true).hidden().frame(maxWidth: .infinity).background(Palette.subtle)
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
@@ -507,5 +498,63 @@ private struct LinkText: NSViewRepresentable {
             }
         }
         return out
+    }
+}
+
+/// Table layout: each column is as wide as its widest cell; when the table is given more width than that,
+/// the spare width is shared out evenly between the columns. Subviews come in this order: the header band,
+/// the header cells, then for every body row a divider followed by its cells.
+private struct TableLayout: Layout {
+    let cols: Int
+    static let divider: CGFloat = 0.5
+
+    private struct Metrics { var widths: [CGFloat] = []; var heights: [CGFloat] = [] }
+
+    private func cells(_ subviews: Subviews, row: Int) -> [LayoutSubview] {
+        let start = row == 0 ? 1 : 1 + cols + (row - 1) * (cols + 1) + 1
+        return Array(subviews[start..<start + cols])
+    }
+
+    private func rowCount(_ subviews: Subviews) -> Int { cols == 0 ? 0 : 1 + (subviews.count - 1 - cols) / (cols + 1) }
+
+    private func metrics(_ subviews: Subviews, width: CGFloat?) -> Metrics {
+        var m = Metrics()
+        guard cols > 0 else { return m }
+        let rows = rowCount(subviews)
+        var ideal = [CGFloat](repeating: 0, count: cols)
+        for r in 0..<rows {
+            for (c, v) in cells(subviews, row: r).enumerated() { ideal[c] = max(ideal[c], v.sizeThatFits(.unspecified).width) }
+        }
+        let extra = max(0, (width ?? 0) - ideal.reduce(0, +)) / CGFloat(cols)
+        m.widths = ideal.map { $0 + extra }
+        for r in 0..<rows {
+            m.heights.append(cells(subviews, row: r).enumerated().map { c, v in v.sizeThatFits(ProposedViewSize(width: m.widths[c], height: nil)).height }.max() ?? 0)
+        }
+        return m
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let m = metrics(subviews, width: proposal.width)
+        let natural = m.widths.reduce(0, +)
+        return CGSize(width: natural, height: m.heights.reduce(0, +) + CGFloat(max(0, m.heights.count - 1)) * TableLayout.divider)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let m = metrics(subviews, width: bounds.width)
+        guard !m.heights.isEmpty else { return }
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: m.heights[0]))
+        var y = bounds.minY
+        for r in 0..<m.heights.count {
+            if r > 0 {
+                subviews[1 + cols + (r - 1) * (cols + 1)].place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: TableLayout.divider))
+                y += TableLayout.divider
+            }
+            var x = bounds.minX
+            for (c, v) in cells(subviews, row: r).enumerated() {
+                v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: m.widths[c], height: m.heights[r]))
+                x += m.widths[c]
+            }
+            y += m.heights[r]
+        }
     }
 }
