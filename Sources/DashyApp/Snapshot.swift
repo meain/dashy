@@ -205,6 +205,17 @@ enum SnapshotRunner {
                                                    sentence: k, of: segs.count, progress: Double(k + 1) / Double(max(segs.count, 1)))
                 }
             }
+        case "table":
+            size = NSSize(width: Double(env["DASHY_TABLE_WIDTH"] ?? "") ?? 520, height: 300)
+            let md = """
+            | Cluster | | p50 | p90 | p99 | max |
+            |---|---|---|---|---|---|
+            | Sweden Central | before | 35.2 | 55.7 | 67.8 | 74.4 |
+            | | now | 12.1 | 20.0 | 43.8 | 58.0 |
+            | Central US | before | 12.4 | 21.4 | n/a | 54.4 |
+            | | now | 6.1 | 9.9 | 22.4 | 38.6 |
+            """
+            content = AnyView(MarkdownText(text: md).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))

@@ -28,22 +28,13 @@ struct MarkdownText: View {
                 case .code(_, let body):
                     CodeBlockView(code: body)
                 case .table(let header, let rows):
-                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                        GridRow {
-                            ForEach(Array(header.enumerated()), id: \.offset) { _, c in
-                                cell(c, bold: true).background(Palette.subtle)
-                            }
-                        }
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                            GridRow {
-                                ForEach(0..<header.count, id: \.self) { i in
-                                    cell(i < r.count ? r[i] : "", bold: false)
-                                }
-                            }
+                    // Columns size to their content; a table wider than the pane scrolls sideways.
+                    ViewThatFits(in: .horizontal) {
+                        tableGrid(header, rows).fixedSize(horizontal: true, vertical: false)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            tableGrid(header, rows).fixedSize(horizontal: true, vertical: false)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 }
@@ -108,12 +99,31 @@ struct MarkdownText: View {
         }
     }
 
+    private func tableGrid(_ header: [String], _ rows: [[String]]) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(header.enumerated()), id: \.offset) { _, c in
+                    cell(c, bold: true).background(Palette.subtle)
+                }
+            }
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                Rectangle().fill(Palette.line).frame(height: 0.5)
+                GridRow {
+                    ForEach(0..<header.count, id: \.self) { i in
+                        cell(i < r.count ? r[i] : "", bold: false)
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
+    }
+
     private func cell(_ s: String, bold: Bool) -> some View {
-        rich(s, size: 12.5, weight: bold ? .semibold : nil)
+        rich(s.isEmpty ? "\u{200B}" : s, size: 12.5, weight: bold ? .semibold : nil)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .frame(maxHeight: .infinity, alignment: .topLeading)
-            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     static func splitRow(_ line: String) -> [String] {
