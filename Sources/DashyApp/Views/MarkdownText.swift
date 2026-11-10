@@ -28,7 +28,7 @@ struct MarkdownText: View {
                 case .code(_, let body):
                     CodeBlockView(code: body)
                 case .table(let header, let rows):
-                    Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                         GridRow {
                             ForEach(Array(header.enumerated()), id: \.offset) { _, c in
                                 cell(c, bold: true).background(Palette.subtle)
@@ -42,9 +42,9 @@ struct MarkdownText: View {
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 }
                 .id(idPrefix.map { "\($0)#\(i)" } ?? "block-\(i)")
@@ -112,7 +112,7 @@ struct MarkdownText: View {
         rich(s, size: 12.5, weight: bold ? .semibold : nil)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .topLeading)
             .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
     }
 
