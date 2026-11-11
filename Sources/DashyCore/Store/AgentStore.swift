@@ -59,6 +59,10 @@ public final class AgentStore {
     public var linkMeta: [String: LinkMeta] = [:] { didSet { scheduleSave() } }
     public var pinnedLinks: Set<String> = [] { didSet { scheduleSave() } }
     public var hiddenLinks: Set<String> = [] { didSet { scheduleSave() } }
+    /// What background agents posted for the user to read later (see Board.swift).
+    public var board: [BoardEntry] = [] { didSet { scheduleSave() } }
+    /// Agents that were sent a board reply and haven't answered it with `board_reply` yet, by entry id.
+    @ObservationIgnored var boardWakes: [UUID: UUID] = [:]
     var linkQueue: [String] = []
     var linkInflight: Set<String> = []
 
@@ -75,6 +79,8 @@ public final class AgentStore {
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
     /// A message is about to be sent to an agent from the app (composer, card, CLI).
     @ObservationIgnored public var onUserSend: ((AgentSession) -> Void)?
+    /// An agent asked (`archive_when_done`) to be archived once its turn ends.
+    @ObservationIgnored public var onArchiveWhenDone: ((AgentSession) -> Void)?
 
     public init(persistence: Persistence? = Persistence()) {
         self.persistence = persistence
@@ -96,6 +102,8 @@ public final class AgentStore {
         linkMeta = s.linkMeta ?? [:]
         pinnedLinks = Set(s.pinnedLinks ?? [])
         hiddenLinks = Set(s.hiddenLinks ?? [])
+        board = s.board ?? []
+        pruneBoard()
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
         restoring = false
@@ -127,6 +135,7 @@ public final class AgentStore {
         s.linkMeta = linkMeta.isEmpty ? nil : linkMeta
         s.pinnedLinks = pinnedLinks.isEmpty ? nil : pinnedLinks.sorted()
         s.hiddenLinks = hiddenLinks.isEmpty ? nil : hiddenLinks.sorted()
+        s.board = board.isEmpty ? nil : board
         p.save(s, immediately: immediately)
     }
 

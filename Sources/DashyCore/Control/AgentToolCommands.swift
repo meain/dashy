@@ -175,7 +175,7 @@ extension ControlHandler {
             store.addComment(c)
             return ["id": .string(c.shortId)]
         default:
-            return nil
+            return try boardCommand(cmd, args)
         }
     }
 

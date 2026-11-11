@@ -98,6 +98,30 @@ public final class MCPServer: @unchecked Sendable {
              required: ["id"]),
         Tool(name: "note_delete", description: "Delete a note (the file moves to the notes .trash folder). Only when the user asked for it.",
              properties: ["id": ["type": "string"]], required: ["id"]),
+        Tool(name: "board_post", description: "Post an entry to the user's message board, for something they should read when they have time and that doesn't need them now (a briefing, a pick, a report, a finding, a question with options). It is the right place for the result of background or scheduled work: the entry stays on the board after you are archived or gone, and is unread until they open it. Make the post stand on its own, because they may never open this chat: `summary` is one sentence (140 characters), the only thing the list shows; `body` is the markdown they read (lead with the point, short, up to 20000 characters; write anything longer to a note and link it). `kind`: fyi (default, expires after 14 days), result, decision (give up to 3 `buttons`; each one sends its `text` back to you as a reply) or alert (also sends a desktop notification, use it rarely). `key` makes a repeat post replace the earlier one from the same source (for example \"daily-report\"), so a recurring report doesn't pile up; leave it out when each post should stay. Posting doesn't archive you: call archive_when_done afterwards if you have nothing more to do. If the user replies, you are woken with a message naming the entry id; answer with board_reply. Up to 12 posts per source per day. The reply lists warnings when something will read badly.",
+             properties: ["title": ["type": "string", "description": "Up to 120 characters."],
+                          "summary": ["type": "string", "description": "One sentence, up to 140 characters."],
+                          "body": ["type": "string", "description": "Markdown."],
+                          "kind": ["type": "string", "enum": ["fyi", "result", "decision", "alert"]],
+                          "key": ["type": "string", "description": "A repeat post with the same key from the same source replaces the older one."],
+                          "links": ["type": "array", "items": ["type": "string"], "description": "Up to 10 URLs (PRs, tickets, pages)."],
+                          "buttons": ["type": "array", "items": ["type": "object", "properties": ["label": ["type": "string"], "text": ["type": "string", "description": "Sent to you as a reply when pressed."]]],
+                                      "description": "Up to 3, for a decision."],
+                          "ttl_days": ["type": "number", "description": "Drop the entry after this many days (fyi defaults to 14; others stay until the user is done with them)."]],
+             required: ["title", "body"]),
+        Tool(name: "board_reply", description: "Add a reply to a board entry's thread: answer the user's reply (the message that woke you names the entry id), or add an update to your own earlier post (\"PR is merged now\"). It marks the entry unread again. Keep it short.",
+             properties: ["id": ["type": "string", "description": "The entry id, for example 3f2a9c1e."], "text": ["type": "string", "description": "Markdown, up to 20000 characters."]],
+             required: ["id", "text"]),
+        Tool(name: "board_list", description: "Board entries: id, title, summary, kind, key, status (unread, read, done), reply count. By default only those from your own source (you, or any run of your schedule), newest first, so a scheduled run can see what it posted before and not repeat itself. Pass all to see every source.",
+             properties: ["all": ["type": "boolean", "description": "Every source, not only yours."],
+                          "status": ["type": "string", "enum": ["unread", "read", "done"]],
+                          "limit": ["type": "integer", "description": "Default 20, max 50."]], readOnly: true),
+        Tool(name: "board_read", description: "One board entry in full: body, links and the thread.",
+             properties: ["id": ["type": "string"]], required: ["id"], readOnly: true),
+        Tool(name: "board_retract", description: "Withdraw an entry your source posted (a wrong or stale one).",
+             properties: ["id": ["type": "string"]], required: ["id"]),
+        Tool(name: "archive_when_done", description: "Archive yourself when this turn ends. Use it when your work is finished and nothing is waiting on you, typically after board_post for background or scheduled work, so you don't pile up in the user's agent list. Don't use it when the user is likely to continue this chat or something is still pending. It doesn't stop the current turn; finish your answer normally. If the user sends you a message first, it is cancelled. An archived agent wakes again when the user replies to its board entry.",
+             properties: [:]),
         Tool(name: "list_comments", description: "Review comments the user left on your changes in Dashy's diff review and sent to you that are still open, with their ids, anchors and threads.",
              properties: ["all": ["type": "boolean", "description": "Include resolved comments."]], readOnly: true),
         Tool(name: "reply_to_comment", description: "Answer a review comment. The text is attached to that comment's thread in the reviewer's diff. Use the id given in the review prompt (the one in brackets) or from list_comments. One short note: what you changed, or why you didn't.",
@@ -167,6 +191,14 @@ public final class MCPServer: @unchecked Sendable {
         case "note_create": return ("note.add", with([("text", a["text"]), ("language", a["language"])]))
         case "note_edit": return ("note.edit", with([("id", a["id"]), ("text", a["text"]), ("find", a["find"]), ("replace", a["replace"]), ("append", a["append"]), ("language", a["language"])]))
         case "note_delete": return ("note.rm", with([("id", a["id"])]))
+        case "board_post":
+            return ("board.post", with([("title", a["title"]), ("summary", a["summary"]), ("body", a["body"]), ("kind", a["kind"]), ("key", a["key"]),
+                                        ("links", a["links"]), ("buttons", a["buttons"]), ("ttl_days", a["ttl_days"])]))
+        case "board_reply": return ("board.reply", with([("id", a["id"]), ("text", a["text"])]))
+        case "board_list": return ("board.ls", with([("all", a["all"]), ("status", a["status"]), ("limit", a["limit"])]))
+        case "board_read": return ("board.read", with([("id", a["id"])]))
+        case "board_retract": return ("board.rm", with([("id", a["id"])]))
+        case "archive_when_done": return ("archive.later", me)
         case "list_comments": return ("comment.ls", with([("all", a["all"])]))
         case "reply_to_comment": return ("comment.reply", with([("id", a["id"]), ("text", a["text"])]))
         case "comment_on_code":

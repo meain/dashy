@@ -51,6 +51,8 @@ public enum DashyMCP {
     tables, checklists, callouts, buttons) in your Widgets tab. The pane is narrow, so keep a widget to about 4 \
     blocks, give it a short `summary`, and update it with `widget_patch` instead of resending it. Use `show_file` \
     to display a report or image you wrote. \
+    When you do background or scheduled work that someone will read later, put the result on the message board with `board_post` (a one-sentence summary and a body that stands alone) instead of leaving it only in this chat; \
+    `archive_when_done` is a separate call, so you decide whether to go away afterwards. A user reply to a board entry wakes you with a message naming the entry id: answer with `board_reply`. \
     Prefer these over printing long tables into the chat. Don't call them for trivial work. When a prompt contains \
     review comments with ids in brackets, answer each one with `reply_to_comment`. Use `comment_on_code` sparingly, to flag a line the reviewer should look at, and `review_commit` to open the Review on the commit they should look at next.
     """
