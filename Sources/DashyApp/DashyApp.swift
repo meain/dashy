@@ -223,6 +223,7 @@ struct DashyCommands: Commands {
                 Button("Bookmarks") { model.showTab(.bookmarks) }.keyboardShortcut("3", modifiers: [.command, .shift])
                 Button("Schedules") { model.showTab(.schedules) }.keyboardShortcut("4", modifiers: [.command, .shift])
                 Button("Archived") { model.showTab(.archived) }.keyboardShortcut("5", modifiers: [.command, .shift])
+                Button("Board") { model.showTab(.board) }.keyboardShortcut("6", modifiers: [.command, .shift])
             }
             Button("Pop Out Chat") {
                 if let id = model.selected?.id { openWindow(id: "chat", value: id) }

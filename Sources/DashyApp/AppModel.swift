@@ -43,8 +43,30 @@ final class AppModel {
         didSet { if showNewAgent { Perf.mark("new agent sheet") } }
     }
     /// What Overview lists: active agents, the schedules (and the selected one's runs), archived agents, or bookmarked ones (open and archived).
-    enum OverviewMode { case agents, snoozed, schedules, archived, bookmarks }
+    enum OverviewMode { case agents, snoozed, schedules, archived, bookmarks, board }
     var overviewMode: OverviewMode = .agents
+    /// The board entry highlighted in the Board view; the right pane reads it.
+    var selectedBoardId: UUID?
+    /// Board filters: only unread entries; also the ones marked done.
+    var boardUnreadOnly = false
+    var boardShowDone = false
+
+    /// The board entries Overview lists: newest activity first, narrowed by the filter box and the pills.
+    var boardVisible: [BoardEntry] {
+        let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.boardSorted.filter { e in
+            (boardShowDone || !e.done) && (!boardUnreadOnly || e.unread)
+                && (q.isEmpty || e.title.lowercased().contains(q) || e.summary.lowercased().contains(q) || e.body.lowercased().contains(q) || e.agentTitle.lowercased().contains(q))
+        }
+    }
+
+    /// Show one board entry (a notification click, a link).
+    func showBoard(_ id: UUID) {
+        collapse()
+        overviewMode = .board
+        selectedBoardId = id
+        overviewPaneOpen = true
+    }
     /// The schedule highlighted in the Schedules view; the right pane shows it.
     var selectedScheduleId: UUID?
     /// The schedule whose card is being edited in place (✎, double-click, or E on the selected card).
@@ -431,11 +453,15 @@ final class AppModel {
             // A turn that ends while you're looking at it isn't "unread".
             guard let self else { return }
             if self.isActive, self.isShowing(s) { s.markRead() }
+            // A turn that answered a board reply without board_reply: its last message is the answer.
+            self.store.boardTurnEnded(s)
             // Archive was asked for mid-turn: do it now that the turn is over.
             if self.archiveWhenDone.remove(s.id) != nil { self.archive(s, removeWorkspace: false) }
         }
         // Sending it something new means you want it to keep going.
         store.onUserSend = { [weak self] s in self?.archiveWhenDone.remove(s.id) }
+        // The agent decided it is finished (archive_when_done): same path as the card's "archive when done".
+        store.onArchiveWhenDone = { [weak self] s in self?.archiveWhenDone.insert(s.id) }
     }
 
     /// Cut an agent's conversation back at a transcript entry. A rewound user message returns to its composer.

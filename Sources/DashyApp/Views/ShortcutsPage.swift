@@ -14,7 +14,7 @@ struct ShortcutsPage: View {
             ("⌘J", "Next agent needing you"),
             ("⌘K", "Go to an agent: type, ↩ go, ⌘↩ message it (then ↩ send and go, ⌘↩ send and stay)"),
             ("⇧⌘F", "Filter the grid"),
-            ("⇧⌘1–⇧⌘5", "Agents, Snoozed, Bookmarks, Schedules, Archived"),
+            ("⇧⌘1–⇧⌘6", "Agents, Snoozed, Bookmarks, Schedules, Archived, Board"),
             ("⇧⌘P", "Pin or unpin the selected agent"),
         ]),
         ("Notes", [

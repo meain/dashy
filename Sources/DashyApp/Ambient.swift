@@ -70,7 +70,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     private func updateBadge() {
         let pending = model.store.allPending
-        let n = pending.count
+        // Unread board entries count too, so something waiting for a quiet moment still shows.
+        let n = pending.count + model.store.unreadBoardCount
         let label = n > 0 ? "\(n)" : nil
         if NSApp.dockTile.badgeLabel != label { NSApp.dockTile.badgeLabel = label }
         // Answered in the app (or cancelled): take the notification down.

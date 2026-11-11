@@ -119,3 +119,4 @@ Work since the milestones, in the order it landed (details in docs/agents/): sha
 - [x] M10 Ambient + polish
 - [x] M10 test pass (fixed: notification categories, stale notifications cleared, badge/menu count agree)
 - [x] M11 Final verification — 48 unit tests; `dashy-cli store` end to end with a real agent (jj workspace → edit → review comment → fix → archive); all snapshot scenes; Dashy.app launches and quits cleanly
+- [x] Message board: the `board_*` and `archive_when_done` MCP tools, `PersistedState.board`, the Board tab with threads and replies that wake the poster (see docs/agents/remote-control.md). Open: CLI and phone commands, snooze.

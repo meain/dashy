@@ -156,6 +156,36 @@ enum SnapshotRunner {
                 model.store.snooze(agents[2].id, until: .date(SnoozeUntil.nextMonday()))
             }
             model.overviewMode = .snoozed
+        case "board":
+            // The Board tab: a few posts from background agents, one with a thread, one decision with buttons, one done.
+            let now = Date()
+            let project = "\(Fixtures.home)/dev/src/aidb"
+            let live = model.store.agents.first?.id ?? UUID()
+            func entry(_ agent: String, _ title: String, _ summary: String, _ body: String, kind: String = "fyi", ago: Double, id: UUID = UUID()) -> BoardEntry {
+                BoardEntry(agentId: id, agentTitle: "\(agent) · Nov 11", scheduleId: nil, projectPath: project, key: nil, kind: kind, title: title,
+                           summary: summary, body: body, now: now.addingTimeInterval(-ago * 3600))
+            }
+            var drift = entry("jira-sprint-drift", "3 tickets drifted this sprint", "DP-4412 has no PR after four days, DP-4430 and DP-4438 have not moved.",
+                              "## Sprint 47, 3 of 14 tickets look stuck\n\n- **DP-4412** in progress four days, no PR, last comment Friday\n- **DP-4430** in review, the PR has no reviewer\n- **DP-4438** to do, blocked by DP-4412",
+                              kind: "result", ago: 0.3, id: live)
+            drift.links = ["https://example.atlassian.net/browse/DP-4412"]
+            drift.replies = [BoardReply(author: "user", text: "Which one is oldest? Draft a nudge for the DP-4412 owner.", date: now.addingTimeInterval(-600)),
+                             BoardReply(author: "agent", agentTitle: "jira-sprint-drift · Nov 11", text: "DP-4412 is oldest. Draft: \"Hi, DP-4412 has been in progress since Friday with no PR. Anything blocking?\"", date: now.addingTimeInterval(-540))]
+            var stale = entry("stale-workspaces", "7 stale jj workspaces (4.1 GB)", "Forget five of them, keep claude and review.",
+                              "- **claude**, **review**: used this week, keep\n- **ast**, **e2e-um**, **fin**, **oncall**, **secondary**: not touched for 40+ days",
+                              kind: "decision", ago: 5)
+            stale.buttons = [BoardButton(label: "Forget 5", text: "Forget the five idle workspaces."), BoardButton(label: "Keep all", text: "Keep them all."), BoardButton(label: "Show sizes", text: "Show each workspace's size.")]
+            var read = entry("dashy-daily-report", "Daily report: 11 agents, 142 turns, $9.40", "Replaces the earlier report from the same schedule.", "11 agents, 142 turns.", ago: 20)
+            read.unread = false
+            var done = entry("backlog-hygiene", "Backlog: 4 items older than two weeks", "Suggest dropping two, splitting one.", "Four old items.", ago: 22)
+            done.unread = false
+            done.done = true
+            model.store.board = [drift,
+                                 entry("confluence-pick", "Pick: ADX hot cache sizing runbook", "Updated yesterday by Tim, explains why four days of hot cache is the default.", "A short pick.", ago: 3.5),
+                                 entry("ai-model-news", "Sonnet 5.5 pricing unchanged, Gemini adds 2M context", "Three items worth a look. Nothing that changes your model defaults.", "Three items.", ago: 4),
+                                 stale, read, done]
+            model.overviewMode = .board
+            model.selectedBoardId = drift.id
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks

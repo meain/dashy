@@ -42,7 +42,7 @@ struct OverviewView: View {
     /// Pinned agents (agents mode only) keep the manual order whatever the sort; the rest follow the sort.
     private var listing: (pinned: [AgentSession], rest: [AgentSession]) {
         switch model.overviewMode {
-        case .archived, .schedules: return ([], [])
+        case .archived, .schedules, .board: return ([], [])
         case .snoozed:
             return ([], model.store.snoozed.filter {
                 (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
@@ -135,6 +135,13 @@ struct OverviewView: View {
         model.overviewMode = mode
         paneAgent = false
         if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
+        if mode == .board { seedBoardSelection() }
+    }
+
+    /// Keep the Board's selection on an entry that is listed.
+    private func seedBoardSelection() {
+        let ids = model.boardVisible.map(\.id)
+        if model.selectedBoardId == nil || !ids.contains(model.selectedBoardId!) { model.selectedBoardId = ids.first }
     }
 
     private var sort: AgentStore.Sort {
@@ -156,7 +163,8 @@ struct OverviewView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     if model.overviewMode == .schedules { scheduleSection }
-                    if model.overviewMode != .archived {
+                    if model.overviewMode == .board { BoardList() }
+                    if model.overviewMode != .archived, model.overviewMode != .board {
                     if !listed.pinned.isEmpty {
                         pinnedSection(pinned: listed.pinned, current: current)
                         SectionHeader("Agents", trailing: "\(listed.rest.count)").padding(.bottom, 8)
@@ -205,6 +213,7 @@ struct OverviewView: View {
                     // Also reached by ⇧⌘1–5, not only by the pills.
                     paneAgent = false
                     if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
+                    if mode == .board { seedBoardSelection() }
                 }
                 // The last snoozed agent woke (or was unsnoozed) while its tab was open.
                 .onChange(of: model.store.snoozed.isEmpty) { _, empty in
@@ -231,6 +240,12 @@ struct OverviewView: View {
                 Group {
                     if model.overviewMode == .schedules, !paneAgent, let sid = model.selectedScheduleId {
                         ScheduleDetailPane(scheduleId: sid) { id in paneAgent = true; cursor = id }.id(sid)
+                    } else if model.overviewMode == .board {
+                        if let id = model.selectedBoardId, model.store.board.contains(where: { $0.id == id }) {
+                            BoardReaderPane(entryId: id).id(id)
+                        } else {
+                            Text("Select an entry to read it").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     } else if model.overviewMode == .archived {
                         if let r = model.viewedArchived, model.store.archived.contains(where: { $0.id == r.id }) {
                             ArchivedTranscriptPane(record: r).id(r.id)
@@ -258,6 +273,7 @@ struct OverviewView: View {
         // otherwise these handlers would swallow typing.
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard gridKeysActive else { return .ignored }
+            if model.overviewMode == .board { moveBoard(press.key); return .handled }
             move(press.key)
             return .handled
         }
@@ -277,6 +293,12 @@ struct OverviewView: View {
             return .handled
         }
         .onKeyPress("e") {
+            if model.overviewMode == .board {
+                guard gridKeysActive, let id = model.selectedBoardId, let e = model.store.board.first(where: { $0.id == id }) else { return .ignored }
+                model.store.markBoard(id, unread: false, done: !e.done)
+                seedBoardSelection()
+                return .handled
+            }
             if model.overviewMode == .schedules {
                 guard gridKeysActive, let sid = model.selectedScheduleId, model.store.schedules.contains(where: { $0.id == sid }) else { return .ignored }
                 model.editingScheduleId = sid
@@ -298,6 +320,17 @@ struct OverviewView: View {
     }
 
     private var gridKeysActive: Bool { !KeyRouter.textInputFocused }
+
+    /// Up and down walk the Board's list.
+    private func moveBoard(_ key: KeyEquivalent) {
+        let ids = model.boardVisible.map(\.id)
+        guard !ids.isEmpty else { return }
+        let i = model.selectedBoardId.flatMap(ids.firstIndex(of:)) ?? 0
+        switch key {
+        case .upArrow, .leftArrow: model.selectedBoardId = ids[max(0, i - 1)]
+        default: model.selectedBoardId = ids[min(ids.count - 1, i + 1)]
+        }
+    }
 
     /// The click being handled is the second of a double-click.
     private static var isDoubleClick: Bool { (NSApp.currentEvent?.clickCount ?? 1) == 2 }
@@ -337,8 +370,13 @@ struct OverviewView: View {
             }
             filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
             filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
+            filterPill("Board \(model.store.unreadBoardCount > 0 ? "\(model.store.unreadBoardCount)" : "")", icon: "tray", on: mode == .board) { setMode(.board) }
             filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }
             FlowSeparator()
+            if mode == .board {
+                Button { model.boardUnreadOnly.toggle() } label: { pillLabel("Unread", icon: "circle.fill", on: model.boardUnreadOnly) }.buttonStyle(.plain)
+                Button { model.boardShowDone.toggle() } label: { pillLabel("Done", icon: "checkmark", on: model.boardShowDone) }.buttonStyle(.plain)
+            }
             if mode == .agents {
                 Menu {
                     Button("Any state") { stateFilter = nil }
@@ -353,7 +391,7 @@ struct OverviewView: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
-            do {
+            if mode != .board {
                 Menu {
                     Button("Any project") { project = nil }
                     ForEach(projectOptions, id: \.self) { p in
@@ -366,7 +404,7 @@ struct OverviewView: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
-            if mode != .schedules, !tagOptions.isEmpty || tagFilter != nil {
+            if mode != .schedules, mode != .board, !tagOptions.isEmpty || tagFilter != nil {
                 Menu {
                     Button("Any tag") { tagFilter = nil }
                     ForEach(tagOptions, id: \.self) { t in
@@ -400,6 +438,7 @@ struct OverviewView: View {
         switch model.overviewMode {
         case .archived: paths = model.store.archived.map(\.projectPath)
         case .schedules: paths = model.store.schedules.map(\.projectPath)
+        case .board: paths = []
         case .bookmarks: paths = model.store.bookmarkedActive.map(\.record.projectPath) + model.store.archived.filter(\.isBookmarked).map(\.projectPath)
         case .snoozed: paths = model.store.snoozed.map(\.record.projectPath)
         default: paths = model.store.unsnoozed.map(\.record.projectPath)
@@ -412,7 +451,7 @@ struct OverviewView: View {
         let tags: [String?]
         switch model.overviewMode {
         case .archived: tags = model.store.archived.map(\.tag)
-        case .schedules: tags = []
+        case .schedules, .board: tags = []
         case .bookmarks: tags = model.store.bookmarkedActive.map(\.record.tag) + model.store.archived.filter(\.isBookmarked).map(\.tag)
         case .snoozed: tags = model.store.snoozed.map(\.record.tag)
         default: tags = model.store.unsnoozed.map(\.record.tag)
