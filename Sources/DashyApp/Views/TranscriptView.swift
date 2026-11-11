@@ -15,7 +15,11 @@ struct TranscriptView: View {
     private static let initialWindow = 30
     private static let pageSize = 120
     private static let scrollPage = 20
-    private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat }
+    private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat; var atBottom: Bool }
+    /// A bottom anchor keeps the distance to the bottom edge when content grows, which drags a reader who
+    /// scrolled up along with every new message. So it only applies while at the bottom; otherwise the
+    /// top edge stays put.
+    @ViewState private var atBottom = true
     @ViewState private var position = ScrollPosition()
     /// You scrolled while a message was being read, so the chat stops following the voice.
     @ViewState private var followPaused = false
@@ -126,13 +130,15 @@ struct TranscriptView: View {
                 .frame(maxWidth: 980, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(atBottom ? .bottom : .top)
             .scrollPosition($position)
             // Scrolling near the top pulls in the next page. Once its rows are laid out the offset is
             // shifted by the height they added, in the same pass, so what was on screen stays put.
             .onScrollGeometryChange(for: ScrollMetrics.self) {
-                ScrollMetrics(offset: $0.contentOffset.y, height: $0.contentSize.height)
+                ScrollMetrics(offset: $0.contentOffset.y, height: $0.contentSize.height,
+                              atBottom: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height < 40)
             } action: { _, m in
+                if atBottom != m.atBottom, heightBeforeLoad == nil { atBottom = m.atBottom }
                 if let before = heightBeforeLoad {
                     guard m.height != before else { return }
                     heightBeforeLoad = nil
