@@ -168,14 +168,6 @@ struct ImageViewerView: View {
                 .onChange(of: area) { _, new in canvas = new; if !userZoomed { fit() } else { clamp() } }
                 .overlay(alignment: .topLeading) { zoomControls.padding(14) }
                 .overlay(alignment: .topTrailing) { closeButton.padding(14) }
-                .overlay(alignment: .bottomLeading) {
-                    Text("drag to pan · pinch or ⌘-scroll to zoom · esc to close")
-                        .font(Typo.mono(size: 10.5)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .glass()
-                        .padding(14)
-                        .allowsHitTesting(false)
-                }
                 .frame(maxHeight: .infinity, alignment: .top)
                 if showStrip {
                     strip.frame(width: g.size.width, height: Self.stripHeight).position(x: g.size.width / 2, y: g.size.height - Self.stripHeight / 2)
