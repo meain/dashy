@@ -364,13 +364,14 @@ struct OverviewView: View {
         FlowRow(spacing: 6) {
             let mode = model.overviewMode
             filterPill("Agents \(model.store.unsnoozed.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
+            // Right after Agents: it is where finished background work lands, so it is the next place to look.
+            filterPill(model.store.unreadBoardCount > 0 ? "Board \(model.store.unreadBoardCount)" : "Board", icon: "tray", on: mode == .board) { setMode(.board) }
             // Only while something is snoozed, so the strip is unchanged day to day.
             if !model.store.snoozed.isEmpty || mode == .snoozed {
                 filterPill("Snoozed \(model.store.snoozed.count)", icon: "moon.zzz", on: mode == .snoozed) { setMode(.snoozed) }
             }
             filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
             filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
-            filterPill("Board \(model.store.unreadBoardCount > 0 ? "\(model.store.unreadBoardCount)" : "")", icon: "tray", on: mode == .board) { setMode(.board) }
             filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }
             FlowSeparator()
             if mode == .board {

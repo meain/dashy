@@ -231,6 +231,32 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await c.call("schedule", ["name": "none", "action": "delete"]) }
     }
 
+    @Test func phoneCanListReadReplyAndMarkTheBoard() async throws {
+        let (host, sessions, port) = try await makeHost(["Alpha"])
+        defer { host.stop() }
+        let (e, _) = try host.store.postBoard(from: sessions[0], title: "Drift", summary: "3 stuck", body: "## Tickets", kind: "decision", key: nil, links: [],
+                                              buttons: [BoardButton(label: "Yes", text: "yes")], ttlDays: nil)
+        host.newPairCode()
+        let c = Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+
+        let list = try await c.call("board")
+        #expect(list["board"]?.arrayValue?.first?["title"]?.stringValue == "Drift")
+        #expect(list["unread"]?.intValue == 1)
+        let read = try await c.call("board.read", ["id": .string(e.shortId)])
+        #expect(read["body"]?.stringValue == "## Tickets" && read["poster"]?.stringValue == "live")
+        #expect(read["buttons"]?.arrayValue?.first?["label"]?.stringValue == "Yes")
+
+        // A reply is stored and wakes the poster; an empty one is refused.
+        _ = try await c.call("board.reply", ["id": .string(e.shortId), "text": "more?"])
+        #expect(host.store.board[0].replies.map(\.text) == ["more?"] && host.store.boardWakes[sessions[0].id] == e.id)
+        await #expect(throws: ControlError.self) { _ = try await c.call("board.reply", ["id": .string(e.shortId), "text": " "]) }
+
+        _ = try await c.call("board.mark", ["id": .string(e.shortId), "done": true, "unread": false])
+        #expect(host.store.board[0].done)
+        #expect(try await c.call("board")["unread"]?.intValue == 0)
+    }
+
     @Test func phoneCanListReadWritePinAndDeleteNotes() async throws {
         let (host, _, port) = try await makeHost(["Alpha"])
         defer { host.stop() }

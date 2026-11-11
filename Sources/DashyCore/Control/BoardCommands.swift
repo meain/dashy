@@ -57,6 +57,8 @@ extension ControlHandler {
             var o = line(e).objectValue ?? [:]
             o["body"] = .string(e.body)
             o["links"] = .array(e.links.map { .string($0) })
+            o["buttons"] = .array(e.buttons.map { ["label": .string($0.label), "text": .string($0.text)] })
+            o["poster"] = .string(store.agent(e.agentId) != nil ? "live" : store.archived.contains { $0.id == e.agentId } ? "archived" : "gone")
             o["thread"] = .array(e.replies.map { ["author": .string($0.isUser ? "user" : "agent"), "text": .string($0.text), "date": .string(iso.string(from: $0.date))] })
             return .object(o)
         case "board.rm":

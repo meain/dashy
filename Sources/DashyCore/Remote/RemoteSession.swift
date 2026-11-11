@@ -394,6 +394,20 @@ final class RemoteSession {
             let what = ["project", "when", "mode", "isolation"].compactMap { k in args[k]?.stringValue.map { "\(k)=\($0)" } }.joined(separator: " ")
             host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "") \(what) prompt: \(args["prompt"]?.stringValue?.prefix(80) ?? "")")
             return try await host.handler.handle(cmd, args)
+        case "board":
+            // Only the filters are forwarded: an `agent` argument would scope the list to one source.
+            var a: JSONValue = ["limit": .int(args["limit"]?.intValue ?? 50)]
+            if let s = args["status"]?.stringValue { a = a.setting("status", .string(s)) }
+            return ["board": try await host.handler.handle("board.ls", a), "unread": .int(host.store.unreadBoardCount)]
+        case "board.read":
+            return try await host.handler.handle(cmd, ["id": args["id"] ?? .null])
+        case "board.reply":
+            // The same wake path as the Mac's reply box; it never waits for the agent.
+            host.audit(who, "board reply on \(args["id"]?.stringValue ?? ""): \((args["text"]?.stringValue ?? "").prefix(120))")
+            return try await host.handler.handle("board.say", ["id": args["id"] ?? .null, "text": args["text"] ?? .null])
+        case "board.mark":
+            host.audit(who, "board mark \(args["id"]?.stringValue ?? "") done=\(args["done"]?.boolValue.map(String.init) ?? "-") unread=\(args["unread"]?.boolValue.map(String.init) ?? "-")")
+            return try await host.handler.handle(cmd, ["id": args["id"] ?? .null, "done": args["done"] ?? .null, "unread": args["unread"] ?? .null])
         case "notes":
             return ["notes": try await host.handler.handle("note.ls", args)]
         case "note.read":

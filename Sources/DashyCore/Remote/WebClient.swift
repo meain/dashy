@@ -64,6 +64,15 @@ input,textarea{font:inherit;color:inherit}
 .ring svg{display:block}
 .fab{position:fixed;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:58px;height:58px;border-radius:19px;background:var(--accent);color:#fff;font-size:30px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(10,102,230,.4);z-index:5}
 .empty{color:var(--muted);text-align:center;padding:40px 10px}
+.bd{width:9px;height:9px;border-radius:50%;flex:none;margin-top:7px;background:transparent}.bd.u{background:var(--accent)}
+.row.dn .ti{font-weight:500;color:var(--muted)}
+.chp{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:0 8px;background:#ececf0;color:#555;margin-right:6px}
+.chp.d{background:#fdf1e6;color:#a85408}.chp.a{background:#fdecea;color:var(--err)}
+.bdy{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;overflow-wrap:anywhere}
+.bdy p{margin:6px 0}.bdy ul,.bdy ol{margin:6px 0 6px 20px}.bdy h4{margin:8px 0 2px}.bdy a{color:var(--accent)}
+.bmsg{border-radius:12px;padding:8px 12px;background:#f0f0f3;overflow-wrap:anywhere}.bmsg.u{background:#eaf2ff}
+.bmsg .w{font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.bwait{color:var(--need);font-size:13px;padding:2px 4px}
 .field{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%}
 .field:focus{outline:2px solid var(--accent);outline-offset:-1px}
 textarea.field{resize:none;display:block}
@@ -145,7 +154,8 @@ var S = {
   agents: [], projects: null, filter: 'all', host: localStorage.getItem('dashy.host') || '',
   device: localStorage.getItem('dashy.device') || '', thread: null, route: { v: 'home' },
   pair: { need: false, busy: false, error: '' }, pairCode: null, hold: null, dirty: false,
-  drafts: {}, nd: { project: null, filter: '', text: '', plan: false }, view: '', viewKey: ''
+  drafts: {}, nd: { project: null, filter: '', text: '', plan: false }, view: '', viewKey: '',
+  board: [], boardUnread: 0, boardShowDone: false, entry: null
 };
 
 /* ---------- helpers ---------- */
@@ -332,6 +342,8 @@ function authed(host, device) {
   setConn('ok');
   if (S.route.v === 'thread') openThread();
   if (S.route.v === 'new') loadProjects();
+  loadBoard();
+  if (S.route.v === 'entry') loadEntry();
   render();
 }
 function onFrame(m) {
@@ -396,6 +408,9 @@ function routeOf() {
   var m = /^#\/a\/(.+)$/.exec(location.hash);
   if (m) return { v: 'thread', id: decodeURIComponent(m[1]) };
   if (location.hash === '#/new') return { v: 'new' };
+  var b = /^#\/board\/(.+)$/.exec(location.hash);
+  if (b) return { v: 'entry', id: decodeURIComponent(b[1]) };
+  if (location.hash === '#/board') return { v: 'board' };
   return { v: 'home' };
 }
 function handleRoute() {
@@ -410,7 +425,89 @@ function handleRoute() {
     if (S.authed) openThread();
   }
   if (r.v === 'new' && S.authed) loadProjects();
+  if (r.v === 'board' && S.authed) loadBoard();
+  if (r.v === 'entry') { S.entry = null; if (S.authed) loadEntry(); }
   render();
+}
+
+/* ---------- board ---------- */
+function loadBoard() {
+  if (!S.authed) return Promise.resolve();
+  return rpc('board', { limit: 50 }).then(function (r) {
+    S.board = r.board || []; S.boardUnread = r.unread || 0; render();
+  }).catch(function () {});
+}
+function loadEntry() {
+  if (!S.authed || S.route.v !== 'entry') return Promise.resolve();
+  var id = S.route.id;
+  return rpc('board.read', { id: id }).then(function (e) {
+    if (S.route.v === 'entry' && S.route.id === id) {
+      S.entry = e; render();
+      // Opening it is reading it, so the dot clears; replies that arrive while it is open clear it on the next refresh.
+      if (e.status === 'unread') call('board.mark', { id: id, unread: false }).then(loadBoard).catch(function () {});
+    }
+  }).catch(function (e) { if (S.route.v === 'entry') { S.entry = { missing: true, error: e.message }; render(); } });
+}
+setInterval(function () {
+  if (!S.authed || document.hidden) return;
+  loadBoard();
+  if (S.route.v === 'entry') loadEntry();
+}, 8000);
+function boardView() {
+  var list = S.board.filter(function (e) { return S.boardShowDone || e.status !== 'done'; });
+  var out = [h('div', { class: 'chips' },
+    h('button', { class: 'chip' + (S.boardShowDone ? ' on' : ''), type: 'button', text: 'Show done', onclick: function () { S.boardShowDone = !S.boardShowDone; render(); } }))];
+  list.forEach(function (e) {
+    var n = e.replies || 0;
+    out.push(h('div', { class: 'row' + (e.status === 'done' ? ' dn' : ''), onclick: function () { go('#/board/' + encodeURIComponent(e.id)); } },
+      h('span', { class: 'bd' + (e.status === 'unread' ? ' u' : '') }),
+      h('div', { class: 'b' }, h('div', { class: 'ti', text: e.title }), h('div', { class: 'sn', text: e.summary || '' }),
+        h('div', { class: 'meta' },
+          h('span', { class: 'chp', text: (e.source || '').split(' · ')[0] }),
+          e.kind === 'decision' ? h('span', { class: 'chp d', text: 'decision' }) : null,
+          e.kind === 'alert' ? h('span', { class: 'chp a', text: 'alert' }) : null,
+          n ? h('span', { class: 'chp d', text: n + (n === 1 ? ' reply' : ' replies') }) : null)),
+      h('div', { class: 'tm' }, h('span', { text: rel(e.posted) }))));
+  });
+  if (!list.length) out.push(h('div', { class: 'empty', text: S.authed ? 'Nothing on the board.' : 'Waiting for the Mac…' }));
+  return out;
+}
+function entryView() {
+  var e = S.entry;
+  if (!e) return [h('div', { class: 'empty', text: S.authed ? 'Loading…' : 'Waiting for the Mac…' })];
+  if (e.missing) return [h('div', { class: 'empty', text: e.error || 'That entry is gone.' })];
+  var id = e.id, out = [];
+  var body = h('div', { class: 'bdy' }); body.innerHTML = md(e.body);
+  out.push(body);
+  (e.links || []).forEach(function (l) { out.push(h('a', { class: 'chip', href: l, target: '_blank', rel: 'noopener', text: l.replace(/^https?:\/\//, '') })); });
+  if ((e.buttons || []).length) {
+    out.push(h('div', { class: 'btns' }, e.buttons.map(function (b, i) {
+      var btn = h('button', { class: 'btn act' + (i === 0 ? ' p' : ''), type: 'button', text: b.label, onclick: function () {
+        call('board.reply', { id: id, text: b.text }, btn).then(loadEntry).catch(function () {});
+      } });
+      btn.disabled = offline(); return btn;
+    })));
+  }
+  var th = e.thread || [];
+  if (th.length) out.push(h('div', { class: 'sec', text: 'Thread · ' + th.length }));
+  th.forEach(function (t) {
+    var m = h('div', { class: 'bmsg' + (t.author === 'user' ? ' u' : '') }, h('div', { class: 'w', text: (t.author === 'user' ? 'You' : 'Agent') + ' · ' + rel(t.date) }));
+    var c = h('div', {}); c.innerHTML = md(t.text); m.append(c); out.push(m);
+  });
+  if (th.length && th[th.length - 1].author === 'user' && e.poster !== 'gone') out.push(h('div', { class: 'bwait', text: 'The agent is answering…' }));
+  var ta = h('textarea', { class: 'field', rows: '2', placeholder: e.poster === 'gone' ? 'Reply (starts a new agent from this entry)…' : e.poster === 'archived' ? 'Reply, it wakes from the archive…' : 'Reply to the agent…' });
+  ta.value = S.drafts['board:' + id] || '';
+  ta.addEventListener('input', function () { S.drafts['board:' + id] = ta.value; });
+  var send = h('button', { class: 'btn p act', type: 'button', text: 'Send', onclick: function () {
+    var text = ta.value.trim(); if (!text) return;
+    call('board.reply', { id: id, text: text }, send).then(function () { ta.value = ''; delete S.drafts['board:' + id]; ta.blur(); return loadEntry(); }).catch(function () {});
+  } });
+  send.disabled = offline();
+  out.push(h('div', { class: 'more' }, ta, h('div', { class: 'btns' }, send,
+    h('button', { class: 'btn act', type: 'button', text: e.status === 'done' ? 'Reopen' : 'Done', onclick: function (ev) {
+      call('board.mark', { id: id, done: e.status !== 'done', unread: false }, ev.currentTarget).then(function () { return loadBoard(); }).then(function () { if (e.status !== 'done') back(); else loadEntry(); }).catch(function () {});
+    } }))));
+  return out;
 }
 window.addEventListener('hashchange', handleRoute);
 function back() { if (S.pushed) history.back(); else go('#/'); }
@@ -531,7 +628,7 @@ function renderInner() {
   document.title = (needs ? '(' + needs + ') ' : '') + 'Dashy';
   var main = $('#main');
   var view = S.pair.need && !S.authed ? 'pair' : S.route.v;
-  var key = view + (view === 'thread' ? ':' + S.route.id : '');
+  var key = view + (view === 'thread' || view === 'entry' ? ':' + S.route.id : '');
   renderTop(view, needs);
   $('#conn').classList.toggle('hidden', view === 'pair');
   if (key !== S.viewKey) {
@@ -545,7 +642,7 @@ function renderInner() {
   if (busy(main)) { S.dirty = true; return; }
   S.dirty = false;
   var st = main.scrollTop;
-  var nodes = view === 'pair' ? pairView() : view === 'new' ? newView() : homeView();
+  var nodes = view === 'pair' ? pairView() : view === 'new' ? newView() : view === 'board' ? boardView() : view === 'entry' ? entryView() : homeView();
   main.replaceChildren.apply(main, nodes);
   main.scrollTop = st;
   applyConn();
@@ -554,7 +651,13 @@ function renderTop(view, needs) {
   var top = $('#top'), kids = [];
   var gear = h('button', { class: 'ic', type: 'button', text: '⚙', 'aria-label': 'Settings', onclick: settingsSheet });
   if (view === 'home') {
-    kids.push(h('div', { class: 't' }, h('div', { class: 'tt' }, 'Dashy', needs ? h('span', { class: 'badge', text: String(needs) }) : null)), gear);
+    var inbox = h('button', { class: 'ic', type: 'button', 'aria-label': 'Board', onclick: function () { go('#/board'); } }, '✉',
+      S.boardUnread ? h('span', { class: 'badge', style: 'margin-left:2px;font-size:11px', text: String(S.boardUnread) }) : null);
+    kids.push(h('div', { class: 't' }, h('div', { class: 'tt' }, 'Dashy', needs ? h('span', { class: 'badge', text: String(needs) }) : null)), inbox, gear);
+  } else if (view === 'board' || view === 'entry') {
+    kids.push(h('button', { class: 'ic', type: 'button', text: '←', 'aria-label': 'Back', onclick: back }),
+      h('div', { class: 't' }, h('div', { class: 'tt', text: view === 'board' ? 'Board' : (S.entry && S.entry.title) || 'Board' }),
+        view === 'entry' && S.entry && S.entry.source ? h('div', { class: 'sub', text: S.entry.source }) : null));
   } else if (view === 'new') {
     kids.push(h('button', { class: 'ic', type: 'button', text: '←', 'aria-label': 'Back', onclick: back }), h('div', { class: 't' }, h('div', { class: 'tt', text: 'New agent' })));
   } else if (view === 'thread') {
