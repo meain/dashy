@@ -676,15 +676,20 @@ struct ReviewFileList: View {
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
                         ScopeHeader(state: state).id("scope-header")
                         if entries.contains(where: { $0.repo.isPartial }) {
                             Text("No jj or git repository here, so this diff is rebuilt from the agent's tool calls. Edits made through Bash are missing.")
                                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.bottom, 8)
                         }
+                        // Each file's header stays at the top while its diff scrolls, so it can be ticked off at the end.
                         ForEach(entries) { e in
-                            EntryDiff(state: state, entry: e).id(e.id)
-                            Divider()
+                            Section {
+                                EntryDiff(state: state, entry: e, part: .body)
+                                Divider()
+                            } header: {
+                                EntryDiff(state: state, entry: e, part: .header).id(e.id)
+                            }
                         }
                         if entries.isEmpty {
                             Text(state.loading ? "Loading…" : state.treeFilter.isEmpty ? "No files in this scope" : "No matching files")
@@ -826,7 +831,7 @@ struct EntryList: View {
     var body: some View {
         if let file = state.currentTreeFile {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16, pinnedViews: .sectionHeaders) {
                     if file.entries.contains(where: { $0.repo.isPartial }) {
                         Banner(text: "No jj or git repository here, so this diff is rebuilt from the agent's tool calls. Edits made through Bash are missing.",
                                icon: "info.circle")
@@ -835,7 +840,9 @@ struct EntryList: View {
                         Text("\(file.entries.count) commits change this file. Each is shown and reviewed on its own.")
                             .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 18)
                     }
-                    ForEach(file.entries) { e in EntryDiff(state: state, entry: e) }
+                    ForEach(file.entries) { e in
+                        Section { EntryDiff(state: state, entry: e, part: .body) } header: { EntryDiff(state: state, entry: e, part: .header) }
+                    }
                 }
                 .padding(.bottom, 24)
             }
@@ -886,8 +893,11 @@ struct LineFramesKey: PreferenceKey {
 final class LineFrames { var items: [LineFrame] = [] }
 
 struct EntryDiff: View {
+    /// `header` and `body` are the two halves of a pinned-header section; `all` is both in one view.
+    enum Part { case all, header, body }
     @Bindable var state: ReviewState
     let entry: ReviewEntry
+    var part: Part = .all
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     /// The pane's width, for the horizontal scroll when lines don't wrap.
@@ -908,6 +918,7 @@ struct EntryDiff: View {
         let mark = state.status(of: [entry])
         let byLine = commentsByLine
         VStack(alignment: .leading, spacing: 0) {
+            if part != .body {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.down").font(Typo.ui(size: 9, weight: .medium)).foregroundStyle(.tertiary)
                     .rotationEffect(.degrees(folded ? -90 : 0)).frame(width: 10)
@@ -940,10 +951,14 @@ struct EntryDiff: View {
                 .buttonStyle(.dashyBorderless).help("Open in editor")
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
+            // Opaque, so the code scrolling underneath doesn't show through while the header is pinned.
             .background(Palette.subtle.opacity(0.5))
+            .background(Color(nsColor: .windowBackgroundColor))
             .contentShape(Rectangle())
             .onTapGesture { state.setFolded(entry, !folded) }
             if !folded { Divider() }
+            }
+            if part != .header {
             if !folded && file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
             if !folded {
                 if state.wrapCode {
@@ -961,6 +976,7 @@ struct EntryDiff: View {
                     .padding(.horizontal, 18).padding(.top, 14)
                 ForEach(orphans) { c in CommentThread(state: state, comment: c) }
             }
+            }
         }
         .background(GeometryReader { g in
             Color.clear
@@ -969,7 +985,7 @@ struct EntryDiff: View {
         })
         // Colour the code once it's on screen (not while folded).
         .task(id: highlightKey) {
-            guard !folded else { return }
+            guard !folded, part != .header else { return }
             await state.highlightHunks(key: highlightKey, path: entry.file.path, hunks: file.hunks, dark: dark)
         }
     }
