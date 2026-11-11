@@ -62,6 +62,9 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var compactions: [CompactionMark]?
     /// Set by "Don't compact this agent": the idle trigger skips it.
     public var noIdleCompaction: Bool?
+    /// Hidden from Agents until this time (or, with `snoozedUntilMessage`, until the agent next needs you or finishes a turn).
+    public var snoozedUntil: Date?
+    public var snoozedUntilMessage: Bool?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),
@@ -84,6 +87,7 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
 
     public var isBookmarked: Bool { bookmarked == true }
     public var isPinned: Bool { pinned == true }
+    public var isSnoozed: Bool { snoozedUntil != nil || snoozedUntilMessage == true }
     public var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
     public var directoryName: String { URL(fileURLWithPath: cwd).lastPathComponent }
 }

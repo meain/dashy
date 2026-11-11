@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.store.startHost()
         model.store.startScheduler()
         model.store.startIdleCompaction()
+        model.store.startSnoozeWatcher()
         awake.start()
         do { try control.start() } catch { model.store.lastError = "Remote control is off: \(error)" }
         // DASHY_REMOTE_PORT starts it regardless of Settings (a debug instance, tests).
@@ -208,9 +209,10 @@ struct DashyCommands: Commands {
             }
             Menu("Show") {
                 Button("Agents") { model.showTab(.agents) }.keyboardShortcut("1", modifiers: [.command, .shift])
-                Button("Schedules") { model.showTab(.schedules) }.keyboardShortcut("2", modifiers: [.command, .shift])
+                Button("Snoozed") { model.showTab(.snoozed) }.keyboardShortcut("2", modifiers: [.command, .shift]).disabled(model.store.snoozed.isEmpty)
                 Button("Bookmarks") { model.showTab(.bookmarks) }.keyboardShortcut("3", modifiers: [.command, .shift])
-                Button("Archived") { model.showTab(.archived) }.keyboardShortcut("4", modifiers: [.command, .shift])
+                Button("Schedules") { model.showTab(.schedules) }.keyboardShortcut("4", modifiers: [.command, .shift])
+                Button("Archived") { model.showTab(.archived) }.keyboardShortcut("5", modifiers: [.command, .shift])
             }
             Button("Pop Out Chat") {
                 if let id = model.selected?.id { openWindow(id: "chat", value: id) }

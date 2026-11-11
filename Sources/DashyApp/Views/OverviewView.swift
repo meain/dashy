@@ -43,6 +43,10 @@ struct OverviewView: View {
     private var listing: (pinned: [AgentSession], rest: [AgentSession]) {
         switch model.overviewMode {
         case .archived, .schedules: return ([], [])
+        case .snoozed:
+            return ([], model.store.snoozed.filter {
+                (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
+            })
         case .bookmarks:
             return ([], model.store.bookmarkedActive.filter {
                 (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
@@ -52,7 +56,7 @@ struct OverviewView: View {
                 let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
                 return inFilter && (project == nil || a.record.projectPath == project) && (tagFilter == nil || a.record.tag == tagFilter) && model.matchesFilter(a)
             }
-            let all = model.store.ordered
+            let all = model.store.unsnoozed
             return (all.filter { $0.record.isPinned && shown($0) },
                     model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown))
         }
@@ -198,15 +202,19 @@ struct OverviewView: View {
                 .onChange(of: model.overviewMode) { _, mode in
                     if let p = project, !projectOptions.contains(p) { project = nil }
                     if let t = tagFilter, !tagOptions.contains(t) { tagFilter = nil }
-                    // Also reached by ⇧⌘1–4, not only by the pills.
+                    // Also reached by ⇧⌘1–5, not only by the pills.
                     paneAgent = false
                     if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
+                }
+                // The last snoozed agent woke (or was unsnoozed) while its tab was open.
+                .onChange(of: model.store.snoozed.isEmpty) { _, empty in
+                    if empty, model.overviewMode == .snoozed { setMode(.agents) }
                 }
                 .onChange(of: agents.map(\.id), initial: true) { _, ids in model.visibleAgentIds = ids }
             }
             .overlay {
                 if model.overviewMode == .agents, agents.isEmpty {
-                    Text(model.store.agents.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
+                    Text(model.store.unsnoozed.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
                         .foregroundStyle(.secondary)
                 }
                 if model.overviewMode == .bookmarks, agents.isEmpty, archivedRecords.isEmpty {
@@ -317,14 +325,18 @@ struct OverviewView: View {
         agents.first { $0.id == cursor } ?? agents.first
     }
 
-    /// The modes behave like tabs (Agents, Schedules, Bookmarks, Archived); the pills after the divider filter
+    /// The modes behave like tabs (Agents, Snoozed, Bookmarks, Schedules, Archived); the pills after the divider filter
     /// whichever one is open, so each only shows where it applies (Schedules has Project only).
     private var filters: some View {
         FlowRow(spacing: 6) {
             let mode = model.overviewMode
-            filterPill("Agents \(model.store.agents.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
-            filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
+            filterPill("Agents \(model.store.unsnoozed.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
+            // Only while something is snoozed, so the strip is unchanged day to day.
+            if !model.store.snoozed.isEmpty || mode == .snoozed {
+                filterPill("Snoozed \(model.store.snoozed.count)", icon: "moon.zzz", on: mode == .snoozed) { setMode(.snoozed) }
+            }
             filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
+            filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
             filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }
             FlowSeparator()
             if mode == .agents {
@@ -389,7 +401,8 @@ struct OverviewView: View {
         case .archived: paths = model.store.archived.map(\.projectPath)
         case .schedules: paths = model.store.schedules.map(\.projectPath)
         case .bookmarks: paths = model.store.bookmarkedActive.map(\.record.projectPath) + model.store.archived.filter(\.isBookmarked).map(\.projectPath)
-        default: paths = model.store.agents.map(\.record.projectPath)
+        case .snoozed: paths = model.store.snoozed.map(\.record.projectPath)
+        default: paths = model.store.unsnoozed.map(\.record.projectPath)
         }
         return Array(Set(paths)).sorted()
     }
@@ -401,7 +414,8 @@ struct OverviewView: View {
         case .archived: tags = model.store.archived.map(\.tag)
         case .schedules: tags = []
         case .bookmarks: tags = model.store.bookmarkedActive.map(\.record.tag) + model.store.archived.filter(\.isBookmarked).map(\.tag)
-        default: tags = model.store.agents.map(\.record.tag)
+        case .snoozed: tags = model.store.snoozed.map(\.record.tag)
+        default: tags = model.store.unsnoozed.map(\.record.tag)
         }
         return Array(Set(tags.compactMap { $0 })).sorted()
     }
@@ -416,7 +430,7 @@ struct OverviewView: View {
     }
 
     private func count(of g: AgentStore.Group) -> Int {
-        model.store.agents.filter { AgentStore.group(for: $0.state) == g }.count
+        model.store.unsnoozed.filter { AgentStore.group(for: $0.state) == g }.count
     }
 
     private func filterPill(_ text: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -796,6 +810,10 @@ struct OverviewCard: View {
                         Text("archives when done").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Palette.need)
                             .padding(.horizontal, 7).background(Palette.needBackground, in: Capsule()).lineLimit(1)
                     }
+                    if agent.record.isSnoozed {
+                        Text(snoozeLabel).font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 7).background(Palette.accentSoft, in: Capsule()).lineLimit(1)
+                    }
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
                     AgoLabel(date: agent.record.lastActivityAt)
@@ -922,13 +940,43 @@ struct OverviewCard: View {
     private var actions: some View {
         HStack(spacing: 2) {
             iconButton("plusminus", help: "Review diff") { model.select(agent.id); model.toggleReview() }
-            iconButton("terminal", help: "Terminal") { model.focus(agent); model.terminalOpen.insert(agent.id) }
+            if !agent.isSubagent { snoozeButton }
             if pendingArchive {
                 iconButton("archivebox.fill", help: "Archives when this turn ends. Click to cancel.", tint: Palette.need) { model.requestArchive(agent) }
             } else {
                 iconButton("archivebox", help: agent.isWorking ? "Archive when this turn ends" : "Archive") { model.requestArchive(agent) }
             }
         }
+    }
+
+    /// Snooze picker; while snoozed the same button wakes the agent.
+    @ViewBuilder private var snoozeButton: some View {
+        if agent.record.isSnoozed {
+            iconButton("moon.zzz.fill", help: "Snoozed. Click to wake", tint: Color.accentColor) { model.store.unsnooze(agent.id) }
+        } else {
+            Menu {
+                Section("Snooze until") {
+                    Button { model.store.snooze(agent.id, until: .nextMessage) } label: { Text("Next message") }
+                    Button { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) } label: {
+                        Text("Tomorrow · \(SnoozeUntil.tomorrow().formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
+                    }
+                    Button { model.store.snooze(agent.id, until: .date(SnoozeUntil.nextMonday())) } label: {
+                        Text("Next Monday · \(SnoozeUntil.nextMonday().formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
+                    }
+                    Divider()
+                    Button("Custom…") { model.snoozingId = agent.id }
+                }
+            } label: {
+                Image(systemName: "moon.zzz").font(Typo.ui(size: 11)).foregroundStyle(.secondary).frame(width: 18, height: 16)
+            }
+            .menuStyle(.button).buttonStyle(.dashyBorderless).menuIndicator(.hidden).fixedSize()
+            .help("Snooze: hide from Agents for a while")
+        }
+    }
+
+    private var snoozeLabel: String {
+        guard let d = agent.record.snoozedUntil else { return "until next message" }
+        return "wakes " + (Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
     }
 
     private var pendingArchive: Bool { model.archiveWhenDone.contains(agent.id) }

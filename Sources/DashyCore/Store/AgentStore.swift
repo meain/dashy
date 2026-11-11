@@ -69,6 +69,7 @@ public final class AgentStore {
     @ObservationIgnored private var hostCrashes: [Date] = []
     @ObservationIgnored var schedulerTask: Task<Void, Never>?
     @ObservationIgnored var idleCompactionTask: Task<Void, Never>?
+    @ObservationIgnored var snoozeTask: Task<Void, Never>?
     /// App hooks (notifications, dock badge).
     @ObservationIgnored public var onPending: ((AgentSession, PendingRequest) -> Void)?
     @ObservationIgnored public var onTurnEnd: ((AgentSession, StopReason) -> Void)?
@@ -620,8 +621,9 @@ public final class AgentStore {
         s.onRecordChange = { [weak self] _ in self?.save() }
         s.aiSummariesEnabled = { [weak self] in self?.settings.aiSummariesEnabled ?? false }
         s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
-        s.onPending = { [weak self] session, p in self?.onPending?(session, p) }
+        s.onPending = { [weak self] session, p in self?.wake(Self.top(of: session).id); self?.onPending?(session, p) }
         s.onTurnEnd = { [weak self] session, stop in
+            self?.wake(Self.top(of: session).id, onlyIfUntilMessage: true)
             self?.save()
             self?.refreshCommentHints(for: session)
             self?.refreshCacheClock(session)
@@ -800,6 +802,7 @@ public final class AgentStore {
     public func shutdown() {
         schedulerTask?.cancel()
         idleCompactionTask?.cancel()
+        snoozeTask?.cancel()
         for a in agents { a.stop(closing: false) }
         runtime?.shutdown()
         runtime = nil

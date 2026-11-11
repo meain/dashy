@@ -140,6 +140,14 @@ enum SnapshotRunner {
                 // The card in edit mode; the pane beside it is always the full editor.
                 model.editingScheduleId = triage.id
             }
+        case "snoozed":
+            let agents = model.store.agents
+            if agents.count > 2 {
+                model.store.snooze(agents[0].id, until: .nextMessage)
+                model.store.snooze(agents[1].id, until: .date(SnoozeUntil.tomorrow()))
+                model.store.snooze(agents[2].id, until: .date(SnoozeUntil.nextMonday()))
+            }
+            model.overviewMode = .snoozed
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks

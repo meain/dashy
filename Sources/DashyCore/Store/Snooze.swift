@@ -1,0 +1,94 @@
+import Foundation
+
+/// How long to hide an agent from Agents.
+public enum SnoozeUntil: Equatable, Sendable {
+    /// Until the agent next needs you or finishes a turn.
+    case nextMessage
+    case date(Date)
+
+    /// 9:00 tomorrow.
+    public static func tomorrow(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86400)
+        return at9(next, calendar)
+    }
+
+    /// 9:00 on the Monday after today (a Monday snoozes to the following one).
+    public static func nextMonday(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let weekday = calendar.component(.weekday, from: now)
+        let ahead = (9 - weekday) % 7 == 0 ? 7 : (9 - weekday) % 7
+        let day = calendar.date(byAdding: .day, value: ahead, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(7 * 86400)
+        return at9(day, calendar)
+    }
+
+    private static func at9(_ day: Date, _ calendar: Calendar) -> Date {
+        calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    }
+}
+
+extension AgentStore {
+    /// The topmost agent of a subagent: requests from subagents belong to the card the user sees.
+    static func top(of s: AgentSession) -> AgentSession {
+        var t = s
+        while let p = t.parent { t = p }
+        return t
+    }
+
+    public var snoozed: [AgentSession] {
+        agents.filter { $0.record.isSnoozed && !$0.isSubagent }
+            .sorted {
+                switch ($0.record.snoozedUntil, $1.record.snoozedUntil) {
+                case let (a?, b?): return a < b
+                case (nil, _?): return true
+                default: return false
+                }
+            }
+    }
+
+    /// Agents shown in the Agents tab.
+    public var unsnoozed: [AgentSession] { agents.filter { !$0.record.isSnoozed } }
+
+    public func snooze(_ id: UUID, until: SnoozeUntil) {
+        guard let i = agents.firstIndex(where: { $0.id == id }), !agents[i].isSubagent else { return }
+        let s = agents[i]
+        switch until {
+        case .nextMessage: s.record.snoozedUntil = nil; s.record.snoozedUntilMessage = true
+        case .date(let d): s.record.snoozedUntil = d; s.record.snoozedUntilMessage = nil
+        }
+        // The card that takes its place, as archiving does.
+        if selectedId == id {
+            let rest = agents.filter { !$0.record.isSnoozed }
+            selectedId = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
+        }
+        save()
+    }
+
+    public func unsnooze(_ id: UUID) { wake(id) }
+
+    func wake(_ id: UUID, onlyIfUntilMessage: Bool = false) {
+        guard let s = agents.first(where: { $0.id == id }), s.record.isSnoozed else { return }
+        if onlyIfUntilMessage && s.record.snoozedUntilMessage != true { return }
+        s.record.snoozedUntil = nil
+        s.record.snoozedUntilMessage = nil
+        save()
+    }
+
+    /// Wake every agent whose time has come. Returns them, for tests.
+    @discardableResult
+    public func wakeDue(now: Date = Date()) -> [AgentSession] {
+        let due = agents.filter { ($0.record.snoozedUntil ?? .distantFuture) <= now }
+        for s in due { wake(s.id) }
+        return due
+    }
+
+    /// Check every 15 seconds, and once right away so snoozes that ran out while Dashy was closed end at launch.
+    public func startSnoozeWatcher() {
+        snoozeTask?.cancel()
+        wakeDue()
+        snoozeTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                self?.wakeDue()
+            }
+        }
+    }
+}

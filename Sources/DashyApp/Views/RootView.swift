@@ -58,6 +58,9 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { model.taggingId != nil }, set: { if !$0 { model.taggingId = nil } })) {
             if let id = model.taggingId { TagSheet(agentId: id).environment(model).dashyControls() }
         }
+        .sheet(isPresented: Binding(get: { model.snoozingId != nil }, set: { if !$0 { model.snoozingId = nil } })) {
+            if let id = model.snoozingId { SnoozeSheet(agentId: id).environment(model).dashyControls() }
+        }
         .sheet(item: $model.viewedSubagent) { c in
             SubagentSheet(agent: c).environment(model).dashyControls()
         }

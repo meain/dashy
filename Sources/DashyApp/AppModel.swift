@@ -43,7 +43,7 @@ final class AppModel {
         didSet { if showNewAgent { Perf.mark("new agent sheet") } }
     }
     /// What Overview lists: active agents, the schedules (and the selected one's runs), archived agents, or bookmarked ones (open and archived).
-    enum OverviewMode { case agents, schedules, archived, bookmarks }
+    enum OverviewMode { case agents, snoozed, schedules, archived, bookmarks }
     var overviewMode: OverviewMode = .agents
     /// The schedule highlighted in the Schedules view; the right pane shows it.
     var selectedScheduleId: UUID?
@@ -1117,7 +1117,7 @@ final class AppModel {
 
     /// Archive menu item (⌘W).
     func archiveActive() {
-        guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
+        guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .snoozed || overviewMode == .bookmarks else { return }
         requestArchive(a)
     }
 
@@ -1221,6 +1221,8 @@ final class AppModel {
     var findToken = 0
     /// The agent whose tag is being edited.
     var taggingId: UUID?
+    /// The agent whose custom snooze time is being picked.
+    var snoozingId: UUID?
 
     /// ⇧⌘C: copy the agent's last reply.
     // MARK: Reading aloud

@@ -31,6 +31,16 @@ struct AgentContextMenu: View {
         }
         if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork") { model.fork(agent) } }
         if !agent.isSubagent {
+            if agent.record.isSnoozed {
+                Button("Unsnooze") { model.store.unsnooze(agent.id) }
+            } else {
+                Menu("Snooze") {
+                    Button("Until Next Message") { model.store.snooze(agent.id, until: .nextMessage) }
+                    Button("Until Tomorrow") { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) }
+                    Button("Until Next Monday") { model.store.snooze(agent.id, until: .date(SnoozeUntil.nextMonday())) }
+                    Button("Custom…") { model.snoozingId = agent.id }
+                }
+            }
             Button(agent.record.isPinned ? "Unpin" : "Pin") { model.store.setPinned(agent.id, !agent.record.isPinned) }
             Button(agent.record.isBookmarked ? "Remove Bookmark" : "Bookmark") { model.store.setBookmarked(agent.id, !agent.record.isBookmarked) }
             Button(agent.record.tag == nil ? "Add Tag…" : "Edit Tag…") { model.taggingId = agent.id }
