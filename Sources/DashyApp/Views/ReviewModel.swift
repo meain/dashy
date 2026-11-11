@@ -228,7 +228,14 @@ final class ReviewState {
         self.primaryRoot = primaryRoot
         railFolds = FoldSet(Self.initialFolds.rail)
         treeFolds = FoldSet(Self.initialFolds.tree)
+        if let q = Self.initialFind {   // snapshot scenes: search once the diffs have loaded
+            Self.initialFind = nil
+            Task { @MainActor in try? await Task.sleep(nanoseconds: 2_000_000_000); self.setFind(q); self.stepFind(1) }
+        }
     }
+
+    /// A snapshot scene's Review tab searches the diff for this.
+    nonisolated(unsafe) static var initialFind: String?
 
     // MARK: Directories
 
@@ -346,6 +353,70 @@ final class ReviewState {
         }
         guard let text else { error = "Couldn't read \(e.file.path) to expand the diff"; return }
         fileLines[e.id] = DiffExpansion.splitLines(text)
+    }
+
+    // MARK: Find in the diff
+
+    /// A line of one file's diff that contains the find query (`line` is `EntryDiff.key` of the line).
+    struct FindHit: Equatable { let entry: String; let line: String }
+    var findQuery = ""
+    var findHits: [FindHit] = []
+    /// Index into `findHits` of the hit the arrows are on; -1 when there is none.
+    var findCurrent = -1
+    /// The toolbar's find field takes focus once it is on screen.
+    var findWantsFocus = false
+    var findFocusToken = 0
+    /// The diff scrolls to this hit (the token tells repeats apart).
+    var findScroll: (hit: FindHit, token: Int)?
+
+    func openFind() {
+        stepper = false
+        findWantsFocus = true
+        findFocusToken += 1
+    }
+
+    func setFind(_ query: String) {
+        findQuery = query
+        findCurrent = -1
+        refreshFind()
+        revealFindHit(unfold: false)
+    }
+
+    /// Looks for the query in every line of the scope's diffs, removed lines and folded files too.
+    func refreshFind() {
+        let q = findQuery
+        guard !q.isEmpty else { findHits = []; findCurrent = -1; return }
+        let opts: String.CompareOptions = q.contains(where: \.isUppercase) ? [] : [.caseInsensitive]
+        var out: [FindHit] = []
+        for e in scopeEntries {
+            let file = sinceReview.contains(e.id) ? (interdiffs[e.id] ?? e.file) : e.file
+            for h in file.hunks {
+                for l in h.lines where l.text.range(of: q, options: opts) != nil {
+                    out.append(FindHit(entry: e.id, line: "\(l.newLine ?? l.oldLine ?? -1)-\(l.newLine == nil)"))
+                }
+            }
+        }
+        let keep = findCurrent >= 0 && findCurrent < findHits.count ? findHits[findCurrent] : nil
+        findHits = out
+        findCurrent = keep.flatMap { out.firstIndex(of: $0) } ?? (out.isEmpty ? -1 : 0)
+    }
+
+    /// Next (1) or previous (-1) hit, wrapping; opens the file if it was folded.
+    func stepFind(_ delta: Int) {
+        let n = findHits.count
+        guard n > 0 else { return }
+        findCurrent = findCurrent < 0 ? (delta > 0 ? 0 : n - 1) : (findCurrent + delta + n) % n
+        revealFindHit(unfold: true)
+    }
+
+    private func revealFindHit(unfold: Bool) {
+        guard findCurrent >= 0, findCurrent < findHits.count else { return }
+        let hit = findHits[findCurrent]
+        if let e = scopeEntries.first(where: { $0.id == hit.entry }), isFolded(e) {
+            guard unfold else { return }
+            setFolded(e, false)
+        }
+        findScroll = (hit, (findScroll?.token ?? 0) + 1)
     }
 
     // MARK: Folding files

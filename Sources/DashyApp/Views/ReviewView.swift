@@ -179,6 +179,15 @@ struct ReviewContent: View {
         }
         .onAppear { registerKeys() }
         .onChange(of: model.reviewTab) { _, _ in registerKeys() }
+        // ⌥⌘F, ⌘G and ⇧⌘G from the Agents menu; only the review on screen answers.
+        .onChange(of: model.reviewFindToken) { _, _ in
+            guard model.reviewTab == .review, model.isShowing(state.agent) else { return }
+            state.openFind()
+        }
+        .onChange(of: model.reviewFindStep.token) { _, _ in
+            guard model.reviewTab == .review, model.isShowing(state.agent) else { return }
+            state.stepFind(model.reviewFindStep.delta)
+        }
         .onDisappear { for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.agent.id) } }
     }
 
@@ -211,7 +220,8 @@ struct ReviewContent: View {
     }
 
     // m marks the file reviewed and moves on; c marks the commit; r toggles the file's tick; n/[ move between commits; j/k between files.
-    private static let keys: [Character] = ["m", "c", "r", "n", "[", "]", "j", "k", "f", "a"]
+    // / opens the find field (⌥⌘F too, when a field has focus); ⌘G and ⇧⌘G step through the matches.
+    private static let keys: [Character] = ["m", "c", "r", "n", "[", "]", "j", "k", "f", "a", "/"]
 
     private func registerKeys() {
         let s = state
@@ -228,6 +238,7 @@ struct ReviewContent: View {
         r.setLetter("k", owner: id) { s.moveFile(-1) }
         r.setLetter("f", owner: id) { s.stepper.toggle() }
         r.setLetter("a", owner: id) { s.jumpToChanged() }
+        r.setLetter("/", owner: id) { s.openFind() }
     }
 }
 
@@ -705,6 +716,20 @@ struct ReviewFileList: View {
                     // The first file sits under the commit's details, so go to the top rather than hide them.
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(e.id == entries.first?.id ? "scope-header" : e.id, anchor: .top) }
                 }
+                // Entries coming and going (reload, scope change) change what matches.
+                .onChange(of: entries.map(\.id)) { _, _ in state.refreshFind() }
+                // A find hit: the file comes into view first (the lazy stack has to build it), then the line, retried.
+                .onChange(of: state.findScroll?.token) { _, _ in
+                    guard let hit = state.findScroll?.hit else { return }
+                    Task { @MainActor in
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(hit.entry, anchor: .top) }
+                        for delay in [150, 300, 500] as [UInt64] {
+                            try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                            guard state.findScroll?.hit == hit else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("find|\(hit.entry)|\(hit.line)", anchor: .center) }
+                        }
+                    }
+                }
                 // A comment picked in the rail: the file comes into view first, then the thread (retried, since the
                 // lazy stack may not have laid the thread out yet).
                 .onChange(of: state.commentScroll?.token) { _, _ in
@@ -728,6 +753,7 @@ struct ReviewFileList: View {
             MiniBar(value: entries.isEmpty ? 0 : Double(done) / Double(entries.count))
             Text("\(done) of \(entries.count) reviewed").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             if generated > 0 { Text("\(generated) generated folded").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary) }
+            DiffFindField(state: state)
             Spacer(minLength: 8)
             Button { state.wrapCode.toggle() } label: {
                 HStack(spacing: 4) {
@@ -742,6 +768,49 @@ struct ReviewFileList: View {
                 .disabled(entries.isEmpty)
         }
         .padding(.horizontal, 18).padding(.vertical, 6)
+    }
+}
+
+/// The toolbar's search over the diff text: matches light up in place, ↩ and ⇧↩ (or ⌘G and ⇧⌘G) step through them.
+struct DiffFindField: View {
+    @Bindable var state: ReviewState
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            TextField("Find in diff (/)", text: Binding(get: { state.findQuery }, set: { state.setFind($0) }))
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onKeyPress(.return, phases: .down) { press in
+                    state.stepFind(press.modifiers.contains(.shift) ? -1 : 1)
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    guard !state.findQuery.isEmpty else { focused = false; return .handled }
+                    state.setFind("")
+                    return .handled
+                }
+            if !state.findQuery.isEmpty {
+                Text(state.findHits.isEmpty ? "No matches" : "\(state.findCurrent + 1) / \(state.findHits.count)")
+                    .font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Button { state.stepFind(-1) } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.dashyBorderless).disabled(state.findHits.isEmpty).help("Previous match (⇧⌘G)")
+                Button { state.stepFind(1) } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(.dashyBorderless).disabled(state.findHits.isEmpty).help("Next match (⌘G)")
+                Button { state.setFind("") } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+            }
+        }
+        .font(Typo.ui(size: 12))
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .frame(minWidth: 140, maxWidth: 280)
+        .background(Palette.subtle.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+        .task(id: state.findFocusToken) {
+            guard state.findWantsFocus else { return }
+            state.findWantsFocus = false
+            focused = true
+        }
     }
 }
 
@@ -920,7 +989,8 @@ struct EntryDiff: View {
 
     private var dark: Bool { scheme == .dark }
     /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
-    private var highlightKey: String { "\(entry.id)|\(entry.fingerprint)|\(dark)|\(showingSince)" }
+    /// A "since review" diff starts as the full one and is swapped for the interdiff once that loads, so whether it has arrived is part of the key.
+    private var highlightKey: String { "\(entry.id)|\(entry.fingerprint)|\(dark)|\(showingSince)|\(state.interdiffs[entry.id] != nil)" }
     private var showingSince: Bool { state.sinceReview.contains(entry.id) }
     private var file: FileDiff { showingSince ? (state.interdiffs[entry.id] ?? entry.file) : entry.file }
     private var folded: Bool { state.isFolded(entry) }
@@ -996,7 +1066,8 @@ struct EntryDiff: View {
                 .onChange(of: g.size.width) { _, w in viewport = w }
         })
         // Colour the code once it's on screen (not while folded).
-        .task(id: highlightKey) {
+        // Folded is part of the id: a file that started folded (generated, reviewed) is coloured when it is opened.
+        .task(id: "\(highlightKey)|\(folded)") {
             guard !folded, part != .header else { return }
             await state.highlightHunks(key: highlightKey, path: entry.file.path, hunks: file.hunks, dark: dark)
         }
@@ -1021,6 +1092,7 @@ struct EntryDiff: View {
                 case .line(let l, let spans):
                     VStack(alignment: .leading, spacing: 0) {
                         lineRow(l, spans)
+                            .id("find|\(entry.id)|\(key(l))")
                         // Without wrapping the rows are as wide as the longest line; threads stay the width of the pane.
                         threads(after: l, comments: byLine[key(l)] ?? []).frame(width: state.wrapCode ? nil : viewport)
                     }
@@ -1041,7 +1113,9 @@ struct EntryDiff: View {
 
     private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?) -> some View {
         let selected = isSelected(l)
-        return DiffLineRow(line: l, spans: spans, wrap: state.wrapCode)
+        let current = state.findCurrent >= 0 && state.findCurrent < state.findHits.count
+            && state.findHits[state.findCurrent] == ReviewState.FindHit(entry: entry.id, line: key(l))
+        return DiffLineRow(line: l, spans: spans, wrap: state.wrapCode, find: state.findQuery, findCurrent: current)
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
             .contentShape(Rectangle())

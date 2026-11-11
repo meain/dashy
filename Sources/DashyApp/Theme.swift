@@ -17,6 +17,9 @@ enum Palette {
     static let addedBackground = Color(red: 0.91, green: 0.97, blue: 0.93)
     static let removedBackground = Color(red: 0.99, green: 0.93, blue: 0.93)
     static let hunkBackground = Color(nsColor: .quaternaryLabelColor).opacity(0.25)
+    /// Find-in-diff hits: every match, and the one the arrows are on.
+    static let findHit = Color.yellow.opacity(0.45)
+    static let findCurrent = Color.orange.opacity(0.65)
     /// Behind inline code: translucent so selection shows through and it works in light and dark.
     static let codeBackground = Color(nsColor: .labelColor).opacity(0.08)
     /// The sentence and word being read aloud.

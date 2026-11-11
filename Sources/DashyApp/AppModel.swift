@@ -1221,6 +1221,9 @@ final class AppModel {
 
     /// Bump to open the transcript search bar (⌘F).
     var findToken = 0
+    /// Bump to focus Review's find-in-diff field (⌥⌘F); `reviewFindStep` steps to the next or previous match (⌘G, ⇧⌘G).
+    var reviewFindToken = 0
+    var reviewFindStep = (token: 0, delta: 1)
     /// The agent whose tag is being edited.
     var taggingId: UUID?
     /// The agent whose custom snooze time is being picked.

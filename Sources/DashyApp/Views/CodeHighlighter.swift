@@ -6,6 +6,42 @@ import SwiftUI
 struct CodeSpan: Sendable {
     var text: String
     var rgb: [Double]?
+    /// A find-in-diff hit: 1 for a match, 2 for the current one.
+    var mark = 0
+}
+
+extension CodeSpan {
+    /// `spans` with every case-insensitive (smart-case) occurrence of `query` split out and marked.
+    nonisolated static func marking(_ spans: [CodeSpan], query: String, current: Bool) -> [CodeSpan] {
+        guard !query.isEmpty else { return spans }
+        let full = spans.map(\.text).joined() as NSString
+        let opts: NSString.CompareOptions = query.contains(where: \.isUppercase) ? [] : [.caseInsensitive]
+        var ranges: [NSRange] = []
+        var from = 0
+        while from < full.length {
+            let r = full.range(of: query, options: opts, range: NSRange(location: from, length: full.length - from))
+            if r.location == NSNotFound || r.length == 0 { break }
+            ranges.append(r)
+            from = r.location + r.length
+        }
+        guard !ranges.isEmpty else { return spans }
+        var out: [CodeSpan] = []
+        var pos = 0
+        for s in spans {
+            let ns = s.text as NSString
+            let end = pos + ns.length
+            var cut = pos
+            for r in ranges where r.location < end && r.location + r.length > pos {
+                let a = max(r.location, pos), b = min(r.location + r.length, end)
+                if a > cut { out.append(CodeSpan(text: ns.substring(with: NSRange(location: cut - pos, length: a - cut)), rgb: s.rgb)) }
+                out.append(CodeSpan(text: ns.substring(with: NSRange(location: a - pos, length: b - a)), rgb: s.rgb, mark: current ? 2 : 1))
+                cut = b
+            }
+            if cut < end { out.append(CodeSpan(text: ns.substring(with: NSRange(location: cut - pos, length: end - cut)), rgb: s.rgb)) }
+            pos = end
+        }
+        return out
+    }
 }
 
 /// A coloured stretch of a file, as a UTF-16 range.
@@ -68,7 +104,9 @@ actor CodeHighlighter {
         let name = (path as NSString).lastPathComponent.lowercased()
         switch name {
         case "makefile", "gnumakefile": return "makefile"
-        case "dockerfile": return "dockerfile"
+        case "dockerfile", "containerfile": return "dockerfile"
+        case "cmakelists.txt": return "cmake"
+        case "jenkinsfile": return "groovy"
         default: break
         }
         switch (name as NSString).pathExtension {
@@ -81,7 +119,28 @@ actor CodeHighlighter {
         case "rb": return "ruby"
         case "sh", "bash", "zsh": return "bash"
         case "yml", "yaml": return "yaml"
-        case "json": return "json"
+        case "json", "jsonc": return "json"
+        case "proto": return "protobuf"
+        case "php": return "php"
+        case "scala", "sc": return "scala"
+        case "lua": return "lua"
+        case "gradle": return "gradle"
+        case "groovy": return "groovy"
+        case "graphql", "gql": return "graphql"
+        case "dart": return "dart"
+        case "ps1": return "powershell"
+        case "scss": return "scss"
+        case "less": return "less"
+        case "ex", "exs": return "elixir"
+        case "hs": return "haskell"
+        case "m", "mm": return "objectivec"
+        case "cmake": return "cmake"
+        case "pl", "pm": return "perl"
+        case "thrift": return "thrift"
+        case "vue", "svelte", "svg", "xaml", "csproj", "props", "xhtml": return "xml"
+        case "kts": return "kotlin"
+        case "diff", "patch": return "diff"
+        case "properties": return "properties"
         case "md", "markdown": return "markdown"
         case "html", "xml", "plist": return "xml"
         case "css": return "css"
@@ -108,8 +167,8 @@ func codeText(_ spans: [CodeSpan], defaultColor: Color? = nil) -> Text {
     let maxSpans = 200
     var merged: [CodeSpan] = []
     for s in spans {
-        if let last = merged.last, last.rgb == s.rgb {
-            merged[merged.count - 1] = CodeSpan(text: last.text + s.text, rgb: s.rgb)
+        if let last = merged.last, last.rgb == s.rgb, last.mark == s.mark {
+            merged[merged.count - 1] = CodeSpan(text: last.text + s.text, rgb: s.rgb, mark: s.mark)
         } else {
             merged.append(s)
         }
@@ -120,6 +179,12 @@ func codeText(_ spans: [CodeSpan], defaultColor: Color? = nil) -> Text {
     }
     if merged.count > maxSpans { return plain(merged.map(\.text).joined()) }
     return merged.reduce(Text("")) { acc, s in
+        if s.mark > 0 {
+            var a = AttributedString(s.text)
+            a.backgroundColor = s.mark == 2 ? Palette.findCurrent : Palette.findHit
+            if let c = s.rgb, c.count == 3 { a.foregroundColor = Color(red: c[0], green: c[1], blue: c[2]) }
+            return acc + Text(a)
+        }
         if let c = s.rgb, c.count == 3 { return acc + Text(s.text).foregroundColor(Color(red: c[0], green: c[1], blue: c[2])) }
         return acc + plain(s.text)
     }

@@ -50,6 +50,8 @@ struct ShortcutsPage: View {
             ("n  ]  [", "Next unreviewed commit, next and previous commit"),
             ("f", "One-file stepper"),
             ("a", "Jump to a commit amended since you reviewed it"),
+            ("/  ⌥⌘F", "Find in the diff (↩ and ⇧↩ step through matches, Esc clears)"),
+            ("⌘G  ⇧⌘G", "Next and previous match in the diff"),
         ]),
         ("Chat", [
             ("⌘L", "Focus the message box"),

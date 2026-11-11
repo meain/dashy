@@ -308,6 +308,47 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     #expect(!GeneratedFiles.looksGenerated("Sources/Store.swift"))
 }
 
+@Test func generatedMoreNamesAndFolders() {
+    #expect(GeneratedFiles.looksGenerated("api/v1/zz_generated.deepcopy.go"))
+    #expect(GeneratedFiles.looksGenerated("a/b.pb.gw.go"))
+    #expect(GeneratedFiles.looksGenerated("infra/.terraform.lock.hcl"))
+    #expect(GeneratedFiles.looksGenerated("vendor/github.com/x/y.go"))
+    #expect(GeneratedFiles.looksGenerated("web/node_modules/a/index.js"))
+    #expect(!GeneratedFiles.looksGenerated("vendor"))
+    #expect(!GeneratedFiles.looksGenerated("Sources/vendored.swift"))
+}
+
+@Test func generatedFromGitAttributesFiles() async throws {
+    // No git or jj here: the files are parsed directly.
+    let d = tempDir("genattr")
+    for dir in ["out/deep", "src/gen", "docs"] { try FileManager.default.createDirectory(atPath: d + "/" + dir, withIntermediateDirectories: true) }
+    try write(d, ".gitattributes", """
+    # comments and macros are skipped
+    [attr]mine -diff
+    out/** linguist-generated
+    *.out.txt linguist-generated=true
+    /top.txt linguist-generated
+    docs/ linguist-generated
+    src/**/*.pb.txt linguist-generated
+    """)
+    // A nested file overrides the parent: keep.txt is not generated, `!` puts the attribute back to unspecified.
+    try write(d, "out/.gitattributes", "keep.txt -linguist-generated\nunset.txt linguist-generated=false\n")
+    try write(d, "src/.gitattributes", "*.out.txt !linguist-generated\n")
+    let paths = ["out/a.txt", "out/deep/b.txt", "out/keep.txt", "out/unset.txt", "x/y/z.out.txt", "src/q.out.txt",
+                 "top.txt", "sub/top.txt", "docs/a.md", "src/gen/m.pb.txt", "src/m.pb.txt", "src/main.swift"]
+    let got = await GeneratedFiles.detect(root: d, paths: paths)
+    #expect(got == ["out/a.txt", "out/deep/b.txt", "x/y/z.out.txt", "top.txt", "src/gen/m.pb.txt", "src/m.pb.txt"])
+}
+
+@Test func generatedFromGitInfoAttributes() async throws {
+    let d = tempDir("geninfo")
+    try FileManager.default.createDirectory(atPath: d + "/.git/info", withIntermediateDirectories: true)
+    try write(d, ".gitattributes", "a.txt linguist-generated\n")
+    try write(d, ".git/info/attributes", "a.txt -linguist-generated\nb.txt linguist-generated\n")
+    let got = await GeneratedFiles.detect(root: d, paths: ["a.txt", "b.txt", "c.txt"])
+    #expect(got == ["b.txt"])
+}
+
 @Test func generatedFromGitAttributes() async throws {
     let d = tempDir("gen")
     try sh("git", ["init", "-q"], d)

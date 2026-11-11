@@ -202,6 +202,9 @@ struct DashyCommands: Commands {
             Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
             Button("Focus Message Box") { model.overviewPaneOpen = true; model.reviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
             Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
+            Button("Find in Diff") { model.reviewFindToken += 1 }.keyboardShortcut("f", modifiers: [.command, .option])
+            Button("Next Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, 1) }.keyboardShortcut("g")
+            Button("Previous Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, -1) }.keyboardShortcut("g", modifiers: [.command, .shift])
             Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
             Button(model.narrator.isActive ? "Stop Reading" : "Read Last Reply Aloud") { model.listenToLastReply() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])

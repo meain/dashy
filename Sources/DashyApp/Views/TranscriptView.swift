@@ -707,11 +707,19 @@ struct DiffLineRow: View {
     var spans: [CodeSpan]?
     /// Long lines wrap; when false each stays on one line (the caller scrolls).
     var wrap = true
+    /// Review's find-in-diff query: its matches get a background, orange when this is the current hit.
+    var find = ""
+    var findCurrent = false
 
     /// The code, coloured per span, or plain until the highlighter has run.
     private var code: Text {
-        guard let spans, !spans.isEmpty else { return Text(line.text.isEmpty ? " " : line.text).foregroundColor(.primary) }
-        return codeText(spans, defaultColor: .primary)
+        guard let spans, !spans.isEmpty else {
+            if !find.isEmpty, !line.text.isEmpty {
+                return codeText(CodeSpan.marking([CodeSpan(text: line.text, rgb: nil)], query: find, current: findCurrent), defaultColor: .primary)
+            }
+            return Text(line.text.isEmpty ? " " : line.text).foregroundColor(.primary)
+        }
+        return codeText(find.isEmpty ? spans : CodeSpan.marking(spans, query: find, current: findCurrent), defaultColor: .primary)
     }
 
     var body: some View {
