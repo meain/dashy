@@ -76,6 +76,34 @@ struct WakeupDivider: View {
     }
 }
 
+/// The line in the thread where a subagent finished; a click opens it in the Subagents tab.
+struct SubagentDoneDivider: View {
+    let text: String
+    let failed: Bool
+    let open: () -> Void
+
+    var body: some View {
+        let tint = failed ? Palette.error : Palette.background
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Rectangle().fill(tint.opacity(0.5)).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: failed ? "xmark.circle" : "checkmark.circle").font(Typo.ui(size: 10.5))
+                    Text(text).font(Typo.ui(size: 11)).multilineTextAlignment(.center)
+                    Image(systemName: "chevron.right").font(Typo.ui(size: 9))
+                }
+                .foregroundStyle(failed ? Palette.error : Palette.backgroundText)
+                .layoutPriority(1)
+                Rectangle().fill(tint.opacity(0.5)).frame(minWidth: 8, maxWidth: .infinity).frame(height: 1)
+            }
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open in Subagents")
+    }
+}
+
 /// Wakeups the agent scheduled: pending ones with a countdown, then what already fired or was cancelled.
 struct WakeupsTab: View {
     let agent: AgentSession

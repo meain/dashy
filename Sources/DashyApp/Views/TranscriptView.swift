@@ -259,6 +259,12 @@ struct EntryView: View, Equatable {
             if let t = tool { ToolCallView(agent: agent, tool: t) }
         case .notice(let severity) where severity == "wakeup":
             WakeupDivider(text: entry.text)
+        case .notice(let severity) where severity == "subagent-done" || severity == "subagent-failed":
+            SubagentDoneDivider(text: entry.text, failed: severity == "subagent-failed") {
+                guard let id = UUID(uuidString: String(entry.id.dropFirst("subagent-done-".count))) else { return }
+                model.openSubagent[agent.id] = id
+                model.agentTabs[agent.id] = .subagents
+            }
         case .notice(let severity):
             Label(entry.text, systemImage: severity == "error" ? "xmark.octagon" : severity == "warning" ? "exclamationmark.triangle" : "info.circle")
                 .font(Typo.ui(size: 12))

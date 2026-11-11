@@ -1374,8 +1374,21 @@ public final class AgentSession: Identifiable {
         case "failed", "error": t.status = .failed
         default: t.status = .completed
         }
-        if t.status == .completed || t.status == .failed { t.finishedAt = t.finishedAt ?? Date() }
+        let justFinished = (t.status == .completed || t.status == .failed) && t.finishedAt == nil
+        if justFinished { t.finishedAt = Date() }
         tools[t.id] = t
+        if justFinished { announceSubagentDone(c, tool: t) }
+    }
+
+    /// A divider in the thread at the point a subagent finished, since its row sits where it started and
+    /// scrolls away. Its id carries the child's id so the row can open it.
+    private func announceSubagentDone(_ c: AgentSession, tool t: ToolCallState) {
+        let secs = Int((t.finishedAt ?? Date()).timeIntervalSince(t.startedAt))
+        let took = secs < 60 ? "\(secs)s" : "\(secs / 60)m \(secs % 60)s"
+        let failed = t.status == .failed
+        appendEntry(TranscriptEntry(id: "subagent-done-\(c.id.uuidString)",
+                                    kind: .notice(severity: failed ? "subagent-failed" : "subagent-done"),
+                                    text: "\(c.subagentLabel) \(failed ? "failed" : "finished") · \(took)", turn: turn))
     }
 
     /// Ids of user messages sent while a turn was running. The adapter holds them until that turn ends, so
