@@ -31,8 +31,8 @@ struct MarkdownText: View {
                     // Columns size to their content; a table wider than the pane scrolls sideways.
                     ViewThatFits(in: .horizontal) {
                         tableGrid(header, rows)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            tableGrid(header, rows).fixedSize(horizontal: true, vertical: false)
+                        ScrollView(.horizontal, showsIndicators: true) {
+                            tableGrid(header, rows).fixedSize(horizontal: true, vertical: false).padding(.bottom, 8)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
