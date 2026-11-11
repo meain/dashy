@@ -383,6 +383,15 @@ struct SettingsView: View {
             pageContent
         }
         .frame(width: 760, height: 560)
+        .onAppear { takePageRequest() }
+        .onChange(of: model.settingsPageRequest) { takePageRequest() }
+    }
+
+    /// The command palette asks for a page by name.
+    private func takePageRequest() {
+        guard let p = model.settingsPageRequest else { return }
+        page = p
+        model.settingsPageRequest = nil
     }
 
     private var sidebar: some View {

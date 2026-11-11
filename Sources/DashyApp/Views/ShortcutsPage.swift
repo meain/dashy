@@ -15,7 +15,7 @@ struct ShortcutsPage: View {
             ("⌘K", "Go to an agent: type, ↩ go, ⌘↩ message it (then ↩ send and go, ⌘↩ send and stay)"),
             ("⇧⌘F", "Filter the grid"),
             ("⇧⌘1–⇧⌘6", "Agents, Snoozed, Bookmarks, Schedules, Archived, Board"),
-            ("⇧⌘P", "Pin or unpin the selected agent"),
+            ("⇧⌘P", "Command palette: every action with its key binding, plus notes to open and agents to go to (↩ run, ⌘↩ new note with the typed title). Pin lives here"),
         ]),
         ("Notes", [
             ("⇧⌘J", "Open the notes drawer on the note you were last on; with the caret elsewhere it focuses the note, again to close (notes save as you type)"),

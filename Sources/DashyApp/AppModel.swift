@@ -713,7 +713,7 @@ final class AppModel {
     }
 
     func openQuickStart() {
-        guard !quickStartOpen, !switcherOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !quickStartOpen, !switcherOpen, !paletteOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         quickStartReturnFocus = NSApp.keyWindow?.firstResponder
         quickStartAnswer = nil
         quickStartError = nil
@@ -916,13 +916,26 @@ final class AppModel {
     @ObservationIgnored private var switcherReturnFocus: NSResponder?
     static let switcherLimit = 8
 
+    // MARK: ⇧⌘P command palette (logic in Palette.swift)
+
+    var paletteOpen = false
+    var paletteQuery = ""
+    /// The row ↩ would run; nil means the first.
+    var paletteCursor: String?
+    /// A destructive row that ↩ already asked about; the next ↩ runs it.
+    var paletteConfirm: String?
+    var paletteFocusToken = 0
+    @ObservationIgnored var paletteReturnFocus: NSResponder?
+    /// A Settings page to show the next time the Settings window appears or is already open.
+    var settingsPageRequest: SettingsPage?
+
     func toggleSwitcher() {
         if switcherOpen { closeSwitcher(restoreFocus: true) } else { openSwitcher() }
     }
 
     func openSwitcher() {
         // Sheets own the keyboard while they are up.
-        guard !switcherOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !switcherOpen, !paletteOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         switcherReturnFocus = NSApp.keyWindow?.firstResponder
         switcherQuery = ""
         switcherCursor = nil
@@ -1230,6 +1243,7 @@ final class AppModel {
     var undoHovering = false
     /// Archived this session, newest last; Undo Archive brings them back one at a time.
     private var archivedStack: [UUID] = []
+    var canUndoArchive: Bool { archivedStack.contains { id in store.archived.contains { $0.id == id } } }
 
     /// Undo Archive: restore the agent archived last (and still archived).
     func undoLastArchive() {

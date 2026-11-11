@@ -1,0 +1,296 @@
+import AppKit
+import DashyCore
+
+/// One row of the ⇧⌘P palette: a command, a note to open or an agent to go to.
+struct PaletteItem: Identifiable {
+    enum Kind { case command, note, agent }
+    let id: String
+    var kind: Kind
+    var title: String
+    var group: String
+    var detail = ""
+    /// The key binding, as shown in the menu and the Shortcuts page.
+    var chord = ""
+    var keywords = ""
+    /// Needs a second ↩ in the palette.
+    var destructive = false
+    var run: @MainActor () -> Void
+}
+
+extension AppModel {
+    static let paletteRecentKey = "paletteRecent"
+    static let paletteRecentLimit = 4
+    static let paletteNoteLimit = 4
+    static let paletteAgentLimit = 3
+    /// The row the "new note titled …" chord (⌘↩) stands for.
+    static let paletteNewTitledNote = "new-note-titled"
+
+    private var paletteRecent: [String] { UserDefaults.standard.stringArray(forKey: Self.paletteRecentKey) ?? [] }
+
+    // MARK: Open and close
+
+    func togglePalette() {
+        if paletteOpen { closePalette(restoreFocus: true) } else { openPalette() }
+    }
+
+    func openPalette() {
+        // Sheets own the keyboard while they are up.
+        guard !paletteOpen, !switcherOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        paletteReturnFocus = NSApp.keyWindow?.firstResponder
+        paletteQuery = ""
+        paletteCursor = nil
+        paletteConfirm = nil
+        paletteOpen = true
+        KeyRouter.modalOpen = true
+        paletteFocusToken += 1
+    }
+
+    func closePalette(restoreFocus: Bool) {
+        guard paletteOpen else { return }
+        paletteOpen = false
+        KeyRouter.modalOpen = false
+        let back = paletteReturnFocus
+        paletteReturnFocus = nil
+        guard restoreFocus else { return }
+        DispatchQueue.main.async { [self] in
+            if let back, let w = NSApp.keyWindow, back.acceptsFirstResponder { w.makeFirstResponder(back) } else if expandedId == nil { overviewFocusToken += 1 }
+        }
+    }
+
+    // MARK: Rows
+
+    /// What the palette lists. With nothing typed: recent commands, recent notes and agents, then every command
+    /// with the groups for where you are first. With a query: matching commands (best first, kept in their groups),
+    /// then notes and agents that match.
+    func paletteRows() -> [PaletteItem] {
+        let words = paletteQuery.lowercased().split(separator: " ").map(String.init)
+        let commands = paletteCommands()
+        var out: [PaletteItem] = []
+
+        if words.isEmpty {
+            var shown: Set<String> = []
+            for id in paletteRecent {
+                guard out.count < Self.paletteRecentLimit, let c = commands.first(where: { $0.id == id }) else { continue }
+                var r = c
+                r.group = "Recent"
+                out.append(r)
+                shown.insert(id)
+            }
+            out += paletteNotes(for: "")
+            out += paletteAgents(for: "")
+            let context = paletteContextGroup
+            let rest = commands.filter { !shown.contains($0.id) }
+            out += Self.grouped(rest, first: context)
+            return out
+        }
+
+        let scored = commands.enumerated().compactMap { i, c in Self.paletteScore(c, words: words).map { (c, $0, i) } }
+        let matched = scored.sorted { ($0.1, $0.2) < ($1.1, $1.2) }.map(\.0)
+        out += Self.grouped(matched, first: nil)
+        out += paletteNotes(for: paletteQuery)
+        out += paletteAgents(for: paletteQuery)
+        out.append(PaletteItem(id: Self.paletteNewTitledNote, kind: .command, title: "New note titled “\(paletteQuery.trimmingCharacters(in: .whitespaces))”",
+                               group: "Create", chord: "⌘↩") { [self] in newNote(titled: paletteQuery, open: true) })
+        return out
+    }
+
+    /// The group that leads: the one for what the caret was in when the palette opened.
+    private var paletteContextGroup: String? {
+        if paletteReturnFocus is NotesTextView { return "Notes" }
+        return activeAgent == nil ? nil : "Agent"
+    }
+
+    /// Items in the order their groups first appear, the group `first` ahead of the rest.
+    private static func grouped(_ items: [PaletteItem], first: String?) -> [PaletteItem] {
+        var order: [String] = []
+        for i in items where !order.contains(i.group) { order.append(i.group) }
+        if let first, let at = order.firstIndex(where: { $0.hasPrefix(first) }) { order.insert(order.remove(at: at), at: 0) }
+        return order.flatMap { g in items.filter { $0.group == g } }
+    }
+
+    /// Every word has to appear: at the start of the title scores best, then a word start, the title, then the keywords.
+    private static func paletteScore(_ item: PaletteItem, words: [String]) -> Int? {
+        let title = item.title.lowercased()
+        let titleWords = title.split(separator: " ")
+        let other = (item.group + " " + item.keywords).lowercased()
+        var score = 0
+        for w in words {
+            if title.hasPrefix(w) { score += 0 }
+            else if titleWords.contains(where: { $0.hasPrefix(w) }) { score += 1 }
+            else if title.contains(w) { score += 2 }
+            else if other.contains(w) { score += 4 }
+            else { return nil }
+        }
+        return score
+    }
+
+    private func paletteNotes(for query: String) -> [PaletteItem] {
+        notes.search(query).prefix(Self.paletteNoteLimit).map { hit in
+            let id = hit.note.id
+            return PaletteItem(id: "note:\(id)", kind: .note, title: "Open note: \(hit.note.title)", group: "Open",
+                               detail: query.isEmpty ? "" : hit.snippet) { [self] in
+                if notesOpen { selectNote(id) } else { openNotes(selecting: id) }
+            }
+        }
+    }
+
+    private func paletteAgents(for query: String) -> [PaletteItem] {
+        let ranked = query.isEmpty ? switcherRows : rankedAgents(matching: query)
+        return ranked.prefix(Self.paletteAgentLimit).map { a in
+            PaletteItem(id: "agent:\(a.id)", kind: .agent, title: "Go to “\(a.title)”", group: "Agents",
+                        detail: a.isReplaying ? "" : a.isWorking ? a.activityLine : (a.lastAgentSnippet ?? "")) { [self] in
+                if expandedId == nil, overviewMode != .agents { overviewMode = .agents }
+                if !filter.isEmpty, !a.matches(query: filter) { filter = "" }
+                focus(a)
+            }
+        }
+    }
+
+    // MARK: Cursor and commit
+
+    func palettePick(_ rows: [PaletteItem]) -> PaletteItem? {
+        rows.first { $0.id == paletteCursor } ?? rows.first
+    }
+
+    func movePaletteCursor(_ delta: Int) {
+        let rows = paletteRows()
+        guard !rows.isEmpty else { return }
+        let i = rows.firstIndex { $0.id == paletteCursor } ?? 0
+        paletteCursor = rows[min(rows.count - 1, max(0, i + delta))].id
+        paletteConfirm = nil
+    }
+
+    /// ↩ runs the highlighted row (a destructive one asks once more); ⌘↩ makes a note titled with the query.
+    func commitPalette(newNote: Bool = false) {
+        let rows = paletteRows()
+        let item: PaletteItem?
+        if newNote {
+            item = paletteQuery.trimmingCharacters(in: .whitespaces).isEmpty ? nil : rows.first { $0.id == Self.paletteNewTitledNote }
+        } else {
+            item = palettePick(rows)
+        }
+        guard let item else { if !newNote { closePalette(restoreFocus: true) }; return }
+        if item.destructive, paletteConfirm != item.id {
+            paletteConfirm = item.id
+            return
+        }
+        if item.kind == .command, item.id != Self.paletteNewTitledNote {
+            let recent = ([item.id] + paletteRecent.filter { $0 != item.id }).prefix(Self.paletteRecentLimit * 2)
+            UserDefaults.standard.set(Array(recent), forKey: Self.paletteRecentKey)
+        }
+        closePalette(restoreFocus: true)
+        // After the panel is gone and focus is back, so a command that moves focus wins.
+        DispatchQueue.main.async { item.run() }
+    }
+
+    func openSettings(page: SettingsPage? = nil) {
+        settingsPageRequest = page
+        bringToFront()
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    // MARK: Commands
+
+    /// Every action in the app that can run from here, with its key binding. Disabled ones are left out, and
+    /// titles follow state ("Hide terminal" / "Show terminal"). Keep the chords in step with `DashyCommands`.
+    func paletteCommands() -> [PaletteItem] {
+        var out: [PaletteItem] = []
+        func add(_ id: String, _ title: String, _ group: String, _ chord: String = "", keywords: String = "",
+                 destructive: Bool = false, _ run: @escaping @MainActor () -> Void)
+        {
+            out.append(PaletteItem(id: id, kind: .command, title: title, group: group, chord: chord, keywords: keywords,
+                                   destructive: destructive, run: run))
+        }
+
+        let a = activeAgent
+        if let a {
+            let g = "Agent “\(a.title.count > 28 ? String(a.title.prefix(27)) + "…" : a.title)”"
+            add("agent-archive", a.isWorking ? "Archive when its turn ends" : "Archive agent", g, "⌘W", keywords: "close remove done") { [self] in requestArchive(a) }
+            if canUndoArchive { add("undo-archive", "Undo archive", g, "⇧⌘W", keywords: "restore") { [self] in undoLastArchive() } }
+            let pinned = a.record.isPinned
+            add("agent-pin", pinned ? "Unpin agent" : "Pin agent", g, keywords: "keep top") { [self] in store.setPinned(a.id, !pinned) }
+            let marked = a.record.isBookmarked
+            add("agent-bookmark", marked ? "Remove bookmark" : "Bookmark agent", g, "⇧⌘B", keywords: "star save") { [self] in store.setBookmarked(a.id, !marked) }
+            if a.record.isSnoozed {
+                add("agent-wake", "Wake agent", g, keywords: "unsnooze") { [self] in store.unsnooze(a.id) }
+            } else {
+                add("snooze-message", "Snooze until next message", g, keywords: "hide later") { [self] in store.snooze(a.id, until: .nextMessage) }
+                add("snooze-tomorrow", "Snooze until tomorrow", g, keywords: "hide later") { [self] in store.snooze(a.id, until: .date(SnoozeUntil.tomorrow())) }
+                add("snooze-monday", "Snooze until Monday", g, keywords: "hide later week") { [self] in store.snooze(a.id, until: .date(SnoozeUntil.nextMonday())) }
+                add("snooze-custom", "Snooze until…", g, keywords: "hide later pick time") { [self] in snoozingId = a.id }
+            }
+            add("agent-tag", "Tag agent…", g, keywords: "label") { [self] in taggingId = a.id }
+            add("agent-fork", "Fork agent", g, keywords: "copy branch") { [self] in fork(a) }
+            add("agent-restart", "Restart agent", g, keywords: "reconnect reload", destructive: true) { [self] in store.restart(a) }
+            if a.isWorking { add("agent-cancel", "Cancel turn", g, "⌘.", keywords: "stop interrupt") { a.cancel() } }
+            add("focus-message", "Focus message box", g, "⌘L", keywords: "composer type reply") { [self] in
+                overviewPaneOpen = true
+                reviewPaneOpen = true
+                composerFocusToken += 1
+            }
+            add("find-chat", "Find in chat", g, "⌘F", keywords: "search") { [self] in findToken += 1 }
+            add("copy-reply", "Copy last reply", g, "⇧⌘C", keywords: "clipboard") { [self] in copyLastReply() }
+            add("read-aloud", narrator.isActive ? "Stop reading" : "Read last reply aloud", g, "⇧⌘L", keywords: "speak listen voice") { [self] in listenToLastReply() }
+            add("open-terminal-app", "Open in Terminal app", g, keywords: "ghostty shell cwd") { [self] in openInTerminalApp(a) }
+            add("open-log", "Open session log", g, keywords: "transcript jsonl") { [self] in openLog(a) }
+            let reviewing = reviewOpen && expandedId == a.id
+            add("toggle-review", reviewing ? "Hide review" : "Show review", g, "⌘D", keywords: "diff changes commits") { [self] in toggleReview() }
+            add("toggle-terminal", terminalOpen.contains(a.id) ? "Hide terminal" : "Show terminal", g, "⌃`", keywords: "shell") { [self] in toggleTerminal(a) }
+        }
+
+        add("tab-agents", "Show Agents", "Go to", "⇧⌘1", keywords: "overview tab") { [self] in showTab(.agents) }
+        if !store.snoozed.isEmpty { add("tab-snoozed", "Show Snoozed", "Go to", "⇧⌘2", keywords: "tab hidden") { [self] in showTab(.snoozed) } }
+        add("tab-bookmarks", "Show Bookmarks", "Go to", "⇧⌘3", keywords: "tab starred") { [self] in showTab(.bookmarks) }
+        add("tab-schedules", "Show Schedules", "Go to", "⇧⌘4", keywords: "tab cron timer") { [self] in showTab(.schedules) }
+        add("tab-archived", "Show Archived", "Go to", "⇧⌘5", keywords: "tab closed old") { [self] in showTab(.archived) }
+        add("tab-board", "Show Board", "Go to", "⇧⌘6", keywords: "tab messages inbox") { [self] in showTab(.board) }
+        if expandedId != nil { add("back-overview", "Back to Overview", "Go to", "⎋", keywords: "collapse grid") { [self] in collapse() } }
+        add("next-needing", "Next agent needing you", "Go to", "⌘J", keywords: "waiting attention") { [self] in jumpToNextNeedingYou() }
+        add("go-agent", "Go to agent…", "Go to", "⌘K", keywords: "switch find message") { [self] in openSwitcher() }
+        add("agent-back", "Previous agent", "Go to", "⌥⌘←", keywords: "history back") { [self] in goBack() }
+        add("agent-forward", "Next agent in history", "Go to", "⌥⌘→", keywords: "history forward") { [self] in goForward() }
+        add("card-next", "Next card", "Go to", "⌘]", keywords: "agent") { [self] in stepCard(1) }
+        add("card-previous", "Previous card", "Go to", "⌘[", keywords: "agent") { [self] in stepCard(-1) }
+        for s in store.schedules {
+            add("schedule-open:\(s.id)", "Open schedule: \(s.name)", "Schedules", keywords: "edit \(s.spec)") { [self] in showSchedule(s.id) }
+            add("schedule-run:\(s.id)", "Run schedule now: \(s.name)", "Schedules", keywords: "start trigger") { [self] in
+                Task { _ = await store.runSchedule(s.id, force: true) }
+            }
+        }
+
+        add("new-agent", "New agent…", "Create", "⌘N", keywords: "start session") { [self] in showNewAgent = true }
+        add("quick-agent", "Quick agent…", "Create", "⇧⌘N", keywords: "ask start helper") { [self] in toggleQuickStart() }
+        add("new-note", "New note", "Create", "⌥⌘J", keywords: "jot write") { [self] in newNote(open: true) }
+
+        add("toggle-notes", notesOpen ? "Hide notes" : "Show notes", "Notes", "⇧⌘J", keywords: "drawer") { [self] in toggleNotes() }
+        if notesOpen {
+            add("find-note", "Find note…", "Notes", "⌘P", keywords: "search open") { [self] in toggleNotesSwitcher() }
+            if let id = selectedNoteId {
+                add("note-archive", "Archive note (close tab)", "Notes", "⌘W", keywords: "close") { [self] in closeCurrentNoteTab() }
+                add("note-delete", "Delete note", "Notes", keywords: "remove trash", destructive: true) { [self] in deleteNote(id) }
+            }
+            add("note-preview", notesPreview ? "Hide markdown preview" : "Preview markdown", "Notes", "⌥⌘P", keywords: "render") { [self] in notesPreview.toggle() }
+            add("note-language", "Set note language…", "Notes", "⌥⌘L", keywords: "syntax type") { [self] in notesLanguageOpen.toggle() }
+        }
+
+        let paneOpen = reviewOpen ? reviewPaneOpen : overviewPaneOpen
+        add("toggle-chat-pane", paneOpen ? "Hide chat pane" : "Show chat pane", "View", "⌥⌘I", keywords: "side pane sidebar") { [self] in
+            if reviewOpen { reviewPaneOpen.toggle() } else { overviewPaneOpen.toggle() }
+        }
+        add("filter", "Filter agents", "View", "⇧⌘F", keywords: "search grid") { [self] in collapse(); filterFocusToken += 1 }
+        add("text-bigger", "Bigger text", "View", "⌘=", keywords: "font size zoom") { [self] in bumpFontSize(0.1) }
+        add("text-smaller", "Smaller text", "View", "⌘-", keywords: "font size zoom") { [self] in bumpFontSize(-0.1) }
+        add("text-reset", "Actual size", "View", "⌘0", keywords: "font size zoom reset") { [self] in setFonts(scale: 1) }
+        if reviewOpen {
+            add("diff-find", "Find in diff", "View", "⌥⌘F", keywords: "search review") { [self] in reviewFindToken += 1 }
+            add("diff-next", "Next match in diff", "View", "⌘G", keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, 1) }
+            add("diff-previous", "Previous match in diff", "View", "⇧⌘G", keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, -1) }
+        }
+
+        add("settings", "Open Settings", "Settings", "⌘,", keywords: "preferences") { [self] in openSettings() }
+        for p in SettingsPage.allCases {
+            add("settings-\(p.rawValue)", "Settings: \(p.title)", "Settings", keywords: p.keywords) { [self] in openSettings(page: p) }
+        }
+        return out
+    }
+}

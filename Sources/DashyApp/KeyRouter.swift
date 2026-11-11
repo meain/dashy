@@ -32,7 +32,9 @@ final class KeyRouter {
                 // ⌘W archives and ⇧⌘W undoes it. Taken here, ahead of the menu, so the window isn't closed;
                 // sheets, Settings and pop-out terminals keep ⌘W as their close.
                 // Menu chords (⌘J, ⌘], ⌘W, …) would change the selection under the panel. Text editing, ⌘K, ⌘Q and ⌘↩ stay.
-                if KeyRouter.modalOpen, mods.contains(.command), e.keyCode != 36, !"kvcxazq".contains(chars?.lowercased() ?? "") { return true }
+                // ⇧⌘P (the palette's own toggle) also stays; a plain ⌘P is the notes finder, which has to wait.
+                let togglesPalette = chars?.lowercased() == "p" && e.modifierFlags.contains(.shift)
+                if KeyRouter.modalOpen, mods.contains(.command), e.keyCode != 36, !togglesPalette, !"kvcxazq".contains(chars?.lowercased() ?? "") { return true }
                 if chars?.lowercased() == "w", mods == .command, let h = self.archive, !KeyRouter.keyWindowClosesWithCommandW {
                     h(e.modifierFlags.contains(.shift))
                     return true

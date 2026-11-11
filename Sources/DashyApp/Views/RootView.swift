@@ -47,6 +47,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.15), value: model.notesOpen)
         .overlay { if model.switcherOpen { SwitcherView() } }
+        .overlay { if model.paletteOpen { PaletteView() } }
         .overlay { if model.quickStartOpen { QuickStartView() } }
         .overlay { if let v = model.imageViewer { ImageViewerView(state: v).id(v.id) } }
         .dashyControls()

@@ -189,6 +189,7 @@ struct DashyCommands: Commands {
             Divider()
         }
         CommandMenu("Agents") {
+            Button("Command Palette…") { model.togglePalette() }.keyboardShortcut("p", modifiers: [.command, .shift])
             Button("Go to Agent…") { model.toggleSwitcher() }.keyboardShortcut("k")
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Next Agent Needing You") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
@@ -249,7 +250,7 @@ struct DashyCommands: Commands {
             }.keyboardShortcut("b", modifiers: [.command, .shift])
             Button(model.selected?.record.isPinned == true ? "Unpin Agent" : "Pin Agent") {
                 if let a = model.selected { model.store.setPinned(a.id, !a.record.isPinned) }
-            }.keyboardShortcut("p", modifiers: [.command, .shift])
+            }
             Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
             Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }
             Button("Open in Terminal App") { if let a = model.selected { model.openInTerminalApp(a) } }

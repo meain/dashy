@@ -282,6 +282,10 @@ enum SnapshotRunner {
                 model.lockSwitcherTarget()
                 model.drafts[a.id] = "Also bump the retry limit to 5"
             }
+        case "palette", "palette-query", "palette-confirm":
+            model.openPalette()
+            if scene != "palette" { model.paletteQuery = scene == "palette-query" ? "note" : "restart" }
+            if scene == "palette-confirm" { model.paletteConfirm = "agent-restart" }
         case "quickstart":
             model.openQuickStart()
         case "quickstart-card":
