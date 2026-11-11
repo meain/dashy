@@ -34,10 +34,66 @@ enum WidgetStyle {
     static func dotColor(_ tone: String?) -> Color { tone == nil ? Color.secondary.opacity(0.6) : color(tone) }
 }
 
+/// Which widget a pop-out window shows.
+struct WidgetRef: Codable, Hashable {
+    let agentId: UUID
+    let widgetId: String
+}
+
+/// One widget in a window of its own. The Widgets tab keeps its card and both read the same record, so they stay in step.
+struct WidgetWindow: View {
+    let ref: WidgetRef?
+    @Environment(AppModel.self) private var model
+    @ViewState private var onTop = false
+
+    var body: some View {
+        Group {
+            if let ref, let agent = model.store.agent(ref.agentId), let w = agent.record.orderedWidgets.first(where: { $0.id == ref.widgetId }) {
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let s = w.effectiveSummary, !s.text.isEmpty {
+                                HStack(spacing: 5) {
+                                    if s.tone != nil { Circle().fill(WidgetStyle.color(s.tone)).frame(width: 7, height: 7) }
+                                    Text(s.text).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                                }
+                            }
+                            ForEach(Array(w.blocks.enumerated()), id: \.offset) { i, b in
+                                WidgetBlockView(agent: agent, widgetId: w.id, index: i, block: b)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    HStack(spacing: 8) {
+                        Text(agent.title).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button { onTop.toggle() } label: {
+                            Image(systemName: onTop ? "pin.fill" : "pin")
+                                .foregroundStyle(onTop ? Color.accentColor : Color.secondary)
+                        }
+                        .buttonStyle(.dashyBorderless).help(onTop ? "Stop keeping on top" : "Keep on top")
+                    }
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(Palette.subtle.opacity(0.35))
+                    .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
+                }
+                .background(Palette.card)
+                .navigationTitle(w.title ?? w.id)
+                .background(WindowLevelSetter(onTop: onTop))
+            } else {
+                Text("This widget is gone").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 320, minHeight: 160)
+    }
+}
+
 struct WidgetCard: View {
     let agent: AgentSession
     let widget: AgentWidget
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
 
     private var isOpen: Bool { agent.record.isWidgetOpen(widget) }
 
@@ -58,9 +114,12 @@ struct WidgetCard: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
         .contextMenu {
             Button(widget.isPinned ? "Unpin" : "Pin to the top") { model.store.setWidgetView(agent, id: widget.id, pin: !widget.isPinned) }
+            Button("Open in Window") { popOut() }
             Button("Remove") { model.store.removeWidget(agent, id: widget.id) }
         }
     }
+
+    private func popOut() { openWindow(id: "widget", value: WidgetRef(agentId: agent.id, widgetId: widget.id)) }
 
     private func header(open: Bool) -> some View {
         HStack(spacing: 6) {
@@ -75,6 +134,11 @@ struct WidgetCard: View {
                     Text(s.text).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            Button { popOut() } label: {
+                Image(systemName: "arrow.up.forward.app").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.dashyBorderless)
+            .help("Open in a window")
             Button { model.store.removeWidget(agent, id: widget.id) } label: {
                 Image(systemName: "xmark").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
             }

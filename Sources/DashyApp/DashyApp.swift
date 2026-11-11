@@ -159,6 +159,13 @@ struct DashyApp: App {
         }
         .defaultSize(width: 560, height: 420)
 
+        // One widget per window, a live clone of its card in the Widgets tab.
+        WindowGroup("Widget", id: "widget", for: WidgetRef.self) { $ref in
+            WidgetWindow(ref: ref).dashyControls()
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 420, height: 380)
+
         Settings {
             SettingsView().environment(delegate.model).dashyControls()
         }

@@ -53,7 +53,7 @@ final class KeyRouter {
     static var keyWindowClosesWithCommandW: Bool {
         guard let w = NSApp.keyWindow else { return true }
         let id = w.identifier?.rawValue.lowercased() ?? ""
-        return w.isSheet || id.contains("terminal") || id.contains("note") || id.contains("settings") || w.attachedSheet != nil
+        return w.isSheet || id.contains("terminal") || id.contains("note") || id.contains("widget") || id.contains("settings") || w.attachedSheet != nil
     }
 
     static var textInputFocused: Bool {
