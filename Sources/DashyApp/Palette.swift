@@ -178,8 +178,10 @@ extension AppModel {
             let recent = ([item.id] + paletteRecent.filter { $0 != item.id }).prefix(Self.paletteRecentLimit * 2)
             UserDefaults.standard.set(Array(recent), forKey: Self.paletteRecentKey)
         }
-        closePalette(restoreFocus: true)
-        // After the panel is gone and focus is back, so a command that moves focus wins.
+        // Rows that put the caret somewhere themselves (a note's editor, an agent's composer) must not have the old
+        // focus restored on top of that: the restore lands after their focus request and wins.
+        let movesFocus = item.kind != .command || ["new-note", Self.paletteNewTitledNote, "toggle-notes", "go-agent", "focus-message"].contains(item.id)
+        closePalette(restoreFocus: !movesFocus)
         DispatchQueue.main.async { item.run() }
     }
 
