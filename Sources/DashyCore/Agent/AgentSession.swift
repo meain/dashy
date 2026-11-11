@@ -1377,7 +1377,9 @@ public final class AgentSession: Identifiable {
         let justFinished = (t.status == .completed || t.status == .failed) && t.finishedAt == nil
         if justFinished { t.finishedAt = Date() }
         tools[t.id] = t
-        if justFinished { announceSubagentDone(c, tool: t) }
+        // A replay (session/load) delivers every past subagent update at once, so the divider would land
+        // at the end of the thread with a 0s time. Only live completions get one.
+        if justFinished, !isReplaying { announceSubagentDone(c, tool: t) }
     }
 
     /// A divider in the thread at the point a subagent finished, since its row sits where it started and
