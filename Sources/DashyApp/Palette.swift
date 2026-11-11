@@ -187,11 +187,29 @@ extension AppModel {
         settingsPageRequest = page
         // Already in the app, so no `bringToFront()` (that reopens the app through LaunchServices, for the menu bar popover).
         NSApp.activate()
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        // Press the app menu's Settings… (⌘,), as a click would: sending `showSettingsWindow:` down the responder
+        // chain finds no target from here and silently does nothing.
+        if let item = Self.settingsMenuItem(), let menu = item.menu {
+            menu.performActionForItem(at: menu.index(of: item))
+        } else if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+            showNotice("Couldn't open Settings")
+        }
         // Over the main window even when the Settings window already existed behind it.
         DispatchQueue.main.async {
             NSApp.windows.first { $0.identifier?.rawValue.lowercased().contains("settings") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
         }
+    }
+
+    /// The ⌘, item of the app menu.
+    private static func settingsMenuItem() -> NSMenuItem? {
+        func find(_ menu: NSMenu) -> NSMenuItem? {
+            for item in menu.items {
+                if item.keyEquivalent == ",", item.keyEquivalentModifierMask.contains(.command) { return item }
+                if let sub = item.submenu, let hit = find(sub) { return hit }
+            }
+            return nil
+        }
+        return NSApp.mainMenu.flatMap(find)
     }
 
     // MARK: Commands
