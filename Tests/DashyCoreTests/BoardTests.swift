@@ -119,6 +119,21 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
         #expect(try JSONDecoder().decode(PersistedState.self, from: data).board == nil)
     }
 
+    @Test func cliSideCommandsReplyMarkAndDelete() async throws {
+        let (store, ss, h) = boardStore()
+        let (e, _) = try store.postBoard(from: ss[0], title: "T", summary: "s", body: "b", kind: nil, key: nil, links: [], buttons: [], ttlDays: nil)
+        // No agent argument: the user's view lists everything.
+        #expect(try await h.handle("board.ls", [:]).arrayValue?.count == 1)
+        let r = try await h.handle("board.say", ["id": .string(e.shortId), "text": "go on"])
+        #expect(r["woke"]?.stringValue == "agent" && store.board[0].replies.count == 1)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("board.say", ["id": .string(e.shortId), "text": ""]) }
+        _ = try await h.handle("board.mark", ["id": .string(e.shortId), "done": true, "unread": false])
+        #expect(store.board[0].done && !store.board[0].unread)
+        _ = try await h.handle("board.delete", ["id": .string(e.shortId)])
+        #expect(store.board.isEmpty)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("board.read", ["id": "zzzzzzzz"]) }
+    }
+
     @Test func toolsAreListedAndMapped() throws {
         let names = MCPServer.tools.map(\.name)
         for n in ["board_post", "board_reply", "board_list", "board_read", "board_retract", "archive_when_done"] { #expect(names.contains(n)) }

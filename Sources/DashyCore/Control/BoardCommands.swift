@@ -63,6 +63,24 @@ extension ControlHandler {
             let s = try resolve(args)
             try store.retractBoard(args["id"]?.stringValue ?? "", from: s)
             return ["ok": true]
+        // The user's side (`dashy-cli board`): reply, mark, delete and fork. No agent argument.
+        case "board.say":
+            let e = try entry()
+            guard let text = args["text"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ControlError("board reply needs text") }
+            if let err = store.replyToBoard(e.id, text: text) { throw ControlError(err) }
+            return ["id": .string(e.shortId), "title": .string(e.title), "woke": .string(store.agent(e.agentId) != nil ? "agent" : "new agent")]
+        case "board.mark":
+            let e = try entry()
+            store.markBoard(e.id, unread: args["unread"]?.boolValue, done: args["done"]?.boolValue)
+            return ["id": .string(e.shortId), "title": .string(e.title)]
+        case "board.delete":
+            let e = try entry()
+            store.removeBoard(e.id)
+            return ["deleted": .string(e.title), "id": .string(e.shortId)]
+        case "board.fork":
+            let e = try entry()
+            store.startFollowUp(e, text: args["text"]?.stringValue)
+            return ["id": .string(e.shortId), "title": .string(e.title)]
         default:
             return nil
         }

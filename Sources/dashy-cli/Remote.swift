@@ -21,6 +21,11 @@ dashy-cli — control the running Dashy app
   link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
                                           print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder), send fills the agent's message box; none acts until you press the key
   remote [pair]                           phone remote: status, or a fresh pairing code and link
+  board [ls] [--unread] [--all] [--limit N]   the message board: entries background agents posted (--all adds done ones)
+  board show ID                           an entry in full, with its thread
+  board reply ID "text"                   reply on an entry: wakes the agent that posted it, from the archive if needed (a deleted one gets a new agent)
+  board done ID [--off]  |  board unread ID  |  board rm ID  |  board fork ID ["text"]
+                                          mark done (--off reopens), mark unread, delete, or start a new agent from the entry
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
   pin AGENT [--off]                       show it in the Pinned section at the top of Overview
   env AGENT [--allow|--reload|--skip]   direnv environment: state, run direnv allow, reload it, or skip direnv for the project
@@ -49,7 +54,7 @@ struct RemoteArgs {
     var switches: Set<String> = []
     var attachments: [String] = []
 
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip"]
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread"]
 
     init(_ args: [String]) {
         var i = 0
@@ -165,7 +170,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
         await MCPServer(agentId: id).run()
         return 0
     }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
@@ -290,6 +295,55 @@ func runRemote(_ argv: [String]) async -> Int32? {
             for k in ["allow", "reload", "skip"] where a.has(k) { args = args.setting("action", .string(k)) }
             let r = try await ControlClient.call("env", args)
             if json { printJSON(r) } else { out("env: \(r["env"]?.stringValue ?? "off")  state: \(r["state"]?.stringValue ?? "")") }
+        case "board":
+            let verbs: Set<String> = ["ls", "show", "reply", "done", "unread", "rm", "fork"]
+            let verb = a.positional.first.flatMap { verbs.contains($0) ? $0 : nil } ?? "ls"
+            let rest = verbs.contains(a.positional.first ?? "") ? Array(a.positional.dropFirst()) : a.positional
+            let boardUsage = "board [ls] [--unread] [--all]  |  board show ID  |  board reply ID \"text\"  |  board done ID [--off]  |  board unread ID  |  board rm ID  |  board fork ID [\"text\"]"
+            func id() -> String? { rest.first }
+            switch verb {
+            case "ls":
+                var args: JSONValue = ["limit": .int(a.flag("limit").flatMap(Int.init) ?? 50)]
+                if a.has("unread") { args = args.setting("status", "unread") }
+                let r = try await ControlClient.call("board.ls", args)
+                let list = (r.arrayValue ?? []).filter { a.has("all") || $0["status"]?.stringValue != "done" }
+                if json { printJSON(.array(list)); break }
+                if list.isEmpty { out("nothing on the board"); break }
+                for e in list {
+                    let n = e["replies"]?.intValue ?? 0
+                    out("\(e["id"]?.stringValue ?? "")  \((e["status"]?.stringValue ?? "").padding(toLength: 6, withPad: " ", startingAt: 0)) \((e["kind"]?.stringValue ?? "").padding(toLength: 8, withPad: " ", startingAt: 0)) \(oneLine(e["title"]?.stringValue, 60))  [\(oneLine(e["source"]?.stringValue, 24))]\(n > 0 ? "  \(n) repl\(n == 1 ? "y" : "ies")" : "")")
+                }
+            case "show":
+                guard let ref = id() else { return usage(boardUsage) }
+                let e = try await ControlClient.call("board.read", ["id": .string(ref)])
+                if json { printJSON(e); break }
+                out("\(e["id"]?.stringValue ?? "")  \(e["status"]?.stringValue ?? "")  \(e["kind"]?.stringValue ?? "")  \(e["title"]?.stringValue ?? "")")
+                out("from \(e["source"]?.stringValue ?? "") at \(e["posted"]?.stringValue ?? "")")
+                for l in e["links"]?.arrayValue ?? [] { out("link: \(l.stringValue ?? "")") }
+                out("")
+                out(e["body"]?.stringValue ?? "")
+                for t in e["thread"]?.arrayValue ?? [] { out("\n[\(t["author"]?.stringValue ?? "")] \(t["text"]?.stringValue ?? "")") }
+            case "reply":
+                guard rest.count == 2 else { return usage(boardUsage) }
+                let r = try await ControlClient.call("board.say", ["id": .string(rest[0]), "text": .string(readText(rest[1]))])
+                if json { printJSON(r) } else { out("replied on \"\(r["title"]?.stringValue ?? "")\" (\(r["woke"]?.stringValue ?? "agent") will answer)") }
+            case "done", "unread":
+                guard let ref = id() else { return usage(boardUsage) }
+                var args: JSONValue = ["id": .string(ref)]
+                args = verb == "done" ? args.setting("done", .bool(!a.has("off"))).setting("unread", false) : args.setting("unread", true)
+                let r = try await ControlClient.call("board.mark", args)
+                if json { printJSON(r) } else { out("\(verb == "done" ? (a.has("off") ? "reopened" : "done") : "unread"): \(r["title"]?.stringValue ?? "")") }
+            case "rm":
+                guard let ref = id() else { return usage(boardUsage) }
+                let r = try await ControlClient.call("board.delete", ["id": .string(ref)])
+                if json { printJSON(r) } else { out("deleted \(r["deleted"]?.stringValue ?? "")") }
+            default:
+                guard let ref = id() else { return usage(boardUsage) }
+                var args: JSONValue = ["id": .string(ref)]
+                if rest.count > 1 { args = args.setting("text", .string(readText(rest[1]))) }
+                let r = try await ControlClient.call("board.fork", args)
+                if json { printJSON(r) } else { out("started a new agent from \"\(r["title"]?.stringValue ?? "")\"") }
+            }
         case "bookmark":
             guard let ref = agentRef() else { return usage("bookmark AGENT [--off]") }
             let r = try await ControlClient.call("bookmark", ["agent": .string(ref), "on": .bool(!a.has("off"))])
