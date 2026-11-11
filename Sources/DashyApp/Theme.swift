@@ -234,7 +234,6 @@ struct DashyButtonStyle: ButtonStyle {
         let kind: Kind
         @Environment(\.isEnabled) private var enabled
         @Environment(\.controlSize) private var size
-        @Environment(\.isFocused) private var focused
         @ViewState private var hovering = false
 
         private var fontSize: CGFloat {
@@ -273,12 +272,6 @@ struct DashyButtonStyle: ButtonStyle {
                 .overlay {
                     if kind == .standard {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
-                    }
-                }
-                .overlay {
-                    // Keyboard focus (Full Keyboard Access) needs a visible ring.
-                    if focused && enabled {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 2).padding(-2)
                     }
                 }
                 .opacity(enabled ? (pressed && kind == .borderless ? 0.6 : 1) : 0.45)
