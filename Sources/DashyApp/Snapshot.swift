@@ -65,6 +65,14 @@ enum SnapshotRunner {
             model.selectedNoteId = scene == "notes-go" ? go : id
             if scene == "notes-search" { model.notesSwitcherOpen = true; model.notesQuery = "backoff" }
             if scene == "notes-preview" { model.notesPreview = true }
+        case "imageviewer", "imageviewer-single":
+            // The image viewer over Overview: the first snapshots in build/shots, the filmstrip below.
+            model.store.selectedId = model.store.agents.first?.id
+            let shots = ["tabs", "focus", "overview", "plan"].map { "\(FileManager.default.currentDirectoryPath)/build/shots/\($0).png" }
+                .filter { FileManager.default.fileExists(atPath: $0) }
+            let items = (scene == "imageviewer-single" ? Array(shots.prefix(1)) : shots)
+                .map { ViewerItem(id: "read-\($0)", name: ($0 as NSString).lastPathComponent, source: .path($0)) }
+            model.imageViewer = ImageViewerState(items: items, index: min(1, items.count - 1))
         case "focus":
             // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
             if let id = model.store.selectedId { model.agentTabs[id] = .session }

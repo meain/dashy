@@ -222,7 +222,7 @@ struct EntryView: View, Equatable {
                     }
                     if !entry.images.isEmpty {
                         HStack(spacing: 6) {
-                            ForEach(entry.images) { img in EntryImageView(image: img) }
+                            ForEach(entry.images) { img in EntryImageView(image: img, agent: agent) }
                         }
                     }
                     HStack(spacing: 10) {
@@ -501,7 +501,7 @@ struct ToolCallView: View {
             CommandBlock(command: c)
         }
         if tool.kind == .read, let p = tool.paths.first, tool.command == nil, tool.fileDiffs.isEmpty {
-            ReadPreview(path: p, fallback: tool.textContent.isEmpty ? (tool.rawInput?.prettyString ?? "") : tool.textContent)
+            ReadPreview(path: p, fallback: tool.textContent.isEmpty ? (tool.rawInput?.prettyString ?? "") : tool.textContent, agent: agent, toolId: tool.id)
         } else if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
                 DiffHunksView(hunks: fd.hunks, maxLines: 60)
@@ -765,7 +765,8 @@ struct EntryImageView: View {
         return img
     }
 
-    @ViewState private var zoomed = false
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         if let img = nsImage {
@@ -774,9 +775,34 @@ struct EntryImageView: View {
                 .scaledToFit()
                 .frame(maxWidth: 360, maxHeight: 280)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .onTapGesture { zoomed = true }
-                .sheet(isPresented: $zoomed) { ZoomedImage(image: img) { zoomed = false } }
+                .openableImage { model.openImage(ViewerItem.sentId(image), in: agent) }
         }
+    }
+}
+
+extension View {
+    /// Click opens the image viewer; a small badge appears on hover so it's clear the image opens.
+    func openableImage(_ open: @escaping () -> Void) -> some View { modifier(OpenableImage(open: open)) }
+}
+
+private struct OpenableImage: ViewModifier {
+    let open: () -> Void
+    @ViewState private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if hovering {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                        .padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onHover { hovering = $0 }
+            .onTapGesture(perform: open)
     }
 }
 
@@ -787,7 +813,10 @@ struct ReadPreview: View {
     let fallback: String
     private enum Loaded { case loading, image(NSImage), text([CodeSpan], truncated: Bool), none }
     @ViewState private var loaded = Loaded.loading
-    @ViewState private var zoomed = false
+    /// The thread this read is in and the tool call, so the viewer can step through the thread's images.
+    let agent: AgentSession
+    let toolId: String
+    @Environment(AppModel.self) private var model
 
     /// Lines shown at most; a long file would make one huge `Text`.
     nonisolated private static let maxLines = 400
@@ -804,8 +833,7 @@ struct ReadPreview: View {
                     .scaledToFit()
                     .frame(maxWidth: 420, maxHeight: 320, alignment: .leading)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .onTapGesture { zoomed = true }
-                    .sheet(isPresented: $zoomed) { ZoomedImage(image: img) { zoomed = false } }
+                    .openableImage { model.openImage(ViewerItem.readId(toolId), in: agent) }
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .text(let spans, _) where spans.isEmpty:
                 Text("Empty file").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(8)
@@ -873,20 +901,3 @@ struct ReadPreview: View {
     }
 }
 
-/// An image at full size in a large sheet; a click or Esc closes it.
-struct ZoomedImage: View {
-    let image: NSImage
-    let close: () -> Void
-
-    var body: some View {
-        Image(nsImage: image)
-            .resizable()
-            .scaledToFit()
-            .padding(16)
-            .frame(minWidth: 700, idealWidth: 1100, maxWidth: .infinity, minHeight: 500, idealHeight: 800, maxHeight: .infinity)
-            .background(Palette.subtle)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: close)
-            .onExitCommand(perform: close)
-    }
-}

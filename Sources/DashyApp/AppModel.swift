@@ -127,6 +127,8 @@ final class AppModel {
         // Opening the review always lands on the review itself, not on whichever tab was left open last time.
         didSet { if reviewOpen && !oldValue { reviewTab = .review } }
     }
+    /// The image viewer (zoom, pan, step through the thread's images) over the window.
+    var imageViewer: ImageViewerState?
     /// The subagent whose thread is open in a sheet.
     var viewedSubagent: AgentSession?
     /// The archived agent whose session log is open, read-only, in a sheet.

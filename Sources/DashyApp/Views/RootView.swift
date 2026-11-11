@@ -48,6 +48,7 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.15), value: model.notesOpen)
         .overlay { if model.switcherOpen { SwitcherView() } }
         .overlay { if model.quickStartOpen { QuickStartView() } }
+        .overlay { if let v = model.imageViewer { ImageViewerView(state: v).id(v.id) } }
         .dashyControls()
         // Every view draws its own header (and traffic lights), so the system toolbar stays hidden.
         .toolbar(.hidden, for: .windowToolbar)
@@ -79,6 +80,7 @@ struct RootView: View {
                 return true
             }
             KeyRouter.shared.setEscape { [weak app] in
+                if app?.imageViewer != nil { app?.imageViewer = nil; return true }
                 guard let app, app.expandedId != nil else { return false }
                 app.collapse()
                 return true
