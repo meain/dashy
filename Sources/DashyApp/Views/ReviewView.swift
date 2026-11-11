@@ -1204,6 +1204,14 @@ struct CommentThread: View {
     @ViewState private var expanded = false
     @ViewState private var replying = false
     @ViewState private var replyText = ""
+    @ViewState private var editing = false
+    @ViewState private var editText = ""
+
+    private func saveEdit() {
+        let t = editText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !t.isEmpty { state.store.updateComment(comment.id) { $0.body = t } }
+        editing = false
+    }
 
     var body: some View {
         Group {
@@ -1236,11 +1244,32 @@ struct CommentThread: View {
                 Pill(text: (comment.anchor.change.map { "\($0.prefix(4)) · " } ?? "") + comment.anchor.lineLabel)
                 statusPill
                 Spacer()
+                if comment.state == .draft && !editing {
+                    Button { editText = comment.body; editing = true } label: { Image(systemName: "pencil") }
+                        .buttonStyle(.dashyBorderless).help("Edit comment")
+                }
                 if comment.state == .draft && comment.replies.isEmpty {
                     Button { state.store.deleteComment(comment.id) } label: { Image(systemName: "trash") }.buttonStyle(.dashyBorderless)
                 }
             }
-            MarkdownText(text: comment.body)
+            if editing {
+                TextEditor(text: $editText)
+                    .font(Typo.ui(size: 12.5))
+                    .frame(height: 54)
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                HStack(spacing: 6) {
+                    Button { saveEdit() } label: { HStack(spacing: 4) { Text("Save"); Kbd("⌘↩") } }
+                        .buttonStyle(.dashyProminent)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    Button("Cancel") { editing = false }
+                }
+                .controlSize(.small)
+            } else {
+                MarkdownText(text: comment.body)
+            }
             ForEach(comment.replies) { r in
                 // The agent's own answers (from the reply tool) stand out from your follow-ups.
                 let theirs = r.author != "You"
