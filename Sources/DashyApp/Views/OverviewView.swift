@@ -957,6 +957,8 @@ struct OverviewCard: View {
             Menu {
                 Section("Snooze until") {
                     Button { model.store.snooze(agent.id, until: .nextMessage) } label: { Text("Next message") }
+                    Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3600))) } label: { Text("1 hour") }
+                    Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3 * 3600))) } label: { Text("3 hours") }
                     Button { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) } label: {
                         Text("Tomorrow · \(SnoozeUntil.tomorrow().formatted(.dateTime.weekday(.abbreviated).hour().minute()))")
                     }
