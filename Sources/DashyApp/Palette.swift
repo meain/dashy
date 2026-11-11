@@ -185,8 +185,13 @@ extension AppModel {
 
     func openSettings(page: SettingsPage? = nil) {
         settingsPageRequest = page
-        bringToFront()
+        // Already in the app, so no `bringToFront()` (that reopens the app through LaunchServices, for the menu bar popover).
+        NSApp.activate()
         NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        // Over the main window even when the Settings window already existed behind it.
+        DispatchQueue.main.async {
+            NSApp.windows.first { $0.identifier?.rawValue.lowercased().contains("settings") == true && $0.isVisible }?.makeKeyAndOrderFront(nil)
+        }
     }
 
     // MARK: Commands
