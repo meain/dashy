@@ -230,14 +230,19 @@ struct HeaderTrafficLights: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            light(Color(red: 1, green: 0.373, blue: 0.341), "xmark") { window?.performClose(nil) }
-            light(Color(red: 0.996, green: 0.737, blue: 0.18), "minus") { window?.miniaturize(nil) }
-            light(Color(red: 0.157, green: 0.784, blue: 0.251), "plus") { window?.zoom(nil) }
+            light(Color(red: 1, green: 0.373, blue: 0.341), "xmark", "Close", help: "Close") { window?.performClose(nil) }
+            light(Color(red: 0.996, green: 0.737, blue: 0.18), "minus", "Minimise", help: "Minimise") { window?.miniaturize(nil) }
+            light(Color(red: 0.157, green: 0.784, blue: 0.251), "arrow.up.left.and.arrow.down.right", "Full Screen",
+                  help: "Enter Full Screen · ⌥ click to zoom") {
+                // Like the system button: Option-click zooms, a plain click toggles full screen.
+                if NSEvent.modifierFlags.contains(.option) { window?.zoom(nil) } else { window?.toggleFullScreen(nil) }
+            }
         }
         .onHover { hovering = $0 }
     }
 
-    private func light(_ color: Color, _ glyph: String, action: @escaping () -> Void) -> some View {
+    private func light(_ color: Color, _ glyph: String, _ label: String, help: String,
+                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack {
                 Circle().fill(active == .inactive ? Color.secondary.opacity(0.35) : color)
@@ -247,10 +252,14 @@ struct HeaderTrafficLights: View {
                 }
             }
             .frame(width: 14, height: 14)
-            .contentShape(Circle())
+            .padding(3)
+            .contentShape(Rectangle())
+            .padding(-3)
         }
         .buttonStyle(.plain)
         .focusable(false)
+        .accessibilityLabel(label)
+        .help(help)
     }
 }
 
