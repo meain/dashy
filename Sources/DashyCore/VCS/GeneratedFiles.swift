@@ -23,17 +23,27 @@ public enum GeneratedFiles {
     /// A path marked `-linguist-generated` is never generated.
     public static func detect(root: String, paths: [String]) async -> Set<String> {
         var out = Set(paths.filter(looksGenerated))
-        guard !paths.isEmpty, FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(".git")) else { return out }
+        guard !paths.isEmpty, let git = await gitArgs(root: root) else { return out }
         var i = 0
         while i < paths.count {
             let chunk = Array(paths[i..<min(i + 200, paths.count)])
             i += 200
-            guard let text = try? await Shell.run("git", ["check-attr", "-z", "linguist-generated", "--"] + chunk, cwd: root, allowFailure: true) else { continue }
+            guard let text = try? await Shell.run("git", git + ["check-attr", "-z", "linguist-generated", "--"] + chunk, cwd: root, allowFailure: true) else { continue }
             for (path, value) in parse(text) {
                 if value == "set" || value == "true" { out.insert(path) } else if value == "unset" || value == "false" { out.remove(path) }
             }
         }
         return out
+    }
+
+    /// The leading git arguments for `root`: none in a git or colocated repo, `--git-dir`/`--work-tree` in a jj repo
+    /// without its own `.git` (non-colocated, or a jj workspace). Nil when there's no git store to ask.
+    private static func gitArgs(root: String) async -> [String]? {
+        if FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(".git")) { return [] }
+        guard FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent(".jj")),
+              let dir = try? await Shell.run("jj", ["git", "root"], cwd: root, allowFailure: true) else { return nil }
+        let gitDir = dir.trimmingCharacters(in: .whitespacesAndNewlines)
+        return gitDir.isEmpty ? nil : ["--git-dir=\(gitDir)", "--work-tree=\(root)"]
     }
 
     /// `git check-attr -z` output: `path NUL attribute NUL value NUL`, repeated.

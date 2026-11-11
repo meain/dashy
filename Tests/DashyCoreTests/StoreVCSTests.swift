@@ -315,3 +315,11 @@ func sh(_ tool: String, _ args: [String], _ cwd: String) throws {
     let got = await GeneratedFiles.detect(root: d, paths: ["out/a.txt", "out/keep.txt", "src/x.swift", "go.sum"])
     #expect(got == ["out/a.txt", "go.sum"])
 }
+
+@Test func generatedFromGitAttributesInNonColocatedJJ() async throws {
+    let d = tempDir("genjj")
+    try sh("jj", ["git", "init", "--no-colocate"], d)
+    try write(d, ".gitattributes", "out/** linguist-generated\n")
+    let got = await GeneratedFiles.detect(root: d, paths: ["out/a.txt", "src/x.swift"])
+    #expect(got == ["out/a.txt"])
+}
