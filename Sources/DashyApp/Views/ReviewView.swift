@@ -1261,7 +1261,7 @@ struct CommentThread: View {
                 statusPill
                 Spacer()
                 if comment.state == .draft && !editing {
-                    Button { editText = comment.body; editing = true } label: { Image(systemName: "pencil") }
+                    Button { editText = comment.body; editing = true } label: { Image(systemName: "square.and.pencil") }
                         .buttonStyle(.dashyBorderless).help("Edit comment")
                 }
                 if comment.state == .draft && comment.replies.isEmpty {
