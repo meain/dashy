@@ -466,6 +466,7 @@ struct ReviewRail: View {
             if !state.railCollapsed {
                 RowResizeHandle(height: $state.filesHeight, range: 80...520)
                 RailFileList(state: state).frame(height: state.filesHeight)
+                RailCommentList(state: state)
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6))
@@ -703,6 +704,17 @@ struct ReviewFileList: View {
                     guard let f, let e = entries.first(where: { $0.repo.root == f.repo && $0.file.path == f.path }) else { return }
                     // The first file sits under the commit's details, so go to the top rather than hide them.
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(e.id == entries.first?.id ? "scope-header" : e.id, anchor: .top) }
+                }
+                // A comment picked in the rail: the file comes into view first, then the thread (retried, since the
+                // lazy stack may not have laid the thread out yet).
+                .onChange(of: state.commentScroll?.token) { _, _ in
+                    guard let id = state.commentScroll?.id else { return }
+                    Task { @MainActor in
+                        for delay in [300, 500, 700] as [UInt64] {
+                            try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                            withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+                        }
+                    }
                 }
             }
         }
@@ -1249,7 +1261,15 @@ struct CommentThread: View {
                 full
             }
         }
+        .overlay {
+            if state.flashComment == comment.id {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: state.flashComment)
         .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 4)
+        .id(comment.id)
+        .onChange(of: state.flashComment) { _, f in if f == comment.id { expanded = true } }
     }
 
     private var full: some View {

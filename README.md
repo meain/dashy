@@ -25,7 +25,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 
   <img src="https://github.com/user-attachments/assets/0eeb5bba-2259-4bb9-899b-93cfece80dbf" alt="A plan awaiting approval in the focus pane" />
 
-- **Review**: diff with line comments you can send back to the agent, a commit-history review and a file browser, for both jj and git, including workspaces.
+- **Review**: diff with line comments you can send back to the agent (a Comments list under the commits and files lists every comment on the commits in scope, resolved ones too, and a click scrolls the diff to it), a commit-history review and a file browser, for both jj and git, including workspaces.
 
   <img src="https://github.com/user-attachments/assets/7c23fb43-b29f-4e06-9757-a708b730acb3" alt="Full-window diff review with a pending inline comment and a Send review to agent button" />
 

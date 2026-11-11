@@ -97,6 +97,19 @@ final class ReviewState {
         didSet { UserDefaults.standard.set(Double(filesHeight), forKey: "reviewFilesHeight") }
     }
 
+    /// Height of the comments list under the files in the rail.
+    var commentsHeight: CGFloat = ReviewState.savedWidth("reviewCommentsHeight", 220) {
+        didSet { UserDefaults.standard.set(Double(commentsHeight), forKey: "reviewCommentsHeight") }
+    }
+    var commentsCollapsed = false
+    /// The comments list shows only the ones still open.
+    var commentsOpenOnly = false
+    /// The comment picked in the rail (kept highlighted there) and the request to scroll the diff to it.
+    var focusedComment: UUID?
+    var commentScroll: (id: UUID, token: Int)?
+    /// The thread that flashes for a moment after a jump.
+    var flashComment: UUID?
+
     /// Long code lines wrap (true) or scroll sideways (false); remembered like the widths.
     var wrapCode: Bool = UserDefaults.standard.object(forKey: "reviewWrapCode") as? Bool ?? true {
         didSet { UserDefaults.standard.set(wrapCode, forKey: "reviewWrapCode") }
@@ -1136,6 +1149,37 @@ final class ReviewState {
         if sendNow { store.sendReview([c.id], to: agent) }
         selection = nil
         draftText = ""
+    }
+
+    /// The comments on the commits in scope, in the order of the files list and then by line (resolved ones included).
+    var scopeComments: [ReviewComment] {
+        var seen = Set<UUID>()
+        var out: [ReviewComment] = []
+        for g in tree {
+            for f in g.files {
+                let mine = f.entries.flatMap { comments(repo: g.repo.root, path: f.ref.path, change: $0.commentChange) }
+                    .filter { seen.insert($0.id).inserted }
+                    .sorted { ($0.anchor.startLine, $0.createdAt) < ($1.anchor.startLine, $1.createdAt) }
+                out += mine
+            }
+        }
+        return out
+    }
+
+    /// Take the diff to a comment: open its file (unfolded), scroll to the thread and flash it.
+    func revealComment(_ c: ReviewComment) {
+        focusedComment = c.id
+        let repo = c.anchor.repoRoot ?? primaryRoot
+        if let e = scopeEntries.first(where: { $0.repo.root == repo && $0.file.path == c.anchor.path && $0.commentChange == c.anchor.change }) {
+            if isFolded(e) { setFolded(e, false) }
+            if let f = treeFile(FileRef(repo: repo, path: c.anchor.path)) { show(f) }
+        }
+        flashComment = c.id
+        commentScroll = (c.id, (commentScroll?.token ?? 0) + 1)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if flashComment == c.id { flashComment = nil }
+        }
     }
 
     func sendDrafts() {
