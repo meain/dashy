@@ -58,6 +58,8 @@ struct BoardList: View {
 private struct BoardRow: View {
     let entry: BoardEntry
     var selected: Bool
+    @Environment(AppModel.self) private var model
+    @ViewState private var hovering = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -80,7 +82,29 @@ private struct BoardRow: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(selected ? Color.accentColor.opacity(0.1) : .clear)
+        .overlay(alignment: .topTrailing) { if hovering { hoverActions } }
+        .onHover { hovering = $0 }
         .contentShape(Rectangle())
+    }
+
+    /// Done and read toggles, shown over the age while the pointer is on the row.
+    private var hoverActions: some View {
+        let isUnread = entry.unread && !entry.done
+        return HStack(spacing: 2) {
+            Button { model.store.markBoard(entry.id, unread: false, done: !entry.done) } label: {
+                Image(systemName: entry.done ? "arrow.uturn.backward" : "checkmark").frame(width: 22, height: 22)
+            }
+            .foregroundStyle(entry.done ? Color.secondary : Palette.work)
+            .help(entry.done ? "Reopen" : "Mark done")
+            Button { model.store.markBoard(entry.id, unread: !entry.unread) } label: {
+                Image(systemName: isUnread ? "circle.fill" : "circle").frame(width: 22, height: 22)
+            }
+            .foregroundStyle(isUnread ? Color.accentColor : Color.secondary)
+            .help(isUnread ? "Mark read" : "Mark unread")
+        }
+        .buttonStyle(.dashyBorderless).controlSize(.small)
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 4)
+        .background(LinearGradient(colors: [.clear, Palette.card], startPoint: .leading, endPoint: UnitPoint(x: 0.25, y: 0.5)))
     }
 }
 
