@@ -100,8 +100,6 @@ struct BoardChip: View {
 /// that posted (bringing it back from the archive if needed).
 struct BoardReaderPane: View {
     let entryId: UUID
-    /// In a window of its own: no pop-out button, and acting on the chat brings the main window forward.
-    var inWindow = false
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var draft = ""
@@ -147,10 +145,8 @@ struct BoardReaderPane: View {
                 Circle().fill(boardTone(e.kind)).frame(width: 9, height: 9)
                 Text(e.title).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(2)
                 Spacer()
-                if !inWindow {
-                    Button { openWindow(id: "board", value: e.id) } label: { Image(systemName: "arrow.up.forward.app") }
-                        .buttonStyle(.dashyBorderless).help("Open in a window")
-                }
+                Button { openWindow(id: "board", value: e.id) } label: { Image(systemName: "arrow.up.forward.app") }
+                    .buttonStyle(.dashyBorderless).help("Pop out the content")
             }
             Text("\(e.agentTitle) · posted \(Format.agoPhrase(e.createdAt))\(p.session == nil ? (p.archived ? " · agent archived" : " · agent gone") : "")")
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -158,22 +154,19 @@ struct BoardReaderPane: View {
                 Button(e.done ? "Reopen" : "Done") { model.store.markBoard(e.id, unread: false, done: !e.done) }
                     .buttonStyle(e.done ? .dashy : .dashyProminent).controlSize(.small)
                 if let s = p.session {
-                    Button("Open chat") { model.overviewMode = .agents; model.focus(s); raiseMain() }.buttonStyle(.dashy).controlSize(.small)
+                    Button("Open chat") { model.overviewMode = .agents; model.focus(s) }.buttonStyle(.dashy).controlSize(.small)
                 } else if p.archived {
                     Button("Restore chat") {
                         model.store.unarchive(e.agentId)
-                        if let s = model.store.agent(e.agentId) { model.overviewMode = .agents; model.focus(s); raiseMain() }
+                        if let s = model.store.agent(e.agentId) { model.overviewMode = .agents; model.focus(s) }
                     }.buttonStyle(.dashy).controlSize(.small)
                 }
-                Button("Fork") { model.store.startFollowUp(e, text: nil); model.overviewMode = .agents; raiseMain() }
+                Button("Fork") { model.store.startFollowUp(e, text: nil); model.overviewMode = .agents }
                     .buttonStyle(.dashy).controlSize(.small)
                     .help("Start a new agent with this entry and its thread as context")
                 Button("Mark unread") { model.store.markBoard(e.id, unread: true) }.buttonStyle(.dashyBorderless).controlSize(.small)
                 Spacer()
-                Button("Delete") {
-                    model.store.removeBoard(e.id)
-                    if inWindow { NSApp.keyWindow?.performClose(nil) } else { model.selectedBoardId = model.boardVisible.first?.id }
-                }
+                Button("Delete") { model.store.removeBoard(e.id); model.selectedBoardId = model.boardVisible.first?.id }
                     .buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(.secondary)
             }
         }
@@ -254,20 +247,13 @@ struct BoardReaderPane: View {
         guard !t.isEmpty else { return }
         if let err = model.store.replyToBoard(e.id, text: t) { model.store.lastError = err } else {
             draft = ""
-            if poster(e).session == nil, !poster(e).archived { model.overviewMode = .agents; raiseMain() }
+            if poster(e).session == nil, !poster(e).archived { model.overviewMode = .agents }
         }
-    }
-
-    /// From a pop-out window, show the main window so the chat the action points at is visible.
-    private func raiseMain() {
-        guard inWindow else { return }
-        model.openMainWindow?()
-        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
-/// One board entry in a window of its own: the same reader as the right pane (buttons, thread, reply box),
-/// with a keep-on-top toggle in the footer.
+/// Just an entry's content in a window of its own (title and body, checklists tickable), with a keep-on-top
+/// toggle and a button that shows the entry in the Board tab of the main window. Reading it clears the unread dot.
 struct BoardWindow: View {
     let entryId: UUID?
     @Environment(AppModel.self) private var model
@@ -277,9 +263,20 @@ struct BoardWindow: View {
         Group {
             if let entryId, let e = model.store.board.first(where: { $0.id == entryId }) {
                 VStack(spacing: 0) {
-                    BoardReaderPane(entryId: entryId, inWindow: true)
+                    ScrollView {
+                        CheckableMarkdown(text: e.body) { model.store.toggleBoardLine(e.id, line: $0) }
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                    }
                     HStack(spacing: 8) {
-                        Text(e.agentTitle).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                        Button("Open in Board") {
+                            model.showTab(.board)
+                            model.selectedBoardId = e.id
+                            model.openMainWindow?()
+                            NSApp.activate(ignoringOtherApps: true)
+                        }
+                        .buttonStyle(.dashy).controlSize(.small)
                         Spacer(minLength: 0)
                         Button { onTop.toggle() } label: {
                             Image(systemName: onTop ? "pin.fill" : "pin")
@@ -294,6 +291,7 @@ struct BoardWindow: View {
                 .background(Color(nsColor: .textBackgroundColor))
                 .navigationTitle(e.title)
                 .background(WindowLevelSetter(onTop: onTop))
+                .task(id: e.id) { model.store.markBoard(e.id, unread: false) }
             } else {
                 Text("This entry is gone").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
