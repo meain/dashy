@@ -270,14 +270,16 @@ struct BoardWindow: View {
                             .padding(14)
                     }
                     HStack(spacing: 8) {
-                        Button("Open in Board") {
+                        Spacer(minLength: 0)
+                        Button {
                             model.showTab(.board)
                             model.selectedBoardId = e.id
                             model.openMainWindow?()
                             NSApp.activate(ignoringOtherApps: true)
+                        } label: {
+                            Image(systemName: "arrow.down.right.and.arrow.up.left").foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.dashy).controlSize(.small)
-                        Spacer(minLength: 0)
+                        .buttonStyle(.dashyBorderless).help("Open in Board")
                         Button { onTop.toggle() } label: {
                             Image(systemName: onTop ? "pin.fill" : "pin")
                                 .foregroundStyle(onTop ? Color.accentColor : Color.secondary)
