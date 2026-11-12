@@ -2,7 +2,7 @@ import Foundation
 
 /// Limits for the message board, in one place so the tool descriptions and the checks agree.
 public enum BoardLimits {
-    public static let entries = 200
+    public static let entries = 2000
     public static let textLength = 20_000
     public static let titleLength = 120
     public static let summaryLength = 140
@@ -175,16 +175,35 @@ extension AgentStore {
         return (e, warnings)
     }
 
-    /// Drop expired entries, then the oldest finished or read ones past the cap.
+    /// Move expired entries, then the oldest finished or read ones past the cap, to the archive folder.
+    /// They leave the list but their files are kept.
     func pruneBoard(now: Date = Date()) {
-        board.removeAll { $0.isExpired(now) }
+        let expired = board.filter { $0.isExpired(now) }
+        if !expired.isEmpty {
+            boardToArchive.formUnion(expired.map(\.id))
+            board.removeAll { $0.isExpired(now) }
+        }
         while board.count > BoardLimits.entries {
             let victim = board.filter(\.done).min { $0.lastActivity < $1.lastActivity }
                 ?? board.filter { !$0.unread }.min { $0.lastActivity < $1.lastActivity }
                 ?? board.min { $0.lastActivity < $1.lastActivity }
             guard let v = victim else { break }
+            boardToArchive.insert(v.id)
             board.removeAll { $0.id == v.id }
         }
+    }
+
+    /// Mirror a change of `board` to its per-entry files: only entries that differ are rewritten, removed
+    /// ones are deleted, and pruned ones (`boardToArchive`) are moved to the archive folder.
+    func boardChanged(from old: [BoardEntry]) {
+        guard !boardLoading, let files = boardFiles else { boardToArchive = []; return }
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let after = Set(board.map(\.id))
+        for e in board where before[e.id] != e { files.write(e) }
+        for (id, e) in before where !after.contains(id) {
+            if boardToArchive.contains(id) { files.archive(e) } else { files.remove(e) }
+        }
+        boardToArchive = []
     }
 
     /// An agent's reply in a thread. It makes the entry unread again.

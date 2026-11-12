@@ -60,13 +60,19 @@ public final class AgentStore {
     public var pinnedLinks: Set<String> = [] { didSet { scheduleSave() } }
     public var hiddenLinks: Set<String> = [] { didSet { scheduleSave() } }
     /// What background agents posted for the user to read later (see Board.swift).
-    public var board: [BoardEntry] = [] { didSet { scheduleSave() } }
+    public var board: [BoardEntry] = [] { didSet { boardChanged(from: oldValue) } }
     /// Agents that were sent a board reply and haven't answered it with `board_reply` yet, by entry id.
     @ObservationIgnored var boardWakes: [UUID: UUID] = [:]
     var linkQueue: [String] = []
     var linkInflight: Set<String> = []
 
     @ObservationIgnored private let persistence: Persistence?
+    /// One file per board entry, in a `board` folder next to `state.json`. Nil without persistence.
+    @ObservationIgnored let boardFiles: BoardFiles?
+    /// Entries `pruneBoard` is about to drop that should be archived on disk, not deleted.
+    @ObservationIgnored var boardToArchive: Set<UUID> = []
+    /// True while `board` is being filled from disk, so the load isn't written straight back.
+    @ObservationIgnored var boardLoading = false
     @ObservationIgnored private var restoring = false
     @ObservationIgnored private var runtime: AgentRuntime?
     @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
@@ -84,6 +90,7 @@ public final class AgentStore {
 
     public init(persistence: Persistence? = Persistence()) {
         self.persistence = persistence
+        boardFiles = persistence.map { BoardFiles(directory: $0.url.deletingLastPathComponent().appendingPathComponent("board", isDirectory: true)) }
     }
 
     // MARK: Loading
@@ -102,7 +109,9 @@ public final class AgentStore {
         linkMeta = s.linkMeta ?? [:]
         pinnedLinks = Set(s.pinnedLinks ?? [])
         hiddenLinks = Set(s.hiddenLinks ?? [])
-        board = s.board ?? []
+        boardLoading = true
+        board = boardFiles?.loadAll() ?? []
+        boardLoading = false
         pruneBoard()
         archived = s.agents.filter(\.archived)
         agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
@@ -135,7 +144,6 @@ public final class AgentStore {
         s.linkMeta = linkMeta.isEmpty ? nil : linkMeta
         s.pinnedLinks = pinnedLinks.isEmpty ? nil : pinnedLinks.sorted()
         s.hiddenLinks = hiddenLinks.isEmpty ? nil : hiddenLinks.sorted()
-        s.board = board.isEmpty ? nil : board
         p.save(s, immediately: immediately)
     }
 

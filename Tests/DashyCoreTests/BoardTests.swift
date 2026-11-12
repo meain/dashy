@@ -116,17 +116,58 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
         #expect(AgentStore.followUpPrompt(store.board[0], text: "go on").contains("go on"))
     }
 
-    @Test func expiredEntriesAreDroppedAndOldStateStillLoads() throws {
+    @Test func entriesLiveInOneFileEachAndComeBackOnRestore() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("board-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let persistence = Persistence(url: dir.appendingPathComponent("state.json"))
+        let store = AgentStore(persistence: persistence)
+        let s = AgentSession(record: AgentRecord(title: "Poster", cwd: "/tmp", projectPath: "/tmp"))
+        store.load(fixtures: [s])
+        let (a, _) = try store.postBoard(from: s, title: "A", summary: "s", body: "b", kind: "result", key: nil, links: [], buttons: [], ttlDays: nil)
+        let (b, _) = try store.postBoard(from: s, title: "B", summary: "s", body: "b", kind: "result", key: nil, links: [], buttons: [], ttlDays: nil)
+        store.markBoard(a.id, unread: false, done: true)
+        store.removeBoard(b.id)
+        store.boardFiles?.flush()
+
+        let files = try #require(store.boardFiles)
+        let live = FileManager.default.enumerator(at: files.entriesDirectory, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.filter { $0.pathExtension == "json" } ?? []
+        #expect(live.count == 1 && live[0].lastPathComponent == "\(a.id.uuidString.lowercased()).json")
+
+        let back = AgentStore(persistence: persistence)
+        back.restore()
+        #expect(back.board.map(\.title) == ["A"] && back.board[0].done)
+    }
+
+    @Test func expiredEntriesMoveToTheArchiveFolder() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("board-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AgentStore(persistence: Persistence(url: dir.appendingPathComponent("state.json")))
+        let s = AgentSession(record: AgentRecord(title: "Poster", cwd: "/tmp", projectPath: "/tmp"))
+        store.load(fixtures: [s])
+        let past = Date().addingTimeInterval(-40 * 86400)
+        let (old, _) = try store.postBoard(from: s, title: "old", summary: "s", body: "b", kind: "fyi", key: nil, links: [], buttons: [], ttlDays: 1, now: past)
+        try store.postBoard(from: s, title: "new", summary: "s", body: "b", kind: "fyi", key: nil, links: [], buttons: [], ttlDays: nil)
+        store.boardFiles?.flush()
+        let files = try #require(store.boardFiles)
+        #expect(store.board.map(\.title) == ["new"])
+        let archived = files.url(old.id, createdAt: old.createdAt, in: files.archiveDirectory)
+        #expect(FileManager.default.fileExists(atPath: archived.path))
+        #expect(!FileManager.default.fileExists(atPath: files.url(old.id, createdAt: old.createdAt, in: files.entriesDirectory).path))
+    }
+
+    @Test func expiredEntriesAreDroppedAndBoardIsNotInStateJson() throws {
         let (store, ss, _) = boardStore()
         let past = Date().addingTimeInterval(-40 * 86400)
         try store.postBoard(from: ss[0], title: "old", summary: "s", body: "b", kind: "fyi", key: nil, links: [], buttons: [], ttlDays: 1, now: past)
         try store.postBoard(from: ss[0], title: "new", summary: "s", body: "b", kind: "fyi", key: nil, links: [], buttons: [], ttlDays: nil)
         #expect(store.board.map(\.title) == ["new"])
 
-        // A state file written before the board existed has no `board` key.
+        // Entries are files of their own; a leftover `board` key in an old state.json is ignored.
         let data = try JSONEncoder().encode(PersistedState())
         #expect(!String(decoding: data, as: UTF8.self).contains("\"board\""))
-        #expect(try JSONDecoder().decode(PersistedState.self, from: data).board == nil)
+        var withOld = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        withOld["board"] = [["junk": 1]]
+        _ = try JSONDecoder().decode(PersistedState.self, from: JSONSerialization.data(withJSONObject: withOld))
     }
 
     @Test func cliSideCommandsReplyMarkAndDelete() async throws {

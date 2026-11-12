@@ -136,8 +136,6 @@ public struct PersistedState: Codable, Sendable {
     /// Links the user pinned to the top of their group or hid, by URL.
     public var pinnedLinks: [String]?
     public var hiddenLinks: [String]?
-    /// Message board entries posted by background agents.
-    public var board: [BoardEntry]?
     public init() {}
 }
 
