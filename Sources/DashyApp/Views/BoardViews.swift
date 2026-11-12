@@ -91,18 +91,13 @@ private struct BoardRow: View {
     private var hoverActions: some View {
         let isUnread = entry.unread && !entry.done
         return HStack(spacing: 2) {
-            Button { model.store.markBoard(entry.id, unread: false, done: !entry.done) } label: {
-                Image(systemName: entry.done ? "arrow.up.bin" : "checkmark.square").frame(width: 22, height: 22)
+            IconButton(entry.done ? "arrow.uturn.backward.circle" : "checkmark.circle", help: entry.done ? "Reopen" : "Mark done") {
+                model.store.markBoard(entry.id, unread: false, done: !entry.done)
             }
-            .foregroundStyle(Color.secondary.opacity(0.85))
-            .help(entry.done ? "Reopen" : "Mark done")
-            Button { model.store.markBoard(entry.id, unread: !entry.unread) } label: {
-                Image(systemName: isUnread ? "envelope.open" : "envelope.badge").frame(width: 22, height: 22)
+            IconButton(isUnread ? "envelope.open" : "envelope", help: isUnread ? "Mark read" : "Mark unread") {
+                model.store.markBoard(entry.id, unread: !entry.unread)
             }
-            .foregroundStyle(Color.secondary.opacity(0.85))
-            .help(isUnread ? "Mark read" : "Mark unread")
         }
-        .buttonStyle(.dashyBorderless).controlSize(.small)
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 4)
         .background(LinearGradient(colors: [.clear, Palette.card], startPoint: .leading, endPoint: UnitPoint(x: 0.25, y: 0.5)))
     }
@@ -169,8 +164,7 @@ struct BoardReaderPane: View {
                 Circle().fill(boardTone(e.kind)).frame(width: 9, height: 9)
                 Text(e.title).font(Typo.ui(size: 14, weight: .semibold)).lineLimit(2)
                 Spacer()
-                Button { openWindow(id: "board", value: e.id) } label: { Image(systemName: "arrow.up.forward.app") }
-                    .buttonStyle(.dashyBorderless).help("Pop out the content")
+                IconButton("arrow.up.forward.app", help: "Pop out the content") { openWindow(id: "board", value: e.id) }
             }
             Text("\(e.agentTitle) · posted \(Format.agoPhrase(e.createdAt))\(p.session == nil ? (p.archived ? " · agent archived" : " · agent gone") : "")")
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -295,20 +289,13 @@ struct BoardWindow: View {
                     }
                     HStack(spacing: 8) {
                         Spacer(minLength: 0)
-                        Button {
+                        IconButton("arrow.down.right.and.arrow.up.left", help: "Open in Board") {
                             model.showTab(.board)
                             model.selectedBoardId = e.id
                             model.openMainWindow?()
                             NSApp.activate(ignoringOtherApps: true)
-                        } label: {
-                            Image(systemName: "arrow.down.right.and.arrow.up.left").foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.dashyBorderless).help("Open in Board")
-                        Button { onTop.toggle() } label: {
-                            Image(systemName: onTop ? "pin.fill" : "pin")
-                                .foregroundStyle(onTop ? Color.accentColor : Color.secondary)
-                        }
-                        .buttonStyle(.dashyBorderless).help(onTop ? "Stop keeping on top" : "Keep on top")
+                        IconButton(onTop ? "pin.fill" : "pin", help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
                     }
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(Palette.subtle.opacity(0.35))

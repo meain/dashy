@@ -77,9 +77,7 @@ struct ExpandedTopBar<Center: View>: View {
                 }
                 AwakePill()
                 Text("\(model.store.totalAgentCount) agents").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-                Button { model.showNewAgent = true } label: { Image(systemName: "plus").font(Typo.ui(size: 12, weight: .semibold)) }
-                    .buttonStyle(.dashyBorderless)
-                    .help("New agent (⌘N)")
+                IconButton("plus", help: "New agent (⌘N)") { model.showNewAgent = true }
             }
         }
         .padding(.leading, 19).padding(.trailing, 14)
@@ -102,8 +100,8 @@ struct ReviewContent: View {
                         HStack(spacing: 0) {
                             if state.filesCollapsed {
                                 VStack(spacing: 0) {
-                                    Button { state.filesCollapsed = false } label: { Image(systemName: "chevron.right.2") }
-                                        .buttonStyle(.dashyBorderless).help("Show files").padding(.top, 10)
+                                    IconButton("chevron.right.2", help: "Show files") { state.filesCollapsed = false }
+                                        .padding(.top, 10)
                                     Spacer(minLength: 0)
                                 }
                                 .frame(width: 40)
@@ -209,12 +207,9 @@ struct ReviewContent: View {
             Text(model.reviewTab == .files ? "Files" : "Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } } label: { Image(systemName: "arrow.clockwise") }
-                .buttonStyle(.dashyBorderless).help("Reload")
-            Button { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } } label: { Image(systemName: "terminal") }
-                .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
-            Button { model.reviewPaneOpen.toggle() } label: { Image(systemName: "sidebar.right") }
-                .buttonStyle(.dashyBorderless).help(model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)")
+            IconButton("arrow.clockwise", help: "Reload") { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } }
+            IconButton("terminal", help: "Terminal (⌃`)") { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } }
+            IconButton("sidebar.right", help: model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)") { model.reviewPaneOpen.toggle() }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
     }
@@ -406,7 +401,7 @@ struct ReviewFilterField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            Icon("magnifyingglass", size: .small, role: .faint, framed: false)
             TextField(placeholder, text: $text).textFieldStyle(.plain)
                 .onKeyPress(.escape) {
                     if text.isEmpty { return .ignored }
@@ -414,8 +409,7 @@ struct ReviewFilterField: View {
                     return .handled
                 }
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+                IconButton("xmark.circle.fill", help: "Clear", size: .small, role: .faint) { text = "" }
             }
         }
         .font(Typo.ui(size: 12))
@@ -437,8 +431,7 @@ struct ReviewRail: View {
                 if !state.railCollapsed { SectionHeader("Repos") }
                 Spacer(minLength: 0)
                 if !state.railCollapsed { AddDirectoryButton(state: state) }
-                Button { state.railCollapsed.toggle() } label: { Image(systemName: state.railCollapsed ? "chevron.right.2" : "chevron.left.2") }
-                    .buttonStyle(.dashyBorderless).help(state.railCollapsed ? "Expand" : "Collapse")
+                IconButton(state.railCollapsed ? "chevron.right.2" : "chevron.left.2", help: state.railCollapsed ? "Expand" : "Collapse") { state.railCollapsed.toggle() }
             }
             .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
             // One repo at a time: chips pick it, the rail lists its commits.
@@ -489,10 +482,7 @@ struct AddDirectoryButton: View {
     @ViewState private var open = false
 
     var body: some View {
-        Button { open = true } label: {
-            Image(systemName: "plus")
-        }
-        .buttonStyle(.dashyBorderless).help("Add directory")
+        IconButton("plus", help: "Add directory") { open = true }
         .popover(isPresented: $open, arrowEdge: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(state.readOnlyDirectories) { d in
@@ -778,7 +768,7 @@ struct DiffFindField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            Icon("magnifyingglass", size: .small, role: .faint, framed: false)
             TextField("Find in diff (/)", text: Binding(get: { state.findQuery }, set: { state.setFind($0) }))
                 .textFieldStyle(.plain)
                 .focused($focused)
@@ -794,12 +784,11 @@ struct DiffFindField: View {
             if !state.findQuery.isEmpty {
                 Text(state.findHits.isEmpty ? "No matches" : "\(state.findCurrent + 1) / \(state.findHits.count)")
                     .font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                Button { state.stepFind(-1) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(.dashyBorderless).disabled(state.findHits.isEmpty).help("Previous match (⇧⌘G)")
-                Button { state.stepFind(1) } label: { Image(systemName: "chevron.down") }
-                    .buttonStyle(.dashyBorderless).disabled(state.findHits.isEmpty).help("Next match (⌘G)")
-                Button { state.setFind("") } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+                IconButton("chevron.up", help: "Previous match (⇧⌘G)", size: .small) { state.stepFind(-1) }
+                    .disabled(state.findHits.isEmpty)
+                IconButton("chevron.down", help: "Next match (⌘G)", size: .small) { state.stepFind(1) }
+                    .disabled(state.findHits.isEmpty)
+                IconButton("xmark.circle.fill", help: "Clear", size: .small, role: .faint) { state.setFind("") }
             }
         }
         .font(Typo.ui(size: 12))
@@ -889,16 +878,12 @@ struct ScopeHeader: View {
     private func idChip(_ label: String, value: String) -> some View {
         HStack(spacing: 4) {
             Text("\(label): \(value.prefix(8))").font(Typo.mono(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
-            Button {
+            IconButton(copied == label ? "checkmark" : "doc.on.doc", help: "Copy \(value)", size: .small) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(value, forType: .string)
                 copied = label
                 Task { try? await Task.sleep(for: .seconds(1.2)); if copied == label { copied = nil } }
-            } label: {
-                Image(systemName: copied == label ? "checkmark" : "doc.on.doc").font(Typo.ui(size: 11))
             }
-            .buttonStyle(.dashyBorderless)
-            .help("Copy \(value)")
         }
     }
 }
@@ -1007,12 +992,11 @@ struct EntryDiff: View {
                 Button { state.toggleEntry(entry) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(mark == .changed ? "Amended since you reviewed it" : mark == .reviewed ? "Mark unreviewed" : "Mark reviewed and fold")
                 Text(entry.file.path).font(Typo.ui(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
-                Button {
+                IconButton("doc.on.doc", help: "Copy file path") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(entry.file.path, forType: .string)
                     state.notice = "Copied \(entry.file.path)"
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(.dashyBorderless).help("Copy file path")
+                }
                 if generated { Pill(text: "generated").fixedSize() }
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
@@ -1021,16 +1005,12 @@ struct EntryDiff: View {
                     Button(showingSince ? "Full diff" : "Only what changed") { state.toggleSinceReview(entry) }
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
-                Button {
+                IconButton("doc.text", help: "View the full file (working copy)") {
                     state.showFullFile(repo: entry.repo.root, path: entry.file.path)
                     state.filePopup = true
-                } label: { Image(systemName: "doc.text") }
-                    .buttonStyle(.dashyBorderless).help("View the full file (working copy)")
-                    .disabled(file.status == .deleted)
-                Button { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) } label: {
-                    Image(systemName: "arrow.up.forward.square")
                 }
-                .buttonStyle(.dashyBorderless).help("Open in editor")
+                .disabled(file.status == .deleted)
+                IconButton("arrow.up.forward.app", help: "Open in editor") { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) }
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             // Opaque, so the code scrolling underneath doesn't show through while the header is pinned.
@@ -1205,12 +1185,10 @@ struct EntryDiff: View {
         return HStack(spacing: 10) {
             Text(hidden.map { "\($0) lines hidden" } ?? "more lines below").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             if !g.isFirst {
-                Button { Task { await state.reveal(entry, gap: g, top: step, dark: dark) } } label: { Image(systemName: "arrow.down") }
-                    .help("Show \(step) more lines below the change above")
+                IconButton("arrow.down", help: "Show \(step) more lines below the change above", size: .small) { Task { await state.reveal(entry, gap: g, top: step, dark: dark) } }
             }
             if !g.isLast {
-                Button { Task { await state.reveal(entry, gap: g, bottom: step, dark: dark) } } label: { Image(systemName: "arrow.up") }
-                    .help("Show \(step) more lines above the change below")
+                IconButton("arrow.up", help: "Show \(step) more lines above the change below", size: .small) { Task { await state.reveal(entry, gap: g, bottom: step, dark: dark) } }
             }
             if hasMore {
                 Button { Task { await state.reveal(entry, gap: g, top: 1_000_000, dark: dark) } } label: { Text(hidden == nil ? "Show rest of file" : "Show all") }
@@ -1355,11 +1333,10 @@ struct CommentThread: View {
                 statusPill
                 Spacer()
                 if comment.state == .draft && !editing {
-                    Button { editText = comment.body; editing = true } label: { Image(systemName: "square.and.pencil") }
-                        .buttonStyle(.dashyBorderless).help("Edit comment")
+                    IconButton("square.and.pencil", help: "Edit comment") { editText = comment.body; editing = true }
                 }
                 if comment.state == .draft && comment.replies.isEmpty {
-                    Button { state.store.deleteComment(comment.id) } label: { Image(systemName: "trash") }.buttonStyle(.dashyBorderless)
+                    IconButton("trash", help: "Delete comment") { state.store.deleteComment(comment.id) }
                 }
             }
             if editing {

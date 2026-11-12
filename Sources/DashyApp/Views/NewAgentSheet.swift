@@ -244,12 +244,8 @@ struct NewAgentSheet: View {
                                  onCommandShiftReturn: repeating ? nil : { if canPlan { start(planOnly: true) } })
                     .frame(height: min(160 * FontSettings.shared.scale, max(80 * FontSettings.shared.scale, promptHeight)))
                 HStack(spacing: 8) {
-                    Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
-                        .buttonStyle(.dashyBorderless)
-                        .help("Attach images or files (⌥A, or paste / drop them)")
-                    Button { starred.toggle() } label: { Image(systemName: starred ? "star.fill" : "star").font(Typo.ui(size: 13)) }
-                        .buttonStyle(.dashyBorderless)
-                        .help(starred ? "Starred (⌘S)" : "Star this agent (⌘S)")
+                    IconButton("paperclip", help: "Attach images or files (⌥A, or paste / drop them)") { pickFiles() }
+                    IconButton(starred ? "star.fill" : "star", help: starred ? "Starred (⌘S)" : "Star this agent (⌘S)", role: starred ? .active : .muted) { starred.toggle() }
                     if !attachments.isEmpty {
                         Text(repeating ? "Schedules can't carry attachments" : "Sent with Start agent; not kept by Plan for later")
                             .font(Typo.ui(size: 11)).foregroundStyle(repeating ? Palette.error : Color.secondary.opacity(0.7))

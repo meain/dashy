@@ -49,8 +49,7 @@ private struct BtwCard: View {
             Text("btw").font(Typo.ui(size: 12.5, weight: .semibold))
             Text("side question to \(agent.title)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
-            Button { copy() } label: { Image(systemName: "doc.on.doc") }
-                .buttonStyle(.dashyBorderless).help("Copy the thread")
+            IconButton("doc.on.doc", help: "Copy the thread") { copy() }
                 .disabled(chat?.transcript.isEmpty ?? true)
             Button("Send to agent") { sendToAgent() }
                 .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))

@@ -54,7 +54,7 @@ struct TranscriptView: View {
 
     private func findBar(_ ids: [String], _ proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            Icon("magnifyingglass", size: .small, role: .faint, framed: false)
             TextField("Find in chat", text: $query).textFieldStyle(.plain)
                 .focused($findFocused)
                 .onChange(of: query) { _, _ in matchIndex = -1; step(1, matches, proxy) }
@@ -67,9 +67,9 @@ struct TranscriptView: View {
                 Text(ids.isEmpty ? "No matches" : "\(matchIndex + 1) of \(ids.count)")
                     .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
             }
-            Button { step(-1, ids, proxy) } label: { Image(systemName: "chevron.up") }.buttonStyle(.dashyBorderless)
-            Button { step(1, ids, proxy) } label: { Image(systemName: "chevron.down") }.buttonStyle(.dashyBorderless)
-            Button { finding = false } label: { Image(systemName: "xmark") }.buttonStyle(.dashyBorderless)
+            IconButton("chevron.up", help: "Previous match", size: .small) { step(-1, ids, proxy) }
+            IconButton("chevron.down", help: "Next match", size: .small) { step(1, ids, proxy) }
+            IconButton("xmark", help: "Close", size: .small) { finding = false }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))

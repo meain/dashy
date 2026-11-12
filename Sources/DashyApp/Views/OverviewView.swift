@@ -566,7 +566,7 @@ struct FilterField: View {
     var body: some View {
         @Bindable var model = model
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
+            Icon("magnifyingglass", size: .small, role: .faint, framed: false)
             TextField("Filter agents", text: $model.filter).textFieldStyle(.plain)
                 .focused($focused)
                 .onSubmit { model.focusFilteredAgent() }
@@ -575,8 +575,7 @@ struct FilterField: View {
                     return .handled
                 }
             if model.filter.isEmpty { Kbd("⇧⌘F") } else {
-                Button { model.filter = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.dashyBorderless).foregroundStyle(.tertiary)
+                IconButton("xmark.circle.fill", help: "Clear", size: .small, role: .faint) { model.filter = "" }
             }
         }
         .font(Typo.ui(size: 12))
@@ -982,7 +981,7 @@ struct OverviewCard: View {
     /// Review diff, Terminal and Archive as icon buttons in the card's top right.
     private var actions: some View {
         HStack(spacing: 2) {
-            iconButton("plusminus", help: "Review diff") { model.select(agent.id); model.toggleReview() }
+            iconButton("doc.text.magnifyingglass", help: "Review diff") { model.select(agent.id); model.toggleReview() }
             if !agent.isSubagent { snoozeButton }
             if pendingArchive {
                 iconButton("archivebox.fill", help: "Archives when this turn ends. Click to cancel.", tint: Palette.need) { model.requestArchive(agent) }
@@ -1027,11 +1026,7 @@ struct OverviewCard: View {
     private var pendingArchive: Bool { model.archiveWhenDone.contains(agent.id) }
 
     private func iconButton(_ symbol: String, help: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(Typo.ui(size: 11)).foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary)).frame(width: 18, height: 16)
-        }
-        .buttonStyle(.dashyBorderless)
-        .help(help)
+        IconButton(symbol, help: help, role: tint.map { .tint($0) } ?? .muted, action: action)
     }
 
     /// `cardText` is throttled and holds only the start of each message, so a streaming reply isn't

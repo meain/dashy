@@ -59,7 +59,7 @@ struct CodeBlockView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.subtle.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .topTrailing) {
-            Button {
+            IconButton(copied ? "checkmark" : "doc.on.doc", help: "Copy code") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(code, forType: .string)
                 copied = true
@@ -67,15 +67,9 @@ struct CodeBlockView: View {
                     try? await Task.sleep(for: .seconds(1.5))
                     copied = false
                 }
-            } label: {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc").frame(width: 22, height: 22)
             }
-            .buttonStyle(.dashyBorderless)
-            .controlSize(.small)
-            .foregroundStyle(.secondary)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
             .padding(4)
-            .help("Copy code")
             .opacity(hovering || copied ? 1 : 0)
             .allowsHitTesting(hovering || copied)
         }

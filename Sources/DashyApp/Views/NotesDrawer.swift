@@ -257,17 +257,14 @@ struct NoteBody: View {
             }
             Spacer()
             let pinned = model.notes.isPinned(noteId)
-            Button { model.notes.setPinned(noteId, !pinned) } label: { Image(systemName: pinned ? "pin.fill" : "pin") }
-                .buttonStyle(.dashyBorderless).help(pinned ? "Unpin" : "Pin as a tab")
-            Button { confirmDelete = true } label: { Image(systemName: "trash") }
-                .buttonStyle(.dashyBorderless).help("Delete note")
+            IconButton(pinned ? "pin.fill" : "pin", help: pinned ? "Unpin" : "Pin as a tab", role: pinned ? .active : .muted) { model.notes.setPinned(noteId, !pinned) }
+            IconButton("trash", help: "Delete note") { confirmDelete = true }
             if let onTop {
-                Button { onTop.wrappedValue.toggle() } label: { Image(systemName: onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle") }
-                    .buttonStyle(.dashyBorderless).help("Keep this window above others")
+                // Not a pin here: the pin above already means "pin as a tab".
+                IconButton(onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle", help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
             }
             if !inWindow {
-                Button { model.popOutNote(noteId) { openWindow(id: "note", value: noteId) } } label: { Image(systemName: "arrow.up.forward.app") }
-                    .buttonStyle(.dashyBorderless).help("Open this note in its own window")
+                IconButton("arrow.up.forward.app", help: "Open this note in its own window") { model.popOutNote(noteId) { openWindow(id: "note", value: noteId) } }
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -286,8 +283,8 @@ private struct NoteTabStrip: View {
                     ForEach(model.notes.visibleTabs, id: \.self) { id in
                         if let n = model.notes.note(id) { NoteTab(note: n, selected: id == model.selectedNoteId) }
                     }
-                    Button { model.newNote() } label: { Image(systemName: "plus") }
-                        .buttonStyle(.dashyBorderless).help("New note (⌥⌘N)").padding(.horizontal, 6)
+                    IconButton("plus", help: "New note (⌥⌘N)", size: .small) { model.newNote() }
+                        .padding(.horizontal, 6)
                         // Dropping a tab here sends it to the end of its group.
                         .dropDestination(for: String.self) { items, _ in
                             guard let id = items.first, model.notes.note(id) != nil else { return false }
@@ -303,8 +300,8 @@ private struct NoteTabStrip: View {
                 HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
             }
             .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
-            Button { model.closeNotes() } label: { Image(systemName: "chevron.down") }
-                .buttonStyle(.dashyBorderless).help("Collapse (⇧⌘J)").padding(.trailing, 8)
+            IconButton("chevron.down", help: "Collapse (⇧⌘J)", size: .small) { model.closeNotes() }
+                .padding(.trailing, 8)
         }
         .frame(height: 30)
         .background(Palette.subtle.opacity(0.4))
@@ -322,14 +319,14 @@ private struct NoteTab: View {
         let pinned = model.notes.isPinned(note.id)
         let popped = model.poppedNotes.contains(note.id)
         HStack(spacing: 5) {
-            if pinned { Image(systemName: "pin.fill").imageScale(.small).foregroundStyle(.secondary) }
+            if pinned { Icon("pin.fill", size: .small, framed: false) }
             Text(note.title).font(Typo.ui(size: 12, weight: selected ? .medium : .regular)).lineLimit(1)
                 .frame(maxWidth: 150, alignment: .leading)
                 .help(note.title)
-            if popped { Image(systemName: "arrow.up.forward").imageScale(.small).foregroundStyle(Color.accentColor).help("Open in its own window") }
+            if popped { Icon("arrow.up.forward.app", size: .small, role: .active, framed: false).help("Open in its own window") }
             if !pinned {
-                Button { model.closeNoteTab(note.id) } label: { Image(systemName: "xmark").imageScale(.small) }
-                    .buttonStyle(.dashyBorderless).opacity(selected || hovering ? 1 : 0).help("Close tab (the note stays)")
+                IconButton("xmark", help: "Close tab (the note stays)", size: .small) { model.closeNoteTab(note.id) }
+                    .opacity(selected || hovering ? 1 : 0)
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 4)
@@ -634,8 +631,7 @@ struct NotesLauncher: View {
                     ForEach(chips, id: \.self) { id in
                         if let n = model.notes.note(id) { chip(n) }
                     }
-                    Button { model.newNote(open: true) } label: { Image(systemName: "plus") }
-                        .buttonStyle(.dashyBorderless).help("New note")
+                    IconButton("plus", help: "New note", size: .small) { model.newNote(open: true) }
                 }
             }
             Spacer(minLength: 0)

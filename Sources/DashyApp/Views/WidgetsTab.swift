@@ -651,11 +651,7 @@ struct FileBlockView: View {
     }
 
     private func iconButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
-        }
-        .buttonStyle(.dashyBorderless)
-        .help(help)
+        IconButton(symbol, help: help, action: action)
     }
 }
 

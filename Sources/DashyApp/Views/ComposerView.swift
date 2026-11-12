@@ -76,9 +76,7 @@ struct ComposerView: View {
                                  })
                     .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
-                    Button { pickFiles() } label: { Image(systemName: "paperclip").font(Typo.ui(size: 13)) }
-                        .buttonStyle(.dashyBorderless)
-                        .help("Attach images or files (or paste / drop them)")
+                    IconButton("paperclip", help: "Attach images or files (or paste / drop them)") { pickFiles() }
                     Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     Spacer()
                     if agent.isWorking {

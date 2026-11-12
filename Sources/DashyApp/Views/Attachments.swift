@@ -116,9 +116,7 @@ struct AttachmentStrip: View {
                             Image(systemName: "doc").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                         }
                         Text(a.name).font(Typo.ui(size: 11.5)).lineLimit(1)
-                        Button { onRemove(a) } label: { Image(systemName: "xmark").font(Typo.ui(size: 9, weight: .semibold)) }
-                            .buttonStyle(.dashyBorderless)
-                            .help("Remove")
+                        IconButton("xmark", help: "Remove", size: .small, action: { onRemove(a) })
                     }
                     .padding(.horizontal, 6).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))

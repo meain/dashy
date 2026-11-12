@@ -181,8 +181,8 @@ struct TerminalDrawer: View {
                     tabButton(String((t.command ?? t.title).prefix(28)), key: "agent:\(t.id)", selection: selection,
                               badge: t.isRunning ? "running" : "agent")
                 }
-                Button { manager.newShell(for: agent) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.dashyBorderless).padding(.horizontal, 6)
+                IconButton("plus", help: "New shell (⌘T)") { manager.newShell(for: agent) }
+                    .padding(.horizontal, 6)
                     .keyboardShortcut("t", modifiers: .command)
                 Spacer()
                 Text(Format.tildify(agent.record.cwd)).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -227,10 +227,7 @@ struct TerminalDrawer: View {
                     .controlSize(.small)
                 Button("Open in Terminal App") { model.openInTerminalApp(agent) }.controlSize(.small)
                 if !popped {
-                    Button { model.terminalOpen.remove(agent.id); openWindow(id: "terminal", value: agent.id) } label: {
-                        Image(systemName: "rectangle.portrait.and.arrow.right")
-                    }
-                    .buttonStyle(.dashyBorderless).help("Pop out")
+                    IconButton("arrow.up.forward.app", help: "Pop out", size: .small) { model.terminalOpen.remove(agent.id); openWindow(id: "terminal", value: agent.id) }
                 }
             }
             .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
@@ -249,8 +246,7 @@ struct TerminalDrawer: View {
             Text(title).font(Typo.ui(size: 12, weight: on ? .medium : .regular)).lineLimit(1)
             if let badge { Pill(text: badge, style: .done) }
             if closable, let close {
-                Button(action: close) { Image(systemName: "xmark").font(Typo.ui(size: 8, weight: .bold)) }
-                    .buttonStyle(.dashyBorderless)
+                IconButton("xmark", help: "Close tab", size: .small, action: close)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)

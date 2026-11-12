@@ -101,10 +101,8 @@ struct RepoFileList: View {
             HStack(spacing: 4) {
                 SectionHeader(headerTitle)
                 Spacer(minLength: 4)
-                Button { state.beginNewFile(in: newFileTarget) } label: { Image(systemName: "plus") }
-                    .buttonStyle(.dashyBorderless).help("New file")
-                Button { state.filesCollapsed = true } label: { Image(systemName: "chevron.left.2") }
-                    .buttonStyle(.dashyBorderless).help("Hide files")
+                IconButton("plus", help: "New file") { state.beginNewFile(in: newFileTarget) }
+                IconButton("chevron.left.2", help: "Hide files") { state.filesCollapsed = true }
             }
             .padding(.horizontal, 12).padding(.top, state.repos.count > 1 ? 6 : 12).padding(.bottom, 6)
             searchField
@@ -585,11 +583,9 @@ private struct PeekBox: View {
                         Text("\(hit.path):\(hit.line)").font(Typo.ui(size: 11, weight: .medium, design: .monospaced)).lineLimit(1).truncationMode(.head)
                         Text(hit.kind).font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                         if p.hits.count > 1 {
-                            Button { state.movePeek(-1) } label: { Image(systemName: "chevron.left").font(Typo.ui(size: 10, weight: .semibold)) }
-                                .buttonStyle(.plain).help("Previous (⌥←)")
+                            IconButton("chevron.left", help: "Previous (⌥←)", size: .small) { state.movePeek(-1) }
                             Text("\(p.index + 1) of \(p.hits.count)").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
-                            Button { state.movePeek(1) } label: { Image(systemName: "chevron.right").font(Typo.ui(size: 10, weight: .semibold)) }
-                                .buttonStyle(.plain).help("Next (⌥→)")
+                            IconButton("chevron.right", help: "Next (⌥→)", size: .small) { state.movePeek(1) }
                         }
                     } else {
                         Text(p.word).font(Typo.ui(size: 11, weight: .medium, design: .monospaced))
@@ -601,8 +597,7 @@ private struct PeekBox: View {
                     }
                     Button { state.findUsages(of: p.word) } label: { HStack(spacing: 4) { Text("Usages"); Kbd("⇧F12") } }
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
-                    Button { state.closePeek() } label: { Image(systemName: "xmark").font(Typo.ui(size: 10, weight: .semibold)) }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).help("Close (esc)")
+                    IconButton("xmark", help: "Close (esc)", size: .small) { state.closePeek() }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 Divider()

@@ -58,10 +58,10 @@ struct ListenPill: View {
                 .background(Circle().fill(Color.accentColor))
                 .disabled(n.state == .preparing)
                 .help(n.state == .playing ? "Pause" : "Play")
-                Button { n.skip(-1) } label: { Image(systemName: "backward.end.fill").frame(width: 22, height: 22) }
-                    .buttonStyle(.dashyBorderless).disabled(n.state == .preparing).help("Previous sentence")
-                Button { n.skip(1) } label: { Image(systemName: "forward.end.fill").frame(width: 22, height: 22) }
-                    .buttonStyle(.dashyBorderless).disabled(n.state == .preparing).help("Next sentence")
+                IconButton("backward.end.fill", help: "Previous sentence") { n.skip(-1) }
+                    .disabled(n.state == .preparing)
+                IconButton("forward.end.fill", help: "Next sentence") { n.skip(1) }
+                    .disabled(n.state == .preparing)
                 Text(caption(n))
                     .font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 ProgressBar(value: n.progress)
@@ -72,8 +72,7 @@ struct ListenPill: View {
                 }
                 .buttonStyle(.dashyBorderless)
                 .help("Reading speed (Settings → Voice)")
-                Button { n.stop() } label: { Image(systemName: "stop.fill").frame(width: 22, height: 22) }
-                    .buttonStyle(.dashyBorderless).help("Stop reading")
+                IconButton("stop.fill", help: "Stop reading") { n.stop() }
             }
             .controlSize(.small)
             .padding(.horizontal, 8).padding(.vertical, 4)

@@ -67,18 +67,14 @@ struct AgentPane: View {
             if let m = agent.effortOption { OptionMenu(agent: agent, option: m, prefix: "effort: ") }
             if let m = agent.modeOption { OptionMenu(agent: agent, option: m) }
             if context != .review {
-                Button { model.toggleReview() } label: { Image(systemName: "plusminus") }
-                    .buttonStyle(.dashyBorderless).help("Review changes (⌘D)")
+                IconButton("doc.text.magnifyingglass", help: "Review changes (⌘D)") { model.toggleReview() }
             }
-            Button { model.toggleTerminal(agent) } label: { Image(systemName: "terminal") }
-                .buttonStyle(.dashyBorderless).help("Terminal (⌃`)")
+            IconButton("terminal", help: "Terminal (⌃`)") { model.toggleTerminal(agent) }
             if let onTop {
-                Button { onTop.wrappedValue.toggle() } label: { Image(systemName: onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle") }
-                    .buttonStyle(.dashyBorderless).help("Keep this window above others")
+                IconButton(onTop.wrappedValue ? "pin.fill" : "pin", help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
             }
             if context != .window {
-                Button { openWindow(id: "chat", value: agent.id) } label: { Image(systemName: "rectangle.portrait.on.rectangle.portrait") }
-                    .buttonStyle(.dashyBorderless).help("Pop out chat (⌥⇧⌘↩)")
+                IconButton("arrow.up.forward.app", help: "Pop out chat (⌥⇧⌘↩)") { openWindow(id: "chat", value: agent.id) }
             }
         }
         .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
