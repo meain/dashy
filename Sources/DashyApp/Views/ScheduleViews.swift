@@ -217,7 +217,7 @@ struct ScheduleCard: View {
                 if !schedule.enabled { Pill(text: "Paused", style: .need, systemImage: "pause.fill") }
                 if hovering {
                     Button { model.selectedScheduleId = schedule.id; model.editingScheduleId = schedule.id } label: {
-                        Image(systemName: "pencil").font(Typo.ui(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
+                        Image(systemName: "pencil").font(Typo.ui(size: 11, weight: .medium)).foregroundStyle(Color.accentColor) // icon-ok: carded hover action
                             .frame(width: 22, height: 22)
                             .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
                             .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))

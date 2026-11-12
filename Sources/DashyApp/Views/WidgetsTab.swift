@@ -68,11 +68,7 @@ struct WidgetWindow: View {
                     HStack(spacing: 8) {
                         Text(agent.title).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
                         Spacer(minLength: 0)
-                        Button { onTop.toggle() } label: {
-                            Image(systemName: onTop ? "pin.fill" : "pin")
-                                .foregroundStyle(onTop ? Color.accentColor : Color.secondary)
-                        }
-                        .buttonStyle(.dashyBorderless).help(onTop ? "Stop keeping on top" : "Keep on top")
+                        IconButton(onTop ? "pin.fill" : "pin", help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
                     }
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(Palette.subtle.opacity(0.35))
@@ -134,16 +130,8 @@ struct WidgetCard: View {
                     Text(s.text).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            Button { popOut() } label: {
-                Image(systemName: "arrow.up.forward.app").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.dashyBorderless)
-            .help("Open in a window")
-            Button { model.store.removeWidget(agent, id: widget.id) } label: {
-                Image(systemName: "xmark").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.dashyBorderless)
-            .help("Remove this widget")
+            IconButton("arrow.up.forward.app", help: "Open in a window", size: .small) { popOut() }
+            IconButton("xmark", help: "Remove this widget", size: .small) { model.store.removeWidget(agent, id: widget.id) }
         }
         .contentShape(Rectangle())
         .onTapGesture { model.store.setWidgetView(agent, id: widget.id, open: !open) }
@@ -513,16 +501,12 @@ struct WidgetCode: View {
         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .topTrailing) {
             if hover {
-                Button {
+                IconButton(copied ? "checkmark" : "doc.on.doc", help: "Copy", size: .small) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     copied = true
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc").font(Typo.ui(size: 10)).foregroundStyle(.secondary).padding(5)
                 }
-                .buttonStyle(.dashyBorderless)
-                .help("Copy")
             }
         }
         .onHover { hover = $0 }

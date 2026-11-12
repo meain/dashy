@@ -51,7 +51,7 @@ struct ListenPill: View {
         if n.ownerId == agent.id, n.state != .idle {
             HStack(spacing: 8) {
                 Button { n.toggle() } label: {
-                    Image(systemName: n.state == .playing ? "pause.fill" : "play.fill").frame(width: 24, height: 24)
+                    Image(systemName: n.state == .playing ? "pause.fill" : "play.fill").frame(width: 24, height: 24) // icon-ok: white on the accent circle
                 }
                 .buttonStyle(.dashyBorderless)
                 .foregroundStyle(.white)

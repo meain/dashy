@@ -574,11 +574,11 @@ struct SettingsView: View {
                         TextField("Regex", text: linkRuleBinding(rule.id, \.pattern))
                             .font(Typo.mono(size: 12))
                             .foregroundStyle(rule.isValid ? Color.primary : Palette.error)
-                        Button { moveLinkRule(rule.id, by: -1) } label: { Image(systemName: "arrow.up") }
+                        IconButton("arrow.up", help: "Move up", size: .small) { moveLinkRule(rule.id, by: -1) }
                             .disabled(rules.first?.id == rule.id)
-                        Button { moveLinkRule(rule.id, by: 1) } label: { Image(systemName: "arrow.down") }
+                        IconButton("arrow.down", help: "Move down", size: .small) { moveLinkRule(rule.id, by: 1) }
                             .disabled(rules.last?.id == rule.id)
-                        Button { store.settings.linkRules = rules.filter { $0.id != rule.id } } label: { Image(systemName: "minus.circle") }
+                        IconButton("minus.circle", help: "Remove rule", size: .small) { store.settings.linkRules = rules.filter { $0.id != rule.id } }
                     }
                     .controlSize(.small)
                 }

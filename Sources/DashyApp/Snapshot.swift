@@ -299,6 +299,9 @@ enum SnapshotRunner {
         case "quickstart-link":
             // What a `dashy://quick` link does: the panel, filled in, with a note, waiting for ↩ or ⌘↩.
             model.handleLink(URL(string: "dashy://quick?prompt=Review%20the%20PR%20locally%3A%20https%3A%2F%2Fgithub.com%2FVeeam-VDC%2Fcontrol-plane-platform%2Fpull%2F123%20%28a%20PR%20URL%29.%20Read-only%3A%20don%27t%20edit%20the%20code%20and%20don%27t%20post%20comments%20anywhere.")!)
+        case "icons":
+            size = NSSize(width: 800, height: 420)
+            content = AnyView(IconGallery())
         case "menubar", "menubar-compose", "menubar-search":
             size = NSSize(width: 380, height: 680)
             if scene == "menubar-compose", let a = model.menuAgents.first {
@@ -339,5 +342,39 @@ enum SnapshotRunner {
             exit(1)
         }
         exit(0)
+    }
+}
+
+/// The `icons` scene: every icon size and colour role, each in its outlined frame, so differences in footprint and grey show.
+struct IconGallery: View {
+    private let symbols = ["plusminus", "terminal", "arrow.up.forward.app", "pin", "sidebar.right", "doc.on.doc", "trash", "xmark", "plus",
+                           "chevron.down", "arrow.clockwise", "checkmark.circle", "envelope.open", "envelope", "paperclip", "star", "magnifyingglass",
+                           "square.and.pencil", "folder", "clock"]
+
+    private func row(_ title: String, size: IconSize, role: IconRole = .muted) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach(symbols, id: \.self) { s in
+                    Icon(s, size: size, role: role)
+                        .overlay(Rectangle().strokeBorder(Color.blue.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            row("regular 12pt in 22 (header, Board, Review toolbars)", size: .regular)
+            row("small 11pt in 16 (find bars, tabs, widgets)", size: .small)
+            row("large 14pt in 28", size: .large)
+            row("faint (inside fields)", size: .small, role: .faint)
+            row("active (toggled on)", size: .regular, role: .active)
+            row("danger", size: .regular, role: .danger)
+            Text("Dashed boxes are the fixed frames.").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.card)
     }
 }

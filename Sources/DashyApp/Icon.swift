@@ -7,7 +7,7 @@ enum IconSize {
 
     var font: CGFloat {
         switch self {
-        case .small: return 10
+        case .small: return 11
         case .regular: return 12
         case .large: return 14
         }
@@ -48,7 +48,6 @@ enum IconRole {
 private let opticalScale: [String: CGFloat] = [
     "plusminus": 1.2,
     "terminal": 0.92,
-    "doc.text.magnifyingglass": 0.95,
     "rectangle.on.rectangle": 0.9,
     "rectangle.on.rectangle.fill": 0.9,
 ]

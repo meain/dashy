@@ -297,7 +297,7 @@ private struct NoteTabStrip: View {
             .wheelScrollsHorizontally()
             Spacer(minLength: 0)
             Button { model.toggleNotesSwitcher() } label: {
-                HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
+                HStack(spacing: 5) { Icon("magnifyingglass", size: .small, framed: false); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd("⌘P") }
             }
             .buttonStyle(.dashyBorderless).help("Find a note (⌘P)").padding(.horizontal, 6)
             IconButton("chevron.down", help: "Collapse (⇧⌘J)", size: .small) { model.closeNotes() }

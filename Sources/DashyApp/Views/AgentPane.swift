@@ -67,7 +67,7 @@ struct AgentPane: View {
             if let m = agent.effortOption { OptionMenu(agent: agent, option: m, prefix: "effort: ") }
             if let m = agent.modeOption { OptionMenu(agent: agent, option: m) }
             if context != .review {
-                IconButton("doc.text.magnifyingglass", help: "Review changes (⌘D)") { model.toggleReview() }
+                IconButton("plusminus", help: "Review changes (⌘D)") { model.toggleReview() }
             }
             IconButton("terminal", help: "Terminal (⌃`)") { model.toggleTerminal(agent) }
             if let onTop {

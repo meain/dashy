@@ -718,9 +718,7 @@ struct QuickReply: View {
                              fontSize: 12.5)
                 .frame(height: min(4 * 17 * FontSettings.shared.scale, max(18 * FontSettings.shared.scale, textHeight)))
             if !(model.drafts[agent.id] ?? "").isEmpty {
-                Button { send(interrupt: false) } label: { Image(systemName: "arrow.up.circle.fill") }
-                    .buttonStyle(.dashyBorderless).foregroundStyle(Color.accentColor)
-                    .help(agent.isWorking ? "Queue for after the current turn (⌘↩ interrupts)" : "Send")
+                IconButton("arrow.up.circle.fill", help: agent.isWorking ? "Queue for after the current turn (⌘↩ interrupts)" : "Send", role: .active) { send(interrupt: false) }
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 6)
@@ -981,7 +979,7 @@ struct OverviewCard: View {
     /// Review diff, Terminal and Archive as icon buttons in the card's top right.
     private var actions: some View {
         HStack(spacing: 2) {
-            iconButton("doc.text.magnifyingglass", help: "Review diff") { model.select(agent.id); model.toggleReview() }
+            iconButton("plusminus", help: "Review diff") { model.select(agent.id); model.toggleReview() }
             if !agent.isSubagent { snoozeButton }
             if pendingArchive {
                 iconButton("archivebox.fill", help: "Archives when this turn ends. Click to cancel.", tint: Palette.need) { model.requestArchive(agent) }
@@ -1011,7 +1009,7 @@ struct OverviewCard: View {
                     Button("Custom…") { model.snoozingId = agent.id }
                 }
             } label: {
-                Image(systemName: "moon.zzz").font(Typo.ui(size: 11)).foregroundStyle(.secondary).frame(width: 18, height: 16)
+                Icon("moon.zzz")
             }
             .menuStyle(.button).buttonStyle(.dashyBorderless).menuIndicator(.hidden).fixedSize()
             .help("Snooze: hide from Agents for a while")
@@ -1153,7 +1151,7 @@ struct HeaderCapsule: View {
                 .help(model.store.archived.isEmpty ? "\(model.store.agents.count) agents"
                       : "\(model.store.agents.count) active, \(model.store.archived.count) archived")
             Button { model.showNewAgent = true } label: {
-                Image(systemName: "plus").font(Typo.ui(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "plus").font(Typo.ui(size: 12, weight: .semibold)).foregroundStyle(.white) // icon-ok: on the accent button
                     .padding(.horizontal, 10).frame(maxHeight: .infinity)
                     .background(Color.accentColor)
             }
@@ -1192,13 +1190,7 @@ struct PinButton: View {
 
     var body: some View {
         if show {
-            Button { model.store.setPinned(id, !on) } label: {
-                Image(systemName: on ? "pin.fill" : "pin")
-                    .font(Typo.ui(size: 11, weight: .medium))
-                    .foregroundStyle(on ? Palette.need : Color.secondary.opacity(0.6))
-            }
-            .buttonStyle(.plain)
-            .help(on ? "Pinned. Click to unpin." : "Pin to the top")
+            IconButton(on ? "pin.fill" : "pin", help: on ? "Pinned. Click to unpin." : "Pin to the top", size: .small, role: on ? .tint(Palette.need) : .faint) { model.store.setPinned(id, !on) }
         }
     }
 }
@@ -1228,13 +1220,7 @@ struct BookmarkStar: View {
 
     var body: some View {
         if on || always {
-            Button { model.store.setBookmarked(id, !on) } label: {
-                Image(systemName: on ? "star.fill" : "star")
-                    .font(Typo.ui(size: 11, weight: .medium))
-                    .foregroundStyle(on ? Palette.need : Color.secondary.opacity(0.6))
-            }
-            .buttonStyle(.plain)
-            .help(on ? "Bookmarked. Click to remove." : "Bookmark this chat")
+            IconButton(on ? "star.fill" : "star", help: on ? "Bookmarked. Click to remove." : "Bookmark this chat", size: .small, role: on ? .tint(Palette.need) : .faint) { model.store.setBookmarked(id, !on) }
         }
     }
 }

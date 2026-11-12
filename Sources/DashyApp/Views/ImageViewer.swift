@@ -179,7 +179,7 @@ struct ImageViewerView: View {
     // MARK: chrome
 
     private var closeButton: some View {
-        Button { model.imageViewer = nil } label: { Image(systemName: "xmark").frame(width: 22, height: 22) }
+        Button { model.imageViewer = nil } label: { Icon("xmark") }
             .buttonStyle(.dashy)
             .help("Close (Esc)")
             .glass()
@@ -187,10 +187,10 @@ struct ImageViewerView: View {
 
     private var zoomControls: some View {
         HStack(spacing: 2) {
-            Button { zoomStep(1 / 1.25) } label: { Image(systemName: "minus").frame(width: 20) }.help("Zoom out (−)")
+            Button { zoomStep(1 / 1.25) } label: { Icon("minus", size: .small) }.help("Zoom out (−)")
             Text("\(Int((zoom * 100).rounded()))%")
                 .font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).frame(minWidth: 48)
-            Button { zoomStep(1.25) } label: { Image(systemName: "plus").frame(width: 20) }.help("Zoom in (+)")
+            Button { zoomStep(1.25) } label: { Icon("plus", size: .small) }.help("Zoom in (+)")
             separator
             Button("Fit") { fit() }.help("Fit to window (0)")
             Button("100%") { zoomTo(1) }.help("Actual size")

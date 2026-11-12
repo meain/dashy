@@ -212,7 +212,7 @@ struct BackgroundTab: View {
             Group {
                 if p.isLive && p.canStop && !p.stopping {
                     Button { agent.stopProcess(p) } label: {
-                        Image(systemName: "stop.fill").font(Typo.ui(size: 8)).foregroundStyle(Palette.error)
+                        Image(systemName: "stop.fill").font(Typo.ui(size: 8)).foregroundStyle(Palette.error) // icon-ok: outlined danger chip
                             .padding(3)
                             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.error.opacity(0.4)))
                     }
@@ -428,7 +428,7 @@ struct SubagentsTab: View {
                 Button {
                     if collapsed.contains(c.id) { collapsed.remove(c.id) } else { collapsed.insert(c.id) }
                 } label: {
-                    Image(systemName: collapsed.contains(c.id) ? "chevron.right" : "chevron.down")
+                    Image(systemName: collapsed.contains(c.id) ? "chevron.right" : "chevron.down") // icon-ok: disclosure chevron
                         .font(Typo.ui(size: 9)).foregroundStyle(.secondary).frame(width: 16, height: 16)
                 }
                 .buttonStyle(.plain)
