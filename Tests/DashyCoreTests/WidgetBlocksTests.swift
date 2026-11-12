@@ -193,4 +193,27 @@ private func makeStore() -> (AgentStore, AgentSession, ControlHandler, JSONValue
         let w = try JSONDecoder().decode(AgentWidget.self, from: Data(json.utf8))
         #expect(w.blocks[0].buttons?.first?.action == "go" && w.pin == nil && w.open == nil)
     }
+
+    @Test func checklistItemKeepsUrlAndNote() throws {
+        let b = try WidgetBlock.parse(["type": "checklist", "items": [["text": "PR 12", "url": "https://x.dev/12", "note": "needs review", "done": false]]])
+        #expect(b.items?[0].url == "https://x.dev/12" && b.items?[0].note == "needs review" && b.items?[0].done == false)
+    }
+
+    @Test func markdownCheckboxesSplitAndToggle() async throws {
+        let md = "Intro [link](https://x.dev)\n- [ ] one\n- [x] two\n- plain\nend"
+        let seg = WidgetMarkdown.segments(md)
+        #expect(seg == [.text("Intro [link](https://x.dev)"), .check(line: 1, done: false, text: "one"),
+                        .check(line: 2, done: true, text: "two"), .text("- plain\nend")])
+        #expect(WidgetMarkdown.toggling(md, line: 3) == nil && WidgetMarkdown.toggling(md, line: 9) == nil)
+        let t = try #require(WidgetMarkdown.toggling(md, line: 1))
+        #expect(t.text == "Intro [link](https://x.dev)\n- [x] one\n- [x] two\n- plain\nend" && t.label == "one" && t.done)
+
+        let (store, s, h, me) = makeStore()
+        _ = try await h.handle("widget.set", me.setting("id", "w").setting("blocks", [["type": "markdown", "text": .string(md)]]))
+        #expect(store.toggleWidgetLine(s, widget: "w", block: 0, line: 2)?.done == false)
+        #expect(s.record.widgets?[0].blocks[0].text?.contains("- [ ] two") == true)
+        let ls = try await h.handle("widget.ls", me)
+        let c = try #require(ls.arrayValue?.first?["checklists"]?.arrayValue?.first)
+        #expect(c["done"]?.intValue == 0 && c["total"]?.intValue == 2)
+    }
 }

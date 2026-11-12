@@ -1044,6 +1044,19 @@ extension AgentStore {
         return (items[item].text, now, list[i].blocks[block].notify == true)
     }
 
+    /// The user ticked (or unticked) a "- [ ]" line in a markdown block. Returns the line's text and whether it is
+    /// now done, or nil when the line is gone.
+    @discardableResult
+    public func toggleWidgetLine(_ s: AgentSession, widget id: String, block: Int, line: Int) -> (text: String, done: Bool)? {
+        guard var list = s.record.widgets, let i = list.firstIndex(where: { $0.id == id }),
+              list[i].blocks.indices.contains(block), list[i].blocks[block].type == "markdown",
+              let t = list[i].blocks[block].text, let r = WidgetMarkdown.toggling(t, line: line) else { return nil }
+        list[i].blocks[block].text = r.text
+        s.record.widgets = list
+        save()
+        return (r.label, r.done)
+    }
+
     /// Bookmarked agents that are still open, and bookmarked ones that were archived.
     public var bookmarkedActive: [AgentSession] { agents.filter { $0.record.isBookmarked && !$0.isSubagent } }
     public var bookmarkedArchived: [AgentRecord] { archived.filter(\.isBookmarked) }

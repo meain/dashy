@@ -115,7 +115,16 @@ extension ControlHandler {
                     return ["block": .int(i), "done": .int(items.filter { $0.done == true }.count), "total": .int(items.count),
                             "open": .array(items.filter { $0.done != true }.map { .string($0.text) })]
                 }
-                if !lists.isEmpty { o = o.setting("checklists", .array(lists)) }
+                // Markdown blocks with "- [ ]" lines count as checklists too.
+                let mdLists = w.blocks.enumerated().filter { $0.element.type == "markdown" }.compactMap { i, b -> JSONValue? in
+                    let boxes = WidgetMarkdown.segments(b.text ?? "").compactMap { seg -> (Bool, String)? in
+                        if case .check(_, let d, let t) = seg { return (d, t) } else { return nil }
+                    }
+                    guard !boxes.isEmpty else { return nil }
+                    return ["block": .int(i), "done": .int(boxes.filter(\.0).count), "total": .int(boxes.count),
+                            "open": .array(boxes.filter { !$0.0 }.map { .string($0.1) })]
+                }
+                if !lists.isEmpty || !mdLists.isEmpty { o = o.setting("checklists", .array(lists + mdLists)) }
                 return o
             })
         case "file.show":

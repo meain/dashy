@@ -166,6 +166,13 @@ struct DashyApp: App {
         }
         .defaultSize(width: 420, height: 380)
 
+        // One board entry per window; the id is the entry's.
+        WindowGroup("Board", id: "board", for: UUID.self) { $entryId in
+            BoardWindow(entryId: entryId).dashyControls()
+                .environment(delegate.model)
+        }
+        .defaultSize(width: 520, height: 640)
+
         Settings {
             SettingsView().environment(delegate.model).dashyControls()
         }

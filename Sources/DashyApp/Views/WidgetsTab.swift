@@ -158,7 +158,7 @@ struct WidgetBlockView: View {
 
     var body: some View {
         switch block.type {
-        case "markdown": MarkdownText(text: block.text ?? "")
+        case "markdown": WidgetMarkdownView(agent: agent, widgetId: widgetId, index: index, text: block.text ?? "")
         case "progress": progress
         case "metric": WidgetMetric(block: block)
         case "stats": stats
@@ -430,17 +430,72 @@ struct WidgetChecklist: View {
         }
     }
 
+    /// Only the box ticks, so a click on a link in the row is not swallowed.
     private func row(_ n: Int, _ i: WidgetItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: i.done == true ? "checkmark.square.fill" : "square")
                 .font(Typo.ui(size: 12)).foregroundStyle(i.done == true ? Palette.work.opacity(0.7) : .secondary)
-            Text(i.text).font(Typo.ui(size: 12.5)).foregroundStyle(i.done == true ? Color.secondary : Color.primary)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard let r = model.store.toggleWidgetItem(agent, widget: widgetId, block: index, item: n), r.notify else { return }
+                    let title = agent.record.widgets?.first { $0.id == widgetId }?.title ?? widgetId
+                    model.store.send("\(r.done ? "Ticked" : "Unticked") “\(r.text)” in widget “\(title)”", to: agent)
+                }
+            if let u = i.url, let url = URL(string: u), ["http", "https"].contains(url.scheme?.lowercased()) {
+                Button { NSWorkspace.shared.open(url) } label: {
+                    Text(i.text).font(Typo.ui(size: 12.5)).foregroundStyle(i.done == true ? Color.secondary : Color.accentColor).multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.dashyBorderless)
+            } else {
+                Text(i.text).font(Typo.ui(size: 12.5)).foregroundStyle(i.done == true ? Color.secondary : Color.primary)
+            }
+            if let note = i.note, !note.isEmpty { Text(note).font(Typo.ui(size: 11)).foregroundStyle(.secondary) }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard let r = model.store.toggleWidgetItem(agent, widget: widgetId, block: index, item: n), r.notify else { return }
-            let title = agent.record.widgets?.first { $0.id == widgetId }?.title ?? widgetId
-            model.store.send("\(r.done ? "Ticked" : "Unticked") “\(r.text)” in widget “\(title)”", to: agent)
+    }
+}
+
+/// A markdown block. "- [ ]" lines become boxes the user can tick; everything else stays markdown.
+struct WidgetMarkdownView: View {
+    let agent: AgentSession
+    let widgetId: String
+    let index: Int
+    let text: String
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        CheckableMarkdown(text: text) { line in
+            model.store.toggleWidgetLine(agent, widget: widgetId, block: index, line: line)
+        }
+    }
+}
+
+/// Markdown where "- [ ]" lines are boxes that can be clicked; `onToggle` gets the line's index in the text.
+struct CheckableMarkdown: View {
+    let text: String
+    let onToggle: (Int) -> Void
+
+    var body: some View {
+        let segments = WidgetMarkdown.segments(text)
+        if segments.contains(where: { if case .check = $0 { true } else { false } }) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    switch seg {
+                    case .text(let t): MarkdownText(text: t)
+                    case .check(let line, let done, let t):
+                        // Top-aligned: link text is an AppKit view with no first baseline to align the box to.
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: done ? "checkmark.square.fill" : "square")
+                                .font(Typo.ui(size: 12)).foregroundStyle(done ? Palette.work.opacity(0.7) : .secondary)
+                                .padding(.top, 2)
+                                .contentShape(Rectangle())
+                                .onTapGesture { onToggle(line) }
+                            MarkdownText(text: t).opacity(done ? 0.6 : 1)
+                        }
+                    }
+                }
+            }
+        } else {
+            MarkdownText(text: text)
         }
     }
 }

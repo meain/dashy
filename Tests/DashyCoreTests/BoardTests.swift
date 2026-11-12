@@ -33,6 +33,16 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
         #expect(archiveAsked == 1)
     }
 
+    @Test func tickingABodyChecklistEditsTheEntryOnly() throws {
+        let (store, ss, _) = boardStore()
+        let (e, _) = try store.postBoard(from: ss[0], title: "T", summary: "s", body: "Todo\n- [ ] one\n- [x] two", kind: nil, key: nil, links: [], buttons: [], ttlDays: nil)
+        store.toggleBoardLine(e.id, line: 1)
+        store.toggleBoardLine(e.id, line: 2)
+        store.toggleBoardLine(e.id, line: 0)  // not a box: no change
+        #expect(store.board[0].body == "Todo\n- [x] one\n- [ ] two")
+        #expect(store.board[0].replies.isEmpty)
+    }
+
     @Test func badPostsAreRefusedAndWarned() async throws {
         let (store, ss, h) = boardStore()
         let me: JSONValue = ["agent": .string(ss[0].id.uuidString)]

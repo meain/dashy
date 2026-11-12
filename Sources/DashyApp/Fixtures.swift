@@ -292,6 +292,7 @@ enum Fixtures {
                 ["type": "code", "text": "go test ./... -run TestQueryReports"],
                 ["type": "links", "items": [["text": "PR 7291", "url": "https://example.com/7291", "note": "failing run"], ["text": "No url", "note": "plain"]]],
                 ["type": "markdown", "text": "Likely a **slow query**; see `cache.go:48`."],
+                ["type": "markdown", "text": "Needs review\n- [ ] [signed report links #7546](https://example.com/1), opened 17 hours ago\n- [x] [front-door reporting blob #3802](https://example.com/2), opened 17 hours ago\n- [ ] plain task, no link\nBlocked\n- [ ] [test-org cache #6684](https://example.com/3), opened 28 days ago"],
                 ["type": "progress", "label": "Regions", "value": 0.5, "detail": "2 of 4 on the new image"],
             ]),
             make("review", "Review comments", [

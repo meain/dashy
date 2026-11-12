@@ -220,6 +220,12 @@ extension AgentStore {
 
     public func removeBoard(_ id: UUID) { board.removeAll { $0.id == id } }
 
+    /// The user ticked or unticked a "- [ ]" line in an entry's body. Nothing is sent to the agent.
+    public func toggleBoardLine(_ id: UUID, line: Int) {
+        guard let i = board.firstIndex(where: { $0.id == id }), let r = WidgetMarkdown.toggling(board[i].body, line: line) else { return }
+        board[i].body = r.text
+    }
+
     // MARK: User replies
 
     /// The user's reply: stored in the thread and sent to the agent that posted. An archived agent is brought

@@ -490,3 +490,41 @@ public extension AgentSession {
         return s
     }
 }
+
+/// Markdown checkbox lines ("- [ ] text", "- [x] text") inside a markdown block. A tick rewrites the line in the
+/// block's text, so it persists per block and per line and widget_list sees it without a second store.
+public enum WidgetMarkdown {
+    public enum Segment: Equatable, Sendable {
+        /// Consecutive non-checkbox lines, joined back with newlines.
+        case text(String)
+        /// A checkbox line: its index among the block's lines, whether it is ticked and the text after the box.
+        case check(line: Int, done: Bool, text: String)
+    }
+
+    /// The box at the start of a line: (done, text after it), or nil for any other line.
+    static func box(_ line: Substring) -> (done: Bool, text: String)? {
+        let t = line.drop { $0 == " " || $0 == "\t" }
+        guard let m = ["- [ ] ", "- [x] ", "- [X] ", "* [ ] ", "* [x] ", "* [X] "].first(where: { t.hasPrefix($0) }) else { return nil }
+        return (m.dropFirst(3).first != " ", String(t.dropFirst(m.count)))
+    }
+
+    public static func segments(_ text: String) -> [Segment] {
+        var out: [Segment] = []
+        var run: [Substring] = []
+        func flush() { if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))); run = [] } }
+        for (n, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if let b = box(line) { flush(); out.append(.check(line: n, done: b.done, text: b.text)) } else { run.append(line) }
+        }
+        flush()
+        return out
+    }
+
+    /// The text with the checkbox on `line` flipped, or nil when that line has no checkbox.
+    public static func toggling(_ text: String, line: Int) -> (text: String, label: String, done: Bool)? {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard lines.indices.contains(line), let b = box(Substring(lines[line])),
+              let r = lines[line].range(of: b.done ? "[x]" : "[ ]", options: .caseInsensitive) else { return nil }
+        lines[line].replaceSubrange(r, with: b.done ? "[ ]" : "[x]")
+        return (lines.joined(separator: "\n"), b.text, !b.done)
+    }
+}
