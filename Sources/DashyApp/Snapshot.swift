@@ -156,7 +156,7 @@ enum SnapshotRunner {
                 model.store.snooze(agents[2].id, until: .date(SnoozeUntil.nextMonday()))
             }
             model.overviewMode = .snoozed
-        case "board":
+        case "board", "board-away":
             // The Board tab: a few posts from background agents, one with a thread, one decision with buttons, one done.
             let now = Date()
             let project = "\(Fixtures.home)/dev/src/aidb"
@@ -186,6 +186,8 @@ enum SnapshotRunner {
                                  stale, read, done]
             model.overviewMode = .board
             model.selectedBoardId = drift.id
+            // Unread entries while another tab is open: the Board pill is tinted.
+            if scene == "board-away" { model.overviewMode = .agents }
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks

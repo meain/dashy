@@ -365,7 +365,7 @@ struct OverviewView: View {
             let mode = model.overviewMode
             filterPill("Agents \(model.store.unsnoozed.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
             // Right after Agents: it is where finished background work lands, so it is the next place to look.
-            filterPill(model.store.unreadBoardCount > 0 ? "Board \(model.store.unreadBoardCount)" : "Board", icon: "tray", on: mode == .board) { setMode(.board) }
+            filterPill(model.store.unreadBoardCount > 0 ? "Board \(model.store.unreadBoardCount)" : "Board", icon: "tray", on: mode == .board, attention: model.store.unreadBoardCount > 0) { setMode(.board) }
             // Only while something is snoozed, so the strip is unchanged day to day.
             if !model.store.snoozed.isEmpty || mode == .snoozed {
                 filterPill("Snoozed \(model.store.snoozed.count)", icon: "moon.zzz", on: mode == .snoozed) { setMode(.snoozed) }
@@ -473,23 +473,26 @@ struct OverviewView: View {
         model.store.unsnoozed.filter { AgentStore.group(for: $0.state) == g }.count
     }
 
-    private func filterPill(_ text: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) { pillLabel(text, icon: icon, on: on) }
+    private func filterPill(_ text: String, icon: String, on: Bool, attention: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { pillLabel(text, icon: icon, on: on, attention: attention) }
             .buttonStyle(.plain)
     }
 
-    private func pillLabel(_ text: String, icon: String, on: Bool, chevron: Bool = false) -> some View {
-        HStack(spacing: 4) {
+    /// `attention` tints an unselected pill with the accent colour (the Board tab while something is unread).
+    private func pillLabel(_ text: String, icon: String, on: Bool, chevron: Bool = false, attention: Bool = false) -> some View {
+        let hot = attention && !on
+        return HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(Typo.ui(size: 10, weight: .semibold))
                 .frame(width: 12)
             Text(text)
-                .font(Typo.ui(size: 11.5, weight: on ? .semibold : .regular))
+                .font(Typo.ui(size: 11.5, weight: on || hot ? .semibold : .regular))
             if chevron { Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold)) }
         }
         .padding(.horizontal, 9).padding(.vertical, 3)
-        .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .secondary)
-        .background(on ? Color.primary : Palette.subtle, in: Capsule())
+        .foregroundStyle(on ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : hot ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+        .background(on ? Color.primary : hot ? Color.accentColor.opacity(0.16) : Palette.subtle, in: Capsule())
+        .overlay { if hot { Capsule().strokeBorder(Color.accentColor.opacity(0.4)) } }
     }
 
     private func move(_ key: KeyEquivalent) {
