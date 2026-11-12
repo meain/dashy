@@ -92,14 +92,14 @@ private struct BoardRow: View {
         let isUnread = entry.unread && !entry.done
         return HStack(spacing: 2) {
             Button { model.store.markBoard(entry.id, unread: false, done: !entry.done) } label: {
-                Image(systemName: entry.done ? "arrow.uturn.backward" : "checkmark").frame(width: 22, height: 22)
+                Image(systemName: entry.done ? "arrow.up.bin" : "checkmark.square").frame(width: 22, height: 22)
             }
-            .foregroundStyle(entry.done ? Color.secondary : Palette.work)
+            .foregroundStyle(Color.secondary.opacity(0.85))
             .help(entry.done ? "Reopen" : "Mark done")
             Button { model.store.markBoard(entry.id, unread: !entry.unread) } label: {
-                Image(systemName: isUnread ? "circle.fill" : "circle").frame(width: 22, height: 22)
+                Image(systemName: isUnread ? "envelope.open" : "envelope.badge").frame(width: 22, height: 22)
             }
-            .foregroundStyle(isUnread ? Color.accentColor : Color.secondary)
+            .foregroundStyle(Color.secondary.opacity(0.85))
             .help(isUnread ? "Mark read" : "Mark unread")
         }
         .buttonStyle(.dashyBorderless).controlSize(.small)
