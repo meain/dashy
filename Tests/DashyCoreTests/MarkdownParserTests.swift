@@ -9,6 +9,13 @@ import Testing
         #expect(MarkdownParser.blocks("-- and **") == [.paragraph("-- and **")])
     }
 
+    @Test func imageLineIsABlock() {
+        #expect(MarkdownParser.blocks("a\n![Cat](/tmp/cat.png)\nb") == [.paragraph("a"), .image(alt: "Cat", src: "/tmp/cat.png"), .paragraph("b")])
+        #expect(MarkdownParser.blocks("![](https://x.test/a.jpg \"t\")") == [.image(alt: "", src: "https://x.test/a.jpg")])
+        // Inline in a sentence it stays text.
+        #expect(MarkdownParser.blocks("see ![x](a.png) here") == [.paragraph("see ![x](a.png) here")])
+    }
+
     @Test func bulletsOrderedAndTasks() {
         let b = MarkdownParser.blocks("- a\n  - b\n+ c\n1. one\n2) two\n- [ ] todo\n- [x] done")
         guard case .list(let items) = b.first, b.count == 1 else { Issue.record("not one list: \(b)"); return }

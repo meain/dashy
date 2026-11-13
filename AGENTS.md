@@ -32,6 +32,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - **Images go to the Media issue, not the repo.** Upload screenshots and other media with `gh image --repo meain/dashy <file>` (needs `dangerouslyDisableSandbox: true`), add them to the Media issue (meain/dashy#1), and put only the `user-attachments` URL in the README, release notes or docs. Never commit new image files.
 - **Naming:** the product is "Dashy" (capital D). Paths and identifiers stay lowercase.
 - **Layout:** Overview is the only screen. The right pane is a compact Focus that runs the full window height, double-click opens full-window, and starting an agent must not leave Overview. Agents, Schedules, Bookmarks and Archived are tabs (modes) in the Overview header, followed by State, Project and Sort filters, not screens; the runs of a schedule are ordinary agents that show everywhere, marked with a clock.
+- **Inline images work in Dashy's markdown.** A line that is only `![alt](src)` renders as an image in the chat, notes preview, board and widgets; `src` is an `https://` URL, a `file://` URL or an absolute path (`~` works). Agents can use it to show images in a reply instead of `show_file`. Inline `![]()` inside a sentence stays text, and the clipboard HTML keeps only remote images.
 - **Only show true numbers.** The adapter's cost is cumulative per session, so there's no daily total.
 
 ## Details (read the one you need)

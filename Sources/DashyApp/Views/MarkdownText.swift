@@ -24,6 +24,8 @@ struct MarkdownText: View {
                     CodeBlockView(code: body)
                 case .rule:
                     Palette.line.frame(height: 1).padding(.vertical, 4)
+                case .image(let alt, let src):
+                    MarkdownImage(alt: alt, src: src)
                 case .list(let items):
                     rich(MarkdownText.flatten(items), size: 13, lineSpacing: 2, highlight: speech?.block == i ? speech : nil)
                 case .quote(let q):
@@ -106,6 +108,7 @@ struct MarkdownText: View {
             case .code: SpeechBlock(kind: .code, text: "")
             case .table: SpeechBlock(kind: .table, text: "")
             case .rule: SpeechBlock(kind: .text, text: "")
+            case .image(let alt, _): SpeechBlock(kind: .text, text: alt)
             case .list(let items): SpeechBlock(kind: .text, text: String(inline(flatten(items)).characters))
             case .quote(let q): SpeechBlock(kind: .text, text: String(inline(q).characters))
             }
@@ -207,6 +210,45 @@ struct MarkdownText: View {
     }
 }
 
+/// An image block: a local path, `file://` URL or http(s) URL, scaled down to the pane and never up.
+private struct MarkdownImage: View {
+    let alt: String
+    let src: String
+    @ViewState private var image: NSImage?
+    @ViewState private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: image.size.width, maxHeight: image.size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .help(alt)
+            } else {
+                Text(failed ? "Can't load image: \(alt.isEmpty ? src : alt)" : "Loading image…")
+                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: src) {
+            image = nil; failed = false
+            let loaded = await MarkdownImage.load(src)
+            if loaded == nil { failed = true } else { image = loaded }
+        }
+    }
+
+    private static func load(_ src: String) async -> NSImage? {
+        if src.hasPrefix("http://") || src.hasPrefix("https://") {
+            guard let url = URL(string: src), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            return NSImage(data: data)
+        }
+        var path = src
+        if let url = URL(string: src), url.isFileURL { path = url.path }
+        path = (path as NSString).expandingTildeInPath
+        return await Task.detached { NSImage(contentsOfFile: path) }.value
+    }
+}
+
 extension MarkdownText {
     /// Flattens markdown into one styled string so a card can clamp it with `lineLimit`.
     static func preview(_ text: String, size: CGFloat) -> AttributedString {
@@ -232,6 +274,8 @@ extension MarkdownText {
                 piece.inlinePresentationIntent = .code
             case .rule:
                 piece = AttributedString("———")
+            case .image(let alt, let src):
+                piece = AttributedString("🖼 " + (alt.isEmpty ? src : alt))
             case .list(let items):
                 piece = inline(flatten(items))
             case .quote(let q):

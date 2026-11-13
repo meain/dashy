@@ -9,7 +9,7 @@ Sources/DashyCore/          no UI; testable headless
   Agent/AgentRuntime.swift  the one shared adapter process + connection; routes by sessionId; subagents become children
   Agent/SideChat.swift  /btw: a throwaway fork of an agent's session that answers side questions (no tools, permissions refused, closed on dismiss); registered in AgentRuntime.sideChats, shown by Views/BtwModal.swift
   Agent/Transcript.swift    TranscriptEntry, ToolCallState (diffs cached when content changes)
-  Store/MarkdownBlocks.swift  `MarkdownParser`, the one markdown block parser (paragraph, heading, code, table, list, quote, rule); `MarkdownText` (in-app) and `MarkdownHTML` both read its blocks, so add a construct there once
+  Store/MarkdownBlocks.swift  `MarkdownParser`, the one markdown block parser (paragraph, heading, code, table, list, quote, rule, image: a line of only `![alt](src)`, drawn by `MarkdownImage` in Views/MarkdownText.swift from a path, `file://` or http(s) URL); `MarkdownText` (in-app) and `MarkdownHTML` both read its blocks, so add a construct there once
   Agent/MarkdownHTML.swift  markdown to inline-styled HTML for the rich-text clipboard (Views/CopyActions.swift sets string, HTML and RTF flavours)
   Agent/Elicitation.swift   AskUserQuestion (QuestionForm) + GenericForm
   Agent/SessionLog.swift    Claude Code session-log previews

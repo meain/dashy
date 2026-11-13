@@ -19,6 +19,8 @@ public enum MarkdownBlock: Hashable, Sendable {
     /// The quoted lines with their `>` removed: markdown again, so it can hold lists and code.
     case quote(String)
     case rule
+    /// A line that is only `![alt](src)`. `src` is a URL, a `file://` URL or a path.
+    case image(alt: String, src: String)
 }
 
 /// The one markdown block parser. The in-app view (`MarkdownText`) and the clipboard / export HTML
@@ -87,6 +89,11 @@ public enum MarkdownParser {
                 flushList()
                 continue
             }
+            if let (alt, src) = imageLine(trimmed) {
+                flush()
+                out.append(.image(alt: alt, src: src))
+                continue
+            }
             if let level = headingLevel(trimmed) {
                 flush()
                 out.append(.heading(level, String(trimmed.dropFirst(level + 1))))
@@ -130,6 +137,13 @@ public enum MarkdownParser {
     }
 
     // MARK: Lines
+
+    /// `![alt](src)` or `![alt](src "title")` filling the whole line.
+    static func imageLine(_ t: String) -> (alt: String, src: String)? {
+        guard t.hasPrefix("!["), t.hasSuffix(")"),
+              let m = t.firstMatch(of: /^!\[([^\]]*)\]\(\s*<?([^)<>\s]+)>?(?:\s+"[^"]*")?\s*\)$/) else { return nil }
+        return (String(m.1), String(m.2))
+    }
 
     static func headingLevel(_ t: String) -> Int? {
         let level = t.prefix { $0 == "#" }.count

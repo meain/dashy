@@ -33,6 +33,13 @@ import Testing
         #expect(MarkdownHTML.html("1 < 2 & 3").contains("1 &lt; 2 &amp; 3"))
     }
 
+    @Test func imagesKeepRemoteAndDropLocal() {
+        #expect(MarkdownHTML.html("![a](https://x.test/a.png)").contains("<img src=\"https://x.test/a.png\""))
+        let local = MarkdownHTML.html("![a pic](/tmp/a.png)")
+        #expect(!local.contains("<img"))
+        #expect(local.contains("a pic"))
+    }
+
     @Test func quoteAndRule() {
         let h = MarkdownHTML.html("> quoted\n\n---")
         #expect(h.contains("<blockquote"))

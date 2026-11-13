@@ -26,6 +26,10 @@ public enum MarkdownHTML {
             return "<pre style=\"\(preStyle)\"><code>\(escape(body))</code></pre>"
         case .rule:
             return "<hr>"
+        case .image(let alt, let src):
+            // Local files can't load from pasted HTML, so they stay as their alt text.
+            guard src.hasPrefix("http://") || src.hasPrefix("https://") else { return "<p>\(escape(alt.isEmpty ? src : alt))</p>" }
+            return "<p><img src=\"\(escape(src))\" alt=\"\(escape(alt))\" style=\"max-width:100%;\"></p>"
         case .quote(let q):
             return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q))</blockquote>"
         case .table(let header, let rows):
