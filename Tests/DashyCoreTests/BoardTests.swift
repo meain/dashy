@@ -69,6 +69,23 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
         }
     }
 
+    @Test func updateEditsInPlaceAndKeepsTheThread() async throws {
+        let (store, ss, h) = boardStore(["A", "B"])
+        let (e, _) = try store.postBoard(from: ss[0], title: "T", summary: "s", body: "old", kind: "result", key: "k", links: [], buttons: [], ttlDays: nil)
+        try store.replyBoard(e.shortId, from: ss[0], text: "note")
+        store.markBoard(e.id, unread: false, done: true)
+        let a: JSONValue = ["agent": .string(ss[0].id.uuidString)]
+        let r = try await h.handle("board.update", a.setting("id", .string(e.shortId)).setting("body", "new").setting("summary", "fresh"))
+        #expect(r["id"]?.stringValue == e.shortId && r["replies"]?.intValue == 1)
+        #expect(store.board.count == 1 && store.board[0].id == e.id)
+        #expect(store.board[0].body == "new" && store.board[0].summary == "fresh" && store.board[0].title == "T")
+        #expect(store.board[0].unread && !store.board[0].done && store.board[0].createdAt == e.createdAt)
+        // Another source can't edit it, and bad input is refused.
+        let b: JSONValue = ["agent": .string(ss[1].id.uuidString)]
+        await #expect(throws: ControlError.self) { _ = try await h.handle("board.update", b.setting("id", .string(e.shortId)).setting("body", "x")) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("board.update", a.setting("id", .string(e.shortId)).setting("kind", "loud")) }
+    }
+
     @Test func listIsScopedToTheCallersSource() async throws {
         let (store, ss, h) = boardStore(["A", "B"])
         try store.postBoard(from: ss[0], title: "from A", summary: "s", body: "b", kind: nil, key: nil, links: [], buttons: [], ttlDays: nil)
@@ -187,7 +204,7 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
 
     @Test func toolsAreListedAndMapped() throws {
         let names = MCPServer.tools.map(\.name)
-        for n in ["board_post", "board_reply", "board_list", "board_read", "board_retract", "archive_when_done"] { #expect(names.contains(n)) }
+        for n in ["board_post", "board_update", "board_reply", "board_list", "board_read", "board_retract", "archive_when_done"] { #expect(names.contains(n)) }
         let server = MCPServer(agentId: "abc")
         #expect(try server.command("archive_when_done", [:]).0 == "archive.later")
         #expect(try server.command("board_post", ["title": "t", "body": "b"]).0 == "board.post")

@@ -39,6 +39,23 @@ extension ControlHandler {
             var o: JSONValue = ["id": .string(e.shortId)]
             if !warnings.isEmpty { o = o.setting("warnings", .array(warnings.map { .string($0) })) }
             return o
+        case "board.update":
+            let s = try resolve(args)
+            let buttons: [BoardButton]? = try args["buttons"]?.arrayValue.map {
+                try $0.map {
+                    guard let label = $0["label"]?.stringValue, !label.isEmpty, let text = $0["text"]?.stringValue, !text.isEmpty else {
+                        throw ControlError("A button needs a label and the text to send")
+                    }
+                    return BoardButton(label: String(label.prefix(30)), text: text)
+                }
+            }
+            let (e, warnings) = try store.updateBoard(args["id"]?.stringValue ?? "", from: s, title: args["title"]?.stringValue, summary: args["summary"]?.stringValue,
+                                                      body: args["body"]?.stringValue, kind: args["kind"]?.stringValue,
+                                                      links: args["links"]?.arrayValue?.compactMap(\.stringValue), buttons: buttons,
+                                                      ttlDays: args["ttl_days"]?.doubleValue)
+            var o: JSONValue = ["id": .string(e.shortId), "replies": .int(e.replies.count)]
+            if !warnings.isEmpty { o = o.setting("warnings", .array(warnings.map { .string($0) })) }
+            return o
         case "board.reply":
             let s = try resolve(args)
             let e = try store.replyBoard(args["id"]?.stringValue ?? "", from: s, text: args["text"]?.stringValue ?? "")

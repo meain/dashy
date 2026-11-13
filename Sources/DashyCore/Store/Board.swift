@@ -222,6 +222,55 @@ extension AgentStore {
         return board[i]
     }
 
+    /// Edit an entry the agent's source posted, in place: same id, thread and creation date. Only the given
+    /// fields change. It becomes unread and not done again, so the user sees that it moved.
+    @discardableResult
+    public func updateBoard(_ ref: String, from s: AgentSession, title: String?, summary: String?, body: String?, kind: String?,
+                            links: [String]?, buttons: [BoardButton]?, ttlDays: Double?, now: Date = Date()) throws -> (BoardEntry, [String])
+    {
+        guard let e = boardEntry(ref), let i = board.firstIndex(where: { $0.id == e.id }) else {
+            throw ControlError("No board entry \"\(ref)\". board_list shows ids.")
+        }
+        guard isOwn(e, s) else { throw ControlError("That entry was posted by another agent") }
+        var warnings: [String] = []
+        var n = board[i]
+        if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard !t.isEmpty, t.count <= BoardLimits.titleLength else { throw ControlError("The title must be 1 to \(BoardLimits.titleLength) characters") }
+            n.title = t
+        }
+        if let b = body?.trimmingCharacters(in: .whitespacesAndNewlines) {
+            guard !b.isEmpty, b.count <= BoardLimits.textLength else { throw ControlError("The body must be 1 to \(BoardLimits.textLength) characters") }
+            n.body = b
+        }
+        if var sm = summary?.trimmingCharacters(in: .whitespacesAndNewlines), !sm.isEmpty {
+            if sm.count > BoardLimits.summaryLength {
+                sm = String(sm.prefix(BoardLimits.summaryLength - 1)) + "…"
+                warnings.append("The summary was cut to \(BoardLimits.summaryLength) characters; it is the only thing the list shows.")
+            }
+            n.summary = sm
+        } else if body != nil, summary == nil {
+            warnings.append("The body changed but not the summary: check the list line is still true.")
+        }
+        if let k = kind?.lowercased() {
+            guard BoardLimits.kinds.contains(k) else { throw ControlError("kind must be one of \(BoardLimits.kinds.joined(separator: ", "))") }
+            n.kind = k
+        }
+        if let links {
+            guard links.count <= BoardLimits.links else { throw ControlError("At most \(BoardLimits.links) links") }
+            n.links = links
+        }
+        if let buttons {
+            guard buttons.count <= BoardLimits.buttons else { throw ControlError("At most \(BoardLimits.buttons) buttons") }
+            n.buttons = buttons
+        }
+        if let d = ttlDays { n.expiresAt = d > 0 ? now.addingTimeInterval(d * 86400) : nil }
+        n.updatedAt = now
+        n.unread = true
+        n.done = false
+        board[i] = n
+        return (n, warnings)
+    }
+
     /// Withdraw an entry the agent's source posted.
     public func retractBoard(_ ref: String, from s: AgentSession) throws {
         guard let e = boardEntry(ref) else { throw ControlError("No board entry \"\(ref)\"") }

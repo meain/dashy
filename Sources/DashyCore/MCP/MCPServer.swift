@@ -109,6 +109,17 @@ public final class MCPServer: @unchecked Sendable {
                                       "description": "Up to 3, for a decision."],
                           "ttl_days": ["type": "number", "description": "Drop the entry after this many days (fyi defaults to 14; others stay until the user is done with them)."]],
              required: ["title", "body"]),
+        Tool(name: "board_update", description: "Edit an entry your source posted, in place: it keeps its id, thread and place in the list, and becomes unread (and not done) again. Pass only what changed. Use it to refresh a live status (\"PR merged\", new numbers) or fix a mistake; use board_reply for a short note in the thread, and board_post with a `key` only when a fresh entry should replace the old one (that drops the thread and the id).",
+             properties: ["id": ["type": "string", "description": "The entry id, for example 3f2a9c1e."],
+                          "title": ["type": "string", "description": "Up to 120 characters."],
+                          "summary": ["type": "string", "description": "One sentence, up to 140 characters."],
+                          "body": ["type": "string", "description": "Markdown; replaces the whole body."],
+                          "kind": ["type": "string", "enum": ["fyi", "result", "decision", "alert"]],
+                          "links": ["type": "array", "items": ["type": "string"], "description": "Replaces the links."],
+                          "buttons": ["type": "array", "items": ["type": "object", "properties": ["label": ["type": "string"], "text": ["type": "string"]]],
+                                      "description": "Replaces the buttons (up to 3)."],
+                          "ttl_days": ["type": "number", "description": "Restart the expiry from now; 0 means never expire."]],
+             required: ["id"]),
         Tool(name: "board_reply", description: "Add a reply to a board entry's thread: answer the user's reply (the message that woke you names the entry id), or add an update to your own earlier post (\"PR is merged now\"). It marks the entry unread again. Keep it short.",
              properties: ["id": ["type": "string", "description": "The entry id, for example 3f2a9c1e."], "text": ["type": "string", "description": "Markdown, up to 20000 characters."]],
              required: ["id", "text"]),
@@ -194,6 +205,9 @@ public final class MCPServer: @unchecked Sendable {
         case "board_post":
             return ("board.post", with([("title", a["title"]), ("summary", a["summary"]), ("body", a["body"]), ("kind", a["kind"]), ("key", a["key"]),
                                         ("links", a["links"]), ("buttons", a["buttons"]), ("ttl_days", a["ttl_days"])]))
+        case "board_update":
+            return ("board.update", with([("id", a["id"]), ("title", a["title"]), ("summary", a["summary"]), ("body", a["body"]), ("kind", a["kind"]),
+                                          ("links", a["links"]), ("buttons", a["buttons"]), ("ttl_days", a["ttl_days"])]))
         case "board_reply": return ("board.reply", with([("id", a["id"]), ("text", a["text"])]))
         case "board_list": return ("board.ls", with([("all", a["all"]), ("status", a["status"]), ("limit", a["limit"])]))
         case "board_read": return ("board.read", with([("id", a["id"])]))
