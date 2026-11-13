@@ -768,7 +768,6 @@ final class AppModel {
         quickStartText = ""
         quickStartAnswer = nil
         closeQuickStart(restoreFocus: true)
-        if overviewMode != .agents { overviewMode = .agents }
         let job = QuickStartJob(text: text)
         job.note = note
         quickStartJobs.insert(job, at: 0)
