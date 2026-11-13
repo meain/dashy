@@ -14,6 +14,7 @@ struct MarkdownText: View {
         case heading(Int, String)
         case code(lang: String, body: String)
         case table(header: [String], rows: [[String]])
+        case rule
     }
 
     var body: some View {
@@ -27,6 +28,8 @@ struct MarkdownText: View {
                     rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold, highlight: speech?.block == i ? speech : nil)
                 case .code(_, let body):
                     CodeBlockView(code: body)
+                case .rule:
+                    Palette.line.frame(height: 1).padding(.vertical, 4)
                 case .table(let header, let rows):
                     // Columns size to their content; a table wider than the pane scrolls sideways.
                     ViewThatFits(in: .horizontal) {
@@ -95,6 +98,7 @@ struct MarkdownText: View {
             case .heading(_, let h): SpeechBlock(kind: .heading, text: String(inline(h).characters))
             case .code: SpeechBlock(kind: .code, text: "")
             case .table: SpeechBlock(kind: .table, text: "")
+            case .rule: SpeechBlock(kind: .text, text: "")
             }
         }
     }
@@ -137,6 +141,13 @@ struct MarkdownText: View {
         let t = line.trimmingCharacters(in: .whitespaces)
         guard t.contains("-"), t.contains("|") || t.hasPrefix(":") else { return false }
         return splitRow(t).allSatisfy { $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }
+    }
+
+    /// A thematic break: three or more of `-`, `*` or `_` (spaces allowed between), nothing else on the line.
+    static func isRule(_ line: String) -> Bool {
+        let t = line.filter { $0 != " " && $0 != "\t" }
+        guard t.count >= 3, let c = t.first, "-*_".contains(c) else { return false }
+        return t.allSatisfy { $0 == c }
     }
 
     static func inline(_ s: String) -> AttributedString {
@@ -246,6 +257,7 @@ struct MarkdownText: View {
                 }
             }
             if line.trimmingCharacters(in: .whitespaces).isEmpty { flush(); continue }
+            if isRule(line) { flush(); out.append(.rule); continue }
             // Bullets render as "•" so they read well without full list layout.
             var l = line
             if let r = l.range(of: #"^(\s*)[-*] "#, options: .regularExpression) {
@@ -283,6 +295,8 @@ extension MarkdownText {
             case .code(_, let body):
                 piece = AttributedString(body)
                 piece.inlinePresentationIntent = .code
+            case .rule:
+                piece = AttributedString("———")
             case .table(let header, let rows):
                 piece = inline(([header] + rows).map { $0.joined(separator: " · ") }.joined(separator: "\n"))
             }
