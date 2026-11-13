@@ -13,135 +13,50 @@ public enum MarkdownHTML {
     }
 
     public static func html(_ markdown: String) -> String {
-        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var out = ""
-        var para: [String] = []
-        var list: [(indent: Int, tag: String)] = []
-        var i = 0
+        MarkdownParser.blocks(markdown).map(block).joined()
+    }
 
-        func flushPara() {
-            if !para.isEmpty { out += "<p>\(para.map(inline).joined(separator: "<br>"))</p>"; para = [] }
-        }
-        func closeList() {
-            while let t = list.popLast() { out += "</li></\(t.tag)>" }
-        }
-
-        while i < lines.count {
-            let line = lines[i]
-            i += 1
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            if trimmed.hasPrefix("```") {
-                flushPara(); closeList()
-                var body: [String] = []
-                while i < lines.count, !lines[i].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                    body.append(lines[i]); i += 1
-                }
-                i += 1
-                out += "<pre style=\"\(preStyle)\"><code>\(escape(body.joined(separator: "\n")))</code></pre>"
-                continue
+    private static func block(_ b: MarkdownBlock) -> String {
+        switch b {
+        case .paragraph(let p):
+            return "<p>\(p.components(separatedBy: "\n").map(inline).joined(separator: "<br>"))</p>"
+        case .heading(let level, let text):
+            return "<h\(level)>\(inline(text))</h\(level)>"
+        case .code(_, let body):
+            return "<pre style=\"\(preStyle)\"><code>\(escape(body))</code></pre>"
+        case .rule:
+            return "<hr>"
+        case .quote(let q):
+            return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q))</blockquote>"
+        case .table(let header, let rows):
+            var out = "<table style=\"border-collapse:collapse;\"><tr>"
+            out += header.map { "<th style=\"\(cellStyle)background-color:#f4f4f6;text-align:left;\">\(inline($0))</th>" }.joined()
+            out += "</tr>"
+            for r in rows {
+                out += "<tr>" + (0..<header.count).map { c in
+                    "<td style=\"\(cellStyle)\">\(inline(c < r.count ? r[c] : ""))</td>"
+                }.joined() + "</tr>"
             }
-            if trimmed.isEmpty {
-                flushPara()
-                // A blank line between two items of one list doesn't end it.
-                if !list.isEmpty, let next = lines[i...].first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }),
-                   item(next) != nil { continue }
-                closeList()
-                continue
-            }
-            if line.contains("|"), i < lines.count, isSeparator(lines[i]) {
-                flushPara(); closeList()
-                let header = splitRow(line)
-                var rows: [[String]] = []
-                i += 1
-                while i < lines.count, lines[i].contains("|"), !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
-                    rows.append(splitRow(lines[i])); i += 1
-                }
-                out += "<table style=\"border-collapse:collapse;\"><tr>"
-                out += header.map { "<th style=\"\(cellStyle)background-color:#f4f4f6;text-align:left;\">\(inline($0))</th>" }.joined()
-                out += "</tr>"
-                for r in rows {
-                    out += "<tr>" + (0..<header.count).map { c in
-                        "<td style=\"\(cellStyle)\">\(inline(c < r.count ? r[c] : ""))</td>"
-                    }.joined() + "</tr>"
-                }
-                out += "</table>"
-                continue
-            }
-            if let level = headingLevel(trimmed) {
-                flushPara(); closeList()
-                out += "<h\(level)>\(inline(String(trimmed.dropFirst(level + 1))))</h\(level)>"
-                continue
-            }
-            if trimmed.range(of: #"^([-*_])(\s*\1){2,}$"#, options: .regularExpression) != nil {
-                flushPara(); closeList()
-                out += "<hr>"
-                continue
-            }
-            if trimmed.hasPrefix(">") {
-                flushPara(); closeList()
-                var quote: [String] = []
-                var j = i - 1
-                while j < lines.count, lines[j].trimmingCharacters(in: .whitespaces).hasPrefix(">") {
-                    var q = lines[j].trimmingCharacters(in: .whitespaces).dropFirst()
-                    if q.hasPrefix(" ") { q = q.dropFirst() }
-                    quote.append(String(q)); j += 1
-                }
-                i = j
-                out += "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(quote.joined(separator: "\n")))</blockquote>"
-                continue
-            }
-            if let (indent, tag, text) = item(line) {
-                flushPara()
-                while let t = list.last, t.indent > indent { out += "</li></\(t.tag)>"; list.removeLast() }
-                if let t = list.last, t.indent == indent {
+            return out + "</table>"
+        case .list(let items):
+            var out = ""
+            var open: [(indent: Int, tag: String)] = []
+            for it in items {
+                let tag = it.number == nil ? "ul" : "ol"
+                while let t = open.last, t.indent > it.indent { out += "</li></\(t.tag)>"; open.removeLast() }
+                if let t = open.last, t.indent == it.indent {
                     out += "</li>"
-                    if t.tag != tag { out += "</\(t.tag)><\(tag)>"; list[list.count - 1].tag = tag }
+                    if t.tag != tag { out += "</\(t.tag)><\(tag)>"; open[open.count - 1].tag = tag }
                 } else {
                     out += "<\(tag)>"
-                    list.append((indent, tag))
+                    open.append((it.indent, tag))
                 }
-                out += "<li>\(inline(text))"
-                continue
+                let box = it.checked.map { $0 ? "☑ " : "☐ " } ?? ""
+                out += "<li>\(box)\(inline(it.text))"
             }
-            if !list.isEmpty, line.hasPrefix("  ") || line.hasPrefix("\t") {
-                out += "<br>\(inline(trimmed))"
-                continue
-            }
-            closeList()
-            para.append(line)
+            while let t = open.popLast() { out += "</li></\(t.tag)>" }
+            return out
         }
-        flushPara(); closeList()
-        return out
-    }
-
-    // MARK: Blocks
-
-    private static func headingLevel(_ t: String) -> Int? {
-        let level = t.prefix { $0 == "#" }.count
-        return (1...6).contains(level) && t.dropFirst(level).hasPrefix(" ") ? level : nil
-    }
-
-    private static func item(_ line: String) -> (indent: Int, tag: String, text: String)? {
-        guard let r = line.range(of: #"^(\s*)([-*+]|\d+[.)])\s+"#, options: .regularExpression) else { return nil }
-        let head = line[r]
-        let indent = head.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
-        let marker = head.trimmingCharacters(in: .whitespaces)
-        return (indent, marker.first?.isNumber == true ? "ol" : "ul", String(line[r.upperBound...]))
-    }
-
-    private static func splitRow(_ line: String) -> [String] {
-        var t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("|") { t.removeFirst() }
-        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
-        return t.replacingOccurrences(of: "\\|", with: "\u{1}").components(separatedBy: "|")
-            .map { $0.replacingOccurrences(of: "\u{1}", with: "|").trimmingCharacters(in: .whitespaces) }
-    }
-
-    private static func isSeparator(_ line: String) -> Bool {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        guard t.contains("-"), t.contains("|") || t.hasPrefix(":") else { return false }
-        return splitRow(t).allSatisfy { $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }
     }
 
     // MARK: Inline

@@ -265,6 +265,33 @@ enum SnapshotRunner {
             | | now | 6.1 | 9.9 | 22.4 | 38.6 |
             """
             content = AnyView(MarkdownText(text: md).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
+        case "markdown":
+            size = NSSize(width: 420, height: 640)
+            let md = """
+            ## Markdown gaps
+
+            Above the rule
+
+            ---
+
+            1. First step, long enough that it has to wrap onto a second line to show the hanging indent
+            2. Second step
+               - nested bullet under two
+            10. Tenth step
+
+            - [ ] open task
+            - [x] finished task
+
+            > A quote with **bold** text that is long enough to wrap onto a second line of the pane.
+            > - and a list inside it
+
+            ###### Tiny heading
+
+            ~~~sh
+            echo tilde fence
+            ~~~
+            """
+            content = AnyView(MarkdownText(text: md).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))

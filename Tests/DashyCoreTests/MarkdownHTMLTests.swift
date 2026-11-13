@@ -39,3 +39,12 @@ import Testing
         #expect(h.contains("<hr>"))
     }
 }
+
+@Suite struct MarkdownHTMLSharedParserTests {
+    @Test func rulesTasksAndTildeFences() {
+        let h = MarkdownHTML.html("***\n\n- [x] done\n\n~~~\n<b>\n~~~")
+        #expect(h.contains("<hr>"))
+        #expect(h.contains("<li>☑ done"))
+        #expect(h.contains("&lt;b&gt;"))
+    }
+}

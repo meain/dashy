@@ -9,13 +9,7 @@ struct MarkdownText: View {
     /// With a prefix, each block gets the id "prefix#index" so the chat can scroll to the block being read.
     var idPrefix: String?
 
-    enum Block: Hashable {
-        case paragraph(String)
-        case heading(Int, String)
-        case code(lang: String, body: String)
-        case table(header: [String], rows: [[String]])
-        case rule
-    }
+    typealias Block = MarkdownBlock
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -30,6 +24,19 @@ struct MarkdownText: View {
                     CodeBlockView(code: body)
                 case .rule:
                     Palette.line.frame(height: 1).padding(.vertical, 4)
+                case .list(let items):
+                    rich(MarkdownText.flatten(items), size: 13, lineSpacing: 2, highlight: speech?.block == i ? speech : nil)
+                case .quote(let q):
+                    Group {
+                        // One plain paragraph keeps the read-aloud highlight; anything richer nests.
+                        if case .paragraph(let p)? = MarkdownText.blocks(q).first, MarkdownText.blocks(q).count == 1 {
+                            rich(p, size: 13, lineSpacing: 2, highlight: speech?.block == i ? speech : nil)
+                        } else {
+                            MarkdownText(text: q)
+                        }
+                    }
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) { Palette.line.frame(width: 3).clipShape(Capsule()) }
                 case .table(let header, let rows):
                     // Columns size to their content; a table wider than the pane scrolls sideways.
                     ViewThatFits(in: .horizontal) {
@@ -99,6 +106,8 @@ struct MarkdownText: View {
             case .code: SpeechBlock(kind: .code, text: "")
             case .table: SpeechBlock(kind: .table, text: "")
             case .rule: SpeechBlock(kind: .text, text: "")
+            case .list(let items): SpeechBlock(kind: .text, text: String(inline(flatten(items)).characters))
+            case .quote(let q): SpeechBlock(kind: .text, text: String(inline(q).characters))
             }
         }
     }
@@ -128,28 +137,6 @@ struct MarkdownText: View {
             .frame(alignment: .leading)
     }
 
-    static func splitRow(_ line: String) -> [String] {
-        var t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("|") { t.removeFirst() }
-        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
-        return t.replacingOccurrences(of: "\\|", with: "\u{1}")
-            .components(separatedBy: "|")
-            .map { $0.replacingOccurrences(of: "\u{1}", with: "|").trimmingCharacters(in: .whitespaces) }
-    }
-
-    static func isSeparator(_ line: String) -> Bool {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        guard t.contains("-"), t.contains("|") || t.hasPrefix(":") else { return false }
-        return splitRow(t).allSatisfy { $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }
-    }
-
-    /// A thematic break: three or more of `-`, `*` or `_` (spaces allowed between), nothing else on the line.
-    static func isRule(_ line: String) -> Bool {
-        let t = line.filter { $0 != " " && $0 != "\t" }
-        guard t.count >= 3, let c = t.first, "-*_".contains(c) else { return false }
-        return t.allSatisfy { $0 == c }
-    }
-
     static func inline(_ s: String) -> AttributedString {
         MarkdownCache.inline.value(s) {
             var a = (try? AttributedString(markdown: $0, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
@@ -163,10 +150,10 @@ struct MarkdownText: View {
         a.runs.contains { $0.link != nil }
     }
 
-    /// Bullet lines (rewritten to "• " by `parseBlocks`) are drawn by AppKit, where a wrapped line can be
+    /// List lines (laid out by `flatten`) are drawn by AppKit, where a wrapped line can be
     /// indented under the text instead of under the bullet. SwiftUI's `Text` has no per-line indent.
     static func hasBullet(_ s: String) -> Bool {
-        s.range(of: #"(^|\n) *• "#, options: .regularExpression) != nil
+        s.range(of: #"(^|\n) *(•|☐|☑|\d{1,9}[.)]) "#, options: .regularExpression) != nil
     }
 
     private static let urlDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -204,71 +191,19 @@ struct MarkdownText: View {
     /// and the rest (usually one paragraph) is all that gets parsed again. Caching the whole text missed
     /// on every chunk and re-parsed the full message.
     static func blocks(_ text: String) -> [Block] {
-        guard let (head, tail) = MarkdownSplit.stableCut(text) else { return parseBlocks(text) }
-        return MarkdownCache.blocks.value(String(head), parseBlocks) + parseBlocks(String(tail))
+        guard let (head, tail) = MarkdownSplit.stableCut(text) else { return MarkdownParser.blocks(text) }
+        return MarkdownCache.blocks.value(String(head), MarkdownParser.blocks) + MarkdownParser.blocks(String(tail))
     }
 
-    private static func parseBlocks(_ text: String) -> [Block] {
-        var out: [Block] = []
-        var para: [String] = []
-        var code: [String]?
-        var lang = ""
-        func flush() {
-            let p = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
-            if !p.isEmpty { out.append(.paragraph(p)) }
-            para = []
-        }
-        let lines = text.components(separatedBy: "\n")
-        var i = 0
-        while i < lines.count {
-            let line = lines[i]
-            i += 1
-            if code == nil, line.contains("|"), i < lines.count, isSeparator(lines[i]) {
-                flush()
-                let header = splitRow(line)
-                var rows: [[String]] = []
-                i += 1
-                while i < lines.count, lines[i].contains("|"),
-                      !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
-                    rows.append(splitRow(lines[i]))
-                    i += 1
-                }
-                out.append(.table(header: header, rows: rows))
-                continue
-            }
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                if let c = code {
-                    out.append(.code(lang: lang, body: c.joined(separator: "\n")))
-                    code = nil
-                } else {
-                    flush()
-                    lang = String(line.trimmingCharacters(in: .whitespaces).dropFirst(3))
-                    code = []
-                }
-                continue
-            }
-            if code != nil { code!.append(line); continue }
-            if line.hasPrefix("#") {
-                let level = line.prefix { $0 == "#" }.count
-                if level <= 4, line.dropFirst(level).hasPrefix(" ") {
-                    flush()
-                    out.append(.heading(level, String(line.dropFirst(level + 1))))
-                    continue
-                }
-            }
-            if line.trimmingCharacters(in: .whitespaces).isEmpty { flush(); continue }
-            if isRule(line) { flush(); out.append(.rule); continue }
-            // Bullets render as "•" so they read well without full list layout.
-            var l = line
-            if let r = l.range(of: #"^(\s*)[-*] "#, options: .regularExpression) {
-                let indent = l[r].prefix { $0 == " " }
-                l = indent + "• " + l[r.upperBound...]
-            }
-            para.append(l)
-        }
-        if let c = code { out.append(.code(lang: lang, body: c.joined(separator: "\n"))) }
-        flush()
-        return out
+    /// A list as text lines ("• ", "☐ ", "1. " markers, source indent kept) for the AppKit text view, which hangs
+    /// wrapped lines under the marker. Lines under an item are indented so they read as its continuation.
+    static func flatten(_ items: [MarkdownListItem]) -> String {
+        items.map { it in
+            let pad = String(repeating: " ", count: it.indent)
+            let marker = it.checked.map { $0 ? "☑" : "☐" } ?? it.number ?? "•"
+            let lines = it.text.components(separatedBy: "\n")
+            return ([pad + marker + " " + lines[0]] + lines.dropFirst().map { pad + "  " + $0 }).joined(separator: "\n")
+        }.joined(separator: "\n")
     }
 }
 
@@ -297,6 +232,10 @@ extension MarkdownText {
                 piece.inlinePresentationIntent = .code
             case .rule:
                 piece = AttributedString("———")
+            case .list(let items):
+                piece = inline(flatten(items))
+            case .quote(let q):
+                piece = inline(q)
             case .table(let header, let rows):
                 piece = inline(([header] + rows).map { $0.joined(separator: " · ") }.joined(separator: "\n"))
             }
@@ -445,28 +384,32 @@ private struct LinkText: NSViewRepresentable {
     /// above it (2 or 4 spaces both read as one level). Lines indented below a bullet are its continuation.
     private func hangBullets(in out: NSMutableAttributedString, para: NSParagraphStyle, font: NSFont) {
         let ns = out.string as NSString
-        guard ns.range(of: "• ").location != NSNotFound else { return }
-        let markerWidth = ("• " as NSString).size(withAttributes: [.font: font]).width
+        guard ns.range(of: Self.markerPattern, options: .regularExpression).location != NSNotFound else { return }
+        let marker = try! NSRegularExpression(pattern: "^" + Self.markerPattern)
         let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
-        var leads: [Int] = []
+        // One entry per open nesting level: the source indent, where its marker starts and where its text starts.
+        var levels: [(lead: Int, indent: CGFloat, text: CGFloat)] = []
         var textIndent: CGFloat?
         ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: .byLines) { line, _, enclosing, _ in
             guard let line else { return }
             let lead = line.prefix { $0 == " " }.count
             let style = para.mutableCopy() as! NSMutableParagraphStyle
-            if line.dropFirst(lead).hasPrefix("• ") {
-                while let top = leads.last, top > lead { leads.removeLast() }
-                if leads.last != lead { leads.append(lead) }
-                let indent = CGFloat(leads.count - 1) * markerWidth
-                textIndent = indent + markerWidth
-                style.firstLineHeadIndent = indent
-                style.headIndent = indent + markerWidth
+            let rest = String(line.dropFirst(lead)) as NSString
+            if let m = marker.firstMatch(in: rest as String, range: NSRange(location: 0, length: rest.length)) {
+                let markerWidth = rest.substring(with: m.range).size(withAttributes: [.font: font]).width
+                while let top = levels.last, top.lead > lead { levels.removeLast() }
+                if levels.last?.lead != lead { levels.append((lead, levels.last?.text ?? 0, 0)) }
+                levels[levels.count - 1].text = levels[levels.count - 1].indent + markerWidth
+                let level = levels[levels.count - 1]
+                textIndent = level.text
+                style.firstLineHeadIndent = level.indent
+                style.headIndent = level.text
             } else if lead > 0, let t = textIndent {
                 style.firstLineHeadIndent = t
                 style.headIndent = t
             } else {
                 textIndent = nil
-                leads = []
+                levels = []
                 return
             }
             out.addAttribute(.paragraphStyle, value: style, range: enclosing)
@@ -474,6 +417,9 @@ private struct LinkText: NSViewRepresentable {
             if lead > 0 { out.addAttribute(.kern, value: -spaceWidth, range: NSRange(location: enclosing.location, length: lead)) }
         }
     }
+
+    /// A list marker at the start of a line: bullet, task box or "1." / "1)".
+    private static let markerPattern = #" *(•|☐|☑|\d{1,9}[.)]) "#
 
     private func build() -> NSAttributedString {
         let out = NSMutableAttributedString()
