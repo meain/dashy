@@ -4,7 +4,8 @@ import SwiftUI
 
 /// One image the viewer can show: one sent with a user message, or one a Read tool call read from disk.
 struct ViewerItem: Identifiable, Hashable {
-    enum Source: Hashable { case encoded(EntryImage), path(String) }
+    /// `link` is the `src` of a markdown image: an http(s) URL, a `file://` URL or a path.
+    enum Source: Hashable { case encoded(EntryImage), path(String), link(String) }
     let id: String
     let name: String
     let source: Source
@@ -15,6 +16,23 @@ struct ViewerItem: Identifiable, Hashable {
     static func sent(_ image: EntryImage) -> ViewerItem {
         ViewerItem(id: "sent-\(image.id.uuidString)", name: "Pasted image", source: .encoded(image))
     }
+    static func markdown(src: String, alt: String) -> ViewerItem {
+        ViewerItem(id: markdownId(src), name: alt.isEmpty ? (src as NSString).lastPathComponent : alt, source: .link(src))
+    }
+    static func markdownId(_ src: String) -> String { "md-\(src)" }
+
+    /// Loads a markdown image source of any of the three kinds.
+    nonisolated static func loadLink(_ src: String) async -> NSImage? {
+        if src.hasPrefix("http://") || src.hasPrefix("https://") {
+            guard let url = URL(string: src), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
+            return NSImage(data: data)
+        }
+        var path = src
+        if let url = URL(string: src), url.isFileURL { path = url.path }
+        path = (path as NSString).expandingTildeInPath
+        return await Task.detached { NSImage(contentsOfFile: path) }.value
+    }
+
     /// The id of the viewer item for a Read tool call, so a thumbnail can say which one it is.
     static func readId(_ toolId: String) -> String { "read-\(toolId)" }
     static func sentId(_ image: EntryImage) -> String { "sent-\(image.id.uuidString)" }
@@ -29,11 +47,30 @@ struct ViewerItem: Identifiable, Hashable {
         case .path(let p):
             let url = URL(fileURLWithPath: ReadPreview.resolved(p))
             return await Task.detached { NSImage(contentsOf: url) }.value
+        case .link(let s):
+            return await Self.loadLink(s)
         }
     }
 }
 
+/// The agent whose thread a message is drawn in, so a markdown image can open the viewer among the thread's images.
+private struct ViewerAgentKey: EnvironmentKey { static let defaultValue: AgentSession? = nil }
+extension EnvironmentValues {
+    var viewerAgent: AgentSession? {
+        get { self[ViewerAgentKey.self] }
+        set { self[ViewerAgentKey.self] = newValue }
+    }
+}
+
 extension AgentSession {
+    /// The `![alt](src)` image lines of a message, the same ones `MarkdownText` and `UserText` draw.
+    static func markdownImages(in text: String) -> [ViewerItem] {
+        guard text.contains("![") else { return [] }
+        return text.components(separatedBy: "\n").compactMap { line in
+            MarkdownParser.imageLine(line.trimmingCharacters(in: .whitespaces)).map { ViewerItem.markdown(src: $0.src, alt: $0.alt) }
+        }
+    }
+
     /// Every image in the thread, in order: what was sent with messages and what Read calls read.
     func viewerItems() -> [ViewerItem] {
         var out: [ViewerItem] = []
@@ -42,6 +79,9 @@ extension AgentSession {
             switch e.kind {
             case .user:
                 out += e.images.map(ViewerItem.sent)
+                out += Self.markdownImages(in: e.text)
+            case .agent:
+                out += Self.markdownImages(in: e.text)
             case .tool(let id):
                 guard let t = tools[id], t.kind == .read, t.command == nil, t.fileDiffs.isEmpty, let p = t.paths.first,
                       ViewerItem.imageExtensions.contains((p as NSString).pathExtension.lowercased()) else { continue }
@@ -50,7 +90,9 @@ extension AgentSession {
                 continue
             }
         }
-        return out
+        // The same picture shown twice in a thread is one stop in the viewer.
+        var seen = Set<String>()
+        return out.filter { seen.insert($0.id).inserted }
     }
 }
 

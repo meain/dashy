@@ -5,7 +5,7 @@ SWIFT_BUILD := swift build --build-system native
 SCENES := overview widgets widgets-open widgets-gallery notes notes-strip notes-search notes-go notes-preview narrow bookmarks board schedules newschedule scheduleedit focus summary compaction question plan newagent newagent-message newlink review review-multi review-fold review-find files files-peek terminal menubar menubar-compose menubar-search empty icons
 SHOTS := build/shots
 
-.PHONY: iroh help build cli app debug-app debug-open dev link open test snapshot snapshots e2e adapter clean
+.PHONY: iroh help build cli app debug-app debug-open dev link open test snapshot snapshots e2e adapter mermaid clean
 
 help:
 	@echo "make build        debug build of everything (app, dashy-cli, DashyCore)"
@@ -20,6 +20,7 @@ help:
 	@echo "make snapshots    render every scene"
 	@echo "make e2e          real-agent end-to-end check through AgentStore (costs a few cents, haiku)"
 	@echo "make adapter      install the pinned claude-agent-acp"
+	@echo "make mermaid      install the pinned mermaid.js so mermaid blocks render as diagrams"
 	@echo "make clean        remove .build and build/"
 
 build:
@@ -82,6 +83,9 @@ e2e: cli
 
 adapter:
 	./scripts/install-adapter.sh
+
+mermaid:
+	./scripts/install-mermaid.sh
 
 clean:
 	rm -rf .build build

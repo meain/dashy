@@ -20,8 +20,12 @@ struct MarkdownText: View {
                     rich(p, size: 13, lineSpacing: 2, highlight: speech?.block == i ? speech : nil)
                 case .heading(let level, let h):
                     rich(h, size: level == 1 ? 16 : level == 2 ? 14.5 : 13.5, weight: .semibold, highlight: speech?.block == i ? speech : nil)
-                case .code(_, let body):
-                    CodeBlockView(code: body)
+                case .code(let lang, let body):
+                    if lang.lowercased() == "mermaid", MermaidRenderer.isInstalled {
+                        MermaidBlock(code: body)
+                    } else {
+                        CodeBlockView(code: body)
+                    }
                 case .rule:
                     Palette.line.frame(height: 1).padding(.vertical, 4)
                 case .image(let alt, let src):
@@ -211,19 +215,27 @@ struct MarkdownText: View {
 }
 
 /// An image block: a local path, `file://` URL or http(s) URL, scaled down to the pane and never up.
-private struct MarkdownImage: View {
+struct MarkdownImage: View {
     let alt: String
     let src: String
     @ViewState private var image: NSImage?
     @ViewState private var failed = false
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(\.viewerAgent) private var agent
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 4) {
+            // The source above the picture, so it can be copied or checked.
+            Text(src)
+                .font(Typo.mono(size: 11)).foregroundStyle(.tertiary)
+                .lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
             if let image {
                 Image(nsImage: image).resizable().scaledToFit()
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .help(alt)
+                    .openableImage(open)
             } else {
                 Text(failed ? "Can't load image: \(alt.isEmpty ? src : alt)" : "Loading image…")
                     .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
@@ -232,20 +244,19 @@ private struct MarkdownImage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: src) {
             image = nil; failed = false
-            let loaded = await MarkdownImage.load(src)
+            let loaded = await ViewerItem.loadLink(src)
             if loaded == nil { failed = true } else { image = loaded }
         }
     }
 
-    private static func load(_ src: String) async -> NSImage? {
-        if src.hasPrefix("http://") || src.hasPrefix("https://") {
-            guard let url = URL(string: src), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-            return NSImage(data: data)
+    /// Opens the viewer among the thread's images when drawn in a thread, alone otherwise.
+    private func open() {
+        guard let model else { return }
+        if let agent {
+            model.openImage(ViewerItem.markdownId(src), in: agent)
+        } else {
+            model.imageViewer = ImageViewerState(items: [.markdown(src: src, alt: alt)], index: 0)
         }
-        var path = src
-        if let url = URL(string: src), url.isFileURL { path = url.path }
-        path = (path as NSString).expandingTildeInPath
-        return await Task.detached { NSImage(contentsOfFile: path) }.value
     }
 }
 

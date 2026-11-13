@@ -139,7 +139,7 @@ public enum MarkdownParser {
     // MARK: Lines
 
     /// `![alt](src)` or `![alt](src "title")` filling the whole line.
-    static func imageLine(_ t: String) -> (alt: String, src: String)? {
+    public static func imageLine(_ t: String) -> (alt: String, src: String)? {
         guard t.hasPrefix("!["), t.hasSuffix(")"),
               let m = t.firstMatch(of: /^!\[([^\]]*)\]\(\s*<?([^)<>\s]+)>?(?:\s+"[^"]*")?\s*\)$/) else { return nil }
         return (String(m.1), String(m.2))

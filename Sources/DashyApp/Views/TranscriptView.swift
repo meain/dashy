@@ -195,6 +195,41 @@ struct WorkingIndicator: View {
 /// One transcript row. Equatable on its inputs, so a streamed chunk or a tool update re-renders only the
 /// row it touched; the tool is passed in because reading `agent.tools` here made every tool row observe
 /// every tool.
+/// A user message: plain text, except that a line of only `![alt](src)` shows the image.
+struct UserText: View {
+    let text: String
+
+    private enum Piece: Hashable { case text(String), image(alt: String, src: String) }
+
+    private var pieces: [Piece] {
+        var out: [Piece] = []
+        var run: [String] = []
+        func flush() { if !run.isEmpty { out.append(.text(run.joined(separator: "\n"))); run = [] } }
+        for line in text.components(separatedBy: "\n") {
+            if let (alt, src) = MarkdownParser.imageLine(line.trimmingCharacters(in: .whitespaces)) {
+                flush()
+                out.append(.image(alt: alt, src: src))
+            } else {
+                run.append(line)
+            }
+        }
+        flush()
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(pieces.enumerated()), id: \.offset) { _, p in
+                switch p {
+                case .text(let t): Text(t)
+                case .image(let alt, let src): MarkdownImage(alt: alt, src: src)
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
 struct EntryView: View, Equatable {
     let agent: AgentSession
     let entry: TranscriptEntry
@@ -220,8 +255,8 @@ struct EntryView: View, Equatable {
                 Spacer(minLength: 80)
                 VStack(alignment: .trailing, spacing: 4) {
                     if !entry.text.isEmpty {
-                        Text(entry.text)
-                            .textSelection(.enabled)
+                        UserText(text: entry.text)
+                            .environment(\.viewerAgent, agent)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
@@ -241,6 +276,7 @@ struct EntryView: View, Equatable {
         case .agent:
             VStack(alignment: .leading, spacing: 4) {
                 NarratedMarkdown(entryId: entry.id, text: entry.text)
+                    .environment(\.viewerAgent, agent)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if entry.messageId != nil {
                     HStack(spacing: 10) {
