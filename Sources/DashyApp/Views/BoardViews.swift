@@ -145,6 +145,8 @@ struct BoardReaderPane: View {
             }
             // Reading it, including a reply that arrives while it's open, clears the dot.
             .task(id: e.replies.count) { model.store.markBoard(e.id, unread: false) }
+            // ⌘L ("Focus Message Box") lands in the reply field.
+            .onChange(of: model.composerFocusToken) { replyFocused = true }
         } else {
             Text("Select an entry").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
