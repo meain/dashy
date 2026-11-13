@@ -181,7 +181,7 @@ struct BoardReaderPane: View {
                         if let s = model.store.agent(e.agentId) { model.overviewMode = .agents; model.focus(s) }
                     }.buttonStyle(.dashy).controlSize(.small)
                 }
-                Button("Fork") { model.store.startFollowUp(e, text: nil); model.overviewMode = .agents }
+                Button("Fork") { model.store.startFollowUp(e, text: nil) }
                     .buttonStyle(.dashy).controlSize(.small)
                     .help("Start a new agent with this entry and its thread as context")
                 Button("Mark unread") { model.store.markBoard(e.id, unread: true) }.buttonStyle(.dashyBorderless).controlSize(.small)
@@ -267,7 +267,6 @@ struct BoardReaderPane: View {
         guard !t.isEmpty else { return }
         if let err = model.store.replyToBoard(e.id, text: t) { model.store.lastError = err } else {
             draft = ""
-            if poster(e).session == nil, !poster(e).archived { model.overviewMode = .agents }
         }
     }
 }
