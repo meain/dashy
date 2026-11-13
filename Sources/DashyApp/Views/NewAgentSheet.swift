@@ -780,10 +780,9 @@ struct NewAgentSheet: View {
                                   blocks: msg?.blocks, display: msg?.display)
         let star = starred
         dismiss()
-        // Stay where you are (usually Overview); the new card is highlighted there.
-        model.reviewOpen = false
+        // Stay where you are (Review, Board, expanded view...); the new card is highlighted in Overview.
         Task {
-            if let a = await model.store.create(req) {
+            if let a = await model.store.create(req, keepSelection: true) {
                 if star { model.store.setBookmarked(a.id, true) }
                 model.overviewCursor = a.id
             }
