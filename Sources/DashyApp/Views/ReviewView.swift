@@ -33,8 +33,11 @@ struct ReviewView: View {
         .ignoresSafeArea(.container, edges: .top)
         .task {
             guard state == nil else { return }
+            if let kept = model.reviewStates[agent.id] { state = kept; return }
             let cwd = agent.record.cwd
-            state = ReviewState(agent: agent, store: model.store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
+            let fresh = ReviewState(agent: agent, store: model.store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
+            model.reviewStates[agent.id] = fresh
+            state = fresh
         }
     }
 }
@@ -670,6 +673,8 @@ struct RailCommitRow: View {
 /// each file (once per commit that touches it). Generated and reviewed files are folded.
 struct ReviewFileList: View {
     @Bindable var state: ReviewState
+    @ViewState private var pos = ScrollPosition()
+    @ViewState private var restored = false
 
     var body: some View {
         let entries = state.scopeEntries
@@ -699,6 +704,16 @@ struct ReviewFileList: View {
                         }
                     }
                     .padding(.bottom, 24)
+                }
+                // Back from the Files tab or Overview: return to where the list was. Offsets are recorded only after that.
+                .scrollPosition($pos)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
+                    if restored { state.reviewScrollY = y }
+                }
+                .task {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    if state.reviewScrollY > 0 { pos.scrollTo(y: state.reviewScrollY) }
+                    restored = true
                 }
                 // j/k and auto-advance change the current file; bring it into view.
                 .onChange(of: state.currentFile) { _, f in
@@ -1010,7 +1025,11 @@ struct EntryDiff: View {
                     state.filePopup = true
                 }
                 .disabled(file.status == .deleted)
-                IconButton("arrow.up.forward.app", help: "Open in editor") { model.openInEditor((entry.repo.root as NSString).appendingPathComponent(entry.file.path)) }
+                IconButton("folder", help: "Show in the Files tab") {
+                    state.showFullFile(repo: entry.repo.root, path: entry.file.path)
+                    model.reviewTab = .files
+                }
+                .disabled(file.status == .deleted)
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             // Opaque, so the code scrolling underneath doesn't show through while the header is pinned.

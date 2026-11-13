@@ -38,7 +38,10 @@ final class AppModel {
     let narrator = Narrator()
     private var speechWarmed = false
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
-    var expandedId: UUID?
+    var expandedId: UUID? {
+        // Switching the full-window view to another agent lands on the tab that agent's review was left on.
+        didSet { if reviewOpen, let id = expandedId, id != oldValue { reviewTab = reviewTabs[id] ?? .review } }
+    }
     var showNewAgent = false {
         didSet { if showNewAgent { Perf.mark("new agent sheet") } }
     }
@@ -146,9 +149,13 @@ final class AppModel {
     }
     /// Review screen inside the full-window view.
     var reviewOpen = false {
-        // Opening the review always lands on the review itself, not on whichever tab was left open last time.
-        didSet { if reviewOpen && !oldValue { reviewTab = .review } }
+        // Opening the review lands on the tab it was left on for that agent.
+        didSet { if reviewOpen && !oldValue, let id = expandedId { reviewTab = reviewTabs[id] ?? .review } }
     }
+    /// Each agent's review state (commit, file, folds, scroll positions), kept while the app runs so leaving to Overview and coming back changes nothing.
+    @ObservationIgnored var reviewStates: [UUID: ReviewState] = [:]
+    /// The tab (Review or Files) each agent's review was left on.
+    @ObservationIgnored var reviewTabs: [UUID: ReviewTab] = [:]
     /// The image viewer (zoom, pan, step through the thread's images) over the window.
     var imageViewer: ImageViewerState?
     /// The subagent whose thread is open in a sheet.
@@ -161,7 +168,9 @@ final class AppModel {
     var openSubagent: [UUID: UUID] = [:]
     /// The background process selected in the Background tab of an agent (an adapter task id).
     var openProcess: [UUID: String] = [:]
-    var reviewTab: ReviewTab = .review
+    var reviewTab: ReviewTab = .review {
+        didSet { if reviewOpen, let id = expandedId { reviewTabs[id] = reviewTab } }
+    }
     var terminalOpen: Set<UUID> = []
     /// Height of the bottom terminal drawer, dragged by its grip and kept across launches.
     var terminalHeight: CGFloat = {

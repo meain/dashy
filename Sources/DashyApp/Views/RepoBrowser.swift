@@ -91,6 +91,8 @@ private struct FilesRepoMenu: View {
 /// The repository's files as they are now, as a collapsible tree (a flat list while filtering).
 struct RepoFileList: View {
     @Bindable var state: ReviewState
+    @ViewState private var pos = ScrollPosition()
+    @ViewState private var restored = false
 
     var body: some View {
         let rows = state.searchContents ? [] : rows()
@@ -117,6 +119,15 @@ struct RepoFileList: View {
                     }
                     .padding(.horizontal, 6).padding(.bottom, 8)
                 }
+            }
+            .scrollPosition($pos)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
+                if restored { state.treeScrollY = y }
+            }
+            .task {
+                try? await Task.sleep(for: .milliseconds(80))
+                if state.treeScrollY > 0 { pos.scrollTo(y: state.treeScrollY) }
+                restored = true
             }
             if let vcs = state.vcs {
                 Text("\(vcs.kind.rawValue) in \(Format.tildify(vcs.root))").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
@@ -500,7 +511,9 @@ struct RepoFileViewer: View {
                            }
                            return true
                        },
-                       onBack: { state.goBack() })
+                       onBack: { state.goBack() },
+                       restoreY: state.fileScroll.flatMap { $0.path == state.selectedRepoFile ? $0.y : nil },
+                       onScroll: { y in if let p = state.selectedRepoFile { state.fileScroll = (p, y) } })
                 .id(state.selectedRepoFile)
                 .clipped()
                 .overlay(alignment: .bottom) {
@@ -653,10 +666,17 @@ private struct FileEditor: NSViewRepresentable {
     /// A key for the peek box; returns false when no peek is open, so the editor gets the key.
     var onPeekKey: (PeekAction) -> Bool = { _ in false }
     var onBack: () -> Void = {}
+    /// Where the file was scrolled to when it was last open; nil starts at the top.
+    var restoreY: CGFloat?
+    /// The vertical offset, on every scroll (reported only once the restore has happened).
+    var onScroll: (CGFloat) -> Void = { _ in }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: FileEditor
+        nonisolated(unsafe) var scrollObserver: NSObjectProtocol?
+        var restored = false
+        deinit { if let o = scrollObserver { NotificationCenter.default.removeObserver(o) } }
         weak var textView: NSTextView?
         /// The selection when a peek opened; moving the caret elsewhere closes it.
         var peekAnchor: NSRange?
@@ -820,6 +840,26 @@ private struct FileEditor: NSViewRepresentable {
         context.coordinator.textView = tv
         context.coordinator.ruler = gutter
         context.coordinator.rehighlight()
+        // Back on a file already read: a fresh reveal is replaced by the remembered offset, once layout has settled.
+        if let y = restoreY, y > 0 {
+            coordinator.lastRevealToken = reveal?.token
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak scroll, weak coordinator] in
+                guard let scroll else { return }
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                coordinator?.restored = true
+            }
+        } else {
+            coordinator.restored = true
+        }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        coordinator.scrollObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak coordinator, weak scroll] _ in
+            MainActor.assumeIsolated {
+                guard let coordinator, coordinator.restored, let scroll else { return }
+                coordinator.parent.onScroll(scroll.contentView.bounds.origin.y)
+            }
+        }
         return EditorContainer(gutter: gutter, scroll: scroll)
     }
 

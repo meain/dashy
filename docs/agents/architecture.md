@@ -69,6 +69,7 @@ Sources/dashy-cli/main.swift headless harness
 
 - **One screen:** Overview is the only screen. No Focus tab and no sidebar. The window has no title bar: the list column has its own header (`OverviewHeader`) and the chat pane runs the full window height.
 - **Selection:** `AgentStore.selectedId` is the highlighted card and the agent the right pane shows. `AppModel.overviewCursor` proxies it.
+- **Review state is kept per agent:** `AppModel.reviewStates` caches each agent's `ReviewState` (in memory only) and `reviewTabs` the Review/Files tab it was left on; `ReviewView` reuses the cached state, and `reviewOpen` / `expandedId` restore the tab. Scroll offsets live on `ReviewState` (`reviewScrollY`, `treeScrollY`, `fileScroll` with its path), recorded through `onScrollGeometryChange` / the editor's bounds notification only after the restore ran, and `requestReveal` clears `fileScroll` so an explicit jump wins.
 - **Review is the only full-window view:** when `AppModel.expandedId` is set with `reviewOpen`, `ReviewView` replaces the grid and the same `AgentPane` (context `.review`) stays on the right at `paneWidth`; ⌥⌘I hides it in both. Esc or ⌘[ calls `collapse()`. There is no full-window chat.
 - **Chat pop-out:** `ChatWindow` (a `WindowGroup` with id `chat`, in AgentPane.swift) shows `AgentPane` with context `.window`, a mirror of the pane (same session, tabs and drafts). `AppModel.poppedChats` hides the pane's terminal drawer while the window is open, so a shell view is only in one place.
 - **Navigation calls:**

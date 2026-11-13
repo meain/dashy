@@ -188,6 +188,12 @@ final class ReviewState {
     @ObservationIgnored private var contentTask: Task<Void, Never>?
     @ObservationIgnored private var revealSeq = 0
     var selectedRepoFile: String?
+    /// Scroll offsets, so the lists and the file come back where they were after a tab switch or a visit to Overview.
+    /// Written on every scroll, so not observed.
+    @ObservationIgnored var reviewScrollY: CGFloat = 0
+    @ObservationIgnored var treeScrollY: CGFloat = 0
+    /// The open file's offset, with the file it belongs to (a different file starts at the top).
+    @ObservationIgnored var fileScroll: (path: String, y: CGFloat)?
     /// Shows the selected file in a popup over the review instead of switching to the Files tab.
     var filePopup = false
     var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
@@ -1038,6 +1044,7 @@ final class ReviewState {
     /// A fresh reveal request; the sequence keeps repeated requests for the same lines distinct.
     func requestReveal(_ start: Int, _ end: Int) {
         revealSeq += 1
+        fileScroll = nil   // an explicit jump wins over the remembered position
         reveal = (start, end, revealSeq)
     }
 
