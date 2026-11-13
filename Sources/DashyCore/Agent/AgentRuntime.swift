@@ -161,6 +161,10 @@ final class AgentRuntime {
     func session(for sessionId: String) -> AgentSession? {
         if let s = sessions[sessionId]?.session { return s }
         guard creating == nil else { return nil }
+        // A UUID is a real Claude session (a fork or side chat not registered yet, an agent that was closed
+        // or deleted), never a subagent: those have SDK agent ids. Adopting one gave the working agent an
+        // empty "Subagent" child that sat in the Subagent and Background tabs until its state update arrived.
+        guard UUID(uuidString: AgentSession.subagentBaseId(sessionId)) == nil else { return nil }
         let working = rootSessions.filter(\.isWorking)
         guard working.count == 1 else { return nil }
         return working[0].child(for: sessionId, name: nil, task: nil)
