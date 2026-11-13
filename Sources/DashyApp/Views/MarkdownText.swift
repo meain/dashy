@@ -252,8 +252,9 @@ struct MarkdownImage: View {
     /// Opens the viewer among the thread's images when drawn in a thread, alone otherwise.
     private func open() {
         guard let model else { return }
-        if let agent {
-            model.openImage(ViewerItem.markdownId(src), in: agent)
+        let id = ViewerItem.markdownId(src)
+        if let agent, agent.viewerItems().contains(where: { $0.id == id }) {
+            model.openImage(id, in: agent)
         } else {
             model.imageViewer = ImageViewerState(items: [.markdown(src: src, alt: alt)], index: 0)
         }

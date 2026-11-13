@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.freeCommandW() }
         }
         KeyRouter.shared.install()
+        MermaidRenderer.shared.warmUp()
         FontSettings.shared.loadFamilies()
         notifier.start()
         model.store.startHost()

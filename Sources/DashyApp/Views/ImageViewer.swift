@@ -5,7 +5,8 @@ import SwiftUI
 /// One image the viewer can show: one sent with a user message, or one a Read tool call read from disk.
 struct ViewerItem: Identifiable, Hashable {
     /// `link` is the `src` of a markdown image: an http(s) URL, a `file://` URL or a path.
-    enum Source: Hashable { case encoded(EntryImage), path(String), link(String) }
+    /// `diagram` is the source of a ```mermaid block, drawn by `MermaidRenderer`.
+    enum Source: Hashable { case encoded(EntryImage), path(String), link(String), diagram(String) }
     let id: String
     let name: String
     let source: Source
@@ -20,6 +21,8 @@ struct ViewerItem: Identifiable, Hashable {
         ViewerItem(id: markdownId(src), name: alt.isEmpty ? (src as NSString).lastPathComponent : alt, source: .link(src))
     }
     static func markdownId(_ src: String) -> String { "md-\(src)" }
+    static func diagram(_ code: String) -> ViewerItem { ViewerItem(id: diagramId(code), name: "Diagram", source: .diagram(code)) }
+    static func diagramId(_ code: String) -> String { "mmd-\(code.hashValue)" }
 
     /// Loads a markdown image source of any of the three kinds.
     nonisolated static func loadLink(_ src: String) async -> NSImage? {
@@ -49,6 +52,8 @@ struct ViewerItem: Identifiable, Hashable {
             return await Task.detached { NSImage(contentsOf: url) }.value
         case .link(let s):
             return await Self.loadLink(s)
+        case .diagram(let code):
+            return try? await MermaidRenderer.shared.image(for: code)
         }
     }
 }
@@ -71,6 +76,18 @@ extension AgentSession {
         }
     }
 
+    /// The images and mermaid diagrams of an agent message, in the order `MarkdownText` draws them.
+    static func agentPictures(in text: String) -> [ViewerItem] {
+        guard text.contains("![") || text.contains("mermaid") else { return [] }
+        return MarkdownParser.blocks(text).compactMap { b in
+            switch b {
+            case .image(let alt, let src): .markdown(src: src, alt: alt)
+            case .code(let lang, let body) where lang.lowercased() == "mermaid" && MermaidRenderer.isInstalled: .diagram(body)
+            default: nil
+            }
+        }
+    }
+
     /// Every image in the thread, in order: what was sent with messages and what Read calls read.
     func viewerItems() -> [ViewerItem] {
         var out: [ViewerItem] = []
@@ -81,7 +98,7 @@ extension AgentSession {
                 out += e.images.map(ViewerItem.sent)
                 out += Self.markdownImages(in: e.text)
             case .agent:
-                out += Self.markdownImages(in: e.text)
+                out += Self.agentPictures(in: e.text)
             case .tool(let id):
                 guard let t = tools[id], t.kind == .read, t.command == nil, t.fileDiffs.isEmpty, let p = t.paths.first,
                       ViewerItem.imageExtensions.contains((p as NSString).pathExtension.lowercased()) else { continue }

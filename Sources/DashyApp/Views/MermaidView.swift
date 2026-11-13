@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import DashyCore
 import SwiftUI
 import WebKit
@@ -24,8 +25,40 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     private var cache: [String: NSImage] = [:]
     private var tail: Task<Void, Never>?
 
+    /// Loads the page and mermaid.js ahead of the first diagram, which is most of the wait.
+    func warmUp() {
+        guard Self.isInstalled else { return }
+        Task { _ = try? await page() }
+    }
+
+    private static var diskDir: URL { dir.appendingPathComponent("cache", isDirectory: true) }
+
+    /// Finished diagrams are kept as PNGs named by the source's hash and the size in points, so a diagram that was
+    /// drawn once shows at once after a restart too.
+    private func diskKey(_ code: String) -> String {
+        SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func fromDisk(_ code: String) -> NSImage? {
+        let key = diskKey(code)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.diskDir.path)) ?? []
+        guard let name = names.first(where: { $0.hasPrefix(key + "-") && $0.hasSuffix(".png") }) else { return nil }
+        let dims = name.dropFirst(key.count + 1).dropLast(4).split(separator: "x").compactMap { Double($0) }
+        guard dims.count == 2, let img = NSImage(contentsOf: Self.diskDir.appendingPathComponent(name)) else { return nil }
+        img.size = NSSize(width: dims[0], height: dims[1])
+        return img
+    }
+
+    private func toDisk(_ img: NSImage, _ code: String) {
+        guard let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        try? FileManager.default.createDirectory(at: Self.diskDir, withIntermediateDirectories: true)
+        let name = "\(diskKey(code))-\(Int(img.size.width))x\(Int(img.size.height)).png"
+        try? png.write(to: Self.diskDir.appendingPathComponent(name))
+    }
+
     func image(for code: String) async throws -> NSImage {
         if let hit = cache[code] { return hit }
+        if let disk = fromDisk(code) { cache[code] = disk; return disk }
         let previous = tail
         let job = Task { () -> Result<NSImage, Error> in
             await previous?.value
@@ -34,6 +67,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
                 let img = try await self.render(code)
                 if self.cache.count > 40 { self.cache.removeAll() }
                 self.cache[code] = img
+                self.toDisk(img, code)
                 return .success(img)
             } catch {
                 return .failure(error)
@@ -85,7 +119,6 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
             size = try await view.callAsyncJavaScript("""
                 const r = await mermaid.render('d' + Date.now(), code);
                 document.body.innerHTML = r.svg;
-                await new Promise(go => requestAnimationFrame(() => requestAnimationFrame(go)));
                 const b = document.body.getBoundingClientRect();
                 return [Math.ceil(b.width), Math.ceil(b.height)];
                 """, arguments: ["code": code], contentWorld: .page)
@@ -99,7 +132,6 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         }
         let rect = CGRect(x: 0, y: 0, width: dims[0], height: dims[1])
         view.setFrameSize(CGSize(width: Self.width, height: max(800, rect.height)))
-        try? await Task.sleep(for: .milliseconds(80))
         let snap = WKSnapshotConfiguration()
         snap.rect = rect
         snap.snapshotWidth = NSNumber(value: rect.width * 2)
@@ -114,6 +146,19 @@ struct MermaidBlock: View {
     let code: String
     @ViewState private var image: NSImage?
     @ViewState private var error: String?
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(\.viewerAgent) private var agent
+
+    /// Opens the viewer among the thread's pictures when drawn in a thread, alone otherwise.
+    private func open() {
+        guard let model else { return }
+        let id = ViewerItem.diagramId(code)
+        if let agent, agent.viewerItems().contains(where: { $0.id == id }) {
+            model.openImage(id, in: agent)
+        } else {
+            model.imageViewer = ImageViewerState(items: [.diagram(code)], index: 0)
+        }
+    }
 
     var body: some View {
         Group {
@@ -121,6 +166,7 @@ struct MermaidBlock: View {
                 Image(nsImage: image).resizable().scaledToFit()
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .openableImage(open)
             } else if let error {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Mermaid: \(error)").font(Typo.ui(size: 12)).foregroundStyle(Palette.error)
