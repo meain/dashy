@@ -784,7 +784,8 @@ struct NewAgentSheet: View {
         Task {
             if let a = await model.store.create(req, keepSelection: true) {
                 if star { model.store.setBookmarked(a.id, true) }
-                model.overviewCursor = a.id
+                // Only highlight it where its card is shown; elsewhere the cursor change would pull you to Agents.
+                if model.overviewMode == .agents, !model.reviewOpen, model.expandedId == nil { model.overviewCursor = a.id }
             }
         }
     }
