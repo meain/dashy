@@ -191,7 +191,45 @@ fun isContentUri(scheme: String?) = scheme.equals("content", ignoreCase = true)
 
 enum class AlertKind { NEEDS_YOU, DONE }
 
-data class Alert(val key: String, val agentId: String, val kind: AlertKind, val title: String, val text: String)
+data class Alert(
+    val key: String, val agentId: String, val kind: AlertKind, val title: String, val text: String,
+    /** The request a needs-you alert is about, for its actions and expanded text. */
+    val request: Request? = null,
+)
+
+/** What a notification offers besides opening the app. */
+enum class NotifAction { APPROVE, DENY, REPLY, ARCHIVE }
+
+/**
+ * Permission alerts get Approve and Deny, finished agents Reply and Archive. Plans and questions only open the
+ * app, and a risky command gets Deny alone: in the app it needs press-and-hold, which a notification can't do.
+ */
+fun notificationActions(a: Alert): List<NotifAction> = when (a.kind) {
+    AlertKind.DONE -> listOf(NotifAction.REPLY, NotifAction.ARCHIVE)
+    AlertKind.NEEDS_YOU -> {
+        val r = a.request
+        when {
+            r == null || r.kind != "permission" || r.plan -> emptyList()
+            isRisky(r.command ?: r.summary) -> listOf(NotifAction.DENY)
+            else -> listOf(NotifAction.APPROVE, NotifAction.DENY)
+        }
+    }
+}
+
+/** The remote command a notification action runs, and its arguments. Approve sends no option: the Mac picks allow-once. */
+fun notificationCommand(action: NotifAction, agent: String, request: String?, text: String?): Pair<String, Map<String, String>>? = when (action) {
+    NotifAction.APPROVE -> request?.let { "approve" to mapOf("agent" to agent, "request" to it) }
+    NotifAction.DENY -> request?.let { "deny" to mapOf("agent" to agent, "request" to it) }
+    NotifAction.REPLY -> text?.trim()?.takeIf { it.isNotEmpty() }?.let { "send" to mapOf("agent" to agent, "text" to it) }
+    NotifAction.ARCHIVE -> "archive" to mapOf("agent" to agent)
+}
+
+/** The expanded notification text: the summary and the full command, so nothing is approved unseen. */
+fun requestDetail(r: Request?): String? {
+    if (r == null || r.kind != "permission" || r.plan) return null
+    return listOfNotNull(r.summary.trim().ifBlank { null }, r.command?.trim()?.ifBlank { null }?.let { "$ $it" }, r.detail?.trim()?.ifBlank { null }?.takeIf { it != r.command?.trim() })
+        .joinToString("\n").ifBlank { null }
+}
 
 data class AlertUpdate(val alerts: List<Alert>, val cleared: List<String>)
 
@@ -227,12 +265,12 @@ class AlertTracker {
                 for (r in reqs) {
                     val key = "${a.id}:${r?.id ?: "needs"}"
                     current += key
-                    if (live.add(key) && primed) alerts += Alert(key, a.id, AlertKind.NEEDS_YOU, "$title needs you", requestBody(r))
+                    if (live.add(key) && primed) alerts += Alert(key, a.id, AlertKind.NEEDS_YOU, "$title needs you", requestBody(r), r)
                 }
             } else if (a.state == "done") {
                 val key = "${a.id}:done"
                 current += key
-                if (live.add(key) && primed && prev[a.id] in ACTIVE_STATES) alerts += Alert(key, a.id, AlertKind.DONE, "$title is done", "Finished")
+                if (live.add(key) && primed && prev[a.id] in ACTIVE_STATES) alerts += Alert(key, a.id, AlertKind.DONE, "$title is done", a.lastMessage?.lines()?.firstOrNull { it.isNotBlank() }?.trim()?.take(140) ?: "Finished")
             }
         }
         val cleared = live.filter { it !in current }

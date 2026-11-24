@@ -29,7 +29,7 @@ const val CH_CONNECTION = "connection"
 const val CH_AGENTS = "agents"
 const val EXTRA_AGENT = "dev.meain.dashy.agent"
 const val EXTRA_NONCE = "dev.meain.dashy.nonce"
-private const val TAG_ALERT_ID = 1
+private const val TAG_ALERT_ID = TAG_ALERT
 private const val CONNECTION_ID = 100
 
 /** Process-wide state shared by the activity, the foreground service and the notifier. */
@@ -86,6 +86,8 @@ private fun openIntent(ctx: Context, agent: String?, requestCode: Int): PendingI
     return PendingIntent.getActivity(ctx, requestCode, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
 
+fun openAgentIntent(ctx: Context, agent: String, requestCode: Int): PendingIntent = openIntent(ctx, agent, requestCode)
+
 /** Posts "needs you" and "done" alerts, de-duplicated by [AlertTracker] and cleared when the request goes away. */
 class Notifier(private val app: DashyApp) {
     private val tracker = AlertTracker()
@@ -128,7 +130,12 @@ class Notifier(private val app: DashyApp) {
         val quiet = s.quiet.isQuiet(minuteOfDay)
         for (a in u.alerts) {
             if (app.foreground && app.viewing == a.agentId) continue
-            val n = NotificationCompat.Builder(app, CH_AGENTS)
+            val b = NotificationCompat.Builder(app, CH_AGENTS)
+            // The expanded view shows the whole command, so an Approve from the shade is never blind.
+            val detail = requestDetail(a.request)
+            if (detail != null) b.setStyle(NotificationCompat.BigTextStyle().bigText(a.text + "\n" + detail))
+            notificationActions(a).forEach { b.addAction(notificationAction(app, it, a)) }
+            val n = b
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(a.title)
                 .setContentText(a.text)
