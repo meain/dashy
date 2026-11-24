@@ -49,7 +49,7 @@ struct ExpandedTopBar<Center: View>: View {
     @ViewBuilder var center: Center
 
     var body: some View {
-        let needs = model.store.needsYouCount
+        let needs = model.needingYou.count
         ZStack {
             center
             HStack(spacing: 8) {
@@ -158,7 +158,15 @@ struct ReviewContent: View {
             state.showFullFile(repo: p.repo, path: p.path, line: p.line, endLine: p.endLine)
         }
         .task(id: model.reviewTab) { if model.reviewTab == .files { await state.loadFiles() } }
-        .onChange(of: state.agent.inFlightPrompts) { _, n in if n == 0 { Task { await state.reload() } } }
+        // The turn ended: read the commits again, and the Files tab's tree and open file (the agent may have
+        // written to it; unsaved edits are kept and flagged).
+        .onChange(of: state.agent.inFlightPrompts) { _, n in
+            guard n == 0 else { return }
+            Task {
+                await state.reload()
+                if model.reviewTab == .files || state.selectedRepoFile != nil { await state.loadFiles() }
+            }
+        }
         .onChange(of: state.notice) { _, n in
             guard n != nil else { return }
             Task { try? await Task.sleep(for: .seconds(3)); state.notice = nil }
@@ -625,7 +633,7 @@ struct RailCommitRow: View {
                     Text(title).font(Typo.ui(size: 11.5)).lineLimit(1)
                         .foregroundStyle((mark == .reviewed && !selected) || dimmed ? .secondary : .primary)
                     Spacer(minLength: 4)
-                    let open = state.comments.filter { $0.anchor.change == commit.id && ($0.anchor.repoRoot ?? state.primaryRoot) == repo.root && $0.isOpen }.count
+                    let open = state.openComments(repo, commit)
                     if open > 0 { Pill(text: "\(open)", style: .accent).fixedSize() }
                     if let n = state.fileCounts(repo, commit) {
                         Text("\(n.done)/\(n.total)").font(Typo.ui(size: 10)).foregroundStyle(.tertiary).fixedSize()
@@ -1146,8 +1154,17 @@ struct EntryDiff: View {
 
     struct Row {
         enum Kind { case hunk(String), line(DiffLine, [CodeSpan]?), gap(DiffGap, hidden: Int?) }
-        var id: Int
+        /// Stable across re-renders: expanding a gap adds rows without renaming the ones below, so their views
+        /// (and the state of the threads under them) are kept.
+        var id: String
         var kind: Kind
+
+        static func hunk(_ index: Int, _ title: String) -> Row { Row(id: "h\(index)", kind: .hunk(title)) }
+        /// A line is its number and side: new-side numbers for added and context lines, old-side for removed ones.
+        static func line(_ l: DiffLine, _ spans: [CodeSpan]?) -> Row {
+            Row(id: l.newLine.map { "n\($0)" } ?? "o\(l.oldLine ?? -1)", kind: .line(l, spans))
+        }
+        static func gap(_ g: DiffGap, hidden: Int?) -> Row { Row(id: "g\(g.index)", kind: .gap(g, hidden: hidden)) }
     }
 
     /// The hunks, with the unchanged lines between them (and before and after) shown as far as they were expanded.
@@ -1167,13 +1184,13 @@ struct EntryDiff: View {
                 guard let n = l.newLine, let fileColors, n >= 1, n <= fileColors.count else { return nil }
                 return fileColors[n - 1]
             }
-            for l in v.top { out.append(Row(id: out.count, kind: .line(l, spans(l)))) }
-            if v.hidden != 0 { out.append(Row(id: out.count, kind: .gap(g, hidden: v.hidden))) }
-            for l in v.bottom { out.append(Row(id: out.count, kind: .line(l, spans(l)))) }
+            for l in v.top { out.append(.line(l, spans(l))) }
+            if v.hidden != 0 { out.append(.gap(g, hidden: v.hidden)) }
+            for l in v.bottom { out.append(.line(l, spans(l))) }
         }
         for (i, h) in file.hunks.enumerated() {
             addGap(gaps[i])
-            out.append(Row(id: out.count, kind: .hunk(h.title)))
+            out.append(.hunk(i, h.title))
             // Removed lines take the old side's colours, the others the new side's; each side counts its own lines.
             var oldIdx = 0, newIdx = 0
             let hc = colors.flatMap { i < $0.count ? $0[i] : nil }
@@ -1190,7 +1207,7 @@ struct EntryDiff: View {
                     if let hc, newIdx < hc.new.count { spans = hc.new[newIdx] }
                     oldIdx += 1; newIdx += 1
                 }
-                out.append(Row(id: out.count, kind: .line(l, spans)))
+                out.append(.line(l, spans))
             }
         }
         if let last = gaps.last { addGap(last) }
@@ -1222,7 +1239,7 @@ struct EntryDiff: View {
     private func key(_ l: DiffLine) -> String { "\(lineNo(l) ?? -1)-\(l.newLine == nil)" }
 
     private var commentsByLine: [String: [ReviewComment]] {
-        Dictionary(grouping: state.comments(repo: entry.repo.root, path: entry.file.path, change: entry.commentChange)) {
+        Dictionary(grouping: state.comments(on: entry)) {
             "\($0.anchor.endLine)-\($0.anchor.onOldSide)"
         }
     }
@@ -1354,8 +1371,12 @@ struct CommentThread: View {
                 if comment.state == .draft && !editing {
                     IconButton("square.and.pencil", help: "Edit comment") { editText = comment.body; editing = true }
                 }
-                if comment.state == .draft && comment.replies.isEmpty {
+                if comment.state == .draft && comment.sentAt == nil && comment.replies.isEmpty {
                     IconButton("trash", help: "Delete comment") { state.store.deleteComment(comment.id) }
+                }
+                // A thread that was sent keeps its history: only the reply you haven't sent goes.
+                if comment.state == .draft && comment.sentAt != nil {
+                    IconButton("arrow.uturn.backward", help: "Discard your unsent reply") { state.discardDraft(comment) }
                 }
             }
             if editing {
@@ -1459,6 +1480,18 @@ struct CommentThread: View {
 struct ReviewBar: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
+    @ViewState private var confirmDiscard = false
+
+    /// What Discard is about to drop: new comments are deleted, threads that were sent only lose the unsent reply.
+    private var discardTitle: String {
+        let drafts = state.drafts
+        let replies = drafts.filter { $0.sentAt != nil }.count, new = drafts.count - replies
+        func n(_ count: Int, _ word: String, _ plural: String) -> String { "\(count) \(count == 1 ? word : plural)" }
+        var parts: [String] = []
+        if new > 0 { parts.append(n(new, "unsent comment", "unsent comments")) }
+        if replies > 0 { parts.append(n(replies, "unsent reply", "unsent replies") + " (the threads stay)") }
+        return "Discard " + parts.joined(separator: " and ") + "?"
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1471,8 +1504,12 @@ struct ReviewBar: View {
                 .help("Review one file at a time")
             Button { state.previousCommit() } label: { HStack(spacing: 5) { Text("Previous"); Kbd("[") } }
             Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd("n") } }
-            Button("Discard") { for d in state.drafts { state.store.deleteComment(d.id) } }
+            Button("Discard") { confirmDiscard = true }
                 .disabled(state.drafts.isEmpty)
+                .help("Drop everything that hasn't been sent")
+                .confirmationDialog(discardTitle, isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard", role: .destructive) { state.discardDrafts() }
+                }
             Button { state.sendDrafts() } label: {
                 HStack(spacing: 5) { Text("Send review to agent"); Kbd("⇧⌘↩") }
             }

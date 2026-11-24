@@ -104,9 +104,11 @@ final class RemoteReview {
     // MARK: Marks
 
     private func change(_ c: Commit) -> String { c.isWorkingCopy ? FileMark.workingCopy : c.id }
+    /// File marks use the Mac review's key: jj's working copy by its change id, so ticks follow the change once committed.
+    private func fileChange(_ r: Repo, _ c: Commit) -> String { ReviewKeys.markChange(c, kind: r.vcs?.kind) }
 
     private func fileReviewed(_ s: AgentSession, _ r: Repo, _ c: Commit, _ f: FileDiff) -> Bool {
-        store.fileMark(for: s.id, repoRoot: r.root, change: change(c), path: f.path)?.fingerprint == FileMark.fingerprint(f)
+        store.fileMark(for: s.id, repoRoot: r.root, change: fileChange(r, c), path: f.path)?.fingerprint == FileMark.fingerprint(f)
     }
 
     private func commitState(_ s: AgentSession, _ r: Repo, _ c: Commit) -> (state: String, files: Int?, done: Int?) {
@@ -186,12 +188,12 @@ final class RemoteReview {
         let on = args["reviewed"]?.boolValue ?? true
         if let path = args["path"]?.stringValue {
             guard let f = try await files(r, c).first(where: { $0.path == path }) else { throw ControlError("No such file in that commit") }
-            store.setFileReviewed(s.id, repoRoot: r.root, change: change(c), commitId: c.commitId, path: path,
+            store.setFileReviewed(s.id, repoRoot: r.root, change: fileChange(r, c), commitId: c.commitId, path: path,
                                   fingerprint: FileMark.fingerprint(f), reviewed: on)
         } else {
             // A whole commit: every file too, like the Mac's commit tick.
             for f in try await files(r, c) {
-                store.setFileReviewed(s.id, repoRoot: r.root, change: change(c), commitId: c.commitId, path: f.path,
+                store.setFileReviewed(s.id, repoRoot: r.root, change: fileChange(r, c), commitId: c.commitId, path: f.path,
                                       fingerprint: FileMark.fingerprint(f), reviewed: on)
             }
             store.setReviewed(s.id, repoRoot: r.root, change: change(c), commitId: c.commitId, reviewed: on)

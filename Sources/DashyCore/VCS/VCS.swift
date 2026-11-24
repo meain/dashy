@@ -247,7 +247,19 @@ public struct Git: VCS {
     public var kind: VCSKind { .git }
     public var defaultRevset: String { "@base..HEAD" }
 
-    public init(root: String) { self.root = root }
+    /// Where the session started: the commit of its first turn's snapshot (`snapshot()`'s first line). Used as the
+    /// base when the default branch gives none, i.e. the agent commits straight onto `main` in a repo without a remote.
+    public var sessionStart: String?
+
+    public init(root: String, sessionStart: String? = nil) {
+        self.root = root
+        self.sessionStart = sessionStart
+    }
+
+    /// The commit part of a `snapshot()` value.
+    public static func commit(ofSnapshot snap: String) -> String? {
+        snap.split(separator: "\n").first.map(String.init)
+    }
 
     func git(_ args: [String], allowFailure: Bool = false) async throws -> String {
         // Neutralise user diff settings that change the output format (mnemonic/no prefixes, external tools, color).
@@ -266,11 +278,25 @@ public struct Git: VCS {
 
     /// Merge base with the default branch (origin/HEAD, main, master), or the root commit.
     public func base() async throws -> String {
-        for ref in ["origin/HEAD", "origin/main", "main", "origin/master", "master"] {
-            let mb = try await git(["merge-base", "HEAD", ref], allowFailure: true).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !mb.isEmpty { return mb }
+        func mergeBase(_ a: String, _ b: String) async throws -> String {
+            try await git(["merge-base", a, b], allowFailure: true).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return try await git(["rev-list", "--max-parents=0", "HEAD"]).split(separator: "\n").last.map(String.init) ?? "HEAD"
+        var base: String?
+        for ref in ["origin/HEAD", "origin/main", "main", "origin/master", "master"] {
+            let mb = try await mergeBase("HEAD", ref)
+            if !mb.isEmpty { base = mb; break }
+        }
+        guard let base else {
+            return try await git(["rev-list", "--max-parents=0", "HEAD"]).split(separator: "\n").last.map(String.init) ?? "HEAD"
+        }
+        // On the default branch itself the merge base is HEAD, so nothing would count as this session's work.
+        // Fall back to where the session started when that is behind the base (a snapshot of a dirty tree is a
+        // stash commit on top of the HEAD of that moment, so its merge base with HEAD is that HEAD).
+        if let start = sessionStart, !start.isEmpty {
+            let from = try await mergeBase("HEAD", start)
+            if !from.isEmpty, from != base, try await mergeBase(from, base) == from { return from }
+        }
+        return base
     }
 
     public func history(limit: Int) async throws -> [Commit] {
@@ -332,7 +358,9 @@ public struct Git: VCS {
         case .uncommitted, .commit("WORKTREE"):
             return try await DiffParser.parse(git(["diff", "HEAD"])) + untracked()
         case .commit(let c):
-            return DiffParser.parse(try await git(["show", "--format=", "--patch", c]))
+            // A merge's default patch is a combined diff (`diff --cc`), which the parser doesn't read: show what the
+            // merge brought into its first parent instead. Ordinary commits are unaffected.
+            return DiffParser.parse(try await git(["show", "--format=", "--patch", "--diff-merges=first-parent", c]))
         case .range(let from, let to):
             let toRef = to == "WORKTREE" ? nil : to
             // A root commit has no parent; diff from the empty tree instead.
@@ -362,10 +390,18 @@ public struct Git: VCS {
         for p in try await untrackedPaths() where !before.contains(signature(p)) {
             let full = (root as NSString).appendingPathComponent(p)
             guard let data = FileManager.default.contents(atPath: full), data.count < 1_000_000 else { continue }
-            let text = String(decoding: data, as: UTF8.self)
-            diffs.append(FileDiff.fromTexts(path: p, old: nil, new: text))
+            diffs.append(Git.untrackedDiff(path: p, data: data))
         }
         return diffs
+    }
+
+    /// A new-file diff for an untracked file's bytes. A NUL byte or invalid UTF-8 means binary (git's own test is
+    /// the NUL byte), which shows as "Binary file" instead of the bytes decoded as text.
+    static func untrackedDiff(path: String, data: Data) -> FileDiff {
+        guard !data.contains(0), let text = String(data: data, encoding: .utf8) else {
+            return FileDiff(path: path, status: .added, hunks: [], isBinary: true)
+        }
+        return FileDiff.fromTexts(path: path, old: nil, new: text)
     }
 
     /// `git stash create` captures tracked changes without touching the tree (HEAD when clean);

@@ -47,9 +47,15 @@ struct ReviewEntry: Identifiable {
     let file: FileDiff
     let fingerprint: String
     var id: String { "\(repo.root)|\(commit.id)|\(file.path)" }
-    /// The `change` of a comment or mark on this entry; the working copy has none.
-    var change: String { commit.isWorkingCopy ? FileMark.workingCopy : commit.id }
-    var commentChange: String? { commit.isWorkingCopy ? nil : commit.id }
+    let kind: VCSKind?
+    /// The `change` of a mark or a comment on this entry. jj's working copy has its change id, so both stay with
+    /// the change once it is committed; git's working copy has none.
+    var change: String { ReviewKeys.markChange(commit, kind: kind) }
+    var commentChange: String? { ReviewKeys.commentChange(commit, kind: kind) }
+    /// Whether a comment belongs on this entry's diff (anchors without a change show on the working copy).
+    func shows(_ c: ReviewComment, primaryRoot: String) -> Bool {
+        (c.anchor.repoRoot ?? primaryRoot) == repo.root && c.anchor.path == file.path && ReviewKeys.shows(c.anchor.change, on: commit, kind: kind)
+    }
 }
 
 struct FileRef: Hashable {
@@ -199,6 +205,11 @@ final class ReviewState {
     var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
     var editText: String?          // the editor's buffer; differs from fileText while there are unsaved edits
     var saveError: String?
+    /// The open file changed on disk (or went away) while it had unsaved edits: Save asks before overwriting.
+    var diskChanged = false
+    /// Unsaved edits of files that aren't open right now, with the disk text they started from. They come back
+    /// when the file is opened again, so switching files (or repos, or following a peek) doesn't lose them.
+    var stashedEdits: [FileRef: (text: String, base: String?)] = [:]
     /// The editor's selected lines, kept for the Comment button; the editor writes it on every caret move, so it isn't observed.
     @ObservationIgnored var caretLines = (start: 1, end: 1)
     /// Asks the editor to select and scroll to these lines; `token` makes repeated requests distinct.
@@ -451,8 +462,15 @@ final class ReviewState {
         error = nil
         var next: [RepoReview] = []
         for d in directories() {
-            if let existing = repos.first(where: { $0.root == d.root && $0.manual == d.manual }) { next.append(existing); continue }
-            let vcs = await VCSDetector.detected(d.root)
+            let start = sessionStart(for: d.root)
+            if let existing = repos.first(where: { $0.root == d.root && $0.manual == d.manual }),
+               // A git repo first seen before the session's first snapshot was taken is set up again with it.
+               start == nil || (existing.vcs as? Git).map({ $0.sessionStart == start }) ?? true
+            {
+                next.append(existing); continue
+            }
+            var vcs = await VCSDetector.detected(d.root)
+            if var git = vcs as? Git { git.sessionStart = start; vcs = git }
             next.append(RepoReview(root: d.root, vcs: vcs, manual: d.manual))
         }
         guard gen == generation else { return }
@@ -483,6 +501,14 @@ final class ReviewState {
         guard gen == generation else { return }
         loading = false
         prefetchAll()
+    }
+
+    /// The commit the agent's own repository was at when its first turn started (from that turn's snapshot), which
+    /// git uses as the base when the agent commits straight onto the default branch. Nil for other directories.
+    private func sessionStart(for root: String) -> String? {
+        guard VCSDetector.root(of: agent.record.cwd)?.root == root,
+              let first = agent.record.turnSnapshots.min(by: { $0.key < $1.key })?.value else { return nil }
+        return Git.commit(ofSnapshot: first)
     }
 
     /// The agent chose a commit to show. Reloads first, so a commit made a moment ago is in the rail.
@@ -522,6 +548,7 @@ final class ReviewState {
             for (c, files) in fresh {
                 if let old = r.diffs[r.key(c)], old == files { continue }
                 r.diffs[r.key(c)] = files
+                store.adoptWorkingCopyMarks(agent: agent.id, repoRoot: r.root, commit: c, kind: vcs.kind, files: files)
                 let prefix = "\(r.root)|\(c.id)|"
                 fileLines = fileLines.filter { !$0.key.hasPrefix(prefix) }
                 fileSpans = fileSpans.filter { !$0.key.hasPrefix(prefix) }
@@ -574,6 +601,8 @@ final class ReviewState {
             let fresh = files.map(\.path).filter { !r.generated.contains($0) }
             if !fresh.isEmpty { r.generated.formUnion(await GeneratedFiles.detect(root: r.root, paths: fresh)) }
             r.diffs[r.key(c)] = files
+            // Ticks made on the working copy belong to the commit it became.
+            store.adoptWorkingCopyMarks(agent: agent.id, repoRoot: r.root, commit: c, kind: vcs.kind, files: files)
         } catch {
             r.error = "\(error)"
         }
@@ -611,7 +640,8 @@ final class ReviewState {
     }
 
     func entries(_ r: RepoReview, _ c: Commit) -> [ReviewEntry] {
-        (r.files(c) ?? []).map { ReviewEntry(repo: r, commit: c, file: $0, fingerprint: FileMark.fingerprint($0)) }
+        let kind = r.vcs?.kind
+        return (r.files(c) ?? []).map { ReviewEntry(repo: r, commit: c, file: $0, fingerprint: FileMark.fingerprint($0), kind: kind) }
     }
 
     /// Whether `text` contains every whitespace-separated word of `query`, ignoring case. An empty query matches.
@@ -919,19 +949,39 @@ final class ReviewState {
     var vcs: (any VCS)? { filesRepo?.vcs }
     var repoRoot: String { filesRepo?.root ?? agent.record.cwd }
 
+    /// Puts the open file's unsaved edits aside before it is closed or swapped for another, and closes the editor.
+    private func closeOpenFile() {
+        if let path = selectedRepoFile, let text = editText, isDirtyEdit {
+            // The base is what the edit started from: once the disk is known to have moved, not what it holds now.
+            stashedEdits[FileRef(repo: repoRoot, path: path)] = (text, diskChanged ? nil : fileText)
+        }
+        fileText = nil; editText = nil; diskChanged = false; saveError = nil
+    }
+
+    /// A file whose unsaved edits were put aside when another was opened (the open file shows Save in its header;
+    /// leaving it out keeps the tree from re-rendering on every keystroke).
+    func hasStashedEdit(_ path: String) -> Bool {
+        stashedEdits[FileRef(repo: repoRoot, path: path)] != nil
+    }
+
     func setFilesRepo(_ r: RepoReview) {
+        guard r.root != repoRoot else { return }
+        closeOpenFile()
         filesRepoRoot = r.root
-        selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil
+        selectedRepoFile = nil; selection = nil
         expandedDirs = []
         Task { await loadFiles() }
     }
 
     /// Open a file from the review in the Files tab (the working copy's version of it).
     func showFullFile(repo: String, path: String, line: Int? = nil, endLine: Int? = nil) {
+        // Already open: keep the editor (and any unsaved edits) and only move to the line.
+        let same = repo == repoRoot && path == selectedRepoFile && editText != nil
+        if !same { closeOpenFile() }
         filesRepoRoot = repo
         selectedRepoFile = path
         expandAncestors(of: path)
-        fileText = nil; editText = nil; selection = nil; reveal = nil
+        selection = nil; reveal = nil
         if let line { requestReveal(line, max(line, endLine ?? line)) }
         Task { await loadFiles() }
     }
@@ -949,18 +999,23 @@ final class ReviewState {
             selectRepoFile(s.path)
             if let word = s.peekWord { peekDefinition(word: word, path: s.path, line: s.line) }
         }
-        if selectedRepoFile == nil || !repoFiles.contains(selectedRepoFile!) { selectedRepoFile = nil; fileText = nil; editText = nil }
-        else { await loadFileText() }
+        guard let sel = selectedRepoFile else { fileText = nil; editText = nil; return }
+        // A file that is gone closes, unless it has unsaved edits: those stay open (flagged as changed on disk).
+        if !repoFiles.contains(sel), !isDirtyEdit { selectedRepoFile = nil; fileText = nil; editText = nil; diskChanged = false; return }
+        await loadFileText()
     }
 
     /// Selects a file, optionally scrolling to a line once its text has loaded.
     func selectRepoFile(_ path: String, line: Int? = nil) {
-        let same = path == selectedRepoFile
-        selectedRepoFile = path
-        saveError = nil; selection = nil
+        selection = nil
         if let line { requestReveal(line, line) } else { reveal = nil }
-        if same && line != nil && editText != nil { return }
-        editText = nil
+        if path == selectedRepoFile, editText != nil {
+            // Already open: the editor stays. Picking it again re-reads the disk, which keeps unsaved edits.
+            if line == nil { Task { await loadFileText() } }
+            return
+        }
+        closeOpenFile()
+        selectedRepoFile = path
         caretLines = (1, 1)
         Task { await loadFileText() }
     }
@@ -1074,7 +1129,12 @@ final class ReviewState {
     /// Comments on the selected file (working-copy anchors, the same ones the diff shows for the working copy).
     var fileComments: [ReviewComment] {
         guard let path = selectedRepoFile else { return [] }
-        return comments(repo: repoRoot, path: path, change: nil).sorted { $0.anchor.startLine < $1.anchor.startLine }
+        let root = repoRoot
+        // jj's working copy is a change: comments made on its diff are anchored to it and belong here as well.
+        let wc = filesRepo.flatMap { r in r.vcs?.kind == .jj ? r.commits.first(where: \.isWorkingCopy)?.id : nil }
+        return comments.filter {
+            ($0.anchor.repoRoot ?? primaryRoot) == root && $0.anchor.path == path && ($0.anchor.change == nil || $0.anchor.change == wc)
+        }.sorted { $0.anchor.startLine < $1.anchor.startLine }
     }
 
     /// Opens the composer on the editor's selected lines (the caret's line when nothing is selected).
@@ -1090,16 +1150,33 @@ final class ReviewState {
 
     var isDirtyEdit: Bool { editText != nil && editText != fileText }
 
-    /// Writes the edited text to the selected file, then reloads it from disk.
-    func saveEdit() async {
+    static let changedOnDiskMessage = "Changed on disk since you started editing"
+
+    /// Writes the edited text to the selected file. When the file on disk is no longer what the edit started from
+    /// (the agent wrote to it meanwhile), nothing is written and the header offers to overwrite or reload;
+    /// `force` is that overwrite.
+    func saveEdit(force: Bool = false) async {
         guard let path = selectedRepoFile, let text = editText else { return }
-        let full = (repoRoot as NSString).appendingPathComponent(path)
-        let failure = await Task.detached { () -> String? in
-            do { try text.write(toFile: full, atomically: false, encoding: .utf8); return nil } catch { return "\(error.localizedDescription)" }
-        }.value
-        guard path == selectedRepoFile else { return }
-        saveError = failure
-        if failure == nil { fileText = text }
+        let root = repoRoot
+        let full = (root as NSString).appendingPathComponent(path)
+        // A change already seen by a reload moved `fileText` on, so it no longer tells: go by the flag.
+        guard force || !diskChanged else { saveError = Self.changedOnDiskMessage; return }
+        let base = fileText
+        let result = await Task.detached { FileEdits.save(text, to: full, base: base, force: force) }.value
+        guard path == selectedRepoFile, root == repoRoot else { return }
+        switch result {
+        case .saved:
+            saveError = nil
+            diskChanged = false
+            // Typing may have gone on while the write ran; what was written is the new base either way.
+            fileText = text
+        case .changedOnDisk(let disk):
+            fileText = disk
+            diskChanged = true
+            saveError = Self.changedOnDiskMessage
+        case .failed(let message):
+            saveError = message
+        }
     }
 
     /// Opens the name field for a new file in `dir` (repo-relative, "" for the root).
@@ -1149,28 +1226,52 @@ final class ReviewState {
             catch { return error.localizedDescription }
         }.value
         saveError = failure
-        if failure == nil, let sel = selectedRepoFile, sel == path || sel.hasPrefix(path + "/") {
-            selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil
+        if failure == nil {
+            let root = repoRoot
+            stashedEdits = stashedEdits.filter { !($0.key.repo == root && ($0.key.path == path || $0.key.path.hasPrefix(path + "/"))) }
+            if let sel = selectedRepoFile, sel == path || sel.hasPrefix(path + "/") {
+                selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil; diskChanged = false
+            }
         }
         await loadFiles()
     }
 
-    /// Drops unsaved edits.
-    func revertEdit() { editText = fileText; saveError = nil }
+    /// Drops unsaved edits: back to the file as it is on disk (as last read).
+    func revertEdit() {
+        editText = fileText; saveError = nil; diskChanged = false
+        // Nothing left to show when the file is gone; a reload closes it.
+        if fileText == nil { Task { await loadFiles() } }
+    }
 
-    /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary.
+    /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary. Unsaved edits are kept
+    /// (the open file's, or the ones put aside when it was closed), and flagged when the disk moved under them.
     func loadFileText() async {
         guard let path = selectedRepoFile else { return }
-        let full = (repoRoot as NSString).appendingPathComponent(path)
+        let root = repoRoot
+        let full = (root as NSString).appendingPathComponent(path)
         let text = await Task.detached { () -> String? in
             guard let data = FileManager.default.contents(atPath: full), data.count <= 2_000_000 else { return nil }
             return String(data: data, encoding: .utf8)
         }.value
-        guard path == selectedRepoFile else { return }
-        guard let text else { fileText = nil; editText = nil; return }
-        // A refresh must not overwrite unsaved edits.
-        if !isDirtyEdit { editText = text }
+        guard path == selectedRepoFile, root == repoRoot else { return }
+        let ref = FileRef(repo: root, path: path)
+        if editText == nil, let stash = stashedEdits[ref] {
+            stashedEdits[ref] = nil
+            editText = stash.text
+            fileText = text
+            diskChanged = isDirtyEdit && stash.base != text
+            return
+        }
+        if isDirtyEdit {
+            // A refresh must not overwrite unsaved edits; remember that the file moved under them.
+            if text != fileText { diskChanged = true }
+            fileText = text
+            if !isDirtyEdit { diskChanged = false }
+            return
+        }
         fileText = text
+        editText = text
+        diskChanged = false
     }
 
     // MARK: Comments
@@ -1179,8 +1280,34 @@ final class ReviewState {
     var drafts: [ReviewComment] { comments.filter { $0.state == .draft } }
     var openCount: Int { comments.filter(\.isOpen).count }
 
-    func comments(repo: String, path: String, change: String?) -> [ReviewComment] {
-        comments.filter { ($0.anchor.repoRoot ?? primaryRoot) == repo && $0.anchor.path == path && $0.anchor.change == change }
+    /// The comments on one file of one commit. The working copy also shows the ones that point at the file as it
+    /// is (made in the Files tab, by the agent, or before jj's working copy was anchored by change id).
+    func comments(on e: ReviewEntry) -> [ReviewComment] {
+        comments.filter { e.shows($0, primaryRoot: primaryRoot) }
+    }
+
+    /// Open comments on a commit, for the rail's pill. The working copy counts the ones without a commit too.
+    func openComments(_ r: RepoReview, _ c: Commit) -> Int {
+        let kind = r.vcs?.kind
+        // Comments without a commit are about files as they are; only those on files the working copy changes
+        // show in its diff, so only those count (all of them until the diff is read).
+        let paths = r.files(c).map { Set($0.map(\.path)) }
+        return comments.filter {
+            $0.isOpen && ($0.anchor.repoRoot ?? primaryRoot) == r.root && ReviewKeys.shows($0.anchor.change, on: c, kind: kind)
+                && ($0.anchor.change != nil || paths?.contains($0.anchor.path) != false)
+        }.count
+    }
+
+    /// Drops what hasn't been sent: never-sent comments are deleted, a thread that was sent keeps everything but
+    /// the follow-ups you wrote since and goes back to "sent".
+    func discardDrafts() {
+        for d in drafts { discardDraft(d) }
+    }
+
+    func discardDraft(_ c: ReviewComment) {
+        var delete = false
+        store.updateComment(c.id) { delete = $0.discardPending() }
+        if delete { store.deleteComment(c.id) }
     }
 
     func openComments(_ repo: String, path: String) -> Int {
@@ -1235,7 +1362,7 @@ final class ReviewState {
         var out: [ReviewComment] = []
         for g in tree {
             for f in g.files {
-                let mine = f.entries.flatMap { comments(repo: g.repo.root, path: f.ref.path, change: $0.commentChange) }
+                let mine = f.entries.flatMap { comments(on: $0) }
                     .filter { seen.insert($0.id).inserted }
                     .sorted { ($0.anchor.startLine, $0.createdAt) < ($1.anchor.startLine, $1.createdAt) }
                 out += mine
@@ -1248,7 +1375,7 @@ final class ReviewState {
     func revealComment(_ c: ReviewComment) {
         focusedComment = c.id
         let repo = c.anchor.repoRoot ?? primaryRoot
-        if let e = scopeEntries.first(where: { $0.repo.root == repo && $0.file.path == c.anchor.path && $0.commentChange == c.anchor.change }) {
+        if let e = scopeEntries.first(where: { $0.shows(c, primaryRoot: primaryRoot) }) {
             if isFolded(e) { setFolded(e, false) }
             if let f = treeFile(FileRef(repo: repo, path: c.anchor.path)) { show(f) }
         }
@@ -1274,10 +1401,7 @@ final class ReviewState {
     func reply(_ c: ReviewComment, text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        store.updateComment(c.id) {
-            $0.replies.append(CommentReply(author: "You", text: t))
-            $0.state = .draft // a reply starts a new round; the prompt carries the original as context
-            $0.resolvedAt = nil
-        }
+        // A reply starts a new round: the thread is a draft until sent, and Discard drops only the reply.
+        store.updateComment(c.id) { $0.addFollowUp(t) }
     }
 }

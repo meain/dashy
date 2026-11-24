@@ -46,7 +46,7 @@ public final class ProjectEnv: @unchecked Sendable {
 
     private let lock = NSLock()
     private var cache: [String: ProjectEnvSnapshot] = [:]
-    private var rootMemo: [String: String?] = [:]
+    private var rootMemo: [String: (root: String?, at: Date)] = [:]
     private var inflight: [String: Task<ProjectEnvOutcome, Never>] = [:]
 
     /// A cold `use flake` / `use nix` can build for minutes.
@@ -68,14 +68,16 @@ public final class ProjectEnv: @unchecked Sendable {
         }
     }
 
-    private func memoRoot(_ cwd: String) -> String? {
-        lock.lock()
-        if let m = rootMemo[cwd] { lock.unlock(); return m }
-        lock.unlock()
+    /// How long a lookup is kept. Short, because an `.envrc` can be added, moved or removed while the app runs
+    /// (a "no .envrc" answer kept for good would never pick up a new one); long enough to spare `Shell.run`,
+    /// which asks on every command, the walk up the tree.
+    static let rootMemoTTL: TimeInterval = 10
+
+    func memoRoot(_ cwd: String, now: Date = Date()) -> String? {
+        let hit = lock.withLock { rootMemo[cwd] }
+        if let hit, now.timeIntervalSince(hit.at) >= 0, now.timeIntervalSince(hit.at) < ProjectEnv.rootMemoTTL { return hit.root }
         let r = ProjectEnv.envrcRoot(for: cwd)
-        lock.lock()
-        rootMemo[cwd] = .some(r)
-        lock.unlock()
+        lock.withLock { rootMemo[cwd] = (r, now) }
         return r
     }
 

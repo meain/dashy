@@ -33,6 +33,10 @@ public struct CommentAnchor: Codable, Sendable, Hashable {
         self.quoted = quoted
     }
 
+    /// The comment is about the file as it is on disk, not a fixed commit: no change at all, or a working copy
+    /// (jj's has a change id but no commit id to pin). These get the "lines changed" hint after a turn.
+    public var pointsAtWorkingFile: Bool { change == nil || commitId == nil }
+
     public var lineLabel: String { startLine == endLine ? "line \(startLine)" : "lines \(startLine)–\(endLine)" }
 }
 
@@ -86,6 +90,108 @@ public struct ReviewComment: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var isOpen: Bool { state != .resolved }
+
+    /// Your follow-ups written since the thread last went to the agent: what "Send" would carry and "Discard" drops.
+    /// Everything counts on a comment that was never sent.
+    public var pendingReplies: [CommentReply] {
+        guard state == .draft else { return [] }
+        guard let sentAt else { return replies }
+        return replies.filter { $0.author == "You" && $0.date > sentAt }
+    }
+
+    /// Adds your follow-up to a thread. It starts a new round, so the thread is a draft again until it is sent
+    /// (the prompt carries the original as context).
+    public mutating func addFollowUp(_ text: String, date: Date = Date()) {
+        replies.append(CommentReply(author: "You", text: text, date: date))
+        state = .draft
+        resolvedAt = nil
+    }
+
+    /// Discards what hasn't been sent. A comment that never went out is to be deleted (returns true). A thread that
+    /// did go out keeps its original and the replies so far: only the pending follow-ups go, and it is `sent` again.
+    public mutating func discardPending() -> Bool {
+        guard state == .draft else { return false }
+        guard sentAt != nil else { return true }
+        let pending = Set(pendingReplies.map(\.id))
+        replies.removeAll { pending.contains($0.id) }
+        state = .sent
+        return false
+    }
+}
+
+/// How marks and comments name the commit they belong to.
+public enum ReviewKeys {
+    /// The `change` of a file or commit mark. jj's working copy is a change with a stable id, so marks made on it
+    /// stay with it once it is described and a new one started; git's has no identity, so it is `FileMark.workingCopy`.
+    public static func markChange(_ c: Commit, kind: VCSKind?) -> String {
+        c.isWorkingCopy && kind != .jj ? FileMark.workingCopy : c.id
+    }
+
+    /// The `change` of a comment anchor made on a commit's diff; nil for git's working copy (the file as it is).
+    public static func commentChange(_ c: Commit, kind: VCSKind?) -> String? {
+        c.isWorkingCopy && kind != .jj ? nil : c.id
+    }
+
+    /// Whether a comment anchored at `anchorChange` shows on this commit's diff. Anchors without a change (made in
+    /// the Files tab, by the agent, on git's working copy, or on jj's before it was keyed by change id) point at
+    /// the files as they are, so they show on the working copy.
+    public static func shows(_ anchorChange: String?, on c: Commit, kind: VCSKind?) -> Bool {
+        if let anchorChange { return anchorChange == commentChange(c, kind: kind) }
+        return c.isWorkingCopy
+    }
+}
+
+extension AgentStore {
+    /// Moves marks made on "the working copy" (`FileMark.workingCopy`) to the commit they now belong to:
+    /// - jj's working copy: marks stored before it was keyed by change id.
+    /// - a commit (git, or jj marks from before): the working copy was committed as it was, so the file's diff,
+    ///   and with it the fingerprint, is the same.
+    /// A mark the commit already has wins. Call when a commit's files have been read.
+    public func adoptWorkingCopyMarks(agent: UUID, repoRoot: String, commit: Commit, kind: VCSKind?, files: [FileDiff]) {
+        let key = ReviewKeys.markChange(commit, kind: kind)
+        guard key != FileMark.workingCopy else { return }
+        var marks = fileMarks
+        var moved = false
+        for f in files {
+            guard let i = marks.lastIndex(where: { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == FileMark.workingCopy && $0.path == f.path }),
+                  commit.isWorkingCopy || marks[i].fingerprint == FileMark.fingerprint(f),
+                  !marks.contains(where: { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == key && $0.path == f.path })
+            else { continue }
+            marks[i].change = key
+            moved = true
+        }
+        if moved { fileMarks = marks }
+    }
+}
+
+/// Saving a file edited in the Files tab without losing what someone else (the agent) wrote meanwhile.
+public enum FileEdits {
+    public enum SaveResult: Sendable, Equatable {
+        case saved
+        /// The file is no longer what the edit started from; nothing was written. `disk` is what it holds now
+        /// (nil when it is gone or isn't text).
+        case changedOnDisk(disk: String?)
+        case failed(String)
+    }
+
+    /// The file as text, when it exists and is UTF-8.
+    public static func read(_ path: String) -> String? {
+        FileManager.default.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// Writes `text` to `path` if the file still holds `base` (what the editor loaded), or anyway with `force`.
+    public static func save(_ text: String, to path: String, base: String?, force: Bool = false) -> SaveResult {
+        if !force {
+            let disk = read(path)
+            if disk != base { return .changedOnDisk(disk: disk) }
+        }
+        do {
+            try text.write(toFile: path, atomically: false, encoding: .utf8)
+            return .saved
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
 }
 
 /// "I reviewed this commit at this version."

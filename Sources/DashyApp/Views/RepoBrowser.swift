@@ -316,6 +316,9 @@ struct RepoFileList: View {
                     .font(Typo.ui(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.head)
                     .foregroundStyle(row.isDir ? .secondary : .primary)
                 Spacer(minLength: 4)
+                if !row.isDir, state.hasStashedEdit(row.path) {
+                    Circle().fill(Palette.need).frame(width: 6, height: 6).help("Unsaved edits: open the file to save or revert them")
+                }
             }
             .padding(.leading, 8 + CGFloat(row.depth) * 12).padding(.trailing, 8).padding(.vertical, 5)
             .background(selected ? Palette.subtle : .clear, in: RoundedRectangle(cornerRadius: 7))
@@ -404,7 +407,18 @@ struct RepoFileViewer: View {
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                         .keyboardShortcut("m", modifiers: [.command, .option])
                     }
-                    if state.isDirtyEdit {
+                    if state.isDirtyEdit, state.diskChanged {
+                        // The file moved under the edits (the agent wrote to it): saving would undo that, so ask.
+                        if state.saveError == nil {
+                            Text(ReviewState.changedOnDiskMessage).font(Typo.ui(size: 12)).foregroundStyle(Palette.need).lineLimit(1)
+                        }
+                        Button("Reload from disk") { state.revertEdit() }
+                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                            .help("Drop your edits and show the file as it is now")
+                        Button("Overwrite") { Task { await state.saveEdit(force: true) } }
+                            .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
+                            .help("Save your version over what is on disk")
+                    } else if state.isDirtyEdit {
                         Button("Revert") { state.revertEdit() }
                             .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                         Button("Save") { Task { await state.saveEdit() } }
