@@ -35,6 +35,25 @@ private func twoAgents() -> PersistedState {
 }
 
 @Suite struct TolerantStateLoad {
+    @Test func readSettingsPeeksWithoutTouchingTheBackup() throws {
+        let dir = try stateDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("state.json")
+        #expect(Persistence.readSettings(url: url).projectRoots == nil)
+        var state = twoAgents()
+        state.settings.projectRoots = ["~/src", "/tmp/work"]
+        try write(stateJSON(state), to: url)
+        let before = try Data(contentsOf: url)
+        let s = Persistence.readSettings(url: url)
+        #expect(s.projectRootPaths == [NSHomeDirectory() + "/src", "/tmp/work"])
+        // Read-only: no `.bak`, no copy aside, the file itself unchanged.
+        #expect(!FileManager.default.fileExists(atPath: Persistence(url: url).backupURL.path))
+        let after = try Data(contentsOf: url)
+        #expect(keptCopies(in: dir).isEmpty && after == before)
+        try Data("{ not json".utf8).write(to: url)
+        #expect(Persistence.readSettings(url: url).projectRoots == nil && keptCopies(in: dir).isEmpty)
+    }
+
     @Test func oneUnreadableAgentCostsOnlyThatAgent() throws {
         let dir = try stateDir()
         defer { try? FileManager.default.removeItem(at: dir) }

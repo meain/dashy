@@ -689,8 +689,23 @@ final class AppModel {
         }
     }
 
+    /// ⌘[ / ⌘] and ⌘1–9 on Snoozed, Bookmarks, Schedules and Archived (OverviewView walks that tab's own cards, the
+    /// way the arrow keys do). The token is bumped for each press.
+    var cardJump = (token: 0, jump: OverviewNav.Jump.by(1))
+
+    /// Whether ⌘[ / ⌘] and ⌘1–9 go to the open tab's own cards (`cardJump`) rather than to agents: on those tabs,
+    /// while Overview shows. The Agents tab, the Board and the full-window view keep walking the agents.
+    private var tabWalksOwnCards: Bool {
+        guard expandedId == nil else { return false }
+        switch overviewMode {
+        case .snoozed, .bookmarks, .schedules, .archived: return true
+        case .agents, .board: return false
+        }
+    }
+
     /// ⌘[ and ⌘]: the previous or next card.
     func stepCard(_ delta: Int) {
+        if tabWalksOwnCards { cardJump = (cardJump.token + 1, .by(delta)); return }
         let ids = navigableIds
         guard !ids.isEmpty else { return }
         guard let i = ids.firstIndex(where: { $0 == store.selectedId }) else { go(to: ids[0]); return }
@@ -705,6 +720,7 @@ final class AppModel {
 
     /// ⌘1–⌘9: the nth card.
     func jump(toCard n: Int) {
+        if tabWalksOwnCards { cardJump = (cardJump.token + 1, .nth(n)); return }
         let ids = navigableIds
         guard n >= 1, n <= ids.count else { return }
         go(to: ids[n - 1])

@@ -735,7 +735,9 @@ func runQuickAsk(_ o: Options) async -> Int32 {
     try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
     let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
     let force = o.mode == "agent"
-    let prepared = QuickStart.prepare(text: text, recents: [], scanned: ProjectIndex.scan(), forceAgent: force)
+    // The app's Project roots setting, read-only: the temporary store above must not stand in for the user's state.
+    let roots = Persistence.readSettings().projectRootPaths
+    let prepared = QuickStart.prepare(text: text, recents: [], scanned: ProjectIndex.scan(roots: roots), forceAgent: force)
     var last = ""
     let began = Date()
     do {

@@ -53,6 +53,21 @@ import Testing
 
     // MARK: Selection under filters
 
+    @Test func cardJumpsStepAndPickTheNthCard() {
+        // ⌘1–9: the nth card, nothing past the end.
+        #expect(OverviewNav.jump(nil, .nth(1), total: 3) == 0)
+        #expect(OverviewNav.jump(0, .nth(3), total: 3) == 2)
+        #expect(OverviewNav.jump(0, .nth(4), total: 3) == nil)
+        #expect(OverviewNav.jump(0, .nth(1), total: 0) == nil)
+        // ⌘[ / ⌘]: clamped at the ends, the first card when nothing is highlighted.
+        #expect(OverviewNav.jump(1, .by(1), total: 3) == 2)
+        #expect(OverviewNav.jump(2, .by(1), total: 3) == 2)
+        #expect(OverviewNav.jump(0, .by(-1), total: 3) == 0)
+        #expect(OverviewNav.jump(nil, .by(-1), total: 3) == 0)
+        #expect(OverviewNav.jump(7, .by(1), total: 3) == 0)
+        #expect(OverviewNav.jump(nil, .by(1), total: 0) == nil)
+    }
+
     @Test func cursorStaysWhileItIsListed() {
         let ids = [UUID(), UUID(), UUID()]
         #expect(OverviewNav.cursor(ids[1], listed: ids) == ids[1])

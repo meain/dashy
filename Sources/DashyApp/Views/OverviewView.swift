@@ -259,6 +259,8 @@ struct OverviewView: View {
                     if !KeyRouter.textInputFocused { focused = true }
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
+                // ⌘[ / ⌘] and ⌘1–9 on Snoozed, Bookmarks, Schedules and Archived (AppModel only routes them here there).
+                .onChange(of: model.cardJump.token) { _, _ in moveOnTab(.jump(model.cardJump.jump)) }
                 // A project picked in one tab may not exist in the next (e.g. none archived there).
                 .onChange(of: model.overviewMode) { _, mode in
                     if let p = project, !projectOptions.contains(p) { project = nil }
@@ -320,13 +322,7 @@ struct OverviewView: View {
         // otherwise these handlers would swallow typing.
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard gridKeysActive else { return .ignored }
-            switch model.overviewMode {
-            case .board: moveBoard(press.key)
-            case .schedules: moveSchedules(press.key)
-            case .archived: moveArchived(press.key)
-            case .bookmarks: moveBookmarks(press.key)
-            case .agents, .snoozed: move(press.key)
-            }
+            moveOnTab(.arrow(press.key))
             return .handled
         }
         .onKeyPress(.return) {
@@ -432,29 +428,54 @@ struct OverviewView: View {
         }
     }
 
+    /// What moves the highlight over a tab's cards: an arrow key (a step in the grid) or, on the tabs other than
+    /// Agents and Board, ⌘[ / ⌘] and ⌘1–9 (`AppModel.cardJump`: the previous, next or nth card, in order).
+    private enum CardMove {
+        case arrow(KeyEquivalent)
+        case jump(OverviewNav.Jump)
+    }
+
+    private func target(_ index: Int?, _ m: CardMove, sections: [Int]) -> Int? {
+        switch m {
+        case .arrow(let key): return OverviewNav.move(index, Self.step(key), sections: sections, columns: columns)
+        case .jump(let j): return OverviewNav.jump(index, j, total: sections.reduce(0, +))
+        }
+    }
+
+    /// The arrow keys, ⌘[ / ⌘] and ⌘1–9 on the tab that's open.
+    private func moveOnTab(_ m: CardMove) {
+        switch model.overviewMode {
+        case .board: if case .arrow(let key) = m { moveBoard(key) }
+        case .schedules: moveSchedules(m)
+        case .archived: moveArchived(m)
+        case .bookmarks: moveBookmarks(m)
+        case .agents, .snoozed: move(m)
+        }
+    }
+
     /// The arrow keys over the schedule cards; the pane follows, as a click does.
-    private func moveSchedules(_ key: KeyEquivalent) {
+    private func moveSchedules(_ m: CardMove) {
         let ids = schedules.map(\.id)
-        guard let j = OverviewNav.move(model.selectedScheduleId.flatMap(ids.firstIndex(of:)), Self.step(key), sections: [ids.count], columns: columns) else { return }
+        guard let j = target(model.selectedScheduleId.flatMap(ids.firstIndex(of:)), m, sections: [ids.count]) else { return }
         model.selectedScheduleId = ids[j]
         paneAgent = false
     }
 
     /// The arrow keys over the archived cards; the pane shows the highlighted one's transcript.
-    private func moveArchived(_ key: KeyEquivalent) {
+    private func moveArchived(_ m: CardMove) {
         let records = archivedRecords
         let i = model.viewedArchived.flatMap { v in records.firstIndex { $0.id == v.id } }
-        guard let j = OverviewNav.move(i, Self.step(key), sections: [records.count], columns: columns) else { return }
+        guard let j = target(i, m, sections: [records.count]) else { return }
         model.viewedArchived = records[j]
     }
 
     /// Bookmarks: the active bookmarks, then the archived ones, as one walk across both grids.
-    private func moveBookmarks(_ key: KeyEquivalent) {
+    private func moveBookmarks(_ m: CardMove) {
         let active = agents, records = archivedRecords
         let i = archivedFocus
             ? model.viewedArchived.flatMap { v in records.firstIndex { $0.id == v.id } }.map { active.count + $0 }
             : active.firstIndex { $0.id == cursor }
-        guard let j = OverviewNav.move(i, Self.step(key), sections: [active.count, records.count], columns: columns) else { return }
+        guard let j = target(i, m, sections: [active.count, records.count]) else { return }
         if j < active.count {
             archivedFocus = false
             cursor = active[j].id
@@ -629,12 +650,12 @@ struct OverviewView: View {
         .overlay { if hot { Capsule().strokeBorder(Color.accentColor.opacity(0.4)) } }
     }
 
-    private func move(_ key: KeyEquivalent) {
+    private func move(_ m: CardMove) {
         let l = listing
         let all = (pinnedCollapsed ? [] : l.pinned) + l.rest
         // Pinned and the rest are separate grids, so rows are counted inside each one.
         let sections = [pinnedCollapsed ? 0 : l.pinned.count, l.rest.count]
-        guard let j = OverviewNav.move(all.firstIndex { $0.id == cursor }, Self.step(key), sections: sections, columns: columns) else { return }
+        guard let j = target(all.firstIndex { $0.id == cursor }, m, sections: sections) else { return }
         cursor = all[j].id
     }
 

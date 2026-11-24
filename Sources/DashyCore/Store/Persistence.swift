@@ -320,6 +320,14 @@ public final class Persistence: @unchecked Sendable {
         return state
     }
 
+    /// The saved settings, read without any of `load()`'s side effects (no `.bak` refresh, no copy aside), for
+    /// tools that only peek at the app's state, like `dashy-cli quickask`. Defaults when the file is missing or
+    /// can't be read. `url` defaults to this instance's `state.json` (the debug one under `DASHY_DEBUG=1`).
+    public static func readSettings(url: URL = DashyPaths.appSupport.appendingPathComponent("state.json")) -> AppSettings {
+        guard let data = try? Data(contentsOf: url), let state = try? decode(data) else { return AppSettings() }
+        return state.settings
+    }
+
     private static func describe(_ error: Error) -> String {
         guard let e = error as? DecodingError else { return error.localizedDescription }
         switch e {

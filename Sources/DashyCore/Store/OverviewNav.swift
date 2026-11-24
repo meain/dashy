@@ -80,6 +80,21 @@ public enum OverviewNav {
 
     public enum Step: Sendable { case left, right, up, down }
 
+    /// ⌘[ / ⌘] (`by`: the previous or next card, in order) and ⌘1–9 (`nth`, counting from 1) over a tab's cards.
+    public enum Jump: Equatable, Sendable { case by(Int), nth(Int) }
+
+    /// Where a jump lands among `total` cards from `index`. `by` clamps at either end and starts on the first card
+    /// when nothing is highlighted; `nth` past the last card goes nowhere. Nil when there is nowhere to go.
+    public static func jump(_ index: Int?, _ jump: Jump, total: Int) -> Int? {
+        guard total > 0 else { return nil }
+        switch jump {
+        case .nth(let n): return n >= 1 && n <= total ? n - 1 : nil
+        case .by(let d):
+            guard let index, index >= 0, index < total else { return 0 }
+            return max(0, min(total - 1, index + d))
+        }
+    }
+
     /// Arrow keys over cards laid out in consecutive grids (Pinned then Agents; active then archived bookmarks), each
     /// `sections[i]` cards long and `columns` wide, with `index` counting across all of them. Left and right step
     /// through the cards in order. Up and down keep the column, crossing into the row of the grid above or below at

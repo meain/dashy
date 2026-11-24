@@ -1014,6 +1014,13 @@ extension AgentStore {
         save()
     }
 
+    /// Rename an archived agent (live agents are renamed through their session's record).
+    public func renameArchived(_ id: UUID, _ title: String) {
+        guard let i = archived.firstIndex(where: { $0.id == id }), archived[i].title != title else { return }
+        archived[i].title = title
+        save()
+    }
+
     /// Pin or unpin an open agent. Pinned agents keep their manual order, whatever the sort.
     public func setPinned(_ id: UUID, _ on: Bool) {
         guard let s = agents.first(where: { $0.id == id }), !s.isSubagent, s.record.isPinned != on else { return }

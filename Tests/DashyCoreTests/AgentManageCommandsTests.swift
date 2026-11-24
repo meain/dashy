@@ -74,6 +74,26 @@ private func makeStore() -> (AgentStore, AgentSession, AgentRecord) {
         #expect(live.record.title.count == 200)
     }
 
+    @Test func renameReachesArchivedAgentsButPrefersLiveOnes() async throws {
+        let (store, live, old) = makeStore()
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("rename", ["agent": "old archived", "title": "  Renamed old  "])
+        #expect(r["state"]?.stringValue == "archived" && r["title"]?.stringValue == "Renamed old")
+        #expect(store.archived.first?.title == "Renamed old" && live.record.title == "Live one")
+        // "one" is in both titles now ("Live one", and the archived one after this rename): the live one wins.
+        _ = try await h.handle("rename", ["agent": .string(old.id.uuidString), "title": "Archived one"])
+        #expect(store.archived.first?.title == "Archived one")
+        _ = try await h.handle("rename", ["agent": "one", "title": "Live two"])
+        #expect(live.record.title == "Live two" && store.archived.first?.title == "Archived one")
+        await #expect(throws: ControlError.self) { _ = try await h.handle("rename", ["agent": "archived one", "title": "  "]) }
+        do {
+            _ = try await h.handle("rename", ["agent": "nothing like it", "title": "x"])
+            Issue.record("expected no match")
+        } catch let e as ControlError {
+            #expect(e.message.hasPrefix("No agent matches"))
+        }
+    }
+
     @Test func setChecksValuesAgainstTheSharedListAndTheSession() async throws {
         let (store, live, _) = makeStore()
         let h = ControlHandler(store: store)

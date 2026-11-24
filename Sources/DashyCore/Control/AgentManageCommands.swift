@@ -1,6 +1,6 @@
 import Foundation
 
-/// Managing a live (or archived) agent: unarchive, rename, set model/mode/effort, rewind and summarize.
+/// Managing a live (or archived) agent: unarchive, rename (live or archived), set model/mode/effort, rewind and summarize.
 /// `dashy-cli` and the phone (`RemoteSession`) both run these; the phone does its own checks and audit
 /// line first and then calls the same command, so there is one code path.
 extension ControlHandler {
@@ -12,13 +12,24 @@ extension ControlHandler {
             guard let s = store.agent(r.id) else { throw ControlError("Couldn't bring back \"\(r.title)\"") }
             return summary(s)
         case "rename":
-            let s = try resolveLive(args)
+            // A live agent wins; only a reference no live agent matches falls through to the archived ones.
+            let live: AgentSession?
+            do { live = try resolve(args) } catch let e as ControlError {
+                guard e.message.hasPrefix("No agent matches"), (try? resolveArchived(args)) != nil else { throw e }
+                live = nil
+            }
             guard let t = args["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else {
                 throw ControlError("Missing title")
             }
-            s.record.title = String(t.prefix(200))
-            store.save()
-            return summary(s)
+            let title = String(t.prefix(200))
+            if let s = live {
+                s.record.title = title
+                store.save()
+                return summary(s)
+            }
+            let r = try resolveArchived(args)
+            store.renameArchived(r.id, title)
+            return ["id": .string(r.id.uuidString), "title": .string(title), "state": "archived"]
         case "set": return try await setOptions(args)
         case "rewind":
             let s = try resolveLive(args)

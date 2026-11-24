@@ -264,7 +264,7 @@ extension AppModel {
         add("tab-archived", "Show Archived", "Go to", "⇧⌘5", keywords: "tab closed old") { [self] in showTab(.archived) }
         add("tab-board", "Show Board", "Go to", "⇧⌘6", keywords: "tab messages inbox") { [self] in showTab(.board) }
         if expandedId != nil { add("back-overview", "Back to Overview", "Go to", "⎋", keywords: "collapse grid") { [self] in collapse() } }
-        add("next-needing", "Next agent needing you", "Go to", "⌘J", keywords: "waiting attention finished done unread") { [self] in jumpToNextNeedingYou() }
+        add("next-needing", "Next agent needing you or finished", "Go to", "⌘J", keywords: "waiting attention finished done unread") { [self] in jumpToNextNeedingYou() }
         if !unreadAgents.isEmpty {
             add("next-finished", "Next finished agent", "Go to", keywords: "done unread completed read") { [self] in jumpToNextFinished() }
         }
