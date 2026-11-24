@@ -51,9 +51,11 @@ extension AgentSession {
 
 extension AppModel {
     /// The tab to show for an agent, falling back to Thread when its tab has emptied out.
-    func currentTab(_ agent: AgentSession) -> AgentTab {
+    func currentTab(_ agent: AgentSession, items: [AgentTabItem]? = nil) -> AgentTab {
         let wanted = agentTabs[agent.id] ?? .thread
-        return agent.tabItems().contains { $0.tab == wanted } ? wanted : .thread
+        // Thread is always there, so the walk over tools, files and processes in `tabItems` is only needed otherwise.
+        if wanted == .thread { return .thread }
+        return (items ?? agent.tabItems()).contains { $0.tab == wanted } ? wanted : .thread
     }
 }
 
@@ -67,7 +69,7 @@ struct AgentTabBar: View {
     var body: some View {
         let items = agent.tabItems()
         if items.count > 1 {
-            let current = model.currentTab(agent)
+            let current = model.currentTab(agent, items: items)
             VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 16) {
@@ -202,8 +204,8 @@ struct BackgroundTab: View {
             .frame(width: 12)
             Text(p.title).font(Typo.mono(size: 11)).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            TimelineView(.periodic(from: .now, by: p.isLive ? 1 : 3600)) { ctx in
-                Text(Format.duration(p.duration(at: ctx.date))).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+            Ticking(interval: p.isLive ? 1 : 3600) { now in
+                Text(Format.duration(p.duration(at: now))).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
             }
             .frame(width: 56, alignment: .trailing)
             Text(p.stateLabel).font(Typo.ui(size: 11))
@@ -242,8 +244,8 @@ struct BackgroundTab: View {
                     }
                     .buttonStyle(.plain).help("Show the full script instead of the output")
                 }
-                TimelineView(.periodic(from: .now, by: p.isLive ? 1 : 3600)) { ctx in
-                    Text(p.isLive ? "running \(Format.duration(p.duration(at: ctx.date)))"
+                Ticking(interval: p.isLive ? 1 : 3600) { now in
+                    Text(p.isLive ? "running \(Format.duration(p.duration(at: now)))"
                                   : "\(p.stateLabel) after \(Format.duration(p.duration()))")
                 }
             }

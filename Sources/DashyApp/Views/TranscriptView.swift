@@ -35,8 +35,10 @@ struct TranscriptView: View {
         self.compact = compact
         // The pane is rebuilt for every agent: start from where this chat was left.
         if let s = TranscriptMemory.shared.scroll(agent.id) {
-            let count = agent.shownEntries.count + (agent.subagentPrompt == nil ? 0 : 1)
-            // Scrolled up: load enough that the same rows are at the top as when you left.
+            // Scrolled up: load enough that the same rows are at the top as when you left. The entries are only
+            // read then: an init runs inside the parent's body, so reading them here made the parent re-render
+            // on every streamed chunk.
+            let count = s.atBottom ? 0 : agent.shownEntries.count + (agent.subagentPrompt == nil ? 0 : 1)
             _windowSize = ViewState(initialValue: s.atBottom ? s.windowSize : max(Self.initialWindow, count - s.hidden))
             _atBottom = ViewState(initialValue: s.atBottom)
             _pendingRestore = ViewState(initialValue: s.atBottom ? nil : s.offset)
@@ -50,11 +52,18 @@ struct TranscriptView: View {
     /// " · 14:32 · 3m 10s" for each turn-end divider: when the turn ended and how long it ran, from the user
     /// message with the same turn number (or the wakeup that started a self-woken turn). Turn-end rows only exist
     /// for turns that ran live, so their dates are real; a replayed history has none, so no stamp is invented.
-    static func turnStamps(_ entries: [TranscriptEntry]) -> [String: String] {
+    /// Only rows from `from` on are drawn, so the scan starts at the first entry of that row's turn (it holds the
+    /// turn's start) instead of walking the whole transcript on every streamed update.
+    static func turnStamps(_ entries: [TranscriptEntry], from: Int = 0) -> [String: String] {
         var out: [String: String] = [:]
         var userAt: [Int: Date] = [:]
         var wakeupAt: Date?
-        for e in entries {
+        var start = min(max(0, from), entries.count)
+        if start < entries.count {
+            let turn = entries[start].turn
+            while start > 0, entries[start - 1].turn == turn { start -= 1 }
+        }
+        for e in entries[start...] {
             switch e.kind {
             case .user where e.id != "subagent-prompt":
                 if userAt[e.turn] == nil { userAt[e.turn] = e.date }
@@ -137,12 +146,16 @@ struct TranscriptView: View {
             let ids = matches
             let matchPos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
             // A subagent's session never contains the prompt it was given, so show it as the first user message.
-            let all = (agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] } ?? []) + agent.shownEntries
+            // Through the feed, so a streaming agent redraws the chat at most ten times a second.
+            let feed = TranscriptFeed.feed(for: agent)
+            let tools = feed.tools
+            let all = agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] + feed.entries }
+                ?? feed.entries
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
             let summarizable = agent.summarizableEntryIds()
-            let stamps = Self.turnStamps(all)
+            let stamps = Self.turnStamps(all, from: hidden)
             ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
@@ -158,7 +171,7 @@ struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
-                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { agent.shownTools[$0] },
+                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
                                   canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id])
                             .equatable()
                             .id(e.id)
@@ -204,6 +217,9 @@ struct TranscriptView: View {
                     bottom = m.atBottom
                     atBottom = m.atBottom
                     countWhenLeft = m.atBottom ? nil : all.count
+                    // Back at the bottom: drop the pages loaded while scrolled up, so a long read doesn't leave
+                    // hundreds of rows to lay out on every streamed update. The bottom anchor keeps the view still.
+                    if m.atBottom, windowSize > Self.initialWindow { windowSize = Self.initialWindow }
                 }
                 TranscriptMemory.shared.setScroll(agent.id, .init(
                     windowSize: windowSize, atBottom: bottom, offset: m.offset, hidden: hidden,
@@ -287,16 +303,54 @@ struct LatestPill: View {
 struct WorkingIndicator: View {
     let agent: AgentSession
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(agent.activityLine).foregroundStyle(.secondary).lineLimit(1)
-                if let start = agent.turnStartedAt {
-                    Text(Format.duration(ctx.date.timeIntervalSince(start))).foregroundStyle(.tertiary).monospacedDigit()
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text(agent.activityLine).foregroundStyle(.secondary).lineLimit(1)
+            if let start = agent.turnStartedAt {
+                ElapsedText(since: start).foregroundStyle(.tertiary).monospacedDigit()
+            }
+        }
+        .font(Typo.ui(size: 12))
+    }
+}
+
+/// Content that depends on the clock, redrawn every `interval` seconds by a sleeping task. Use it instead of
+/// `TimelineView(.periodic)`: a timeline re-ran its content on every update anywhere in the window, which
+/// showed up as a large share of main-thread time while agents streamed.
+struct Ticking<Content: View>: View {
+    var interval: TimeInterval
+    @ViewBuilder var content: (Date) -> Content
+    @ViewState private var now = Date()
+
+    var body: some View {
+        content(now)
+            .task(id: interval) {
+                now = Date()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(interval))
+                    now = Date()
                 }
             }
-            .font(Typo.ui(size: 12))
-        }
+    }
+}
+
+/// "3m 10s" since `since`, ticking once a second. A sleeping task instead of `TimelineView`: a periodic
+/// timeline inside the chat re-ran on every streamed update and roughly doubled the main-thread cost of the
+/// transcript (measured with `dashy --bench --bench-only stream`).
+struct ElapsedText: View {
+    let since: Date
+    var interval: TimeInterval = 1
+    @ViewState private var now = Date()
+
+    var body: some View {
+        Text(Format.duration(max(0, now.timeIntervalSince(since))))
+            .task(id: since) {
+                now = Date()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(interval))
+                    now = Date()
+                }
+            }
     }
 }
 
@@ -632,10 +686,8 @@ struct ToolCallView: View {
         switch tool.status {
         case .pending, .inProgress:
             HStack(spacing: 6) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(Format.duration(max(0, ctx.date.timeIntervalSince(tool.startedAt))))
-                        .font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
-                }
+                ElapsedText(since: tool.startedAt)
+                    .font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.tertiary)
                 ProgressView().controlSize(.mini)
             }
         case .failed:

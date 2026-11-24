@@ -160,8 +160,9 @@ struct MarkdownText: View {
     /// List lines (laid out by `flatten`) are drawn by AppKit, where a wrapped line can be
     /// indented under the text instead of under the bullet. SwiftUI's `Text` has no per-line indent.
     static func hasBullet(_ s: String) -> Bool {
-        s.range(of: #"(^|\n) *(•|☐|☑|\d{1,9}[.)]) "#, options: .regularExpression) != nil
+        bulletRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
+    private static let bulletRegex = try! NSRegularExpression(pattern: #"(^|\n) *(•|☐|☑|\d{1,9}[.)]) "#)
 
     private static let urlDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
@@ -385,12 +386,66 @@ private struct LinkText: NSViewRepresentable {
     var color: NSColor = .labelColor
     var passive = false
 
+    /// What `build()` depends on. The fonts are part of it so a change in Settings rebuilds the text.
+    struct Inputs: Equatable {
+        var text: AttributedString
+        var size: CGFloat
+        var weight: NSFont.Weight
+        var lineSpacing: CGFloat
+        var highlight: SpeechCursor?
+        var maxLines: Int
+        var color: NSColor
+        var ui: NSFont
+        var mono: NSFont
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate {
+        /// The last built string and its inputs. SwiftUI calls `updateNSView` and `sizeThatFits` (several widths)
+        /// on every layout pass, and rebuilding the string and a fresh text stack for each was a large part of
+        /// a streamed update.
+        var inputs: Inputs?
+        var built = NSAttributedString()
+        /// Measured height per proposed width, for `built`.
+        var heights: [CGFloat: CGFloat] = [:]
+        /// Whether `storage` holds `built`.
+        var measured = false
+        /// One scratch text stack for measuring, reused across widths.
+        lazy var storage: NSTextStorage = {
+            let s = NSTextStorage()
+            s.addLayoutManager(layoutManager)
+            return s
+        }()
+        lazy var layoutManager: NSLayoutManager = {
+            let lm = NSLayoutManager()
+            let c = NSTextContainer(size: NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
+            c.lineFragmentPadding = 0
+            lm.addTextContainer(c)
+            return lm
+        }()
+
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
             guard let url else { return false }
             return MarkdownText.launch(url)
         }
+    }
+
+    private var inputs: Inputs {
+        let fs = FontSettings.shared
+        return Inputs(text: text, size: size, weight: weight, lineSpacing: lineSpacing, highlight: highlight, maxLines: maxLines,
+                      color: color, ui: fs.nsUI(size: size), mono: fs.nsMono(size: size - 0.5))
+    }
+
+    /// The built string, from the coordinator when the inputs haven't changed.
+    private func cached(_ c: Coordinator) -> NSAttributedString {
+        let now = inputs
+        if c.inputs != now {
+            c.inputs = now
+            c.built = build()
+            c.heights = [:]
+            c.measured = false
+        }
+        return c.built
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -415,24 +470,31 @@ private struct LinkText: NSViewRepresentable {
         tv.textContainer?.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
         tv.isSelectable = !passive
         (tv as? WrappingTextView)?.passive = passive
-        let built = build()
+        let built = cached(context.coordinator)
         if let storage = tv.textStorage, !storage.isEqual(to: built) { storage.setAttributedString(built) }
     }
 
     /// Measures on a scratch text stack. SwiftUI probes `sizeThatFits` with several widths, and measuring on the
-    /// visible view left it wrapping at whichever width was asked last, not the one it was given.
+    /// visible view left it wrapping at whichever width was asked last, not the one it was given. Heights are
+    /// kept per width until the text changes.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView tv: NSTextView, context: Context) -> CGSize? {
         let width = max(20, proposal.width ?? 400)
-        let storage = NSTextStorage(attributedString: build())
-        let lm = NSLayoutManager()
-        let container = NSTextContainer(size: NSSize(width: width, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
+        let c = context.coordinator
+        let built = cached(c)
+        if let h = c.heights[width] { return CGSize(width: width, height: h) }
+        if !c.measured {
+            c.storage.setAttributedString(built)
+            c.measured = true
+        }
+        let lm = c.layoutManager
+        guard let container = lm.textContainers.first else { return nil }
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         container.maximumNumberOfLines = maxLines
         container.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
-        lm.addTextContainer(container)
-        storage.addLayoutManager(lm)
         lm.ensureLayout(for: container)
-        return CGSize(width: width, height: ceil(lm.usedRect(for: container).height))
+        let h = ceil(lm.usedRect(for: container).height)
+        c.heights[width] = h
+        return CGSize(width: width, height: h)
     }
 
     /// A wrapped bullet line starts under the bullet's text, not at the left edge, and a nested bullet starts
@@ -441,7 +503,7 @@ private struct LinkText: NSViewRepresentable {
     private func hangBullets(in out: NSMutableAttributedString, para: NSParagraphStyle, font: NSFont) {
         let ns = out.string as NSString
         guard ns.range(of: Self.markerPattern, options: .regularExpression).location != NSNotFound else { return }
-        let marker = try! NSRegularExpression(pattern: "^" + Self.markerPattern)
+        let marker = Self.markerRegex
         let spaceWidth = (" " as NSString).size(withAttributes: [.font: font]).width
         // One entry per open nesting level: the source indent, where its marker starts and where its text starts.
         var levels: [(lead: Int, indent: CGFloat, text: CGFloat)] = []
@@ -476,6 +538,7 @@ private struct LinkText: NSViewRepresentable {
 
     /// A list marker at the start of a line: bullet, task box or "1." / "1)".
     private static let markerPattern = #" *(•|☐|☑|\d{1,9}[.)]) "#
+    private static let markerRegex = try! NSRegularExpression(pattern: "^" + markerPattern)
 
     private func build() -> NSAttributedString {
         let out = NSMutableAttributedString()
@@ -524,7 +587,7 @@ private struct TableLayout: Layout {
     let cols: Int
     static let divider: CGFloat = 0.5
 
-    private struct Metrics { var widths: [CGFloat] = []; var heights: [CGFloat] = [] }
+    struct Metrics { var widths: [CGFloat] = []; var heights: [CGFloat] = [] }
 
     private func cells(_ subviews: Subviews, row: Int) -> [LayoutSubview] {
         let start = row == 0 ? 1 : 1 + cols + (row - 1) * (cols + 1) + 1
@@ -533,30 +596,51 @@ private struct TableLayout: Layout {
 
     private func rowCount(_ subviews: Subviews) -> Int { cols == 0 ? 0 : 1 + (subviews.count - 1 - cols) / (cols + 1) }
 
-    private func metrics(_ subviews: Subviews, width: CGFloat?) -> Metrics {
+    /// Column widths don't depend on the proposal, and each width's metrics are asked for by both passes, so both
+    /// are kept until the cells change (every cell was measured twice per pass before).
+    struct Cache {
+        var ideal: [CGFloat]?
+        var metrics: [CGFloat: Metrics] = [:]
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+
+    private func metrics(_ subviews: Subviews, width: CGFloat?, cache: inout Cache) -> Metrics {
+        guard cols > 0 else { return Metrics() }
+        let key = width ?? -1
+        if let m = cache.metrics[key] { return m }
         var m = Metrics()
-        guard cols > 0 else { return m }
         let rows = rowCount(subviews)
-        var ideal = [CGFloat](repeating: 0, count: cols)
-        for r in 0..<rows {
-            for (c, v) in cells(subviews, row: r).enumerated() { ideal[c] = max(ideal[c], v.sizeThatFits(.unspecified).width) }
+        let ideal: [CGFloat]
+        if let known = cache.ideal {
+            ideal = known
+        } else {
+            var w = [CGFloat](repeating: 0, count: cols)
+            for r in 0..<rows {
+                for (c, v) in cells(subviews, row: r).enumerated() { w[c] = max(w[c], v.sizeThatFits(.unspecified).width) }
+            }
+            cache.ideal = w
+            ideal = w
         }
         let extra = max(0, (width ?? 0) - ideal.reduce(0, +)) / CGFloat(cols)
         m.widths = ideal.map { $0 + extra }
         for r in 0..<rows {
             m.heights.append(cells(subviews, row: r).enumerated().map { c, v in v.sizeThatFits(ProposedViewSize(width: m.widths[c], height: nil)).height }.max() ?? 0)
         }
+        cache.metrics[key] = m
         return m
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let m = metrics(subviews, width: proposal.width)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let m = metrics(subviews, width: proposal.width, cache: &cache)
         let natural = m.widths.reduce(0, +)
         return CGSize(width: natural, height: m.heights.reduce(0, +) + CGFloat(max(0, m.heights.count - 1)) * TableLayout.divider)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let m = metrics(subviews, width: bounds.width)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let m = metrics(subviews, width: bounds.width, cache: &cache)
         guard !m.heights.isEmpty else { return }
         subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: m.heights[0]))
         var y = bounds.minY

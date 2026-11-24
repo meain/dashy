@@ -12,10 +12,13 @@ enum WakeupFormat {
     }
 
     static func clock(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "EEE HH:mm"
-        return f.string(from: d)
+        (Calendar.current.isDateInToday(d) ? todayFormat : dayFormat).string(from: d)
     }
+
+    /// Made once: a row asked for a new formatter on every tick.
+    /// Set up once and only read after that; DateFormatter is safe to format with from any thread.
+    nonisolated(unsafe) private static let todayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+    nonisolated(unsafe) private static let dayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE HH:mm"; return f }()
 
     /// "Wakes in ~4m" for the card; hours when far off.
     static func short(_ w: Wakeup, now: Date) -> String {
@@ -40,10 +43,10 @@ struct WakeupChip: View {
 
     var body: some View {
         if let w = agent.nextWakeup {
-            TimelineView(.periodic(from: .now, by: 15)) { ctx in
+            Ticking(interval: 15) { now in
                 HStack(spacing: 3) {
                     Image(systemName: "clock").font(Typo.ui(size: 9.5))
-                    Text(WakeupFormat.short(w, now: ctx.date))
+                    Text(WakeupFormat.short(w, now: now))
                 }
                 .font(Typo.ui(size: 10.5)).lineLimit(1).fixedSize()
                 .padding(.horizontal, 7).padding(.vertical, 1)
@@ -150,9 +153,9 @@ struct WakeupsTab: View {
                     }
                 }
                 Spacer(minLength: 6)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Ticking(interval: 1) { now in
                     VStack(alignment: .trailing, spacing: 1) {
-                        Text(WakeupFormat.countdown(wakeup, now: ctx.date)).font(Typo.mono(size: 12, weight: .semibold))
+                        Text(WakeupFormat.countdown(wakeup, now: now)).font(Typo.mono(size: 12, weight: .semibold))
                             .foregroundStyle(Palette.backgroundText)
                         if let d = wakeup.due { Text(WakeupFormat.clock(d)).font(Typo.mono(size: 10)).foregroundStyle(.tertiary) }
                     }

@@ -19,7 +19,8 @@ struct Attachment: Identifiable {
     private static let maxBytes = 3_500_000
 
     static func from(url: URL) -> Attachment? {
-        if let img = NSImage(contentsOf: url), url.isImage, let a = from(image: img, name: url.lastPathComponent) { return a }
+        // Type first: a dropped file of any other kind used to be opened as an image before this check.
+        if url.isImage, let img = NSImage(contentsOf: url), let a = from(image: img, name: url.lastPathComponent) { return a }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         return Attachment(name: url.lastPathComponent, payload: .file(path: url.path), thumbnail: nil)
     }

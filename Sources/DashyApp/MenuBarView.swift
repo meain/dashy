@@ -7,8 +7,10 @@ struct MenuBarContent: View {
     @Environment(AppModel.self) private var model
     @FocusState private var fieldFocused: Bool
 
-    private var cursorId: UUID? {
-        let list = model.menuAgents
+    private var cursorId: UUID? { cursorId(in: model.menuAgents) }
+
+    /// Taken from the list `body` already ranked: each row asking `cursorId` re-ranked every agent.
+    private func cursorId(in list: [AgentSession]) -> UUID? {
         if let c = model.menuCursor, list.contains(where: { $0.id == c }) { return c }
         return list.first?.id
     }
@@ -22,6 +24,7 @@ struct MenuBarContent: View {
 
     var body: some View {
         let agents = model.menuAgents
+        let cursor = cursorId(in: agents)
         VStack(alignment: .leading, spacing: 2) {
             if let target = model.store.agent(model.menuComposeTarget) {
                 composeField(target)
@@ -40,10 +43,10 @@ struct MenuBarContent: View {
                         let needs = agents.filter { model.menuSection($0) == .needsYou }
                         ForEach(agents) { a in
                             if model.menuSection(a) == .quiet {
-                                quietRow(a)
+                                quietRow(a, hl: cursor == a.id)
                             } else {
                                 let i = needs.firstIndex { $0.id == a.id }
-                                card(a, shortcut: i.flatMap { $0 < 9 ? "\($0 + 1)" : nil })
+                                card(a, shortcut: i.flatMap { $0 < 9 ? "\($0 + 1)" : nil }, hl: cursor == a.id)
                             }
                         }
                     }
@@ -137,9 +140,8 @@ struct MenuBarContent: View {
     // MARK: Rows
 
     /// Idle agents untouched for a while collapse to one line so they don't take a card's height.
-    private func quietRow(_ a: AgentSession) -> some View {
-        let hl = cursorId == a.id
-        return Button { open(a) } label: {
+    private func quietRow(_ a: AgentSession, hl: Bool) -> some View {
+        Button { open(a) } label: {
             HStack(spacing: 8) {
                 StateDot(state: a.state)
                 Text(a.title).font(Typo.ui(size: 12.5)).lineLimit(1)
@@ -168,8 +170,7 @@ struct MenuBarContent: View {
 
     /// One agent as a card: title and state, the agent's last line, your last prompt, and (when
     /// something is pending or running) what it's doing. The highlighted card shows Message/Open.
-    private func card(_ a: AgentSession, shortcut: String?) -> some View {
-        let hl = cursorId == a.id
+    private func card(_ a: AgentSession, shortcut: String?, hl: Bool) -> some View {
         let needs = AgentStore.group(for: a.state) == .needsYou
         let tint = Palette.need
         let loading = a.isReplaying

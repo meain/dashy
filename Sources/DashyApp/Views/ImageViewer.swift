@@ -24,16 +24,42 @@ struct ViewerItem: Identifiable, Hashable {
     static func diagram(_ code: String) -> ViewerItem { ViewerItem(id: diagramId(code), name: "Diagram", source: .diagram(code)) }
     static func diagramId(_ code: String) -> String { "mmd-\(code.hashValue)" }
 
-    /// Loads a markdown image source of any of the three kinds.
+    /// Loads a markdown image source of any of the three kinds. Kept in `linkCache`, so a message scrolled back
+    /// into view (or redrawn after an agent switch) doesn't fetch or read the image again; a local file is keyed
+    /// by its modification date too, so one rewritten on disk loads afresh.
     nonisolated static func loadLink(_ src: String) async -> NSImage? {
         if src.hasPrefix("http://") || src.hasPrefix("https://") {
-            guard let url = URL(string: src), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-            return NSImage(data: data)
+            let key = src as NSString
+            if let hit = linkCache.object(forKey: key) { return hit }
+            guard let url = URL(string: src), let (data, _) = try? await URLSession.shared.data(from: url),
+                  let img = NSImage(data: data) else { return nil }
+            linkCache.setObject(img, forKey: key, cost: cost(img))
+            return img
         }
         var path = src
         if let url = URL(string: src), url.isFileURL { path = url.path }
         path = (path as NSString).expandingTildeInPath
-        return await Task.detached { NSImage(contentsOfFile: path) }.value
+        return await Task.detached {
+            let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            let key = "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)" as NSString
+            if let hit = linkCache.object(forKey: key) { return hit }
+            guard let img = NSImage(contentsOfFile: path) else { return nil }
+            linkCache.setObject(img, forKey: key, cost: cost(img))
+            return img
+        }.value
+    }
+
+    /// Markdown images by source. NSCache is thread-safe and drops entries under memory pressure.
+    nonisolated(unsafe) static let linkCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.totalCostLimit = 200 << 20
+        return c
+    }()
+
+    /// Roughly the decoded size in bytes.
+    nonisolated private static func cost(_ img: NSImage) -> Int {
+        let rep = img.representations.first
+        return max(1, (rep?.pixelsWide ?? Int(img.size.width)) * (rep?.pixelsHigh ?? Int(img.size.height)) * 4)
     }
 
     /// The id of the viewer item for a Read tool call, so a thumbnail can say which one it is.

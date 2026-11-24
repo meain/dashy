@@ -169,6 +169,8 @@ struct OverviewView: View {
         let listed = self.listing
         let agents = (pinnedCollapsed ? [] : listed.pinned) + listed.rest
         let current = Self.current(in: agents, cursor: cursor)
+        // Filtered and sorted once: the section, its count and the empty message each asked for it.
+        let archived = model.overviewMode == .archived || model.overviewMode == .bookmarks ? archivedRecords : []
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
         OverviewHeader().padding(.trailing, 22)
@@ -192,13 +194,13 @@ struct OverviewView: View {
                         Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
                     })
                     }
-                    if (model.overviewMode == .archived || model.overviewMode == .bookmarks) && !archivedRecords.isEmpty {
+                    if !archived.isEmpty {
                         HStack {
-                            SectionHeader(model.overviewMode == .bookmarks ? "Archived bookmarks" : "Archived", trailing: "\(archivedRecords.count)")
+                            SectionHeader(model.overviewMode == .bookmarks ? "Archived bookmarks" : "Archived", trailing: "\(archived.count)")
                         }
                         .padding(.top, 4).padding(.bottom, 8)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
-                            ForEach(archivedRecords) { r in
+                            ForEach(archived) { r in
                                 ArchivedCard(record: r, selected: model.viewedArchived?.id == r.id)
                                     .onTapGesture { model.viewedArchived = r }
                             }
@@ -249,7 +251,7 @@ struct OverviewView: View {
             }
             // Full size, so the message centres even when the scroll view has no content (Archived with nothing in it).
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay { emptyMessage(listedEmpty: listed.pinned.isEmpty && listed.rest.isEmpty) }
+            .overlay { emptyMessage(listedEmpty: listed.pinned.isEmpty && listed.rest.isEmpty, archivedEmpty: archived.isEmpty) }
         }
         .padding(.horizontal, 22)
         .padding(.top, 4)
@@ -343,17 +345,17 @@ struct OverviewView: View {
 
     /// What an empty tab says: why it's empty, and a way out when filters are the reason.
     /// The Board has its own (in `BoardList`).
-    @ViewBuilder private func emptyMessage(listedEmpty: Bool) -> some View {
+    @ViewBuilder private func emptyMessage(listedEmpty: Bool, archivedEmpty: Bool) -> some View {
         switch model.overviewMode {
         case .agents where listedEmpty && model.quickStartJobs.isEmpty:
             if model.store.unsnoozed.isEmpty { emptyText("No agents yet — ⌘N starts one") } else { noMatch }
         case .snoozed where listedEmpty:
             noMatch
-        case .bookmarks where listedEmpty && archivedRecords.isEmpty:
+        case .bookmarks where listedEmpty && archivedEmpty:
             if model.store.bookmarkCount == 0 {
                 emptyText("No bookmarks yet. Star a chat to keep it findable, even after archiving.")
             } else { noMatch }
-        case .archived where archivedRecords.isEmpty:
+        case .archived where archivedEmpty:
             if model.store.archived.isEmpty {
                 emptyText("Nothing archived yet. Archived agents (⌘W) land here, and can be restored.")
             } else { noMatch }
@@ -741,14 +743,29 @@ struct ArchivedCard: View {
         .task(id: record.id) {
             workspaceGone = record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd)
             guard let sid = record.sessionId else { loaded = true; return }
+            // The lazy grid drops cells as they scroll away; reading and parsing the whole log again for one
+            // snippet each time a card came back was most of scrolling the archive.
+            let key = Self.cacheKey(sid, record)
+            if let hit = Self.snippets[key] {
+                lastMessage = hit
+                loaded = true
+                return
+            }
             let cwd = record.cwd
             let text = await Task.detached(priority: .utility) {
                 SessionLog.preview(sessionId: sid, cwd: cwd)?.lines.last { $0.role == "Claude" }?.text
             }.value
-            lastMessage = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Four lines show; the cap keeps the cache small with hundreds of archived agents.
+            let snippet = text.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000)) }
+            Self.snippets[key] = snippet
+            lastMessage = snippet
             loaded = true
         }
     }
+
+    /// Last-message snippets by session (and last activity, so a restored and re-archived agent reads it again).
+    private static var snippets: [String: String?] = [:]
+    private static func cacheKey(_ sid: String, _ r: AgentRecord) -> String { "\(sid)|\(r.lastActivityAt.timeIntervalSinceReferenceDate)" }
 }
 
 /// One-line composer on an Overview card. Shares the draft with the agent's main composer.
@@ -870,8 +887,8 @@ struct AgoLabel: View {
     let date: Date
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 5)) { ctx in
-            Text("· " + Format.ago(date, now: ctx.date))
+        Ticking(interval: 5) { now in
+            Text("· " + Format.ago(date, now: now))
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1).fixedSize().layoutPriority(1)
         }
     }
@@ -1268,8 +1285,8 @@ struct RunTime: View {
     let since: Date
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            let m = max(0, Int(ctx.date.timeIntervalSince(since) / 60))
+        Ticking(interval: 30) { now in
+            let m = max(0, Int(now.timeIntervalSince(since) / 60))
             Text(m >= 1440 ? "\(m / 1440)d \(m % 1440 / 60)h" : m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m")
                 .font(Typo.mono(size: 10.5)).foregroundStyle(.secondary)
                 .padding(.horizontal, 5)
