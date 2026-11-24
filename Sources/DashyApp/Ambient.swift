@@ -574,8 +574,10 @@ struct SettingsView: View {
                     let chips = store.settings.quickReplyChips.filter { $0.when == when }
                     ForEach(chips) { chip in
                         HStack(spacing: 6) {
-                            TextField("Label", text: chipBinding(chip.id, \.label)).frame(width: 110)
-                            TextField("Message", text: chipBinding(chip.id, \.prompt), axis: .vertical).lineLimit(1...3)
+                            TextField("", text: chipBinding(chip.id, \.label), prompt: Text("Label"))
+                                .labelsHidden().multilineTextAlignment(.leading).frame(width: 130)
+                            TextField("", text: chipBinding(chip.id, \.prompt), prompt: Text("Message"), axis: .vertical)
+                                .labelsHidden().multilineTextAlignment(.leading).lineLimit(1...3)
                             IconButton("chevron.up", help: "Move up", size: .small) { moveChip(chip.id, by: -1) }
                                 .disabled(chip.id == chips.first?.id)
                             IconButton("chevron.down", help: "Move down", size: .small) { moveChip(chip.id, by: 1) }
