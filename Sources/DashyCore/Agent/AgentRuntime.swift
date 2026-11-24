@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let log = Logger(subsystem: "dev.meain.dashy", category: "runtime")
 
 /// The one adapter process + ACP connection shared by every agent. Routes traffic by
 /// sessionId to the root sessions and their subagents.
@@ -199,22 +202,57 @@ final class AgentRuntime {
         } else if let s = session(for: n.sessionId) {
             if let queued = orphans.removeValue(forKey: n.sessionId) { for q in queued { s.handle(q.update) } }
             s.handle(n.update)
-        } else if orphans[n.sessionId] != nil || orphans.count < 20 {
+        } else if orphans[n.sessionId] != nil || orphans.count < Self.orphanSessions {
             orphans[n.sessionId, default: []].append(n)
-            if orphans[n.sessionId]!.count > 200 { orphans[n.sessionId]!.removeFirst() }
+            if orphans[n.sessionId]!.count > Self.orphanUpdates {
+                orphans[n.sessionId]!.removeFirst()
+                noteDropped(n.sessionId, "its buffer of \(Self.orphanUpdates) updates is full, so the oldest are lost")
+            }
+        } else {
+            noteDropped(n.sessionId, "\(Self.orphanSessions) other unknown sessions are already waiting")
         }
+    }
+
+    static let orphanSessions = 20
+    static let orphanUpdates = 200
+    /// Unknown session ids whose updates were dropped, so each is logged once and not per update.
+    private var droppedFor: Set<String> = []
+
+    private func noteDropped(_ sessionId: String, _ why: String) {
+        guard droppedFor.count < 500, droppedFor.insert(sessionId).inserted else { return }
+        let working = rootSessions.filter(\.isWorking).count
+        log.error("dropping updates for unknown session \(sessionId, privacy: .public): \(why, privacy: .public) (\(working) agents working)")
+    }
+
+    /// How long a permission or question for a session nobody owns yet waits for it to turn up. A subagent's
+    /// request can arrive before the `subagent_update` that names it, and with two or more agents working
+    /// there is no telling whose it is until then.
+    var unknownSessionWait: Duration = .seconds(5)
+
+    /// `session(for:)`, waiting up to `unknownSessionWait` for an id nobody owns yet to be registered.
+    func awaitSession(for sessionId: String) async -> AgentSession? {
+        if let s = session(for: sessionId) { return s }
+        let deadline = ContinuousClock.now + unknownSessionWait
+        while ContinuousClock.now < deadline, !exited, !stopping {
+            try? await Task.sleep(for: .milliseconds(50))
+            if sideChats[sessionId] != nil { return nil }
+            if let s = session(for: sessionId) { return s }
+        }
+        let working = rootSessions.filter(\.isWorking).count
+        log.error("cancelling a request for unknown session \(sessionId, privacy: .public): nobody registered it within \(self.unknownSessionWait.components.seconds)s (\(working) agents working)")
+        return nil
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
         if sideChats[r.sessionId] != nil { return .cancelled }  // a side question never gets to act
-        guard let s = session(for: r.sessionId) else { return .cancelled }
+        guard let s = await awaitSession(for: r.sessionId), sideChats[r.sessionId] == nil else { return .cancelled }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled
     }
 
     func elicit(_ r: ElicitationRequest) async -> ElicitationResponse {
-        if let sid = r.sessionId, sideChats[sid] != nil { return .cancel }
-        guard let s = r.sessionId.flatMap({ session(for: $0) }) else { return .cancel }
+        guard let sid = r.sessionId, sideChats[sid] == nil else { return .cancel }
+        guard let s = await awaitSession(for: sid), sideChats[sid] == nil else { return .cancel }
         let kind: PendingRequest.Kind
         if r.mode == "url", let url = r.url {
             kind = .url(message: r.message, url: url)

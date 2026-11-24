@@ -14,7 +14,8 @@ Agents that aren't running show a preview rebuilt from the log file:
 
 ## Persistence
 
-- **State:** `~/Library/Application Support/dashy/state.json` holds agents (`AgentRecord`), archived agents, comments, review marks, recent projects, bookmarks, schedules (with their event history; optional so older files still load) and `AppSettings` (adapter/claude paths, workspaces root, defaults, notifications, fonts, keep-awake). Saves are debounced. A corrupt file is copied to `state.json.corrupt-<ts>` and never overwritten.
+- **State:** `~/Library/Application Support/dashy/state.json` holds agents (`AgentRecord`), archived agents, comments, review marks, recent projects, bookmarks, schedules (with their event history; optional so older files still load) and `AppSettings` (adapter/claude paths, workspaces root, defaults, notifications, fonts, keep-awake). Saves are debounced.
+- **Loading is tolerant** (`PersistedState.init(from:)`, `Persistence.load`): lists (agents, comments, marks, schedules, …) are decoded element by element and a bad element is skipped; unreadable settings fall back to the defaults. Anything skipped sets `Persistence.loadProblem`, which `AgentStore.restore` shows through `lastError` (the alert in `RootView`), and the file as it was is copied to `state.json.corrupt-<ts>` first. A clean load copies the file to `state.json.bak`; when `state.json` can't be read at all, that backup is loaded instead (or an empty state when there is none) and the message says so. A file whose `version` is above `PersistedState.currentVersion` is loaded as far as this build understands it and never written: `Persistence.saveBlocked` makes `save` a no-op for the session (also when an unreadable file couldn't be copied aside). Bump `currentVersion` only for a change older builds would damage by rewriting the file.
 - **Not stored:** transcripts stay in `~/.claude`; Dashy never stores them.
 
 ## Summarize from here

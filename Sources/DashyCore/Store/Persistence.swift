@@ -122,8 +122,14 @@ public struct AppSettings: Codable, Sendable, Hashable {
 }
 
 /// Everything dashy persists, as one JSON document.
+///
+/// Decoding is tolerant: one value this build can't read must not cost the rest. A bad element of a list is
+/// skipped, a bad optional section is dropped, and each is noted in `skipped` so the user can be told.
 public struct PersistedState: Codable, Sendable {
-    public var version = 1
+    /// The newest `version` this build reads and writes. A file with a higher one is never overwritten.
+    public static let currentVersion = 1
+
+    public var version = PersistedState.currentVersion
     public var agents: [AgentRecord] = []
     public var comments: [ReviewComment] = []
     public var reviewMarks: [ReviewMark] = []
@@ -136,33 +142,178 @@ public struct PersistedState: Codable, Sendable {
     /// Links the user pinned to the top of their group or hid, by URL.
     public var pinnedLinks: [String]?
     public var hiddenLinks: [String]?
+    /// What the last decode couldn't read, e.g. "2 of 14 agents". Not saved.
+    public var skipped: [String] = []
     public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case version, agents, comments, reviewMarks, fileMarks, recentProjects, schedules, settings, linkMeta,
+             pinnedLinks, hiddenLinks
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? PersistedState.currentVersion
+        var skipped: [String] = []
+        /// A list read element by element. Nil when the key is missing.
+        func list<T: Decodable>(_ key: CodingKeys, _ name: String) -> [T]? {
+            guard c.contains(key), (try? c.decodeNil(forKey: key)) != true else { return nil }
+            guard let l = try? c.decode(LossyList<T>.self, forKey: key) else {
+                skipped.append("all \(name)")
+                return nil
+            }
+            if l.skipped > 0 { skipped.append("\(l.skipped) of \(l.skipped + l.elements.count) \(name)") }
+            return l.elements
+        }
+        /// A value read whole. Nil when the key is missing or unreadable.
+        func value<T: Decodable>(_ key: CodingKeys, _ name: String) -> T? {
+            guard c.contains(key), (try? c.decodeNil(forKey: key)) != true else { return nil }
+            guard let v = try? c.decode(T.self, forKey: key) else {
+                skipped.append(name)
+                return nil
+            }
+            return v
+        }
+        agents = list(.agents, "agents") ?? []
+        comments = list(.comments, "review comments") ?? []
+        reviewMarks = list(.reviewMarks, "review marks") ?? []
+        fileMarks = list(.fileMarks, "file marks")
+        schedules = list(.schedules, "schedules")
+        recentProjects = list(.recentProjects, "recent projects") ?? []
+        pinnedLinks = list(.pinnedLinks, "pinned links")
+        hiddenLinks = list(.hiddenLinks, "hidden links")
+        settings = value(.settings, "the settings") ?? AppSettings()
+        linkMeta = value(.linkMeta, "the link titles")
+        self.skipped = skipped
+    }
+}
+
+/// An array decoded one element at a time: an element that fails is counted and left out.
+struct LossyList<T: Decodable>: Decodable {
+    var elements: [T] = []
+    var skipped = 0
+
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        while !c.isAtEnd {
+            let before = c.currentIndex
+            if let e = try? c.decode(T.self) {
+                elements.append(e)
+                continue
+            }
+            skipped += 1
+            // A failed decode leaves the container where it was: step over the element.
+            if c.currentIndex == before { _ = try? c.decode(JSONValue.self) }
+            if c.currentIndex == before { break }
+        }
+    }
 }
 
 public final class Persistence: @unchecked Sendable {
     public let url: URL
     private let queue = DispatchQueue(label: "dashy.persistence")
     private var pendingWrite: DispatchWorkItem?
+    private let lock = NSLock()
+    private var _loadProblem: String?
+    private var _saveBlocked = false
 
     public init(url: URL = DashyPaths.appSupport.appendingPathComponent("state.json")) {
         self.url = url
     }
 
-    public func load() -> PersistedState {
-        guard let data = try? Data(contentsOf: url) else { return PersistedState() }
+    /// A copy of `state.json` as it was at the last load that read everything.
+    public var backupURL: URL { url.appendingPathExtension("bak") }
+
+    /// What went wrong in the last `load()`, with the path of the copy that was kept, for the user. Nil when it was clean.
+    public var loadProblem: String? { lock.withLock { _loadProblem } }
+
+    /// True when `save` does nothing, so a file this build can't fully read is not overwritten: it was
+    /// written by a newer Dashy, or it was unreadable and no copy of it could be kept.
+    public var saveBlocked: Bool { lock.withLock { _saveBlocked } }
+
+    private static func decode(_ data: Data) throws -> PersistedState {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
-        do { return try d.decode(PersistedState.self, from: data) } catch {
-            // Keep the unreadable file around instead of overwriting it.
-            try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970))"))
+        return try d.decode(PersistedState.self, from: data)
+    }
+
+    /// Copy the file aside under a name no later load overwrites. Nil when the copy failed.
+    private func keepAside() -> URL? {
+        let stamp = Int(Date().timeIntervalSince1970)
+        for n in 0..<50 {
+            let copy = url.appendingPathExtension("corrupt-\(stamp)" + (n == 0 ? "" : "-\(n)"))
+            if FileManager.default.fileExists(atPath: copy.path) { continue }
+            return (try? FileManager.default.copyItem(at: url, to: copy)) != nil ? copy : nil
+        }
+        return nil
+    }
+
+    /// Read `state.json`. A missing file is an empty state. Anything else that isn't a clean read sets
+    /// `loadProblem` (and may set `saveBlocked`):
+    /// - parts of it can't be read: they are skipped, and the file is copied to `state.json.corrupt-<time>`;
+    /// - none of it can be read: the last good backup (`state.json.bak`) is loaded instead, or an empty state
+    ///   when there is none, and the file is copied aside the same way;
+    /// - it was written by a newer Dashy: what this build understands is loaded, and nothing is saved.
+    /// A clean read refreshes `state.json.bak`.
+    public func load() -> PersistedState {
+        lock.withLock { _loadProblem = nil; _saveBlocked = false }
+        guard FileManager.default.fileExists(atPath: url.path) else { return PersistedState() }
+        func problem(_ text: String, blockSaves: Bool = false) {
+            lock.withLock { _loadProblem = text; if blockSaves { _saveBlocked = true } }
+        }
+        let state: PersistedState
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+            state = try Self.decode(data)
+        } catch {
+            let kept = keepAside()
+            let where_ = kept.map { "The unreadable file was kept at \($0.path)." }
+                ?? "The unreadable file couldn't be copied aside, so nothing will be saved over it this session."
+            let why = "Couldn't read \(url.path) (\(Self.describe(error)))."
+            if let bak = try? Data(contentsOf: backupURL), let old = try? Self.decode(bak), old.skipped.isEmpty,
+               old.version <= PersistedState.currentVersion
+            {
+                problem("\(why) Loaded the last good backup (\(backupURL.path)) instead; changes since then are missing. \(where_)",
+                        blockSaves: kept == nil)
+                return old
+            }
+            problem("\(why) Starting empty. \(where_)", blockSaves: kept == nil)
             return PersistedState()
+        }
+        if state.version > PersistedState.currentVersion {
+            problem("\(url.path) was written by a newer Dashy (format \(state.version); this build reads \(PersistedState.currentVersion)). "
+                + "It is left as it is: nothing you change in this session will be saved.", blockSaves: true)
+            return state
+        }
+        if !state.skipped.isEmpty {
+            let kept = keepAside()
+            problem("Part of \(url.path) couldn't be read and was skipped: \(state.skipped.joined(separator: ", ")). "
+                + (kept.map { "The file as it was is kept at \($0.path)." }
+                    ?? "A copy of the file couldn't be kept, so nothing will be saved over it this session."),
+                    blockSaves: kept == nil)
+            return state
+        }
+        // Everything was read: this is the copy to fall back to.
+        try? data.write(to: backupURL, options: .atomic)
+        return state
+    }
+
+    private static func describe(_ error: Error) -> String {
+        guard let e = error as? DecodingError else { return error.localizedDescription }
+        switch e {
+        case .dataCorrupted(let c), .keyNotFound(_, let c), .typeMismatch(_, let c), .valueNotFound(_, let c):
+            let path = c.codingPath.map(\.stringValue).joined(separator: ".")
+            return path.isEmpty ? c.debugDescription : "\(path): \(c.debugDescription)"
+        @unknown default: return "\(e)"
         }
     }
 
     /// Debounced atomic write. Encoding happens on the persistence queue with the write, so the caller
     /// (the main actor) only copies the state, and a save that gets superseded is never encoded.
-    /// `pendingWrite` is only touched on `queue`.
+    /// `pendingWrite` is only touched on `queue`. Does nothing while `saveBlocked`.
     public func save(_ state: PersistedState, immediately: Bool = false) {
+        guard !saveBlocked else { return }
         let url = self.url
         let write: @Sendable () -> Void = {
             let e = JSONEncoder()

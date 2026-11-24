@@ -93,6 +93,9 @@ func undoAndRedoAreOfferedOnlyWhenTheyMakeSense() {
     s.handle(.agentMessageChunk(.text("ok"), messageId: "msg_1"))
     s.handle(started)
     s.handle(completed("c1", summary: "S", pre: 100, post: 10))
+    // The reply above came with no prompt in flight, so it counts as a turn the agent started: let it end.
+    #expect(!s.canUndoCompaction("c1"))
+    s.checkUnsolicitedTurn(now: Date().addingTimeInterval(120))
     #expect(s.canUndoCompaction("c1"))
     #expect(!s.canRedoCompaction("c1"))
     // After an undo the mark points at the restored session, and redo is open until the next message.

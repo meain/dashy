@@ -100,6 +100,8 @@ public final class AgentStore {
         guard let p = persistence else { return }
         restoring = true
         let s = p.load()
+        // Agents that couldn't be read are gone from this session; say so, and where the file was kept.
+        if let problem = p.loadProblem { lastError = problem }
         settings = s.settings
         schedules = s.schedules ?? []
         comments = s.comments
@@ -882,7 +884,7 @@ public final class AgentStore {
     @discardableResult
     public func refreshCommentHints(for s: AgentSession) -> Task<Void, Never> {
         let cwd = s.record.cwd
-        let sent = comments.filter { $0.agentId == s.id && $0.state == .sent && $0.anchor.change == nil }
+        let sent = comments.filter { $0.agentId == s.id && $0.state == .sent && $0.anchor.pointsAtWorkingFile }
         return Task {
             guard !sent.isEmpty else { return }
             let hints = await Task.detached(priority: .utility) { () -> [(UUID, ReviewComment.Hint)] in

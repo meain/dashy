@@ -47,24 +47,43 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
 
     // MARK: Requests
 
+    /// How long the adapter gets to answer each kind of request before it fails with `ACPError.timedOut`.
+    /// A hung `session/new` would otherwise leave its agent on "Starting" for ever and, because creation runs
+    /// one at a time, block every agent started after it. `session/prompt` has no limit: a turn can run for hours.
+    public struct Timeouts: Sendable {
+        /// `initialize`, `session/new`, `session/resume` and `session/fork` (they start MCP servers).
+        public var session: Duration = .seconds(90)
+        /// `session/load`: the longest silence on that session, since the replay of a long history takes a while.
+        public var loadQuiet: Duration = .seconds(90)
+        public var setConfigOption: Duration = .seconds(60)
+        public var list: Duration = .seconds(30)
+        public init() {}
+    }
+
+    public var timeouts = Timeouts()
+
     public func initialize() async throws -> InitializeResponse {
         try await connection.request(ACPMethod.initialize, InitializeRequest(
             protocolVersion: 1, clientCapabilities: ClientCapabilities.all,
-            clientInfo: Implementation(name: "dashy", title: "Dashy", version: Dashy.version)))
+            clientInfo: Implementation(name: "dashy", title: "Dashy", version: Dashy.version)),
+            timeout: timeouts.session)
     }
 
     /// `tools` is the MCP server set for the session. The adapter fixes it at session start, so every
     /// new, load, resume and fork passes the same one.
     public func newSession(cwd: String, meta: JSONValue? = nil, tools: SessionTools = .none) async throws -> NewSessionResponse {
-        try await connection.request(ACPMethod.sessionNew, NewSessionRequest(cwd: cwd, mcpServers: tools.servers, _meta: meta ?? tools.meta))
+        try await connection.request(ACPMethod.sessionNew, NewSessionRequest(cwd: cwd, mcpServers: tools.servers, _meta: meta ?? tools.meta),
+                                     timeout: timeouts.session)
     }
 
     public func resumeSession(id: String, cwd: String, tools: SessionTools = .none) async throws -> SessionStateResponse {
-        try await connection.request(ACPMethod.sessionResume, ResumeSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta))
+        try await connection.request(ACPMethod.sessionResume, ResumeSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta),
+                                     timeout: timeouts.session)
     }
 
     public func loadSession(id: String, cwd: String, tools: SessionTools = .none) async throws -> SessionStateResponse {
-        try await connection.request(ACPMethod.sessionLoad, LoadSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta))
+        try await connection.request(ACPMethod.sessionLoad, LoadSessionRequest(sessionId: id, cwd: cwd, mcpServers: tools.servers, _meta: tools.meta),
+                                     timeout: timeouts.loadQuiet, quietSession: id)
     }
 
     /// Copy a session up to the agent message `messageId` (inclusive). The fork point travels in `_meta`
@@ -74,11 +93,11 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
         var air: JSONValue = tools.meta?["jetbrains"]?["air"] ?? [:]
         if let messageId { air = air.setting("fork", ["version": 1, "messageId": .string(messageId)]) }
         if air.objectValue?.isEmpty == false { params = params.setting("_meta", ["jetbrains": ["air": air]]) }
-        return try await connection.request(ACPMethod.sessionFork, params).decode(ForkSessionResponse.self)
+        return try await connection.request(ACPMethod.sessionFork, params, timeout: timeouts.session).decode(ForkSessionResponse.self)
     }
 
     public func listSessions(cwd: String?, cursor: String? = nil) async throws -> ListSessionsResponse {
-        try await connection.request(ACPMethod.sessionList, ListSessionsRequest(cwd: cwd, cursor: cursor))
+        try await connection.request(ACPMethod.sessionList, ListSessionsRequest(cwd: cwd, cursor: cursor), timeout: timeouts.list)
     }
 
     public func prompt(sessionId: String, _ blocks: [ContentBlock]) async throws -> StopReason {
@@ -105,7 +124,7 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
     public func setConfigOption(sessionId: String, configId: String, value: JSONValue) async throws -> [SessionConfigOption] {
         var params: JSONValue = ["sessionId": .string(sessionId), "configId": .string(configId), "value": value]
         if case .bool = value { params = params.setting("type", "boolean") }
-        let r = try await connection.request(ACPMethod.sessionSetConfigOption, params)
+        let r = try await connection.request(ACPMethod.sessionSetConfigOption, params, timeout: timeouts.setConfigOption)
         return (try? r.decode(SetConfigOptionResponse.self).configOptions) ?? []
     }
 

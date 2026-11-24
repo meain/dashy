@@ -15,7 +15,16 @@ public struct ACPError: Error, Sendable, CustomStringConvertible {
     public static let invalidParams = -32602
     public static let internalError = -32603
 
+    /// Our own code for a request the adapter never answered (see `Connection.request(_:_:timeout:)`).
+    public static let timedOut = -2
+
     public static func connectionClosed() -> ACPError { ACPError(code: -1, message: "connection closed") }
+
+    public static func timedOut(_ method: String, after timeout: Duration) -> ACPError {
+        ACPError(code: timedOut, message: "The adapter didn't answer \(method) within \(timeout.components.seconds)s. Try again.")
+    }
+
+    public var isTimeout: Bool { code == ACPError.timedOut }
 
     public var description: String { "ACP error \(code): \(message)" }
 }
@@ -99,7 +108,16 @@ public actor Connection {
 
     // MARK: Outgoing
 
-    public func request(_ method: String, _ params: JSONValue) async throws -> JSONValue {
+    /// Send a request and wait for its answer.
+    ///
+    /// With a `timeout`, a request the adapter doesn't answer in time fails with `ACPError.timedOut`, and a
+    /// late answer is ignored. `quietSession` turns the timeout into a silence limit, for `session/load`: the
+    /// answer comes after the whole history was replayed, which can take a while, so the clock restarts with
+    /// every message that arrives for that session. Leave `timeout` nil for `session/prompt`: a turn has no
+    /// upper bound.
+    public func request(_ method: String, _ params: JSONValue, timeout: Duration? = nil,
+                        quietSession: String? = nil) async throws -> JSONValue
+    {
         if closed { throw ACPError.connectionClosed() }
         let id = nextId
         nextId += 1
@@ -107,6 +125,7 @@ public actor Connection {
             pending[id] = cont
             do {
                 try send(["jsonrpc": "2.0", "id": .int(id), "method": .string(method), "params": params])
+                if let timeout { startTimer(id: id, method: method, timeout: timeout, quietSession: quietSession) }
             } catch {
                 pending[id] = nil
                 cont.resume(throwing: error)
@@ -114,9 +133,55 @@ public actor Connection {
         }
     }
 
-    public func request<P: Encodable, R: Decodable>(_ method: String, _ params: P, as: R.Type = R.self) async throws -> R {
-        let result = try await request(method, try JSONValue(encoding: params))
+    public func request<P: Encodable, R: Decodable>(_ method: String, _ params: P, as: R.Type = R.self,
+                                                    timeout: Duration? = nil, quietSession: String? = nil) async throws -> R
+    {
+        let result = try await request(method, try JSONValue(encoding: params), timeout: timeout, quietSession: quietSession)
         return try result.decode(R.self)
+    }
+
+    // MARK: Timeouts
+
+    private var timers: [Int: Task<Void, Never>] = [:]
+    /// The session each timed request with a silence limit watches, by request id.
+    private var watching: [Int: String] = [:]
+    /// When a message last arrived for each watched session. Empty unless such a request is in flight, so
+    /// `receive` pays nothing for it otherwise.
+    private var lastHeard: [String: ContinuousClock.Instant] = [:]
+
+    private func startTimer(id: Int, method: String, timeout: Duration, quietSession: String?) {
+        if let quietSession {
+            watching[id] = quietSession
+            lastHeard[quietSession] = .now
+        }
+        timers[id] = Task { [weak self] in
+            var wait = timeout
+            while true {
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self, let next = await self.expire(id, method: method, timeout: timeout) else { return }
+                wait = next
+            }
+        }
+    }
+
+    /// Fail request `id` if its time is up. Returns how much longer to wait when it isn't, nil when it is settled.
+    private func expire(_ id: Int, method: String, timeout: Duration) -> Duration? {
+        guard pending[id] != nil else { return nil }
+        if let sid = watching[id], let heard = lastHeard[sid] {
+            let quiet = ContinuousClock.now - heard
+            if quiet < timeout { return timeout - quiet }
+        }
+        let cont = pending.removeValue(forKey: id)
+        clearTimer(id)
+        log?("timed out: \(method) (request \(id))")
+        cont?.resume(throwing: ACPError.timedOut(method, after: timeout))
+        return nil
+    }
+
+    private func clearTimer(_ id: Int) {
+        timers.removeValue(forKey: id)?.cancel()
+        guard let sid = watching.removeValue(forKey: id) else { return }
+        if !watching.values.contains(sid) { lastHeard[sid] = nil }
     }
 
     public func notify(_ method: String, _ params: JSONValue) throws {
@@ -144,6 +209,7 @@ public actor Connection {
 
         if let method {
             let params = msg["params"] ?? .null
+            if !lastHeard.isEmpty, let sid = params["sessionId"]?.stringValue, lastHeard[sid] != nil { lastHeard[sid] = .now }
             if let id, !id.isNull {
                 // Inbound request: answer asynchronously so long waits (permissions) don't block the stream.
                 Task { [weak self] in
@@ -157,6 +223,7 @@ public actor Connection {
         }
 
         guard let intId = id?.intValue, let cont = pending.removeValue(forKey: intId) else { return }
+        clearTimer(intId)
         if let err = msg["error"] {
             cont.resume(throwing: ACPError(code: err["code"]?.intValue ?? ACPError.internalError,
                                            message: err["message"]?.stringValue ?? "unknown error",
@@ -202,6 +269,10 @@ public actor Connection {
         closed = true
         let conts = pending
         pending.removeAll()
+        for (_, t) in timers { t.cancel() }
+        timers.removeAll()
+        watching.removeAll()
+        lastHeard.removeAll()
         for (_, c) in conts { c.resume(throwing: error) }
     }
 

@@ -236,7 +236,7 @@ public final class AgentSession: Identifiable {
 
     // MARK: Derived state
 
-    public var isWorking: Bool { inFlightPrompts > 0 || (isSubagent && subagentState == "running") }
+    public var isWorking: Bool { inFlightPrompts > 0 || unsolicitedTurn || (isSubagent && subagentState == "running") }
 
     public var state: AgentState {
         if !pending.isEmpty || children.contains(where: { $0.state == .needsYou }) { return .needsYou }
@@ -439,24 +439,17 @@ public final class AgentSession: Identifiable {
                 // A stop just before this may still be closing the same session.
                 await rt.awaitClosed(sid)
                 rt.register(self)
-                // session/load replays the whole history, so drop the log preview first.
-                if isPreview {
-                    let shown = (entries: entries, tools: tools)
-                    resetTranscript()
-                    replayBackdrop = shown
-                }
-                isReplaying = true
+                let before = beginReplay()
                 let r: SessionStateResponse
                 do {
                     let tools = await rt.sessionTools(for: self)
                     r = try await rt.client.loadSession(id: sid, cwd: record.cwd, tools: tools)
                     hasDashyTools = !tools.servers.isEmpty
                 } catch {
-                    isReplaying = false
+                    endReplay(before, failed: true)
                     throw error
                 }
-                isReplaying = false
-                splitSummaryMessages()
+                endReplay(before, failed: false)
                 apply(configOptions: r.configOptions, modes: r.modes)
                 rt.register(self)
             } else {
@@ -485,6 +478,7 @@ public final class AgentSession: Identifiable {
         runtime = nil
         status = .stopped
         inFlightPrompts = 0
+        dropUnsolicitedTurn()
         queuedUserIds = []
         // Shells die with the adapter; a resumed session reports its own.
         asyncTasks = []
@@ -518,6 +512,7 @@ public final class AgentSession: Identifiable {
         }
         status = wasActive && giveUp ? .failed(message) : .stopped
         inFlightPrompts = 0
+        dropUnsolicitedTurn()
         queuedUserIds = []
         settleIdleWaiters(.cancelled)
         turnStartedAt = nil
@@ -559,6 +554,9 @@ public final class AgentSession: Identifiable {
             }
         }
         flushChunks()
+        // A turn the agent started on its own ends where this prompt starts. This prompt's own end is the one
+        // that gets announced.
+        endUnsolicitedTurn(.endTurn, announce: false)
         if !silent { turn += 1 }
         let thisTurn = turn
         if !silent { onTurnStart?(self, thisTurn) }
@@ -622,12 +620,14 @@ public final class AgentSession: Identifiable {
         envState = .stale(root: snap.root)
     }
 
-    private func finishPrompt(_ stop: StopReason, turn: Int, silent: Bool = false) {
+    func finishPrompt(_ stop: StopReason, turn: Int, silent: Bool = false) {
         flushChunks()
         lastRequestAt = Date()
         inFlightPrompts = max(0, inFlightPrompts - 1)
-        // The adapter starts the oldest queued message now; its output goes after it.
-        if !silent, !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
+        // The adapter starts the oldest queued message now; its output goes after it. That holds after a
+        // silent prompt too: a compaction only starts on an idle agent, so it is never queued itself, but a
+        // message typed while it runs is queued behind it.
+        if !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
         if !silent { lastStopReason = stop }
         refreshEnvStale()
         if inFlightPrompts == 0 {
@@ -679,7 +679,113 @@ public final class AgentSession: Identifiable {
     public func cancel() -> Task<Void, Never>? {
         guard let rt = runtime, let sid = record.sessionId else { return nil }
         cancelPending()
+        if unsolicitedTurn { unsolicitedCancelled = true }
         return Task { await rt.client.cancel(sessionId: sid) }
+    }
+
+    // MARK: Unsolicited turns
+
+    /// True while the agent runs a turn nobody here prompted: a wakeup or cron firing, or a task notification
+    /// it answers. The adapter sends that output with no `session/prompt` of ours and (on ACP v1) no end
+    /// signal, so the turn starts with the first output while no prompt is in flight, and ends when the
+    /// output has been quiet for a while or the next prompt starts. It counts as working, and its end is a
+    /// turn end like any other (unread, `onTurnEnd`).
+    public private(set) var unsolicitedTurn = false
+    /// How long the output must be quiet before the turn counts as over. Long enough for the model to think
+    /// between tool calls; the wait is shorter once the adapter reported the cycle's result (below).
+    @ObservationIgnored var unsolicitedQuiet: TimeInterval = 30
+    /// The adapter reports cost only on the `usage_update` that follows a model cycle's result, so one
+    /// during an unsolicited turn means it is over. A short wait still applies: a placeholder result can
+    /// come just before the real output.
+    @ObservationIgnored var unsolicitedResultGrace: TimeInterval = 3
+    /// A running tool holds the turn open, but one that never reports its end must not hold it for ever.
+    static let unsolicitedStall: TimeInterval = 30 * 60
+    @ObservationIgnored private var unsolicitedActivityAt = Date.distantPast
+    @ObservationIgnored private var unsolicitedResultSeen = false
+    @ObservationIgnored private var unsolicitedCancelled = false
+    @ObservationIgnored private var unsolicitedTimer: Task<Void, Never>?
+    /// Set while `fixture` feeds canned updates: they are history, not live output.
+    @ObservationIgnored private var buildingFixture = false
+
+    /// Live model output (a message or thought chunk, a new tool call) arrived. Moves the prompt cache clock,
+    /// and starts or extends an unsolicited turn when no prompt of ours is in flight. Called per chunk: keep it cheap.
+    private func noteLiveOutput() {
+        guard !buildingFixture else { return }
+        let now = Date()
+        lastRequestAt = now
+        guard inFlightPrompts == 0 else { return }
+        if unsolicitedTurn {
+            unsolicitedActivityAt = now
+            unsolicitedResultSeen = false
+            return
+        }
+        // A subagent's state comes from its parent, and output for a session that isn't up is a late straggler.
+        guard !isSubagent, status == .ready else { return }
+        unsolicitedTurn = true
+        unsolicitedActivityAt = now
+        unsolicitedResultSeen = false
+        unsolicitedCancelled = false
+        turnStartedAt = now
+        unread = false
+        summaryTask?.cancel()
+        summaryTask = nil
+        turnSummary = nil
+        suggestedReplies = []
+        scheduleUnsolicitedCheck(after: unsolicitedQuiet)
+    }
+
+    private func scheduleUnsolicitedCheck(after delay: TimeInterval) {
+        unsolicitedTimer?.cancel()
+        unsolicitedTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0.2, delay)))
+            guard !Task.isCancelled else { return }
+            self?.checkUnsolicitedTurn()
+        }
+    }
+
+    /// End the unsolicited turn if its output has been quiet for long enough, otherwise look again later.
+    /// A turn that waits for an answer never ends here, and one with a tool still running only after
+    /// `unsolicitedStall` of silence.
+    func checkUnsolicitedTurn(now: Date = Date()) {
+        guard unsolicitedTurn else { return }
+        let quiet = now.timeIntervalSince(unsolicitedActivityAt)
+        let limit = unsolicitedResultSeen ? unsolicitedResultGrace : unsolicitedQuiet
+        let held = hasPending || (!unsolicitedResultSeen && runningTool != nil && quiet < Self.unsolicitedStall)
+        if quiet >= limit, !held {
+            endUnsolicitedTurn(unsolicitedCancelled ? .cancelled : .endTurn)
+        } else {
+            scheduleUnsolicitedCheck(after: quiet < limit ? limit - quiet : min(limit, 5))
+        }
+    }
+
+    /// Close the unsolicited turn, if one is running. `announce: false` is for a prompt that takes over: the
+    /// divider is added, but nothing is marked unread and no hook runs.
+    private func endUnsolicitedTurn(_ stop: StopReason, announce: Bool = true) {
+        guard unsolicitedTurn else { return }
+        flushChunks()
+        let started = turnStartedAt
+        dropUnsolicitedTurn()
+        if let started { lastTurnDuration = Date().timeIntervalSince(started) }
+        turnStartedAt = nil
+        lastStopReason = stop
+        appendEntry(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
+        guard announce else { return }
+        if stop != .cancelled { unread = true }
+        refreshEnvStale()
+        record.lastActivityAt = Date()
+        if let c = usage?.cost?.amount { record.cost = c }
+        onRecordChange?(self)
+        if stop == .endTurn { summarizeTurn() }
+        onTurnEnd?(self, stop)
+    }
+
+    /// Forget the unsolicited turn without a turn end (the session stopped, or the adapter died).
+    private func dropUnsolicitedTurn() {
+        unsolicitedTimer?.cancel()
+        unsolicitedTimer = nil
+        unsolicitedTurn = false
+        unsolicitedResultSeen = false
+        unsolicitedCancelled = false
     }
 
     /// Cancel the current turn, then send a new prompt (the prompt goes out after the cancel).
@@ -1192,15 +1298,20 @@ public final class AgentSession: Identifiable {
             case .agentMessageChunk(let b, let mid):
                 // Output with no prompt of ours in flight: a wakeup firing (or a task notification).
                 if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
+                noteLiveOutput()
                 bufferChunk(.agent, b.text ?? "", messageId: mid)
                 return
             case .agentThoughtChunk(let b, let mid):
                 if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
+                noteLiveOutput()
                 bufferChunk(.thought, b.text ?? "", messageId: mid)
                 return
             case .toolCall:
                 if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
-            default: break
+                noteLiveOutput()
+            default:
+                // Tool results and the like keep an unsolicited turn alive, but don't start one.
+                if unsolicitedTurn { unsolicitedActivityAt = Date() }
             }
         }
         flushChunks()
@@ -1212,7 +1323,7 @@ public final class AgentSession: Identifiable {
                 if let img = EntryImage(block: b) { appendUserImage(img, messageId: mid) } else { appendChunk(.user, b.text ?? "", messageId: mid) }
             }
         case .agentMessageChunk(let b, let mid):
-            if !isReplaying { lastRequestAt = Date() }
+            // Replays only: live chunks went through `bufferChunk` above.
             appendChunk(.agent, b.text ?? "", messageId: mid)
         case .agentThoughtChunk(let b, let mid):
             appendChunk(.thought, b.text ?? "", messageId: mid)
@@ -1253,6 +1364,11 @@ public final class AgentSession: Identifiable {
             if let title, !title.isEmpty, !isSubagent, record.title != title { record.title = title; onRecordChange?(self) }
         case .usage(let u):
             usage = u
+            // Cost only comes with a model cycle's result: the unsolicited turn is about over.
+            if unsolicitedTurn, !isReplaying, u.cost != nil, !unsolicitedResultSeen {
+                unsolicitedResultSeen = true
+                scheduleUnsolicitedCheck(after: unsolicitedResultGrace)
+            }
             if let c = u.cost?.amount {
                 if record.cost != c { record.cost = c }
                 var costs = record.turnCosts ?? [:]
@@ -1468,6 +1584,45 @@ public final class AgentSession: Identifiable {
         if (record.title == "New agent" || record.title.isEmpty), let t = p.title { record.title = t }
     }
 
+    /// What was on screen when a replay began (see `beginReplay`).
+    struct ReplaySaved {
+        var entries: [TranscriptEntry]
+        var tools: [String: ToolCallState]
+        var toolOrder: [String]
+        var wasPreview: Bool
+    }
+
+    /// Get ready for `session/load`, which replays the whole history. Whatever is on screen moves to the
+    /// backdrop first: the log preview, or the live transcript of an agent that is restarted or reloaded
+    /// after an adapter crash. Without that the replay would be added to it and every message would show twice.
+    func beginReplay() -> ReplaySaved {
+        flushChunks()
+        let saved = ReplaySaved(entries: entries, tools: tools, toolOrder: toolOrder, wasPreview: isPreview)
+        if !saved.entries.isEmpty || isPreview {
+            resetTranscript()
+            replayBackdrop = (entries: saved.entries, tools: saved.tools)
+        }
+        isReplaying = true
+        return saved
+    }
+
+    /// The replay is over. When it failed, what was on screen comes back; otherwise only an error at the very
+    /// end of a live transcript is kept (why the turn was interrupted), since the log doesn't have it.
+    func endReplay(_ saved: ReplaySaved, failed: Bool) {
+        isReplaying = false
+        if failed {
+            guard !saved.entries.isEmpty else { return }
+            resetTranscript()
+            entries = saved.entries
+            tools = saved.tools
+            toolOrder = saved.toolOrder
+            isPreview = saved.wasPreview
+            return
+        }
+        splitSummaryMessages()
+        if !saved.wasPreview, let last = saved.entries.last, last.kind == .error { entries.append(last) }
+    }
+
     private func resetTranscript() {
         chunkFlush?.cancel()
         chunkFlush = nil
@@ -1494,7 +1649,9 @@ public final class AgentSession: Identifiable {
             s.turn += 1
             s.entries.append(TranscriptEntry(kind: .user, text: p, turn: s.turn))
         }
+        s.buildingFixture = true
         for u in updates { s.handle(u) }
+        s.buildingFixture = false
         s.flushChunks()
         s.refreshCardText()
         s.record.lastActivityAt = record.lastActivityAt
