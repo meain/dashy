@@ -56,7 +56,7 @@ func errOut(_ s: String) {
 
 /// The dev harness commands. Anything else must not reach the code that spawns an adapter.
 let harnessCommands: Set<String> = ["handshake", "prompt", "list", "resume", "quickask", "rewind", "summarize",
-                                    "compactcheck", "session", "shared", "store", "preview"]
+                                    "compactcheck", "session", "shared", "store", "preview", "commands"]
 
 final class Harness: ACPClientDelegate, @unchecked Sendable {
     let options: Options
@@ -635,6 +635,7 @@ func run() async -> Int32 {
     if o.command == "summarize" { return await runSummarize(o) }
     if o.command == "compactcheck" { return await runCompactCheck(o) }
     if o.command == "session" { return await runSession(o) }
+    if o.command == "commands" { return await runCommands(o) }
     if o.command == "shared" { return await runShared(o) }
     if o.command == "store" { return await runStore(o) }
     if o.command == "preview" {
@@ -751,4 +752,41 @@ func runQuickAsk(_ o: Options) async -> Int32 {
         out("FAIL: \(error)")
         return 1
     }
+}
+
+/// `dashy-cli commands [--cwd DIR]`: spike for asking a temporary ACP session for the slash commands and skills
+/// instead of scanning disk. Prints timing, how the adapter's list differs from `SkillScanner`, and whether the
+/// probe left a session log behind.
+@MainActor
+func runCommands(_ o: Options) async -> Int32 {
+    let config: AdapterConfig
+    do { config = try AdapterConfig.discover(cwd: o.cwd, logName: "cli-commands") } catch {
+        out("error: \(error)")
+        return 2
+    }
+    let logs = (NSHomeDirectory() as NSString).appendingPathComponent(".claude/projects")
+    func logCount() -> Int { (try? FileManager.default.subpathsOfDirectory(atPath: logs).filter { $0.hasSuffix(".jsonl") }.count) ?? -1 }
+    let before = logCount()
+    let began = Date()
+    func t() -> String { String(format: "%.2fs", Date().timeIntervalSince(began)) }
+    let s = AgentSession(record: AgentRecord(title: "Probe", cwd: o.cwd, projectPath: o.cwd, model: o.model))
+    await s.start(config: config)
+    out("[\(t())] started: \(s.status) session=\(s.sessionId ?? "-")")
+    guard s.status == .ready else { return 1 }
+    let deadline = Date().addingTimeInterval(10)
+    while s.availableCommands.isEmpty && Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+    out("[\(t())] commands: \(s.availableCommands.count)")
+    // Wait a little longer to see whether a second, fuller update follows.
+    try? await Task.sleep(for: .seconds(2))
+    let acp = s.availableCommands
+    out("[\(t())] after 2s more: \(acp.count)")
+    s.stop(closing: true)
+    try? await Task.sleep(for: .milliseconds(500))
+    let scan = SkillScanner.commands(project: o.cwd)
+    let a = Set(acp.map(\.name)), b = Set(scan.map(\.name))
+    out("scanner: \(scan.count)  acp: \(acp.count)")
+    out("only in scanner: \(b.subtracting(a).sorted().joined(separator: " "))")
+    out("only in acp: \(a.subtracting(b).sorted().joined(separator: " "))")
+    out("session logs before/after: \(before)/\(logCount())")
+    return 0
 }
