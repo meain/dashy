@@ -38,9 +38,10 @@ public enum LinkRouter {
     public static let maxText = 8000
     public static let maxField = 500
 
-    static let modes: Set<String> = ["default", "acceptEdits", "plan", "auto"]
-    static let models: Set<String> = ["default", "opus", "sonnet", "haiku"]
-    static let efforts: Set<String> = ["default", "low", "medium", "high", "xhigh", "max"]
+    /// From the shared list (`AgentOptions`), so a model the adapter reported is accepted too.
+    static var modes: Set<String> { Set(AgentOptions.shared.values(.mode)) }
+    static var models: Set<String> { Set(AgentOptions.shared.values(.model)) }
+    static var efforts: Set<String> { Set(AgentOptions.shared.values(.effort)) }
     static let tabs: Set<String> = ["thread", "widgets", "files"]
 
     public static func parse(_ url: URL) throws -> LinkAction {

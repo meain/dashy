@@ -188,12 +188,11 @@ final class RemoteSession {
         case "set":
             let s = try host.handler.resolve(args)
             guard let option = args["option"]?.stringValue, let value = args["value"]?.stringValue else { throw ControlError("Missing option or value") }
-            guard let opt = s.configOptions.first(where: { $0.id == option }), opt.options.contains(where: { $0.value == value }) else {
-                throw ControlError("Unknown option")
-            }
+            let opt = try host.handler.configOption(s, id: option, value: value)
             if opt.category == "mode" || opt.id == "mode" { try Self.checkMode(value) }
             host.audit(who, "set \(option)=\(value) on \(name(s))")
-            await s.setOption(opt, value: value)
+            // The same command `dashy-cli set` runs.
+            _ = try await host.handler.handle("set", ["agent": .string(s.id.uuidString), "option": .string(option), "value": .string(value)])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "quick-replies":
             return ["replies": .array(ChipPrompt.allCases.map {
@@ -283,11 +282,13 @@ final class RemoteSession {
             })]
         case "options":
             let st = host.store.settings
-            func pairs(_ l: [(String, String)]) -> JSONValue { .array(l.map { ["value": .string($0.0), "name": .string($0.1)] }) }
+            // The shared lists (`AgentOptions`); modes only the ones a phone may pick.
+            let opts = AgentOptions.shared
+            func pairs(_ l: [AgentOption]) -> JSONValue { .array(l.map { ["value": .string($0.value), "name": .string($0.name)] }) }
             return [
-                "modes": pairs([("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]),
-                "models": pairs([("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]),
-                "efforts": pairs(["default", "low", "medium", "high", "xhigh", "max"].map { ($0, $0) }),
+                "modes": pairs(opts.modes.filter { Self.phoneModes.contains($0.value) }),
+                "models": pairs(opts.models),
+                "efforts": pairs(opts.efforts),
                 "isolations": .array(Isolation.allCases.map { ["value": .string($0.rawValue), "name": .string($0.label)] }),
                 "defaults": ["mode": .string(st.defaultMode ?? "acceptEdits"), "model": .string(st.defaultModel ?? "default"),
                              "effort": .string(st.defaultEffort ?? "default"),
@@ -365,8 +366,7 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             guard let t = args["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { throw ControlError("Missing title") }
             host.audit(who, "rename \(name(s)) to \(t)")
-            s.record.title = String(t.prefix(200))
-            host.store.save()
+            _ = try await host.handler.handle("rename", ["agent": .string(s.id.uuidString), "title": .string(t)])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "tag":
             let s = try host.handler.resolve(args)
@@ -383,7 +383,7 @@ final class RemoteSession {
                 throw ControlError("No such archived agent")
             }
             host.audit(who, "unarchive \(id.uuidString.prefix(8))")
-            host.store.unarchive(id)
+            _ = try await host.handler.handle("unarchive", ["agent": .string(id.uuidString)])
             return [:]
         case "delete":
             guard let id = args["id"]?.stringValue, UUID(uuidString: id) != nil else { throw ControlError("Missing id") }
@@ -392,15 +392,15 @@ final class RemoteSession {
             return [:]
         case "rewind":
             let s = try host.handler.resolve(args)
-            guard let entry = args["entry"]?.stringValue else { throw ControlError("Missing entry") }
+            guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }
             host.audit(who, "rewind \(name(s))")
-            let text = try await host.store.rewind(s, at: entry)
-            return ["text": .string(text ?? "")]
+            let r = try await host.handler.handle("rewind", ["agent": .string(s.id.uuidString), "entry": .string(entry)])
+            return ["text": r["text"] ?? ""]
         case "summarize":
             let s = try host.handler.resolve(args)
-            guard let entry = args["entry"]?.stringValue else { throw ControlError("Missing entry") }
+            guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }
             host.audit(who, "summarize \(name(s)) from here")
-            try await host.store.summarize(s, from: entry)
+            _ = try await host.handler.handle("summarize", ["agent": .string(s.id.uuidString), "entry": .string(entry)])
             return [:]
         case "schedule.add", "schedule.edit", "schedule.rm", "schedule.runs":
             // The project must come from the list, or be the one the schedule already has (older schedules may
@@ -451,8 +451,8 @@ final class RemoteSession {
     private func saveImages(_ value: JSONValue?, leading: Bool) throws -> String {
         guard let list = value?.arrayValue, !list.isEmpty else { return "" }
         guard list.count <= Self.maxImages else { throw ControlError("At most \(Self.maxImages) images") }
-        let dir = DashyPaths.appSupport.appendingPathComponent("remote-uploads")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // In /tmp so a restart clears them; an untrusted folder there fails the send (`RemoteUploads`).
+        let dir = try RemoteUploads.prepare()
         var out = ""
         for item in list {
             guard let b64 = item["data"]?.stringValue, let data = Data(base64Encoded: b64) else { throw ControlError("Bad image data") }
@@ -467,7 +467,7 @@ final class RemoteSession {
             } else {
                 url = dir.appendingPathComponent("\(id).\(ext)")
             }
-            try data.write(to: url)
+            try RemoteUploads.write(data, to: url)
             out += (out.isEmpty && leading ? "" : "\n\n") + "Attached file: \(url.path)"
         }
         return out

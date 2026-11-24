@@ -99,9 +99,10 @@ struct NewAgentSheet: View {
         prompt = r.text
     }
 
-    static let modes: [(String, String)] = [("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")]
-    static let models: [(String, String)] = [("default", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
-    static let efforts = ["default", "low", "medium", "high", "xhigh", "max"]
+    /// The shared lists (`AgentOptions`): built-in values first, then any model or effort the adapter reported.
+    static var modes: [(String, String)] { AgentOptions.shared.modes.map { ($0.value, $0.name) } }
+    static var models: [(String, String)] { AgentOptions.shared.models.map { ($0.value, $0.name) } }
+    static var efforts: [String] { AgentOptions.shared.values(.effort) }
     /// The repeat choices behind ⌥1–⌥4.
     static let repeats: [ScheduleDraft.Repeat] = [.hourly, .daily, .weekdays, .custom]
 

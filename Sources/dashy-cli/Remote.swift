@@ -11,14 +11,24 @@ dashy-cli — control the running Dashy app
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
       [--effort E] [--title T] [--attach PATH]... [--plan] [--wait [--timeout SECONDS]]
                                           start an agent (--plan creates it without starting; --attach adds a file path to the message, repeatable)
-                                          model: default opus sonnet haiku; mode: default acceptEdits plan auto; effort: default low medium high xhigh max
-  send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed)
+                                          model: \(AgentOptions.shared.values(.model).joined(separator: " ")); mode: \(AgentOptions.shared.values(.mode).joined(separator: " ")); effort: \(AgentOptions.shared.values(.effort).joined(separator: " "))
+  new --resume SESSION_ID ["prompt"] [--project DIR] [...]   continue a Claude Code session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
+  send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed; an archived one needs unarchive first)
   wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out (default 600 s, 0 waits forever)
                                           --wait on new, send and fork does the same wait, with the same --timeout and exit codes
   approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
   deny AGENT [--request ID]               reject a pending permission
   stop AGENT                              cancel the running turn
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
+  set AGENT [--model M] [--mode MODE] [--effort E]   change them on the agent (starts it if needed; a planned agent keeps them for its start)
+  rename AGENT "title"                    change the title
+  rewind AGENT [--entry ID | --turn N]    cut the conversation back, files untouched: before a user message (default: the last one, whose text is printed) or after an agent message; ids are in show --json
+  summarize AGENT (--entry ID | --turn N) replace everything after an agent message (or turn N's last reply) with a summary the agent writes
+  unarchive AGENT                         bring an archived agent back
+  note list [--query Q] [--language EXT] [--archived|--active]   the notes drawer's notes
+  note read ID  |  note create "text" [--language EXT]  |  note delete ID  |  note pin ID [--off]  |  note archive ID [--off]
+  note edit ID (--text T | --find F --replace R | --append A) [--language EXT]   replace all, swap one unique piece, or add to the end
+                                          ID is a note id or a unique prefix of 3+ characters; delete moves the file to the notes .trash
   link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
   link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
                                           print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder), send fills the agent's message box; none acts until you press the key
@@ -53,7 +63,7 @@ Exit codes, with or without --json: 0 done, 1 failed, 2 usage (unknown command o
 
 Dev harness (these start their own adapter and real sessions, apart from preview; none touches the running app):
   handshake | list | prompt "text" | resume SESSION_ID "text" | session "text" | quickask "text" | preview SESSION_ID
-  store | shared | rewind | summarize | compactcheck | control
+  store | shared | rewind | summarize (without an AGENT) | compactcheck | control
       [--cwd DIR] [--model M] [--mode MODE] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace] [--stop-background]
 States: needs-you error working starting done background idle planned archived.
 """
@@ -67,15 +77,26 @@ struct RemoteArgs {
     var given: [String] = []
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help"]
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help", "archived", "active"]
 
-    /// The flags a remote command reads, besides `--json`. `link`, `board` and `schedule` depend on their first word.
+    /// The flags a remote command reads, besides `--json`. `link`, `board`, `note` and `schedule` depend on their first word.
     static func allowedFlags(_ cmd: String, _ positional: [String]) -> Set<String> {
         let sub = positional.first ?? ""
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume"]
+        case "set": return ["model", "mode", "effort"]
+        case "rewind", "summarize": return ["entry", "turn"]
+        case "unarchive", "rename": return []
+        case "note":
+            switch sub {
+            case "list", "ls", "": return ["query", "language", "archived", "active"]
+            case "create": return ["language"]
+            case "edit": return ["text", "find", "replace", "append", "language"]
+            case "pin", "archive": return ["off"]
+            default: return []
+            }
         case "send": return ["attach", "interrupt", "wait", "timeout"]
         case "wait": return ["timeout"]
         case "approve": return ["always", "request", "option"]
@@ -243,9 +264,15 @@ func runRemote(_ argv: [String]) async -> Int32? {
         await MCPServer(agentId: id).run()
         return 0
     }
-    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board"]
+    let known: Set<String> = ["agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw", "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board",
+                              "unarchive", "rename", "set", "rewind", "summarize", "note"]
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
+    // `rewind` and `summarize` without an agent are the dev harness checks of the same name (make e2e).
+    // Any of the remote command's own flags means the remote one, so a forgotten AGENT is a usage error,
+    // not a real adapter run.
+    if cmd == "rewind" || cmd == "summarize", a.positional.isEmpty,
+       !a.given.contains(where: ["entry", "turn", "json", "help"].contains) { return nil }
     let json = a.has("json")
     // `-h` only when it is the whole rest of the line, so a message that is "-h" still goes through.
     if a.has("help") || Array(argv.dropFirst()) == ["-h"] { out(remoteHelp); return 0 }
@@ -267,6 +294,10 @@ func runRemote(_ argv: [String]) async -> Int32? {
     }
     if a.flag("timeout") != nil, cmd != "wait", !a.has("wait") {
         errOut("dashy-cli \(cmd): --timeout only applies with --wait")
+        return 2
+    }
+    if let t = a.flag("turn"), Int(t) == nil {
+        errOut("dashy-cli \(cmd): --turn takes a turn number, got \"\(t)\"")
         return 2
     }
 
@@ -313,11 +344,14 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let r = try await ControlClient.call("show", args)
             if json { printJSON(r) } else { printAgent(r) }
         case "new":
-            guard a.positional.count == 1 else { return usage("new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--attach PATH]... [--plan] [--wait]") }
-            var args: JSONValue = ["prompt": .string(readText(a.positional[0])), "attachments": a.attachmentPaths,
+            let resume = a.flag("resume")
+            let newUsage = "new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--attach PATH]... [--plan] [--wait]\n       dashy-cli new --resume SESSION_ID [\"prompt\"] [--project DIR] [...]"
+            guard a.positional.count == 1 || (resume != nil && a.positional.isEmpty) else { return usage(newUsage) }
+            if let resume, resume.isEmpty || a.has("plan") { return usage(newUsage) }
+            var args: JSONValue = ["prompt": .string(a.positional.first.map(readText) ?? ""), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan"))]
-            for k in ["isolation", "model", "mode", "effort", "title"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            for k in ["isolation", "model", "mode", "effort", "title", "resume"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             let r = try await ControlClient.call("start", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
             if !json { out("started \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
@@ -453,6 +487,37 @@ func runRemote(_ argv: [String]) async -> Int32? {
             } else {
                 out("\(action) done\((r["compactions"]?.arrayValue?.last).map { ": " + line($0) } ?? "")")
             }
+        case "unarchive":
+            guard a.positional.count == 1 else { return usage("unarchive AGENT") }
+            let r = try await ControlClient.call("unarchive", ["agent": .string(a.positional[0])])
+            if json { printJSON(r) } else { out("unarchived \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+        case "rename":
+            guard a.positional.count == 2 else { return usage("rename AGENT \"title\"") }
+            let r = try await ControlClient.call("rename", ["agent": .string(a.positional[0]), "title": .string(readText(a.positional[1]))])
+            if json { printJSON(r) } else { out("renamed \(short(r["id"]?.stringValue)) to \(r["title"]?.stringValue ?? "")") }
+        case "set":
+            let setUsage = "set AGENT [--model M] [--mode MODE] [--effort E]"
+            guard a.positional.count == 1 else { return usage(setUsage) }
+            var args: JSONValue = ["agent": .string(a.positional[0])]
+            for k in ["model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            guard args.objectValue?.count ?? 0 > 1 else { return usage(setUsage + "   (give at least one)") }
+            let r = try await ControlClient.call("set", args)
+            if json { printJSON(r); return 0 }
+            out("set \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? ""): model \(r["model"]?.stringValue ?? "-")  mode \(r["mode"]?.stringValue ?? "-")\(r["effort"]?.stringValue.map { "  effort \($0)" } ?? "")")
+        case "rewind", "summarize":
+            let targetUsage = cmd == "rewind" ? "rewind AGENT [--entry ID | --turn N]" : "summarize AGENT (--entry ID | --turn N)"
+            guard a.positional.count == 1, !(a.flag("entry") != nil && a.flag("turn") != nil) else { return usage(targetUsage) }
+            if cmd == "summarize", a.flag("entry") == nil, a.flag("turn") == nil { return usage(targetUsage) }
+            var args: JSONValue = ["agent": .string(a.positional[0])]
+            if let e = a.flag("entry") { args = args.setting("entry", .string(e)) }
+            if let t = a.flag("turn").flatMap(Int.init) { args = args.setting("turn", .int(t)) }
+            let r = try await ControlClient.call(cmd, args)
+            if json { printJSON(r); return 0 }
+            if cmd == "summarize" { out("summarized \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")"); return 0 }
+            out("rewound \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "") to turn \(r["turn"]?.intValue ?? 0)")
+            if let t = r["text"]?.stringValue, !t.isEmpty { out("\nthe cut message (not sent again):\n\(t)") }
+        case "note":
+            return await runNoteRemote(a)
         case "approve", "deny", "stop", "begin", "archive", "delete":
             guard let ref = agentRef() else { return usage("\(cmd) AGENT") }
             var args: JSONValue = ["agent": .string(ref), "always": .bool(a.has("always")), "removeWorkspace": .bool(a.has("remove-workspace"))]
@@ -465,6 +530,70 @@ func runRemote(_ argv: [String]) async -> Int32? {
             return await runScheduleRemote(a)
         default:
             return nil
+        }
+    } catch {
+        errOut("error: \((error as? ControlError)?.message ?? "\(error)")")
+        return 1
+    }
+    return 0
+}
+
+/// `note list|read|create|edit|delete|pin|archive`: the notes drawer, over the same control commands the
+/// phone and the `note_*` MCP tools use (`note.ls`, `note.read`, `note.add`, `note.edit`, `note.rm`, `note.pin`, `note.archive`).
+func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
+    func usage() -> Int32 {
+        errOut("usage: dashy-cli note list [--query Q] [--language EXT] [--archived|--active]\n       dashy-cli note read ID  |  note create \"text\" [--language EXT]  |  note delete ID\n       dashy-cli note edit ID (--text T | --find F --replace R | --append A) [--language EXT]\n       dashy-cli note pin ID [--off]  |  note archive ID [--off]")
+        return 2
+    }
+    let json = a.has("json")
+    let rest = Array(a.positional.dropFirst())
+    func one() -> String? { rest.count == 1 ? rest[0] : nil }
+    do {
+        switch a.positional.first ?? "list" {
+        case "list", "ls":
+            guard rest.isEmpty, !(a.has("archived") && a.has("active")) else { return usage() }
+            var args: JSONValue = [:]
+            for k in ["query", "language"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            if a.has("archived") { args = args.setting("state", "archived") }
+            if a.has("active") { args = args.setting("state", "active") }
+            let r = try await ControlClient.call("note.ls", args)
+            if json { printJSON(r); return 0 }
+            let list = r.arrayValue ?? []
+            if list.isEmpty { out("no notes"); return 0 }
+            for n in list {
+                let marks = [n["pinned"]?.boolValue == true ? "pinned" : nil, n["archived"]?.boolValue == true ? "archived" : nil].compactMap { $0 }
+                out("\((n["id"]?.stringValue ?? "").padding(toLength: 14, withPad: " ", startingAt: 0)) \((n["language"]?.stringValue ?? "").padding(toLength: 5, withPad: " ", startingAt: 0)) \(oneLine(n["title"]?.stringValue, 60))\(marks.isEmpty ? "" : "  [\(marks.joined(separator: ", "))]")")
+            }
+        case "read", "show":
+            guard let id = one() else { return usage() }
+            let r = try await ControlClient.call("note.read", ["id": .string(id)])
+            if json { printJSON(r) } else { out(r["text"]?.stringValue ?? "") }
+        case "create":
+            guard let text = one() else { return usage() }
+            var args: JSONValue = ["text": .string(readText(text))]
+            if let l = a.flag("language") { args = args.setting("language", .string(l)) }
+            let r = try await ControlClient.call("note.add", args)
+            if json { printJSON(r) } else { out("created note \(r["id"]?.stringValue ?? "") \(r["title"]?.stringValue ?? "")") }
+        case "edit":
+            guard let id = one() else { return usage() }
+            let picks = [a.flag("text") != nil, a.flag("find") != nil, a.flag("append") != nil].filter { $0 }.count
+            guard picks <= 1, (a.flag("find") == nil) == (a.flag("replace") == nil), picks == 1 || a.flag("language") != nil else { return usage() }
+            var args: JSONValue = ["id": .string(id)]
+            for k in ["text", "find", "replace", "append"] { if let v = a.flag(k) { args = args.setting(k, .string(readText(v))) } }
+            if let l = a.flag("language") { args = args.setting("language", .string(l)) }
+            let r = try await ControlClient.call("note.edit", args)
+            if json { printJSON(r) } else { out("updated note \(r["id"]?.stringValue ?? "") \(r["title"]?.stringValue ?? "")") }
+        case "delete", "rm":
+            guard let id = one() else { return usage() }
+            let r = try await ControlClient.call("note.rm", ["id": .string(id)])
+            if json { printJSON(r) } else { out("deleted note \(r["deleted"]?.stringValue ?? "") (moved to the notes .trash)") }
+        case "pin", "archive":
+            guard let id = one() else { return usage() }
+            let verb = a.positional[0]
+            let r = try await ControlClient.call("note.\(verb)", ["id": .string(id), "on": .bool(!a.has("off"))])
+            if json { printJSON(r) } else { out("\(a.has("off") ? "un" : "")\(verb == "pin" ? "pinned" : "archived") note \(r["id"]?.stringValue ?? "")") }
+        default:
+            return usage()
         }
     } catch {
         errOut("error: \((error as? ControlError)?.message ?? "\(error)")")

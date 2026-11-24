@@ -111,6 +111,7 @@ public final class ControlHandler {
             await store.archive(s, removeWorkspace: args["removeWorkspace"]?.boolValue ?? false)
             return ["archived": .string(s.id.uuidString)]
         default:
+            if let r = try await manageCommand(cmd, args) { return r }
             if let r = try await agentToolCommand(cmd, args) { return r }
             if let r = try await scheduleCommand(cmd, args) { return r }
             throw ControlError("Unknown command \"\(cmd)\"")
@@ -137,11 +138,12 @@ public final class ControlHandler {
         }
     }
 
-    /// An archived agent, by the same kinds of reference. Delete only applies to these.
-    func resolveArchived(_ args: JSONValue) throws -> AgentRecord {
+    /// An archived agent, by the same kinds of reference. Delete and unarchive only apply to these;
+    /// `activeError` is what a reference to a live agent gets.
+    func resolveArchived(_ args: JSONValue, activeError: String = "Archive it first: only archived agents can be deleted") throws -> AgentRecord {
         guard let ref = args["agent"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing agent") }
         if store.agents.contains(where: { $0.id.uuidString.caseInsensitiveCompare(ref) == .orderedSame }) {
-            throw ControlError("Archive it first: only archived agents can be deleted")
+            throw ControlError(activeError)
         }
         let lower = ref.lowercased()
         var hits = lower.count >= 4 ? store.archived.filter { $0.id.uuidString.lowercased().hasPrefix(lower) } : []
@@ -149,7 +151,7 @@ public final class ControlHandler {
         if hits.isEmpty { hits = store.archived.filter { $0.title.lowercased().contains(lower) } }
         switch hits.count {
         case 0:
-            if (try? resolve(args)) != nil { throw ControlError("Archive it first: only archived agents can be deleted") }
+            if (try? resolve(args)) != nil { throw ControlError(activeError) }
             throw ControlError("No archived agent matches \"\(ref)\"")
         case 1: return hits[0]
         default: throw ControlError("\"\(ref)\" matches \(hits.count) archived agents: \(hits.map { "\($0.id.uuidString.prefix(8)) \($0.title)" }.joined(separator: ", "))")
@@ -313,7 +315,8 @@ public final class ControlHandler {
             case .error: who = "error"
             default: who = "agent"
             }
-            return ["role": .string(who), "text": .string($0.text), "turn": .int($0.turn)]
+            // The id is what `rewind` and `summarize` take as `entry`.
+            return ["id": .string($0.id), "role": .string(who), "text": .string($0.text), "turn": .int($0.turn)]
         }
         var o = summary(s).objectValue ?? [:]
         o["transcript"] = .array(lines)
@@ -328,7 +331,15 @@ public final class ControlHandler {
     private func start(_ args: JSONValue) async throws -> JSONValue {
         let plan = args["plan"]?.boolValue ?? false
         let prompt = try withAttachments(args["prompt"]?.stringValue ?? "", args)
-        guard !prompt.isEmpty else { throw ControlError("Missing prompt") }
+        // `resume`: a Claude Code session id to continue (the phone's past chats); the prompt is optional then.
+        let resume = args["resume"]?.stringValue.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        guard !prompt.isEmpty || resume != nil else { throw ControlError("Missing prompt") }
+        if let resume {
+            guard !plan else { throw ControlError("A resumed session can't be planned: leave out plan") }
+            guard resume.count <= 200, resume.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
+                throw ControlError("\"\(resume)\" isn't a session id")
+            }
+        }
         guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
         guard Self.isDirectory((project as NSString).expandingTildeInPath) else {
             throw ControlError("No such directory: \(project)")
@@ -344,14 +355,24 @@ public final class ControlHandler {
         case "git", "gitWorktree": iso = .gitWorktree
         case let other: throw ControlError("Unknown isolation \"\(other)\" (same, jj or git)")
         }
-        let req = NewAgentRequest(prompt: prompt, projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
+        // A resumed session loads first and then gets the prompt, so the turn count to wait past is known.
+        let req = NewAgentRequest(prompt: resume == nil ? prompt : "", projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
                                   mode: mode, model: model,
-                                  effort: effort, title: args["title"]?.stringValue, planOnly: plan)
+                                  effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)
         guard let s = created else { throw ControlError(store.lastError ?? "Couldn't start the agent") }
-        if !plan { try await waitForTurn(s, after: 0) }
+        if let resume {
+            if case .failed(let m) = s.status { throw ControlError("Couldn't resume \(resume): \(m)") }
+            if !prompt.isEmpty {
+                let before = s.turn
+                store.send(prompt, to: s)
+                try await waitForTurn(s, after: before)
+            }
+        } else if !plan {
+            try await waitForTurn(s, after: 0)
+        }
         return summary(s)
     }
 
@@ -361,18 +382,14 @@ public final class ControlHandler {
         return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
     }
 
-    /// `model`, `mode` or `effort` from the args, checked against the values a `dashy://new` link takes
-    /// (`LinkRouter`), so a typo is an error instead of a silent run on the default. nil when not given.
-    static func option(_ key: String, _ args: JSONValue) throws -> String? {
+    /// `model`, `mode` or `effort` from the args, checked against the shared list (`AgentOptions`, the same
+    /// values a `dashy://new` link takes), so a typo is an error instead of a silent run on the default.
+    /// nil when not given.
+    static func option(_ key: String, _ args: JSONValue, options: AgentOptions = .shared) throws -> String? {
         guard let v = args[key]?.stringValue else { return nil }
-        let allowed: Set<String>
-        switch key {
-        case "model": allowed = LinkRouter.models
-        case "mode": allowed = LinkRouter.modes
-        default: allowed = LinkRouter.efforts
-        }
-        guard allowed.contains(v) else {
-            throw ControlError("Unknown \(key) \"\(v)\" (\(allowed.sorted().joined(separator: ", ")))")
+        let kind = AgentOptions.Kind(rawValue: key) ?? .effort
+        guard options.allows(kind, v) else {
+            throw ControlError("Unknown \(key) \"\(v)\" (\(options.values(kind).sorted().joined(separator: ", ")))")
         }
         return v
     }
@@ -388,7 +405,8 @@ public final class ControlHandler {
     }
 
     private func send(_ args: JSONValue) async throws -> JSONValue {
-        let s = try resolve(args)
+        // An archived agent says so, with the command that brings it back.
+        let s = try resolveLive(args)
         let text = try withAttachments(args["text"]?.stringValue ?? "", args)
         guard !text.isEmpty else { throw ControlError("Missing text") }
         let before = s.turn

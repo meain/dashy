@@ -62,9 +62,11 @@ public enum QuickStart {
         }
     }
 
-    public static let models = ["opus", "sonnet", "haiku"]
-    public static let modes = ["default", "acceptEdits", "plan", "auto"]
-    public static let efforts = ["low", "medium", "high", "xhigh", "max"]
+    /// From the shared list (`AgentOptions`); "default" is left out of models and efforts, since a plan
+    /// without a value already means the user's default.
+    public static var models: [String] { AgentOptions.shared.values(.model).filter { $0 != "default" } }
+    public static var modes: [String] { AgentOptions.shared.values(.mode) }
+    public static var efforts: [String] { AgentOptions.shared.values(.effort).filter { $0 != "default" } }
 
     // MARK: Candidates
 
@@ -202,10 +204,10 @@ public enum QuickStart {
 
     static let agentOnly = "The user asked for an agent: reply with \"kind\": \"agent\" and the fields below, always.\n\n"
 
-    static let instructions = """
+    static var instructions: String { """
         You route a short task to a coding agent in Dashy. Reply with one JSON object and nothing else:
-        {"kind": "agent", "project": "<path from the list>", "model": "opus|sonnet|haiku|default", "mode": "default|acceptEdits|plan|auto", \
-        "effort": "low|medium|high|xhigh|max|default", "isolation": "same|jj|git|default", "context": "<optional>"}
+        {"kind": "agent", "project": "<path from the list>", "model": "\((models + ["default"]).joined(separator: "|"))", "mode": "\(modes.joined(separator: "|"))", \
+        "effort": "\((efforts + ["default"]).joined(separator: "|"))", "isolation": "same|jj|git|default", "context": "<optional>"}
 
         The user has defaults (given below). "default" keeps them, and that is the right answer unless the task gives \
         a reason to change one. Change only what the task calls for.
@@ -226,6 +228,7 @@ public enum QuickStart {
         write the context. Never investigate the code, and never run anything else. Skip the lookup when the task is \
         clear without it.
         """
+    }
 
     /// The text the helper gets: the task, the defaults, the link match if any, and the repos it can pick from.
     static func input(text: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
