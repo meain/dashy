@@ -10,7 +10,7 @@ struct AgentContextMenu: View {
         Button("Toggle Terminal") { model.select(agent.id); model.toggleTerminal(agent) }
         Button("Open in Terminal App") { model.openInTerminalApp(agent) }
         Button("Reveal in Finder") { model.revealInFinder(agent.record.cwd) }
-        Button("Open Log") { model.openLog(agent) }
+        Button(model.logTitle(agent)) { model.openLog(agent) }
         Divider()
         if agent.isWorking { Button("Cancel Turn") { agent.cancel() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }

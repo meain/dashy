@@ -95,18 +95,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return model.isActive && model.isShowing(s)
     }
 
+    /// The Settings sound for a notification that is about to be posted (needs you, done, or one an agent asked
+    /// for): the system default rides on the notification, a custom sound is played here, Silent does neither.
+    private func applySound(to content: UNMutableNotificationContent) {
+        let setting = model.store.settings.notificationSound
+        if NotificationSound.usesDefault(setting) {
+            content.sound = .default
+        } else {
+            NotificationSound.play(setting)
+        }
+    }
+
     private func pending(_ s: AgentSession, _ p: PendingRequest) {
         guard model.store.settings.notifications, !isWatching(s), let center else { return }
         let root = s.parent ?? s
         let content = UNMutableNotificationContent()
         content.title = root.title
         content.userInfo = ["agent": s.id.uuidString, "root": root.id.uuidString, "request": p.id]
-        let soundSetting = model.store.settings.notificationSound
-        if NotificationSound.usesDefault(soundSetting) {
-            content.sound = .default
-        } else {
-            NotificationSound.play(soundSetting)
-        }
+        applySound(to: content)
         switch p.kind {
         case .permission(let r):
             content.body = p.isPlanApproval ? "Plan ready — start implementing?" : p.summary
@@ -147,7 +153,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         content.body = body
         content.categoryIdentifier = "open"
         content.userInfo = ["agent": s.id.uuidString, "root": (s.parent ?? s).id.uuidString]
-        if NotificationSound.usesDefault(model.store.settings.notificationSound) { content.sound = .default }
+        applySound(to: content)
         center.add(UNNotificationRequest(identifier: "agent-\(s.id)-\(UUID().uuidString)", content: content, trigger: nil))
     }
 
@@ -166,6 +172,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             content.subtitle = stop == .endTurn ? "Done" : "Stopped: \(stop.rawValue)"
             content.categoryIdentifier = "done"
             content.userInfo = ["agent": s.id.uuidString, "root": s.id.uuidString]
+            applySound(to: content)
             try? await center.add(UNNotificationRequest(identifier: "done-\(s.id)-\(s.turn)", content: content, trigger: nil))
         }
     }
@@ -213,8 +220,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         if req == nil, requestId != nil, action != UNNotificationDefaultActionIdentifier { return }
         switch (action, req?.kind) {
         case ("allow", .permission(let r)?), ("always", .permission(let r)?):
-            let kind: PermissionOption.Kind = action == "allow" ? .allowOnce : .allowAlways
-            if let o = r.options.first(where: { $0.kind == kind }) ?? r.options.first(where: { $0.isAllow }) {
+            // "Allow" sends what the card's Approve does (on a plan that isn't the first allow-once).
+            if let o = action == "allow" ? req!.approveOption
+                : r.options.first(where: { $0.kind == .allowAlways }) ?? r.options.first(where: { $0.isAllow }) {
                 s.answerPermission(req!.id, optionId: o.optionId)
             }
         case ("deny", .permission?):

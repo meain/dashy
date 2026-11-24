@@ -35,20 +35,18 @@ extension AppModel {
 
     func openPalette() {
         // Sheets own the keyboard while they are up.
-        guard !paletteOpen, !switcherOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !paletteOpen, !switcherOpen, !quickStartOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         paletteReturnFocus = NSApp.keyWindow?.firstResponder
         paletteQuery = ""
         paletteCursor = nil
         paletteConfirm = nil
         paletteOpen = true
-        KeyRouter.modalOpen = true
         paletteFocusToken += 1
     }
 
     func closePalette(restoreFocus: Bool) {
         guard paletteOpen else { return }
         paletteOpen = false
-        KeyRouter.modalOpen = false
         let back = paletteReturnFocus
         paletteReturnFocus = nil
         guard restoreFocus else { return }
@@ -138,11 +136,7 @@ extension AppModel {
         let ranked = query.isEmpty ? switcherRows : rankedAgents(matching: query)
         return ranked.prefix(Self.paletteAgentLimit).map { a in
             PaletteItem(id: "agent:\(a.id)", kind: .agent, title: "Go to “\(a.title)”", group: "Agents",
-                        detail: a.isReplaying ? "" : a.isWorking ? a.activityLine : (a.lastAgentSnippet ?? "")) { [self] in
-                if expandedId == nil, overviewMode != .agents { overviewMode = .agents }
-                if !filter.isEmpty, !a.matches(query: filter) { filter = "" }
-                focus(a)
-            }
+                        detail: a.isReplaying ? "" : a.isWorking ? a.activityLine : (a.lastAgentSnippet ?? "")) { [self] in focus(a) }
         }
     }
 
@@ -257,7 +251,7 @@ extension AppModel {
             add("copy-reply", "Copy last reply", g, "⇧⌘C", keywords: "clipboard") { [self] in copyLastReply() }
             add("read-aloud", narrator.isActive ? "Stop reading" : "Read last reply aloud", g, "⇧⌘L", keywords: "speak listen voice") { [self] in listenToLastReply() }
             add("open-terminal-app", "Open in Terminal app", g, keywords: "ghostty shell cwd") { [self] in openInTerminalApp(a) }
-            add("open-log", "Open session log", g, keywords: "transcript jsonl") { [self] in openLog(a) }
+            add("open-log", logFile(a).isSession ? "Open session log" : "Open adapter log", g, keywords: "transcript jsonl stderr") { [self] in openLog(a) }
             let reviewing = reviewOpen && expandedId == a.id
             add("toggle-review", reviewing ? "Hide review" : "Show review", g, "⌘D", keywords: "diff changes commits") { [self] in toggleReview() }
             add("toggle-terminal", terminalOpen.contains(a.id) ? "Hide terminal" : "Show terminal", g, "⌃`", keywords: "shell") { [self] in toggleTerminal(a) }

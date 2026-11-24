@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import DashyCore
 import SwiftUI
 
 /// Global hotkey through Carbon's `RegisterEventHotKey`, which needs no Accessibility permission.
@@ -64,7 +65,7 @@ enum HotKeyFormatter {
     }
 }
 
-/// Captures the next chord (with at least one modifier) typed while recording.
+/// Captures the next chord (with ⌘, ⌃ or ⌥ in it) typed while recording.
 struct HotKeyRecorder: View {
     let keyCode: UInt32
     let modifiers: UInt32
@@ -91,8 +92,8 @@ struct HotKeyRecorder: View {
             if e.modifierFlags.contains(.option) { mods |= UInt32(optionKey) }
             if e.modifierFlags.contains(.shift) { mods |= UInt32(shiftKey) }
             if e.modifierFlags.contains(.command) { mods |= UInt32(cmdKey) }
-            // A bare key would hijack typing everywhere.
-            guard mods != 0 else { return e }
+            // A bare key, or ⇧ with one, would hijack typing everywhere: wait for a chord with ⌘, ⌃ or ⌥.
+            guard HotKeyChord.isUsable(modifiers: mods) else { return e }
             stop()
             onCapture(UInt32(e.keyCode), mods)
             return nil

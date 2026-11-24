@@ -108,6 +108,11 @@ final class AppModel {
         do {
             switch try LinkRouter.parse(url) {
             case .new(let l):
+                // The sheet reads `linkPrefill` only as it opens, so a link arriving while it (or another sheet) is up
+                // would be dropped and then pre-fill the next ⌘N. Refuse it instead, as `quick` does.
+                guard !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else {
+                    throw LinkError("Close the open sheet first, then use the link again")
+                }
                 linkPrefill = l
                 // A folder that's gone is called out in the sheet, which then asks you to pick one.
                 let path = l.project.map { ($0 as NSString).expandingTildeInPath }
@@ -364,6 +369,16 @@ final class AppModel {
     var reviewPaneOpen = true
     var paneWidth: CGFloat = 520
     var filter = ""
+    /// Overview's State, Project and Tag pills, and whether the Pinned section is folded. Here rather than in the
+    /// view so `reveal` can drop the ones hiding an agent.
+    var overviewState: AgentStore.Group?
+    var overviewProject: String?
+    var overviewTag: String?
+    var pinnedCollapsed = false
+    /// The pills and the ⇧⌘F text as one value.
+    var overviewFilters: OverviewFilters {
+        OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter)
+    }
     var composerFocusToken = 0
     var filterFocusToken = 0
     var isActive = true
@@ -530,11 +545,10 @@ final class AppModel {
     var selected: AgentSession? { store.selected }
     var expanded: AgentSession? { store.agent(expandedId) }
 
-    /// The agent is on screen: in the right pane or full-window.
+    /// The agent is on screen: in a chat window of its own, in the right pane or full-window.
     func isShowing(_ s: AgentSession) -> Bool {
-        let root = s.parent ?? s
-        if let e = expandedId { return e == root.id }
-        return overviewPaneOpen && store.selectedId == root.id
+        OverviewNav.isShowing((s.parent ?? s).id, expanded: expandedId, paneOpen: overviewPaneOpen,
+                              selected: store.selectedId, popped: poppedChats)
     }
 
     /// Selecting doesn't start an agent; a stopped one shows its session-log preview
@@ -565,9 +579,36 @@ final class AppModel {
         expandedId == nil && !visibleAgentIds.isEmpty ? visibleAgentIds : store.ordered.map(\.id)
     }
 
+    /// Overview's list changed (a filter, a tab, an agent came or went). The pane shows the highlighted card and
+    /// ⌘W, ⌘D, ⌘. and pin act on it, so a highlight that is no longer listed moves to the first card (none when
+    /// nothing is listed). Board, Schedules and Archived list no agents and leave it alone.
+    func overviewListed(_ ids: [UUID]) {
+        if visibleAgentIds != ids { visibleAgentIds = ids }
+        guard overviewMode == .agents || overviewMode == .snoozed || overviewMode == .bookmarks else { return }
+        let next = OverviewNav.cursor(store.selectedId, listed: ids)
+        if next != store.selectedId { select(next) }
+    }
+
+    /// Select an agent and make sure Overview lists it: on its tab (Snoozed for a snoozed agent; Bookmarks stays
+    /// when it is bookmarked; otherwise Agents) and without the filters that hide it. ⌘J, ⌘K, the palette, the menu
+    /// bar, notifications and links all come through here, also when the agent is already the selected one.
+    func reveal(_ a: AgentSession) {
+        let root = a.parent ?? a
+        let home: OverviewMode = root.record.isSnoozed ? .snoozed : .agents
+        if overviewMode != home, !(overviewMode == .bookmarks && root.record.isBookmarked) { overviewMode = home }
+        var f = overviewFilters
+        f.clear(hiding: root, stateApplies: overviewMode == .agents)
+        if overviewState != f.state { overviewState = f.state }
+        if overviewProject != f.project { overviewProject = f.project }
+        if overviewTag != f.tag { overviewTag = f.tag }
+        if filter != f.text { filter = f.text }
+        if root.record.isPinned, pinnedCollapsed, overviewMode == .agents { pinnedCollapsed = false }
+        select(root.id)
+        if expandedId != nil { expandedId = root.id }
+    }
+
     private func go(to id: UUID) {
-        select(id)
-        if expandedId != nil { expandedId = id }
+        if let a = store.agent(id) { reveal(a) } else { select(id) }
         composerFocusToken += 1
     }
 
@@ -608,9 +649,7 @@ final class AppModel {
 
     /// Show an agent in the right pane (or the full-window view if one is open) and put the cursor in its composer.
     func focus(_ a: AgentSession) {
-        let root = a.parent ?? a
-        select(root.id)
-        if expandedId != nil { expandedId = root.id }
+        reveal(a)
         overviewPaneOpen = true
         composerFocusToken += 1
     }
@@ -626,7 +665,8 @@ final class AppModel {
     /// Open an agent's Review: the one full-window view, with the chat pane still on the right.
     func openReview(_ a: AgentSession) {
         let root = a.parent ?? a
-        select(root.id)
+        // Revealed too, so Overview lists it when you come back.
+        reveal(root)
         expandedId = root.id
         reviewOpen = true
         composerFocusToken += 1
@@ -639,13 +679,14 @@ final class AppModel {
         overviewFocusToken += 1
     }
 
+    /// Agents waiting on you: a pending request or an error, the same grouping as the State pill, the menu bar
+    /// and the switcher. The header's "N need you" counts these and ⌘J walks them.
+    var needingYou: [AgentSession] { OverviewNav.needingYou(store.ordered) }
+
     /// ⌘J: highlight the next agent waiting on you (and switch the full-window view to it, if open).
     func jumpToNextNeedingYou() {
-        let waiting = store.ordered.filter { $0.state == .needsYou }
-        guard !waiting.isEmpty else { return }
-        let i = waiting.firstIndex { $0.id == store.selectedId }.map { ($0 + 1) % waiting.count } ?? 0
-        select(waiting[i].id)
-        if expandedId != nil { expandedId = waiting[i].id }
+        guard let id = OverviewNav.next(after: store.selectedId, in: needingYou.map(\.id)), let a = store.agent(id) else { return }
+        reveal(a)
         composerFocusToken += 1
     }
 
@@ -722,12 +763,11 @@ final class AppModel {
     }
 
     func openQuickStart() {
-        guard !quickStartOpen, !switcherOpen, !paletteOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !quickStartOpen, !switcherOpen, !paletteOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         quickStartReturnFocus = NSApp.keyWindow?.firstResponder
         quickStartAnswer = nil
         quickStartError = nil
         quickStartOpen = true
-        KeyRouter.modalOpen = true
         quickStartFocusToken += 1
     }
 
@@ -739,7 +779,6 @@ final class AppModel {
         quickStartLive = nil
         quickStartFromLink = false
         quickStartOpen = false
-        KeyRouter.modalOpen = false
         let back = quickStartReturnFocus
         quickStartReturnFocus = nil
         guard restoreFocus else { return }
@@ -941,15 +980,18 @@ final class AppModel {
         if switcherOpen { closeSwitcher(restoreFocus: true) } else { openSwitcher() }
     }
 
+    /// Something floats over the window and has the keyboard: the ⌘K switcher, the ⇧⌘P palette, the ⇧⌘N panel or
+    /// the image viewer. `KeyRouter.modalOpen` reads this, so closing one of them can't unlock the keys while another is up.
+    var modalOpen: Bool { switcherOpen || paletteOpen || quickStartOpen || imageViewer != nil }
+
     func openSwitcher() {
-        // Sheets own the keyboard while they are up.
-        guard !switcherOpen, !paletteOpen, !quickStartOpen, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        // Sheets own the keyboard while they are up, and so does the image viewer.
+        guard !switcherOpen, !paletteOpen, !quickStartOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         switcherReturnFocus = NSApp.keyWindow?.firstResponder
         switcherQuery = ""
         switcherCursor = nil
         switcherTarget = nil
         switcherOpen = true
-        KeyRouter.modalOpen = true
         switcherFocusToken += 1
     }
 
@@ -957,7 +999,6 @@ final class AppModel {
         guard switcherOpen else { return }
         switcherOpen = false
         switcherTarget = nil
-        KeyRouter.modalOpen = false
         let back = switcherReturnFocus
         switcherReturnFocus = nil
         guard restoreFocus else { return }
@@ -1032,11 +1073,7 @@ final class AppModel {
         }
         guard !stay else { return }
         // After the overlay is gone, so the composer isn't fighting its field for focus.
-        DispatchQueue.main.async { [self] in
-            if expandedId == nil, overviewMode != .agents { overviewMode = .agents }
-            if !filter.isEmpty, !a.matches(query: filter) { filter = "" }
-            focus(a)
-        }
+        DispatchQueue.main.async { [self] in focus(a) }
     }
 
     // MARK: Menu bar popover
@@ -1377,8 +1414,22 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
+    /// The log worth reading for an agent: its Claude session log (JSONL). An agent that failed, or has no session
+    /// log yet, gets the shared adapter's log instead, which is where its stderr goes (there is no per-agent log).
+    func logFile(_ a: AgentSession) -> (url: URL, isSession: Bool) {
+        let adapter = DashyPaths.logs.appendingPathComponent("adapter.log")
+        if case .failed = a.status { return (adapter, false) }
+        guard let file = a.sessionId.flatMap({ SessionLog.file(sessionId: $0, cwd: a.record.cwd) }) else { return (adapter, false) }
+        return (file, true)
+    }
+
+    /// The menu title for `openLog`.
+    func logTitle(_ a: AgentSession) -> String { logFile(a).isSession ? "Open Session Log" : "Open Adapter Log" }
+
     func openLog(_ a: AgentSession) {
-        let url = DashyPaths.logs.appendingPathComponent("\(a.id.uuidString).log")
-        NSWorkspace.shared.open(url)
+        let url = logFile(a).url
+        guard FileManager.default.fileExists(atPath: url.path) else { showNotice("No log yet"); return }
+        // `.jsonl` often has no app to open it: show it in Finder then.
+        if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
     }
 }

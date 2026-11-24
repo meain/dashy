@@ -69,6 +69,7 @@ struct RootView: View {
         .onAppear {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model
+            KeyRouter.shared.modal = { [weak app] in app?.modalOpen ?? false }
             KeyRouter.shared.archive = { [weak app] undo in
                 if undo { app?.undoLastArchive() }
                 // ⌘W with the caret in a note closes its tab, not the agent behind the drawer.

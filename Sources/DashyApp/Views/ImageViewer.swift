@@ -179,13 +179,11 @@ struct ImageViewerView: View {
         .environment(\.colorScheme, .dark)
         .transition(.opacity)
         .onAppear {
-            KeyRouter.modalOpen = true
             // The caret may be in the message box, which would take Esc and the keys.
             NSApp.keyWindow?.makeFirstResponder(nil)
             installKeys()
         }
         .onDisappear {
-            KeyRouter.modalOpen = false
             for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.id) }
         }
         .task(id: state.current?.id) {

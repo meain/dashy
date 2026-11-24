@@ -3,9 +3,28 @@ import SwiftUI
 
 struct OverviewView: View {
     @Environment(AppModel.self) private var model
-    @ViewState private var stateFilter: AgentStore.Group?
-    @ViewState private var project: String?
-    @ViewState private var tagFilter: String?
+    /// The State, Project and Tag pills live on AppModel, so `reveal` can drop the ones hiding an agent.
+    private var stateFilter: AgentStore.Group? {
+        get { model.overviewState }
+        nonmutating set { model.overviewState = newValue }
+    }
+    private var project: String? {
+        get { model.overviewProject }
+        nonmutating set { model.overviewProject = newValue }
+    }
+    private var tagFilter: String? {
+        get { model.overviewTag }
+        nonmutating set { model.overviewTag = newValue }
+    }
+    private var pinnedCollapsed: Bool {
+        get { model.pinnedCollapsed }
+        nonmutating set { model.pinnedCollapsed = newValue }
+    }
+    /// What the list and the highlight are, so one handler sees a change to either.
+    private struct Listed: Equatable {
+        var ids: [UUID]
+        var cursor: UUID?
+    }
     /// Lives on AppModel so ⌘J and newly created agents can move it.
     private var cursor: UUID? {
         get { model.overviewCursor }
@@ -16,7 +35,6 @@ struct OverviewView: View {
     @ViewState private var paneAgent = false
     /// The card just clicked, so moving the highlight to it doesn't scroll the grid.
     @ViewState private var tappedId: UUID?
-    @ViewState private var pinnedCollapsed = false
 
     private var archivedRecords: [AgentRecord] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -41,21 +59,16 @@ struct OverviewView: View {
 
     /// Pinned agents (agents mode only) keep the manual order whatever the sort; the rest follow the sort.
     private var listing: (pinned: [AgentSession], rest: [AgentSession]) {
+        // The same rules `AppModel.reveal` clears by. Only the Agents tab has a State pill.
+        let filters = model.overviewFilters
         switch model.overviewMode {
         case .archived, .schedules, .board: return ([], [])
         case .snoozed:
-            return ([], model.store.snoozed.filter {
-                (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
-            })
+            return ([], model.store.snoozed.filter { filters.shows($0, stateApplies: false) })
         case .bookmarks:
-            return ([], model.store.bookmarkedActive.filter {
-                (project == nil || $0.record.projectPath == project) && (tagFilter == nil || $0.record.tag == tagFilter) && model.matchesFilter($0)
-            })
+            return ([], model.store.bookmarkedActive.filter { filters.shows($0, stateApplies: false) })
         case .agents:
-            func shown(_ a: AgentSession) -> Bool {
-                let inFilter = stateFilter == nil || AgentStore.group(for: a.state) == stateFilter
-                return inFilter && (project == nil || a.record.projectPath == project) && (tagFilter == nil || a.record.tag == tagFilter) && model.matchesFilter(a)
-            }
+            func shown(_ a: AgentSession) -> Bool { filters.shows(a) }
             let all = model.store.unsnoozed
             return (all.filter { $0.record.isPinned && shown($0) },
                     model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown))
@@ -192,17 +205,30 @@ struct OverviewView: View {
                         .padding(.bottom, 20)
                     }
                 }
-                // ⌘J / a new agent moved the highlight: make sure it's visible and keyboard-active.
-                .onChange(of: model.overviewCursor) { _, id in
-                    guard let id else { return }
-                    if !agents.contains(where: { $0.id == id }) {
-                        project = nil
-                        tagFilter = nil
-                        stateFilter = nil
-                        setMode(.agents)
+                // The list or the highlight changed. One handler for both, so the order they are seen in is fixed.
+                .onChange(of: Listed(ids: agents.map(\.id), cursor: model.overviewCursor), initial: true) { old, new in
+                    let moved = old.cursor != new.cursor
+                    if moved, let id = new.cursor, !new.ids.contains(id), let a = model.store.agent(id) {
+                        // Highlighted from outside the grid (a new agent, a fork, a schedule's run): show its tab
+                        // and drop the filters hiding it.
+                        model.visibleAgentIds = new.ids
+                        model.reveal(a)
+                    } else {
+                        // A filter or a tab took the highlighted card out of the list: the highlight moves to the
+                        // first card, so the pane and ⌘W, ⌘D and pin stay on the same agent.
+                        model.overviewListed(new.ids)
                     }
+                    // ⌘J / a new agent moved the highlight: make sure it's visible and keyboard-active.
+                    guard moved, let id = new.cursor, model.overviewCursor == id else { return }
                     // A clicked card is already on screen; recentring the grid under the pointer is just motion.
-                    if tappedId == id { tappedId = nil } else { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                    if tappedId == id {
+                        tappedId = nil
+                    } else if new.ids.contains(id) {
+                        withAnimation { proxy.scrollTo(id, anchor: .center) }
+                    } else {
+                        // Its card only exists once the filters are gone.
+                        DispatchQueue.main.async { withAnimation { proxy.scrollTo(id, anchor: .center) } }
+                    }
                     if !KeyRouter.textInputFocused { focused = true }
                 }
                 .onChange(of: model.overviewFocusToken) { _, _ in focused = true }
@@ -219,7 +245,6 @@ struct OverviewView: View {
                 .onChange(of: model.store.snoozed.isEmpty) { _, empty in
                     if empty, model.overviewMode == .snoozed { setMode(.agents) }
                 }
-                .onChange(of: agents.map(\.id), initial: true) { _, ids in model.visibleAgentIds = ids }
             }
             .overlay {
                 if model.overviewMode == .agents, agents.isEmpty {
@@ -532,9 +557,9 @@ struct OverviewView: View {
             return
         }
         switch req.kind {
-        case .permission(let r):
+        case .permission:
             if allow {
-                if let o = r.options.first(where: { $0.kind == .allowOnce }) ?? r.options.first(where: { $0.isAllow }) {
+                if let o = req.approveOption {
                     owner.answerPermission(req.id, optionId: o.optionId)
                 }
             } else {
@@ -1109,7 +1134,8 @@ struct OverviewHeader: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let needs = model.store.needsYouCount
+        // Errored agents count too, as in the State pill and the menu bar; ⌘J walks the same list.
+        let needs = model.needingYou.count
         HStack(spacing: 8) {
             HeaderTrafficLights()
             Text("Dashy").font(Typo.ui(size: 13, weight: .semibold)).padding(.leading, 5)
@@ -1164,10 +1190,10 @@ struct HeaderCapsule: View {
     }
 }
 
-/// Shows while an agent is working or has background tasks or subagents running (the keep-awake condition, even if the setting is off). Just a label: turning it off is in Settings → Power.
+/// Shows while Dashy really holds the keep-awake assertion: the setting is on and an agent is working or has background tasks or subagents running. Just a label: turning it off is in Settings → Power.
 struct AwakePill: View {
     var body: some View {
-        if let awake = AppDelegate.shared?.awake, awake.working > 0 {
+        if let awake = AppDelegate.shared?.awake, awake.isHolding {
             HStack(spacing: 4) {
                 Image(systemName: "moon.fill").font(Typo.ui(size: 10))
                 Text("awake")

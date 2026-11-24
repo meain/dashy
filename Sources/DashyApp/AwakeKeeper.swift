@@ -12,10 +12,9 @@ final class AwakeKeeper {
     @ObservationIgnored private let store: AgentStore
     @ObservationIgnored private var assertion = IOPMAssertionID(0)
     @ObservationIgnored private var displayAssertion = IOPMAssertionID(0)
+    /// The idle-sleep assertion is held right now. The header's "awake" pill shows exactly this.
     private(set) var isHolding = false
     private(set) var isHoldingDisplay = false
-    /// Agents working right now, for the toolbar pill.
-    private(set) var working = 0
     @ObservationIgnored private var timer: Timer?
 
     init(store: AgentStore) { self.store = store }
@@ -35,8 +34,8 @@ final class AwakeKeeper {
     }
 
     func update() {
-        working = store.agents.filter { $0.isWorking || !$0.backgroundTasks.isEmpty || !$0.runningSubagents.isEmpty }.count
-        let want = store.settings.keepAwakeWhileWorking == true && working > 0
+        let working = store.agents.contains { $0.isWorking || !$0.backgroundTasks.isEmpty || !$0.runningSubagents.isEmpty }
+        let want = store.settings.keepAwakeWhileWorking == true && working
         if want { acquire() } else { release() }
         // The display assertion also keeps the screensaver from starting; it follows its own setting.
         if want && store.settings.keepScreenOnWhileWorking != false { acquireDisplay() } else { releaseDisplay() }

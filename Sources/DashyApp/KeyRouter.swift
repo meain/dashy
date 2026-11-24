@@ -8,8 +8,11 @@ import SwiftTerm
 final class KeyRouter {
     static let shared = KeyRouter()
 
-    /// A floating panel (the ⌘K switcher) has the keyboard: ⌘W must not archive the agent behind it.
-    static var modalOpen = false
+    /// A floating panel (the ⌘K switcher, the palette, the quick-agent panel, the image viewer) has the keyboard:
+    /// ⌘W must not archive the agent behind it. Read from the model (`AppModel.modalOpen`, set as `modal` by
+    /// RootView) rather than stored, so one panel closing can't clear it while another is still up.
+    static var modalOpen: Bool { shared.modal?() ?? false }
+    var modal: (() -> Bool)?
 
     private var digit: (owner: UUID, handler: (Int) -> Void)?
     /// Esc outside text inputs (leaves the full-window agent view). Returns whether it handled it.
