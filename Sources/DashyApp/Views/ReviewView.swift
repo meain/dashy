@@ -35,14 +35,7 @@ struct ReviewView: View {
         .ignoresSafeArea(.container, edges: .top)
         .task {
             guard state == nil else { return }
-            if let kept = model.reviewStates[agent.id] { state = kept; return }
-            let cwd = agent.record.cwd
-            let fresh = ReviewState(agent: agent, store: model.store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
-            // Let go of the reviews of agents that were archived or deleted since (their diffs, colours and lines).
-            let live = Set(model.store.agents.map(\.id))
-            model.reviewStates = model.reviewStates.filter { live.contains($0.key) }
-            model.reviewStates[agent.id] = fresh
-            state = fresh
+            state = model.reviewState(for: agent)
         }
     }
 }
@@ -192,21 +185,6 @@ struct ReviewContent: View {
         .onChange(of: state.notice) { _, n in
             guard n != nil else { return }
             Task { try? await Task.sleep(for: .seconds(3)); state.notice = nil }
-        }
-        .sheet(isPresented: $state.filePopup) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button("Close") { state.filePopup = false }
-                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-                        .keyboardShortcut(.cancelAction)
-                }
-                .padding(.horizontal, 18).padding(.vertical, 6)
-                Divider()
-                RepoFileViewer(state: state)
-            }
-            .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 760)
-            .dashyControls()
         }
         .onAppear { registerKeys() }
         .onChange(of: model.reviewTab) { _, _ in registerKeys() }
@@ -1257,8 +1235,7 @@ struct EntryDiff: View {
                         .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
                 IconButton("doc.text", help: "View the full file (working copy)") {
-                    state.showFullFile(repo: entry.repo.root, path: entry.file.path)
-                    state.filePopup = true
+                    model.openFilePopup(state, repo: entry.repo.root, path: entry.file.path)
                 }
                 .disabled(file.status == .deleted)
                 IconButton("folder", help: "Show in the Files tab") {

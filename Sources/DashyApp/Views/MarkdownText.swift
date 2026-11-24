@@ -86,12 +86,17 @@ struct MarkdownText: View {
         return PathLinks.shared.linked(a, source: s, refs: refs, cwd: agent.record.cwd)
     }
 
-    /// Opens a path link in the agent's Review, on the Files tab at the line (the same route as the open_file tool).
+    /// Opens a path link in the file popup at the line. ⌘-click goes to the agent's Review, on the Files tab
+    /// (the same route as the open_file tool).
     private var openFile: ((URL) -> Void)? {
         guard let agent, let model else { return nil }
         return { url in
             guard let t = PathLinks.target(of: url) else { return }
-            model.store.onOpenCode?(agent, t.root, t.path, t.line, nil)
+            if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+                model.store.onOpenCode?(agent, t.root, t.path, t.line, nil)
+            } else {
+                model.openFilePopup(model.reviewState(for: agent.parent ?? agent), repo: t.root, path: t.path, line: t.line)
+            }
         }
     }
 

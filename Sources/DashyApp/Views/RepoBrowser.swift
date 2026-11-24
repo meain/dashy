@@ -1060,3 +1060,28 @@ private struct HTMLFileView: NSViewRepresentable {
         view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))
     }
 }
+
+/// The file viewer in a sheet: opened from a diff's file button or a path link in the chat. "Open in Files tab" moves
+/// the same file to the agent's Review.
+struct FilePopupSheet: View {
+    @Bindable var state: ReviewState
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(state.agent.title).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button { model.openFilePopupInFiles() } label: { Text("Open in Files tab") }
+                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                Button("Close") { model.filePopupState = nil }
+                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 6)
+            Divider()
+            RepoFileViewer(state: state)
+        }
+        .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 760)
+    }
+}

@@ -356,8 +356,6 @@ final class ReviewState {
     @ObservationIgnored var treeScrollY: CGFloat = 0
     /// The open file's offset, with the file it belongs to (a different file starts at the top).
     @ObservationIgnored var fileScroll: (path: String, y: CGFloat)?
-    /// Shows the selected file in a popup over the review instead of switching to the Files tab.
-    var filePopup = false
     var fileText: String?          // the file as saved on disk; nil for binary or unreadable files
     var editText: String?          // the editor's buffer; differs from fileText while there are unsaved edits
     var saveError: String?

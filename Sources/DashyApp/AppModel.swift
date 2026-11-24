@@ -166,6 +166,8 @@ final class AppModel {
     @ObservationIgnored var reviewTabs: [UUID: ReviewTab] = [:]
     /// The image viewer (zoom, pan, step through the thread's images) over the window.
     var imageViewer: ImageViewerState?
+    /// The review whose open file is shown in the popup sheet (from a diff's file button or a path in the chat).
+    var filePopupState: ReviewState?
     /// The subagent whose thread is open in a sheet.
     var viewedSubagent: AgentSession?
     /// The archived agent whose session log is open, read-only, in a sheet.
@@ -732,6 +734,34 @@ final class AppModel {
         guard let a = store.agent(id) else { overviewFocusToken += 1; return }
         overviewCursor = a.id
         focus(a)
+    }
+
+    /// The agent's review state, made on first use and kept (also by the file popup, which can open before any Review).
+    func reviewState(for agent: AgentSession) -> ReviewState {
+        if let kept = reviewStates[agent.id] { return kept }
+        let cwd = agent.record.cwd
+        let fresh = ReviewState(agent: agent, store: store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
+        // Let go of the reviews of agents that were archived or deleted since (their diffs, colours and lines).
+        let live = Set(store.agents.map(\.id))
+        reviewStates = reviewStates.filter { live.contains($0.key) }
+        reviewStates[agent.id] = fresh
+        return fresh
+    }
+
+    /// Shows a file in the popup sheet (the Review's file viewer) without leaving the current view.
+    func openFilePopup(_ state: ReviewState, repo: String, path: String, line: Int? = nil, endLine: Int? = nil) {
+        state.showFullFile(repo: repo, path: path, line: line, endLine: endLine)
+        // Opened from chat before any Review: the repositories (for the file's VCS) aren't read yet.
+        if state.repos.isEmpty { Task { await state.reload(quiet: true) } }
+        filePopupState = state
+    }
+
+    /// The popup's "Open in Files tab": the same file, in the agent's Review.
+    func openFilePopupInFiles() {
+        guard let s = filePopupState else { return }
+        filePopupState = nil
+        openReview(s.agent)
+        reviewTab = .files
     }
 
     /// Open an agent's Review: the one full-window view, with the chat pane still on the right.
