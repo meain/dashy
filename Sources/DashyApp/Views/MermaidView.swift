@@ -4,7 +4,7 @@ import DashyCore
 import SwiftUI
 import WebKit
 
-/// Renders ```mermaid blocks to a picture with the mermaid.js that `make mermaid` installs (`scripts/install-mermaid.sh`).
+/// Renders ```mermaid blocks to a vector picture (a PDF of the SVG, so it stays sharp at any zoom) with the mermaid.js that `make mermaid` installs (`scripts/install-mermaid.sh`).
 /// One hidden web view does all the work, one diagram at a time, and the result is cached by source.
 @MainActor
 final class MermaidRenderer: NSObject, WKNavigationDelegate {
@@ -33,7 +33,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
 
     private static var diskDir: URL { dir.appendingPathComponent("cache", isDirectory: true) }
 
-    /// Finished diagrams are kept as PNGs named by the source's hash and the size in points, so a diagram that was
+    /// Finished diagrams are kept as PDFs named by the source's hash and the size in points, so a diagram that was
     /// drawn once shows at once after a restart too.
     private func diskKey(_ code: String) -> String {
         SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -42,18 +42,17 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     private func fromDisk(_ code: String) -> NSImage? {
         let key = diskKey(code)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.diskDir.path)) ?? []
-        guard let name = names.first(where: { $0.hasPrefix(key + "-") && $0.hasSuffix(".png") }) else { return nil }
+        guard let name = names.first(where: { $0.hasPrefix(key + "-") && $0.hasSuffix(".pdf") }) else { return nil }
         let dims = name.dropFirst(key.count + 1).dropLast(4).split(separator: "x").compactMap { Double($0) }
         guard dims.count == 2, let img = NSImage(contentsOf: Self.diskDir.appendingPathComponent(name)) else { return nil }
         img.size = NSSize(width: dims[0], height: dims[1])
         return img
     }
 
-    private func toDisk(_ img: NSImage, _ code: String) {
-        guard let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+    private func toDisk(_ pdf: Data, size: CGSize, _ code: String) {
         try? FileManager.default.createDirectory(at: Self.diskDir, withIntermediateDirectories: true)
-        let name = "\(diskKey(code))-\(Int(img.size.width))x\(Int(img.size.height)).png"
-        try? png.write(to: Self.diskDir.appendingPathComponent(name))
+        let name = "\(diskKey(code))-\(Int(size.width))x\(Int(size.height)).pdf"
+        try? pdf.write(to: Self.diskDir.appendingPathComponent(name))
     }
 
     func image(for code: String) async throws -> NSImage {
@@ -64,10 +63,10 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
             await previous?.value
             if let hit = self.cache[code] { return .success(hit) }
             do {
-                let img = try await self.render(code)
+                let (img, pdf) = try await self.render(code)
                 if self.cache.count > 40 { self.cache.removeAll() }
                 self.cache[code] = img
-                self.toDisk(img, code)
+                self.toDisk(pdf, size: img.size, code)
                 return .success(img)
             } catch {
                 return .failure(error)
@@ -111,7 +110,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         MainActor.assumeIsolated { loading?.resume(throwing: error); loading = nil }
     }
 
-    private func render(_ code: String) async throws -> NSImage {
+    private func render(_ code: String) async throws -> (NSImage, Data) {
         let view = try await page()
         view.setFrameSize(CGSize(width: Self.width, height: 800))
         let size: Any?
@@ -132,12 +131,12 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         }
         let rect = CGRect(x: 0, y: 0, width: dims[0], height: dims[1])
         view.setFrameSize(CGSize(width: Self.width, height: max(800, rect.height)))
-        let snap = WKSnapshotConfiguration()
-        snap.rect = rect
-        snap.snapshotWidth = NSNumber(value: rect.width * 2)
-        let img = try await view.takeSnapshot(configuration: snap)
+        let pdfConfig = WKPDFConfiguration()
+        pdfConfig.rect = rect
+        let pdf = try await view.pdf(configuration: pdfConfig)
+        guard let img = NSImage(data: pdf) else { throw Failure(errorDescription: "Couldn't draw the diagram") }
         img.size = rect.size
-        return img
+        return (img, pdf)
     }
 }
 

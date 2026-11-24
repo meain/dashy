@@ -147,6 +147,8 @@ final class ImageViewerState {
     var index: Int
     var images: [String: NSImage] = [:]
     var failed: Set<String> = []
+    /// Zoom to open the first image at instead of fitting it (the snapshot scenes use it).
+    var startZoom: CGFloat?
 
     init(items: [ViewerItem], index: Int) { self.items = items; self.index = min(max(index, 0), max(items.count - 1, 0)) }
 
@@ -229,7 +231,10 @@ struct ImageViewerView: View {
             GeometryReader { g in
                 let area = CGSize(width: g.size.width, height: g.size.height - (showStrip ? Self.stripHeight : 0))
                 ZStack {
-                    if let img = image {
+                    if let img = image, img.representations.first is NSPDFImageRep {
+                        // A diagram: drawn by AppKit at the current zoom, since SwiftUI would scale a bitmap of it.
+                        VectorImageSurface(image: img, zoom: zoom, offset: offset)
+                    } else if let img = image {
                         Image(nsImage: img)
                             .resizable()
                             .interpolation(zoom >= 2 ? .none : .high)
@@ -337,6 +342,7 @@ struct ImageViewerView: View {
 
     private func fit() {
         guard let img = image else { return }
+        if let z = state.startZoom { state.startZoom = nil; zoom = z; offset = .zero; userZoomed = true; return }
         zoom = fitScale(img, canvas)
         offset = .zero
         userZoomed = false
@@ -399,6 +405,36 @@ private extension View {
         background(Color(white: 0.17).opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.1)))
             .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+    }
+}
+
+/// Draws a vector image (a PDF) at `zoom` around the centre, shifted by `offset`, re-drawn sharp at every zoom.
+/// Only the visible area is ever backed by pixels, however far in you zoom.
+private struct VectorImageSurface: NSViewRepresentable {
+    let image: NSImage
+    let zoom: CGFloat
+    let offset: CGSize
+
+    func makeNSView(context: Context) -> DrawView { DrawView() }
+    func updateNSView(_ v: DrawView, context: Context) {
+        v.image = image; v.zoom = zoom; v.offset = offset
+        v.needsDisplay = true
+    }
+
+    final class DrawView: NSView {
+        var image: NSImage?
+        var zoom: CGFloat = 1
+        var offset: CGSize = .zero
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let image else { return }
+            let w = image.size.width * zoom, h = image.size.height * zoom
+            let rect = NSRect(x: bounds.midX - w / 2 + offset.width, y: bounds.midY - h / 2 + offset.height, width: w, height: h)
+            NSGraphicsContext.current?.imageInterpolation = .high
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
     }
 }
 

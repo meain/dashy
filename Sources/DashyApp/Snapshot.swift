@@ -65,6 +65,12 @@ enum SnapshotRunner {
             model.selectedNoteId = scene == "notes-go" ? go : id
             if scene == "notes-search" { model.notesSwitcherOpen = true; model.notesQuery = "backoff" }
             if scene == "notes-preview" { model.notesPreview = true }
+        case "imageviewer-diagram":
+            // A mermaid diagram zoomed in 6x: the strokes must stay crisp.
+            model.store.selectedId = model.store.agents.first?.id
+            let state = ImageViewerState(items: [.diagram("graph TD\n A[Start] --> B{Is it?}\n B -->|Yes| C[OK]\n B -->|No| D[Nope]")], index: 0)
+            state.startZoom = 6
+            model.imageViewer = state
         case "imageviewer", "imageviewer-single":
             // The image viewer over Overview: the first snapshots in build/shots, the filmstrip below.
             model.store.selectedId = model.store.agents.first?.id
