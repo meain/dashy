@@ -96,7 +96,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
             client.events.collect { ev ->
                 runCatching {
                     when (ev.name) {
-                        "agents" -> _agents.value = parseAgents(ev.data)
+                        "agents" -> setLive(parseAgents(ev.data))
                         "thread" -> applyThreadEvent(ev.data.decode())
                     }
                 }
@@ -137,8 +137,47 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun refreshAgents() {
-        runCatching { _agents.value = parseAgents(client.call("agents")) }
+        runCatching { setLive(parseAgents(client.call("agents"))) }
     }
+
+    // Offline snapshot
+
+    private val snapshots = SnapshotStore(java.io.File(app.filesDir, "snapshots"))
+    private val _snapshotAt = MutableStateFlow<Long?>(null)
+    /** Set while Home shows the list from disk (nothing from the Mac yet): when it was saved. */
+    val snapshotAt: StateFlow<Long?> = _snapshotAt
+    private var saveJob: kotlinx.coroutines.Job? = null
+
+    private fun setLive(list: List<AgentCard>) {
+        _agents.value = list
+        _snapshotAt.value = null
+        val id = prefs.instances.value.activeId ?: return
+        // Agent lists arrive often while agents work; write the latest one a moment later.
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(2_000)
+            snapshots.save(id, AgentSnapshot(System.currentTimeMillis(), list))
+        }
+    }
+
+    private fun loadSnapshot() {
+        val id = prefs.instances.value.activeId ?: return
+        viewModelScope.launch {
+            val s = withContext(Dispatchers.IO) { snapshots.load(id) } ?: return@launch
+            if (_agents.value.isEmpty() && !connected && prefs.instances.value.activeId == id) {
+                _agents.value = s.agents
+                _snapshotAt.value = s.savedAt
+            }
+        }
+    }
+
+    /** When the Mac was last heard from: this connection's last frame, else when the snapshot was saved. */
+    fun lastSeen(): Long? = client.lastSeen ?: _snapshotAt.value
+
+    fun retry() = client.onForeground()
+
+    // After the fields above exist: a cold start shows the last list until the Mac answers.
+    init { loadSnapshot() }
 
     fun refreshArchived() {
         archivedLoaded = true
@@ -436,6 +475,9 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     /** What the Mac sent belongs to one instance, so none of it may outlive a switch. */
     private fun clearInstanceState() {
         _agents.value = emptyList()
+        _snapshotAt.value = null
+        saveJob?.cancel()
+        loadSnapshot()
         _archived.value = emptyList()
         _schedules.value = emptyList()
         _quick.value = emptyList()
@@ -457,6 +499,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Forgets the active instance; another saved one takes over, or the phone goes back to pairing. */
     fun forget() {
+        prefs.instances.value.activeId?.let { snapshots.delete(it) }
         client.forget()
         clearInstanceState()
         if (prefs.token == null) {
@@ -467,7 +510,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** Forgets any saved instance, active or not. */
     fun forget(id: String) {
-        if (id == prefs.instances.value.activeId) forget() else prefs.forget(id)
+        if (id == prefs.instances.value.activeId) forget() else { snapshots.delete(id); prefs.forget(id) }
     }
 
     // Images

@@ -68,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -194,7 +195,8 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = DC.bg),
                 )
-                ConnectionStrip(conn, host)
+                // On the Agents tab with a list to show, the offline banner says it (with Retry) instead.
+                if (!(tab == Tab.Agents && agents.isNotEmpty())) ConnectionStrip(conn, host)
             }
         },
         bottomBar = {
@@ -230,6 +232,30 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                 Tab.Library -> LibraryTab(vm, enabled, onOpen)
             }
         }
+    }
+}
+
+/** "Mac unreachable · last seen 12 min ago" with Retry, over the last list seen. */
+@Composable
+private fun OfflineBanner(vm: DashyViewModel) {
+    val conn by vm.connection.collectAsState()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = System.currentTimeMillis() } }
+    val seen = vm.lastSeen()
+    val head = when (conn) {
+        is ConnectionState.Unreachable -> "Mac unreachable"
+        is ConnectionState.Reconnecting -> "Reconnecting…"
+        else -> "Connecting…"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).card(DC.need).background(DC.needBg).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(head, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = DC.text)
+            Text("Showing the last list" + (seen?.let { " · last seen " + dev.meain.dashy.agoText(it, now) } ?: ""), fontSize = 12.sp, color = DC.muted)
+        }
+        androidx.compose.material3.TextButton({ vm.retry() }) { Text("Retry") }
     }
 }
 
@@ -269,6 +295,7 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
     val count = { k: String -> filterAgents(scoped, "", k).size }
 
     Column(Modifier.fillMaxSize()) {
+        if (!enabled && all.isNotEmpty()) OfflineBanner(vm)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
                 "all" to "All ${scoped.size}", "need" to "Needs you ${count("need")}", "work" to "Working ${count("work")}",
@@ -282,7 +309,8 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
             if (projects.size > 1 || project != null) TextMenu("Project", project ?: "all", listOf("" to "All projects") + projects.map { it to it }) { project = it.ifBlank { null } }
             TextMenu("Sort", sort.label, AgentSort.entries.map { it.name to it.label }) { sort = AgentSort.of(it); vm.prefs.agentSort = sort }
         }
-        LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // While the Mac is away the list is the last one seen, dimmed (its buttons are disabled anyway).
+        LazyColumn(Modifier.alpha(if (enabled) 1f else 0.55f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (agents.isEmpty()) {
                 item {
                     Text(
