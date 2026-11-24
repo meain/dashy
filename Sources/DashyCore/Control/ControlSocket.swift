@@ -130,11 +130,14 @@ public final class ControlServer: @unchecked Sendable {
             setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
             let t = Thread { [handler] in
                 guard let line = readLine(c) else { close(c); return }
-                Task {
+                let conn = ControlConnection(fd: c)
+                let task = Task {
                     let reply = await ControlServer.respond(line, handler)
-                    writeAll(c, reply)
-                    close(c)
+                    conn.finish(reply)
                 }
+                // A client that goes away (a killed `dashy-cli wait`) cancels its command instead of
+                // leaving it running until the turn ends or times out.
+                conn.watchPeer { task.cancel() }
             }
             t.start()
         }
@@ -152,6 +155,66 @@ public final class ControlServer: @unchecked Sendable {
             out = ["ok": false, "error": .string(msg)]
         }
         return (try? out.jsonData()) ?? Data(#"{"ok":false,"error":"encoding failed"}"#.utf8)
+    }
+}
+
+/// One accepted connection after its request line: watches for the peer hanging up while the command runs,
+/// and closes the descriptor exactly once, after both the reply is written and the watcher is gone.
+final class ControlConnection: @unchecked Sendable {
+    let fd: Int32
+    private let lock = NSLock()
+    private var source: DispatchSourceRead?
+    private var done = false
+    private var watcherGone = false
+    private var closed = false
+
+    init(fd: Int32) { self.fd = fd }
+
+    /// Calls `onHangUp` once if the peer closes (EOF or an error) before `finish`.
+    func watchPeer(_ onHangUp: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if done { lock.unlock(); return }
+        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global(qos: .utility))
+        source = src
+        lock.unlock()
+        let fd = self.fd
+        src.setEventHandler { [weak src] in
+            var buf = [UInt8](repeating: 0, count: 512)
+            let n = recv(fd, &buf, buf.count, MSG_DONTWAIT)
+            if n > 0 { return }  // stray bytes after the request: ignore
+            if n < 0, errno == EAGAIN || errno == EINTR { return }
+            onHangUp()
+            src?.cancel()
+        }
+        // Strong on purpose: keeps this alive until the descriptor is closed; dispatch drops the handler after it runs.
+        src.setCancelHandler { self.watcherEnded() }
+        src.resume()
+    }
+
+    /// Write the reply, then close (now, or when the watcher has wound down).
+    func finish(_ reply: Data) {
+        writeAll(fd, reply)
+        let (src, gone): (DispatchSourceRead?, Bool) = lock.withLock {
+            done = true
+            return (source, watcherGone)
+        }
+        if let src, !gone { src.cancel() } else { closeOnce() }
+    }
+
+    private func watcherEnded() {
+        let finished: Bool = lock.withLock {
+            watcherGone = true
+            return done
+        }
+        if finished { closeOnce() }
+    }
+
+    private func closeOnce() {
+        let first: Bool = lock.withLock {
+            defer { closed = true }
+            return !closed
+        }
+        if first { close(fd) }
     }
 }
 

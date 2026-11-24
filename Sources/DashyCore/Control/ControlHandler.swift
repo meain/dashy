@@ -1,4 +1,31 @@
 import Foundation
+import Observation
+
+/// Resumes a continuation once: from whichever of a change, a timer or a cancel comes first.
+final class OnceGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cont: CheckedContinuation<Void, Never>?
+    private var fired = false
+
+    func arm(_ c: CheckedContinuation<Void, Never>) {
+        let now: Bool = lock.withLock {
+            if fired { return true }
+            cont = c
+            return false
+        }
+        if now { c.resume() }
+    }
+
+    func fire() {
+        let c: CheckedContinuation<Void, Never>? = lock.withLock {
+            if fired { return nil }
+            fired = true
+            defer { cont = nil }
+            return cont
+        }
+        c?.resume()
+    }
+}
 
 /// Runs remote-control commands against the store. Commands and arguments are documented in `dashy-cli help`.
 @MainActor
@@ -377,17 +404,44 @@ public final class ControlHandler {
         while s.turn <= turn {
             if case .failed(let m) = s.status { throw ControlError("The agent failed to start: \(m)") }
             let elapsed = Date().timeIntervalSince(began)
+            let stoppedish = s.status == .stopped || s.status == .notStarted
             // Still not starting after a few seconds means the start failed.
-            if (s.status == .stopped || s.status == .notStarted), elapsed > 3 {
-                throw ControlError(store.lastError ?? "The agent didn't start")
-            }
+            if stoppedish, elapsed > 3 { throw ControlError(store.lastError ?? "The agent didn't start") }
             if elapsed > 90 { throw ControlError("Timed out waiting for the prompt to be sent") }
-            try await Task.sleep(for: .milliseconds(100))
+            // Wake on a change to the turn or status, or when the next time limit is due.
+            let due = (stoppedish ? 3 : 90) - elapsed + 0.01
+            try await Self.awaitChange(limit: min(due, Self.changeCap)) { _ = s.turn; _ = s.status }
         }
     }
 
+    /// Longest a waiter sleeps without a change: a backstop for state Observation doesn't see.
+    static var changeCap: TimeInterval = 5
+
+    /// Suspend until something `read` reads changes (Observation), `limit` seconds pass or the task is
+    /// cancelled (then it throws `CancellationError`). The caller re-checks its condition afterwards.
+    static func awaitChange(limit: TimeInterval, _ read: () -> Void) async throws {
+        try Task.checkCancellation()
+        let gate = OnceGate()
+        var timer: Task<Void, Never>?
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                gate.arm(cont)
+                withObservationTracking(read, onChange: { gate.fire() })
+                timer = Task {
+                    try? await Task.sleep(for: .seconds(max(0, limit)))
+                    gate.fire()
+                }
+            }
+        } onCancel: {
+            gate.fire()
+        }
+        timer?.cancel()
+        try Task.checkCancellation()
+    }
 
     /// Block until the agent finishes its turn (or needs you, or the timeout passes).
+    /// Wakes on a change to the agent's state, not on a poll; a cancelled request (the CLI went away)
+    /// stops it at once.
     private func wait(_ args: JSONValue) async throws -> JSONValue {
         let s = try resolve(args)
         let timeout = args["timeout"]?.doubleValue ?? 600
@@ -399,7 +453,8 @@ public final class ControlHandler {
             if st == .needsYou, stopOnAttention { reason = "needs-you"; break }
             if st != .working, st != .connecting, st != .needsYou { reason = st == .error ? "error" : "idle"; break }
             if let deadline, Date() > deadline { reason = "timeout"; break }
-            try await Task.sleep(for: .milliseconds(250))
+            let left = deadline.map { $0.timeIntervalSinceNow + 0.01 } ?? Self.changeCap
+            try await Self.awaitChange(limit: min(left, Self.changeCap)) { _ = s.state }
         }
         var o = summary(s).objectValue ?? [:]
         o["reason"] = .string(reason)

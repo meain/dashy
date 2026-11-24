@@ -14,6 +14,18 @@ final class RemoteSession {
     /// Id of the entry at `lastTotal - 1`: if it changes the transcript was replaced (rewind, resume), not just extended.
     private var lastTailId: String?
     private var lastMeta: JSONValue = .null
+    /// What each cached entry was built from, so an unchanged entry isn't re-encoded.
+    private var inputs: [String: EntryInput] = [:]
+    /// Set when something the open thread's window (entries, tools, subagents) or its meta was built from changes.
+    private var entriesFlag: ChangeFlag?
+    private var metaFlag: ChangeFlag?
+
+    struct EntryInput: Equatable {
+        let i: Int
+        let entry: TranscriptEntry
+        let tool: ToolCallState?
+        let child: String?
+    }
 
     private static let window = 60
     private static let maxImages = 4
@@ -198,7 +210,12 @@ final class RemoteSession {
             cache = Dictionary(uniqueKeysWithValues: list.suffix(Self.window).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
             lastTotal = total
             lastTailId = s.entries.last?.id
-            lastMeta = RemoteJSON.meta(s, handler: host.handler)
+            // Arm change tracking on what the stream reads: the window's inputs and the meta.
+            let ef = host.makeFlag(), mf = host.makeFlag()
+            _ = ef.take(); _ = mf.take()
+            entriesFlag = ef; metaFlag = mf
+            inputs = ef.track { Dictionary(windowInputs(s, total: total).map { ($0.entry.id, $0) }, uniquingKeysWith: { $1 }) }
+            lastMeta = mf.track { RemoteJSON.meta(s, handler: host.handler) }
             return ["agent": RemoteJSON.card(s, handler: host.handler), "entries": .array(list), "total": .int(total),
                     "hasMore": .bool(from > 0), "meta": lastMeta]
         case "history":
@@ -210,6 +227,8 @@ final class RemoteSession {
         case "close":
             openId = nil
             cache = [:]
+            inputs = [:]
+            entriesFlag = nil; metaFlag = nil
             return [:]
         case "send":
             let s = try host.handler.resolve(args)
@@ -456,31 +475,68 @@ final class RemoteSession {
 
     // MARK: Thread stream
 
-    func publishThread() {
-        guard let id = openId, let s = findThread(id) else { return }
-        let total = s.entries.count
+    /// The inputs of the last `window` entries: what `RemoteJSON.entry` would encode them from.
+    private func windowInputs(_ s: AgentSession, total: Int) -> [EntryInput] {
+        let all = s.entries
+        let hi = min(total, all.count)
+        let lo = max(0, hi - Self.window)
+        guard lo < hi else { return [] }
+        return (lo..<hi).map { i in
+            let e = all[i]
+            guard let cid = e.toolCallId, let t = s.tools[cid] else { return EntryInput(i: i, entry: e, tool: nil, child: nil) }
+            return EntryInput(i: i, entry: e, tool: t, child: RemoteJSON.subagent(for: t, callId: cid, in: s))
+        }
+    }
+
+    /// Send the open thread's changes. Does nothing unless something it reads changed (or `full`, the resync
+    /// backstop), and re-encodes only the window entries whose inputs changed. What is sent is the same as
+    /// re-encoding the whole window and diffing it against what the phone already has.
+    func publishThread(full: Bool = false) {
+        guard let id = openId, let s = findThread(id), let ef = entriesFlag, let mf = metaFlag else { return }
+        let entriesDirty = ef.take(), metaDirty = mf.take()
+        guard entriesDirty || metaDirty || full else { return }
+        host.stats.threadBuilds += 1
+        var total = lastTotal
+        var tailId = lastTailId
         var upserts: [JSONValue] = []
         var reset = false
-        let all = s.entries
-        let replaced = lastTotal > 0 && total >= lastTotal && all[lastTotal - 1].id != lastTailId
-        if total < lastTotal || replaced {
-            reset = true
-            upserts = RemoteJSON.entries(s, from: max(0, total - 80), to: total)
-            cache = [:]
-        } else {
-            upserts = RemoteJSON.entries(s, from: max(0, total - Self.window), to: total).filter { e in
-                guard let eid = e["id"]?.stringValue else { return true }
-                return cache[eid] != e
+        var newInputs: [String: EntryInput] = [:]
+        if entriesDirty || full {
+            let scan = { [self] in
+                let all = s.entries
+                total = all.count
+                tailId = all.last?.id
+                let replaced = lastTotal > 0 && total >= lastTotal && all[lastTotal - 1].id != lastTailId
+                let window = windowInputs(s, total: total)
+                if total < lastTotal || replaced {
+                    reset = true
+                    upserts = RemoteJSON.entries(s, from: max(0, total - 80), to: total)
+                    cache = [:]
+                    inputs = [:]
+                    for w in window { newInputs[w.entry.id] = w }
+                } else {
+                    for w in window where inputs[w.entry.id] != w {
+                        newInputs[w.entry.id] = w
+                        let e = RemoteJSON.entry(w.i, w.entry, tool: w.tool, child: w.child)
+                        if cache[w.entry.id] != e { upserts.append(e) }
+                    }
+                }
             }
+            // Re-arm tracking only when the last registration has fired; a resync builds untracked.
+            if entriesDirty { ef.track(scan) } else { scan() }
         }
-        let meta = RemoteJSON.meta(s, handler: host.handler)
+        var meta = lastMeta
+        if metaDirty { meta = mf.track { RemoteJSON.meta(s, handler: host.handler) } } else if full { meta = RemoteJSON.meta(s, handler: host.handler) }
         let metaChanged = meta != lastMeta
+        for (k, v) in newInputs { inputs[k] = v }
         guard reset || !upserts.isEmpty || metaChanged || total != lastTotal else { return }
         for e in upserts { if let eid = e["id"]?.stringValue { cache[eid] = e } }
         if cache.count > Self.window * 3 { cache = cache.filter { _, v in (v["i"]?.intValue ?? 0) >= total - Self.window } }
+        if inputs.count > Self.window * 3 { inputs = inputs.filter { _, v in v.i >= total - Self.window } }
         lastTotal = total
-        lastTailId = all.last?.id
+        lastTailId = tailId
         lastMeta = meta
+        host.stats.threadFrames += 1
         var data: [String: JSONValue] = ["agent": .string(s.id.uuidString), "entries": .array(upserts), "total": .int(total), "reset": .bool(reset)]
         if metaChanged || reset { data["meta"] = meta }
         channel.send(Self.event("thread", .object(data)))

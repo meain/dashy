@@ -89,6 +89,7 @@ After either succeeds the server sends an `agents` event.
 
 - `agents {agents: [AgentCard]}`: the whole list, whenever any card changes.
 - `thread {agent, entries: [Entry], total, reset, meta?}`: entries are upserts by `id`, ordered by `i`. If `reset` is true, replace everything held for that agent. `meta` is present only when it changed.
+- **How they're produced** (`RemoteHost.tick`, `RemoteSession.publishThread`): change-driven, not a fixed tick. Each card, the agent list and an open thread's window (last 60 entries) and meta are built under Observation tracking (`ChangeFlag` in `RemoteChanges.swift`); a change to anything they read sets the flag and wakes the publisher, which rebuilds only flagged cards and re-encodes only window entries whose inputs (entry, tool call, subagent link) changed. Publishes are at least 250 ms apart, so a streaming agent still goes out at most four times a second; an idle Mac does nothing while a phone is connected. A full rebuild and compare runs every 15 s as a backstop for state Observation can't see. What is sent is the same as before.
 
 ## Shapes
 

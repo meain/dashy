@@ -29,8 +29,34 @@ public final class RemoteHost {
     @ObservationIgnored private var server: RemoteServer?
     @ObservationIgnored private var sessions: [UUID: RemoteSession] = [:]
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    @ObservationIgnored private var lastAgents: JSONValue = .null
+    @ObservationIgnored private var resyncTimer: Task<Void, Never>?
+    @ObservationIgnored private var pairExpiry: Task<Void, Never>?
     @ObservationIgnored private var projectCache: (at: Date, paths: [String])?
+
+    // Publishing is change-driven: Observation sets a flag when something a card (or an open thread) was
+    // built from changes, the flag kicks the publisher, and only flagged cards are rebuilt. An idle Mac
+    // does no work while a phone is connected. A slow full resync covers anything Observation can't see.
+    @ObservationIgnored private var kick: AsyncStream<Void>.Continuation?
+    @ObservationIgnored private var resyncDue = false
+    /// Card per top-level agent, with the flag of what it was built from.
+    @ObservationIgnored private var cards: [UUID: (flag: ChangeFlag, card: JSONValue)] = [:]
+    @ObservationIgnored private var cardOrder: [UUID] = []
+    @ObservationIgnored private var listFlag = ChangeFlag()
+    @ObservationIgnored private var listCache: [AgentSession] = []
+    /// At most this many publishes a second (the old fixed tick).
+    nonisolated static let publishGap: Duration = .milliseconds(250)
+    /// Full rebuild and compare, as a backstop for anything Observation doesn't track.
+    nonisolated static let resyncEvery: Duration = .seconds(15)
+    /// Work counters for tests and the timing harness.
+    @ObservationIgnored var stats = PublishStats()
+
+    struct PublishStats {
+        var ticks = 0
+        var cardBuilds = 0
+        var listFrames = 0
+        var threadBuilds = 0
+        var threadFrames = 0
+    }
 
     public init(store: AgentStore, devices: RemoteDevices = RemoteDevices()) {
         self.store = store
@@ -61,12 +87,37 @@ public final class RemoteHost {
                 if let err { self.error = "Remote is off: \(err)"; self.isRunning = false } else { self.isRunning = true }
             }
         }
+        startPublisher()
+    }
+
+    /// The publish loop: waits for a kick (a change flag, a resync), publishes, then waits at least
+    /// `publishGap` so a streaming agent is sent at most four times a second, as before.
+    private func startPublisher() {
+        let (stream, cont) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        kick = cont
+        listFlag = makeFlag()
+        cards = [:]
+        cardOrder = []
         ticker = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(250))
+            for await _ in stream {
                 self?.tick()
+                try? await Task.sleep(for: Self.publishGap)
             }
         }
+        resyncTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.resyncEvery)
+                guard let self, !Task.isCancelled else { return }
+                self.resyncDue = true
+                self.kick?.yield()
+            }
+        }
+    }
+
+    /// A change flag that wakes the publisher when it is set.
+    func makeFlag() -> ChangeFlag {
+        let k = kick
+        return ChangeFlag(onSet: { k?.yield() })
     }
 
     private func irohChanged() {
@@ -98,18 +149,31 @@ public final class RemoteHost {
         irohOnline = false; irohStarting = false; irohError = nil; irohId = nil
         ticker?.cancel()
         ticker = nil
+        resyncTimer?.cancel()
+        resyncTimer = nil
+        kick?.finish()
+        kick = nil
         server?.stop()
         server = nil
         for s in sessions.values { s.channel.close() }
         sessions = [:]
         connected = []
         isRunning = false
-        lastAgents = .null
+        cards = [:]
+        cardOrder = []
     }
 
     public func newPairCode() {
         _ = devices.newPairCode()
         pairCode = devices.activeCode
+        // Clear the code when it expires (the publish loop no longer ticks while nothing changes).
+        pairExpiry?.cancel()
+        guard let expires = pairCode?.expires else { return }
+        pairExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, expires.timeIntervalSinceNow) + 0.05))
+            guard !Task.isCancelled, let self, let c = self.pairCode, c.expires <= Date() else { return }
+            self.pairCode = nil
+        }
     }
     public func clearPairCode() { devices.cancelPairing(); pairCode = nil }
     public func revoke(_ id: String) {
@@ -171,7 +235,8 @@ public final class RemoteHost {
 
     // MARK: Connections
 
-    private func attach(_ ch: RemoteChannel) {
+    @discardableResult
+    func attach(_ ch: RemoteChannel) -> RemoteSession {
         let s = RemoteSession(channel: ch, host: self)
         let id = UUID()
         sessions[id] = s
@@ -180,6 +245,7 @@ public final class RemoteHost {
             self?.sessions[id] = nil
             self?.refreshConnected()
         }
+        return s
     }
 
     func refreshConnected() {
@@ -220,22 +286,71 @@ public final class RemoteHost {
 
     // MARK: Publishing
 
-    private func tick() {
-        if let c = pairCode, c.expires < Date() { pairCode = nil }
+    /// One publish: the agent list if any card changed, then each phone's open thread.
+    func tick() {
         let live = sessions.values.filter(\.isAuthed)
         guard !live.isEmpty else { return }
-        let list = JSONValue.array(store.agents.filter { !$0.isSubagent }.map { RemoteJSON.card($0, handler: handler) })
-        if list != lastAgents {
-            lastAgents = list
+        stats.ticks += 1
+        let full = resyncDue
+        resyncDue = false
+        if let list = changedAgentList(full: full) {
             let frame = RemoteSession.event("agents", ["agents": list])
+            stats.listFrames += 1
             for s in live { s.channel.send(frame) }
         }
-        for s in live { s.publishThread() }
+        for s in live { s.publishThread(full: full) }
     }
 
+    /// The whole list when a card was added, removed, moved or changed since the last publish, else nil.
+    /// Only cards whose inputs changed are rebuilt; `full` rebuilds every card (the resync backstop).
+    private func changedAgentList(full: Bool) -> JSONValue? {
+        if listFlag.take() {
+            listCache = listFlag.track { store.agents.filter { !$0.isSubagent } }
+        } else if full {
+            listCache = store.agents.filter { !$0.isSubagent }
+        }
+        var changed = false
+        var next: [UUID: (flag: ChangeFlag, card: JSONValue)] = [:]
+        for s in listCache {
+            if let old = cards[s.id] {
+                var card = old.card
+                if old.flag.take() {
+                    card = old.flag.track { RemoteJSON.card(s, handler: handler) }
+                    stats.cardBuilds += 1
+                } else if full {
+                    card = RemoteJSON.card(s, handler: handler)
+                    stats.cardBuilds += 1
+                }
+                if card != old.card { changed = true }
+                next[s.id] = (old.flag, card)
+            } else {
+                let flag = makeFlag()
+                _ = flag.take()
+                let card = flag.track { RemoteJSON.card(s, handler: handler) }
+                stats.cardBuilds += 1
+                next[s.id] = (flag, card)
+                changed = true
+            }
+        }
+        let order = listCache.map(\.id)
+        if order != cardOrder { changed = true }
+        cards = next
+        cardOrder = order
+        guard changed else { return nil }
+        return .array(order.compactMap { next[$0]?.card })
+    }
+
+    /// The list for a phone that just authenticated. Brings the card cache up to date first (and arms its
+    /// change tracking); if that changed the list, every phone gets it.
     func sendAgentsTo(_ s: RemoteSession) {
-        let list = JSONValue.array(store.agents.filter { !$0.isSubagent }.map { RemoteJSON.card($0, handler: handler) })
-        s.channel.send(RemoteSession.event("agents", ["agents": list]))
+        if let list = changedAgentList(full: false) {
+            let frame = RemoteSession.event("agents", ["agents": list])
+            stats.listFrames += 1
+            for other in sessions.values where other.isAuthed && other !== s { other.channel.send(frame) }
+            s.channel.send(frame)
+        } else {
+            s.channel.send(RemoteSession.event("agents", ["agents": .array(cardOrder.compactMap { cards[$0]?.card })]))
+        }
     }
 }
 

@@ -62,6 +62,25 @@ enum RemoteJSON {
     }
 
     static func entry(_ i: Int, _ e: TranscriptEntry, in s: AgentSession) -> JSONValue {
+        guard let id = e.toolCallId, let t = s.tools[id] else { return entry(i, e, tool: nil, child: nil) }
+        return entry(i, e, tool: t, child: subagent(for: t, callId: id, in: s))
+    }
+
+    /// The subagent a tool row opens: `subagent-<sid>` for our own row, else the adapter's Agent/Task call
+    /// matched by its prompt. The id from `meta.subagents`.
+    static func subagent(for t: ToolCallState, callId id: String, in s: AgentSession) -> String? {
+        guard !s.children.isEmpty else { return nil }
+        let prompt = t.rawInput?["prompt"]?.stringValue
+        let child = s.children.first { c in
+            if id == "subagent-\(c.sessionId ?? "")" { return true }
+            guard t.toolName == "Agent" || t.toolName == "Task", let p = prompt, let task = c.subagentTask, !task.isEmpty else { return false }
+            return p == task || p.hasPrefix(task) || task.hasPrefix(p)
+        }
+        return child?.id.uuidString
+    }
+
+    /// An entry from its inputs: the entry, its tool call (if any) and the subagent that tool opens.
+    static func entry(_ i: Int, _ e: TranscriptEntry, tool t: ToolCallState?, child: String?) -> JSONValue {
         let kind: String
         var text = e.text
         switch e.kind {
@@ -81,17 +100,10 @@ enum RemoteJSON {
         ]
         // The divider where a wakeup fired (see Wakeups.swift).
         if case .notice(let severity) = e.kind, severity == "wakeup" { o["wakeup"] = .bool(true) }
-        if let id = e.toolCallId, let t = s.tools[id] {
+        if let t {
             var tj = tool(t)
-            // The thread's row for a subagent opens it: `subagent` is the id from `meta.subagents`.
-            // Our own row is `subagent-<sid>`; the adapter's Agent/Task call is matched by its prompt.
-            let prompt = t.rawInput?["prompt"]?.stringValue
-            let child = s.children.first { c in
-                if id == "subagent-\(c.sessionId ?? "")" { return true }
-                guard t.toolName == "Agent" || t.toolName == "Task", let p = prompt, let task = c.subagentTask, !task.isEmpty else { return false }
-                return p == task || p.hasPrefix(task) || task.hasPrefix(p)
-            }
-            if let c = child, case .object(var d) = tj { d["subagent"] = .string(c.id.uuidString); tj = .object(d) }
+            // The thread's row for a subagent opens it.
+            if let child, case .object(var d) = tj { d["subagent"] = .string(child); tj = .object(d) }
             o["tool"] = tj
         }
         return .object(o)

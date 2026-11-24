@@ -109,7 +109,9 @@ public final class RemoteChannel: @unchecked Sendable {
     public let peer: String
     public let messages: AsyncStream<String>
     private let continuation: AsyncStream<String>.Continuation
-    private let connection: NWConnection
+    private let connection: NWConnection?
+    /// Tests: frames go here instead of a socket.
+    private let sink: (@Sendable (String) -> Void)?
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var closed = false
@@ -127,12 +129,29 @@ public final class RemoteChannel: @unchecked Sendable {
         self.connection = connection
         self.queue = queue
         self.peer = peer
+        sink = nil
+        var c: AsyncStream<String>.Continuation!
+        messages = AsyncStream(bufferingPolicy: .unbounded) { c = $0 }
+        continuation = c
+    }
+
+    /// A channel with no socket behind it (tests, timing): `deliver` feeds it, `sink` gets every frame sent.
+    init(peer: String = "test", sink: @escaping @Sendable (String) -> Void) {
+        connection = nil
+        queue = DispatchQueue(label: "dashy.remote.test")
+        self.peer = peer
+        self.sink = sink
         var c: AsyncStream<String>.Continuation!
         messages = AsyncStream(bufferingPolicy: .unbounded) { c = $0 }
         continuation = c
     }
 
     public func send(_ text: String) {
+        if let sink {
+            if !lock.withLock({ closed }) { sink(text) }
+            return
+        }
+        guard let connection else { return }
         let frame = WS.encode(Data(text.utf8))
         // A phone that stops reading must not grow the Mac's memory without end.
         let overflow: Bool? = lock.withLock {
@@ -154,7 +173,9 @@ public final class RemoteChannel: @unchecked Sendable {
         closed = true
         lock.unlock()
         guard !was else { return }
-        connection.send(content: WS.encode(Data(), opcode: 8), completion: .contentProcessed { [connection] _ in connection.cancel() })
+        if let connection {
+            connection.send(content: WS.encode(Data(), opcode: 8), completion: .contentProcessed { [connection] _ in connection.cancel() })
+        }
         continuation.finish()
     }
 
@@ -163,7 +184,7 @@ public final class RemoteChannel: @unchecked Sendable {
         lock.lock(); closed = true; lock.unlock()
         continuation.finish()
     }
-    func pong(_ payload: Data) { connection.send(content: WS.encode(payload, opcode: 10), completion: .idempotent) }
+    func pong(_ payload: Data) { connection?.send(content: WS.encode(payload, opcode: 10), completion: .idempotent) }
 }
 
 // MARK: Server
