@@ -460,9 +460,8 @@ struct QuestionCard: View {
                 .buttonStyle(.plain)
                 .onHover { if $0 { focusedOption = o.label } }
             }
-            TextField(q.multiSelect ? "Other — add your own answer…" : "Other — type your own answer or add a note…",
-                      text: Binding(get: { answers.custom[q.key] ?? "" }, set: { answers.custom[q.key] = $0 }))
-                .textFieldStyle(.roundedBorder)
+            FieldBox(prompt: q.multiSelect ? "Other — add your own answer…" : "Other — type your own answer or add a note…",
+                     text: Binding(get: { answers.custom[q.key] ?? "" }, set: { answers.custom[q.key] = $0 }))
                 .focused($otherFocused)
                 .onSubmit {
                     if !isLast { index += 1 } else if form.questions.contains(where: { answers.isAnswered($0) }) { submit() }
@@ -677,19 +676,17 @@ struct FormCard: View {
             if let d = f.description { Text(d).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary) }
             switch f.kind {
             case .text:
-                TextField("", text: Binding(get: { values[f.key]?.stringValue ?? "" },
-                                            set: { values[f.key] = $0.isEmpty ? nil : .string($0) }))
-                    .textFieldStyle(.roundedBorder)
+                FieldBox(prompt: "", text: Binding(get: { values[f.key]?.stringValue ?? "" },
+                                                   set: { values[f.key] = $0.isEmpty ? nil : .string($0) }))
             case .number(let integer):
                 // Keep the raw text so partial input like "-" or "1." survives; only the parsed value is sent.
-                TextField("", text: Binding(get: { numberText[f.key] ?? values[f.key]?.doubleValue.map { integer ? String(Int($0)) : String($0) } ?? "" },
-                                            set: { s in
-                                                numberText[f.key] = s
-                                                if integer, let i = Int(s) { values[f.key] = .int(i) }
-                                                else if !integer, let d = Double(s) { values[f.key] = .double(d) }
-                                                else { values[f.key] = nil }
-                                            }))
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 160)
+                FieldBox(prompt: "", text: Binding(get: { numberText[f.key] ?? values[f.key]?.doubleValue.map { integer ? String(Int($0)) : String($0) } ?? "" },
+                                                   set: { s in
+                                                       numberText[f.key] = s
+                                                       if integer, let i = Int(s) { values[f.key] = .int(i) }
+                                                       else if !integer, let d = Double(s) { values[f.key] = .double(d) }
+                                                       else { values[f.key] = nil }
+                                                   }), width: 160)
             case .boolean:
                 Toggle(f.title, isOn: Binding(get: { values[f.key]?.boolValue ?? false }, set: { values[f.key] = .bool($0) }))
                     .labelsHidden()

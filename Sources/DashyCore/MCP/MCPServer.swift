@@ -49,7 +49,7 @@ public final class MCPServer: @unchecked Sendable {
     static let tools: [Tool] = [
         Tool(name: "whoami", description: "This agent as Dashy sees it: id, title, project, working directory, mode, schedule, state.", properties: [:], readOnly: true),
         Tool(name: "list_agents", description: "Agents in Dashy with state, project and title. Use it to see what else is running before starting overlapping work.",
-             properties: ["state": ["type": "string", "description": "Only this state: needs-you, error, working, starting, done, idle, planned."]], readOnly: true),
+             properties: ["state": ["type": "string", "description": "Only this state: needs-you, error, working, starting, done, background, idle, planned."]], readOnly: true),
         Tool(name: "show_agent", description: "Another agent's status, pending requests and last few messages. Read-only.",
              properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title."],
                           "tail": ["type": "integer", "description": "How many recent messages (default 4, max 20)."]],

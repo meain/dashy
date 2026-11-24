@@ -17,7 +17,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 - **Output and exit codes:** `--json` prints the raw result on stdout. Errors (`error: …`, including "Dashy isn't running") and usage lines always go to stderr as plain text, with or without `--json`, so stdout is empty on failure and a script tells the two apart by the exit code: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out. The wait codes apply under `--json` too (`waitExitCode` in `Remote.swift`).
 - **Validated before starting:** `start`, `schedule.add` and `schedule.edit` check `model`, `mode` and `effort` against the lists `dashy://new` links use (`LinkRouter.models`, `.modes`, `.efforts`, via `ControlHandler.option`) and refuse anything else with the valid values named, since the session silently ignores a value it can't match. The project must be a directory, not a file (`ControlHandler.isDirectory`).
 
-- **`agents`, `show`:** `state` is one of needs-you, error, working, starting, done, idle, planned, archived. `show` includes pending requests with option ids and the last N messages.
+- **`agents`, `show`:** `state` is one of needs-you, error, working, starting, done, background, idle, planned, archived. `show` includes pending requests with option ids and the last N messages.
 - **`new`, `send`:** both wait until the prompt has actually gone out (the agent may have to start first), so a following `wait` never sees a half-started agent as idle. `--wait` blocks until the turn ends (same for `fork --wait`): it is a `wait` on the id the command returned (not the typed reference, which a retitle could break), takes `--timeout SECONDS` and exits with the `wait` codes. `--timeout` without `--wait`, or one that isn't a number, is a usage error. `--attach PATH` (repeatable) adds `Attached file: <abs path>` lines to the message; the CLI makes paths absolute, the app rejects missing files. Files only, never inline images, since the image encoding lives in the app target.
 - **`wait`:** returns on end of turn, on needs-you (pass `attention: false` over the wire to ignore that), or on timeout (`--timeout`, default 600 seconds; 0 waits forever). Exit codes: 0 done, 1 failed, 3 needs you, 4 timed out, also with `--json`.
 - **`approve`, `deny`:** permissions only. A question or form is answered by `send`, which declines it and sends the text (same as typing in the composer).
@@ -62,7 +62,7 @@ Review tools: `list_comments` (`comment.ls`), `reply_to_comment` (`comment.reply
 
 ## `dashy://` links
 
-A third way in next to the CLI and the phone: `dashy://new` pre-fills the New Agent sheet, `dashy://send` fills an agent's message box and `dashy://open` selects an agent, and `dashy-cli link new|send|open` prints the encoded URLs. Nothing starts or sends until you press the key. Details, code map and the reasoning are in [links.md](links.md).
+A third way in next to the CLI and the phone: `dashy://new` pre-fills the New Agent sheet, `dashy://send` fills an agent's message box and `dashy://open` selects an agent, and `dashy-cli link new|quick|send|open` prints the encoded URLs. Nothing starts or sends until you press the key. Details, code map and the reasoning are in [links.md](links.md).
 
 ## Keeping the Mac awake
 

@@ -38,7 +38,7 @@ dashy-cli — control the running Dashy app
   compact AGENT [--undo|--redo|--list]   compact the conversation now (starts the agent if needed); --undo brings the full history back in a new session, --redo goes back to the compacted one, --list shows the compactions
   btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
-      [--isolation ..] [--model ..] [--mode ..] [--catch-up]   run a prompt on a timer, as a new agent each time
+      [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up]   run a prompt on a timer, as a new agent each time
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
       [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
@@ -55,7 +55,7 @@ Dev harness (these start their own adapter and real sessions, apart from preview
   handshake | list | prompt "text" | resume SESSION_ID "text" | session "text" | quickask "text" | preview SESSION_ID
   store | shared | rewind | summarize | compactcheck | control
       [--cwd DIR] [--model M] [--mode MODE] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace] [--stop-background]
-States: needs-you error working starting done idle planned archived.
+States: needs-you error working starting done background idle planned archived.
 """
 
 struct RemoteArgs {

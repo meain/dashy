@@ -346,23 +346,6 @@ struct InspectorView: View {
     }()
 }
 
-/// Bars for a short series, scaled to its largest value.
-private struct Sparkline: View {
-    let values: [Double]
-    let color: Color
-
-    var body: some View {
-        let top = max(values.max() ?? 0, 0.0001)
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(Array(values.enumerated()), id: \.offset) { _, v in
-                RoundedRectangle(cornerRadius: 1).fill(color).frame(maxWidth: 14, minHeight: 1)
-                    .frame(height: max(1, 34 * v / top))
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 34, alignment: .bottomLeading)
-    }
-}
-
 /// One bar per turn, stacked from the bottom: normal, cache write, cache read.
 private struct StackedBars: View {
     struct Bar { var read: Double; var write: Double; var normal: Double

@@ -74,6 +74,8 @@ public final class AdapterProcess: @unchecked Sendable {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        Self.rotateLog(at: logURL)
+        Self.removeStaleAgentLogs(in: logURL.deletingLastPathComponent())
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         logHandle = try? FileHandle(forWritingTo: logURL)
         _ = try? logHandle?.seekToEnd()
@@ -89,6 +91,29 @@ public final class AdapterProcess: @unchecked Sendable {
             self?.onExit?(p.terminationStatus)
         }
         try process.run()
+    }
+
+    /// Move a log over `maxBytes` aside to `<name>.1` (replacing the previous one).
+    public static func rotateLog(at url: URL, maxBytes: Int = 4_000_000) {
+        let fm = FileManager.default
+        guard let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > maxBytes else { return }
+        let old = url.appendingPathExtension("1")
+        try? fm.removeItem(at: old)
+        try? fm.moveItem(at: url, to: old)
+    }
+
+    /// True for `<UUID>.log`, the per-agent logs from before the shared adapter.
+    public static func isStaleAgentLog(_ name: String) -> Bool {
+        guard name.hasSuffix(".log") else { return false }
+        return UUID(uuidString: String(name.dropLast(4))) != nil
+    }
+
+    /// Delete the old per-agent logs in `dir`.
+    public static func removeStaleAgentLogs(in dir: URL) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where isStaleAgentLog(name) {
+            try? fm.removeItem(at: dir.appendingPathComponent(name))
+        }
     }
 
     public func writeLog(_ s: String) {
