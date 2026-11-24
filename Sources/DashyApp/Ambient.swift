@@ -568,25 +568,55 @@ struct SettingsView: View {
             Section("Quick replies") {
                 Toggle("Show quick replies on cards", isOn: Binding(get: { store.settings.quickRepliesEnabled },
                                                                     set: { store.settings.quickRepliesShown = $0 ? nil : false }))
-                ForEach(ChipPrompt.allCases, id: \.self) { chip in
-                    VStack(alignment: .leading, spacing: 3) {
-                        TextField("\(chip.label) · \(chip.shownWhen)",
-                                  text: Binding(get: { store.settings.chipPrompts?[chip.rawValue] ?? "" },
-                                                set: { store.settings.setPrompt($0, for: chip) }),
-                                  prompt: Text(chip.defaultPrompt), axis: .vertical)
-                            .lineLimit(1...3)
+            }
+            ForEach([QuickReplyChip.When.working, .idle], id: \.self) { when in
+                Section(when == .working ? "Quick replies while working" : "Quick replies when finished or idle") {
+                    let chips = store.settings.quickReplyChips.filter { $0.when == when }
+                    ForEach(chips) { chip in
+                        HStack(spacing: 6) {
+                            TextField("Label", text: chipBinding(chip.id, \.label)).frame(width: 110)
+                            TextField("Message", text: chipBinding(chip.id, \.prompt), axis: .vertical).lineLimit(1...3)
+                            IconButton("chevron.up", help: "Move up", size: .small) { moveChip(chip.id, by: -1) }
+                                .disabled(chip.id == chips.first?.id)
+                            IconButton("chevron.down", help: "Move down", size: .small) { moveChip(chip.id, by: 1) }
+                                .disabled(chip.id == chips.last?.id)
+                            IconButton("xmark", help: "Delete", size: .small) { store.settings.editQuickReplies { $0.removeAll { $0.id == chip.id } } }
+                        }
                     }
+                    Button("Add reply") {
+                        store.settings.editQuickReplies { $0.append(QuickReplyChip(label: "", prompt: "", when: when)) }
+                    }
+                    .controlSize(.small)
                 }
+            }
+            Section {
                 HStack {
-                    Text("The chips that slide up when you hover a card send these messages. Empty uses the default.")
+                    Text("The chips that slide up when you hover a card. Rows with an empty label or message are hidden. Stop is always first while working.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Reset all") { store.settings.chipPrompts = nil }
-                        .controlSize(.small).disabled(store.settings.chipPrompts == nil)
+                    Button("Reset to defaults") { store.settings.resetQuickReplies() }
+                        .controlSize(.small).disabled(store.settings.quickReplies == nil && store.settings.chipPrompts == nil)
                 }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private func chipBinding(_ id: String, _ key: WritableKeyPath<QuickReplyChip, String>) -> Binding<String> {
+        Binding(get: { model.store.settings.quickReplyChips.first { $0.id == id }?[keyPath: key] ?? "" },
+                set: { v in model.store.settings.editQuickReplies { list in
+                    if let i = list.firstIndex(where: { $0.id == id }) { list[i][keyPath: key] = v }
+                } })
+    }
+
+    /// Swaps a chip with its neighbour in the same group.
+    private func moveChip(_ id: String, by step: Int) {
+        model.store.settings.editQuickReplies { list in
+            guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+            var j = i + step
+            while list.indices.contains(j), list[j].when != list[i].when { j += step }
+            if list.indices.contains(j) { list.swapAt(i, j) }
+        }
     }
 
     @ViewBuilder private var linksPage: some View {

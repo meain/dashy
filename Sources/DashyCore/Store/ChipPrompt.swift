@@ -32,17 +32,46 @@ public enum ChipPrompt: String, CaseIterable, Sendable {
     }
 }
 
-extension AppSettings {
-    /// The message a chip sends: your own wording when set, else the default.
-    public func prompt(_ chip: ChipPrompt) -> String {
-        let custom = chipPrompts?[chip.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return custom.flatMap { $0.isEmpty ? nil : $0 } ?? chip.defaultPrompt
+/// One quick-reply chip on a card: what it says, what it sends and in which state it shows.
+public struct QuickReplyChip: Codable, Sendable, Hashable, Identifiable {
+    public enum When: String, Codable, Sendable { case working, idle }
+    public var id: String
+    public var label: String
+    public var prompt: String
+    public var when: When
+
+    public init(id: String = UUID().uuidString, label: String, prompt: String, when: When) {
+        self.id = id; self.label = label; self.prompt = prompt; self.when = when
     }
 
-    /// Sets a chip's wording; empty text goes back to the default.
-    public mutating func setPrompt(_ text: String, for chip: ChipPrompt) {
-        var all = chipPrompts ?? [:]
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { all[chip.rawValue] = nil } else { all[chip.rawValue] = text }
-        chipPrompts = all.isEmpty ? nil : all
+    public var shownWhen: String { when == .working ? "while working" : "when finished or idle" }
+}
+
+extension AppSettings {
+    /// The chips to show: your own list when you've edited it, else the built-ins (with any old per-chip wording).
+    public var quickReplyChips: [QuickReplyChip] { quickReplies ?? defaultQuickReplyChips }
+
+    /// The built-in chips, with wording from the older `chipPrompts` setting applied.
+    public var defaultQuickReplyChips: [QuickReplyChip] {
+        ChipPrompt.allCases.map { c in
+            let custom = chipPrompts?[c.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return QuickReplyChip(id: c.rawValue, label: c.label,
+                                  prompt: custom.flatMap { $0.isEmpty ? nil : $0 } ?? c.defaultPrompt,
+                                  when: c.shownWhen == "while working" ? .working : .idle)
+        }
     }
+
+    public func quickReplyChips(for when: QuickReplyChip.When) -> [QuickReplyChip] {
+        quickReplyChips.filter { $0.when == when && !$0.label.trimmingCharacters(in: .whitespaces).isEmpty
+            && !$0.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    /// Edits the list, starting from the built-ins the first time. An edit that lands on the defaults goes back to nil.
+    public mutating func editQuickReplies(_ body: (inout [QuickReplyChip]) -> Void) {
+        var list = quickReplyChips
+        body(&list)
+        quickReplies = list == defaultQuickReplyChips ? nil : list
+    }
+
+    public mutating func resetQuickReplies() { quickReplies = nil; chipPrompts = nil }
 }

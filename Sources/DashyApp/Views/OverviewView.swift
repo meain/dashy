@@ -918,7 +918,7 @@ struct CardComposer: View {
         VStack(alignment: .leading, spacing: 7) {
             if !replies.isEmpty {
                 HStack(spacing: 5) {
-                    ForEach(replies, id: \.label) { r in
+                    ForEach(Array(replies.enumerated()), id: \.offset) { _, r in
                         Button(action: r.action) {
                             Text(r.label)
                                 .font(Typo.ui(size: 11))
@@ -949,20 +949,28 @@ struct CardComposer: View {
 
     private var replies: [Reply] {
         guard model.store.settings.quickRepliesEnabled else { return [] }
-        func say(_ chip: ChipPrompt) -> Reply {
-            // Read when clicked, so a prompt edited in Settings applies to cards that are already open.
-            Reply(label: chip.label) { model.store.send(model.store.settings.prompt(chip), to: agent, interrupt: false) }
+        func say(_ chip: QuickReplyChip) -> Reply {
+            // Read when clicked, so wording edited in Settings applies to cards that are already open.
+            Reply(label: chip.label) {
+                let current = model.store.settings.quickReplyChips.first { $0.id == chip.id }?.prompt ?? chip.prompt
+                model.store.send(current, to: agent, interrupt: false)
+            }
         }
+        let settings = model.store.settings
         switch agent.state {
         case .working:
-            return [Reply(label: "Stop", destructive: true) { agent.cancel() }, say(.keepGoing), say(.summarizeWorking)]
+            return [Reply(label: "Stop", destructive: true) { agent.cancel() }] + settings.quickReplyChips(for: .working).map(say)
         case .unread, .background, .idle:
+            let chips = settings.quickReplyChips(for: .idle)
             // Suggestions from the on-device model take the first two slots; Commit stays.
             let suggested = agent.suggestedReplies.prefix(2).map { text in
                 Reply(label: text) { model.store.send(text, to: agent, interrupt: false) }
             }
-            if !suggested.isEmpty { return suggested + [say(.commit)] }
-            return [say(.runTests), say(.commit), say(.summarizeDone)]
+            if !suggested.isEmpty {
+                let keep = chips.first { $0.id == "commit" } ?? chips.first
+                return suggested + (keep.map { [say($0)] } ?? [])
+            }
+            return chips.map(say)
         default:
             return []
         }

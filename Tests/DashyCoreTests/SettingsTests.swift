@@ -15,15 +15,22 @@ import Testing
         #expect(back.notificationSound == "/tmp/ding.wav")
     }
 
-    @Test func chipPromptsFallBackToDefaults() throws {
+    @Test func quickRepliesDefaultAndEdit() throws {
         var s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"notifications":true}"#.utf8))
-        #expect(s.prompt(.commit) == ChipPrompt.commit.defaultPrompt)
-        s.setPrompt("  Commit with a conventional message.  ", for: .commit)
+        #expect(s.quickReplyChips.count == ChipPrompt.allCases.count)
+        #expect(s.quickReplyChips(for: .working).map(\.label) == ["Keep going", "Summarize"])
+        s.editQuickReplies { $0.append(QuickReplyChip(label: "Check CI", prompt: "Watch CI.", when: .idle)) }
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
-        #expect(back.prompt(.commit) == "Commit with a conventional message.")
-        #expect(back.prompt(.runTests) == ChipPrompt.runTests.defaultPrompt)
-        s.setPrompt("   ", for: .commit)
+        #expect(back.quickReplyChips(for: .idle).last?.label == "Check CI")
+        s.editQuickReplies { $0.removeLast() }
+        #expect(s.quickReplies == nil)
+        // Old per-chip wording still shows until the list is edited.
+        s.chipPrompts = ["commit": "Commit it."]
+        #expect(s.quickReplyChips.first { $0.id == "commit" }?.prompt == "Commit it.")
+        s.resetQuickReplies()
         #expect(s.chipPrompts == nil)
-        #expect(s.prompt(.commit) == ChipPrompt.commit.defaultPrompt)
+        // Rows with an empty label or message stay off the card.
+        s.editQuickReplies { $0[0].prompt = "  " }
+        #expect(s.quickReplyChips(for: .working).map(\.label) == ["Summarize"])
     }
 }

@@ -76,6 +76,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var notificationSound: String?
     /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
     public var chipPrompts: [String: String]?
+    /// Your own quick-reply chips, in order (nil = the built-ins).
+    public var quickReplies: [QuickReplyChip]?
     /// How links in the conversation are grouped, in group order (nil = the built-ins).
     public var linkRules: [LinkRule]?
     public var effectiveLinkRules: [LinkRule] { linkRules ?? LinkRule.builtIns }

@@ -204,8 +204,8 @@ final class RemoteSession {
             _ = try await host.handler.handle("set", ["agent": .string(s.id.uuidString), "option": .string(option), "value": .string(value)])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "quick-replies":
-            return ["replies": .array(ChipPrompt.allCases.map {
-                ["id": .string($0.rawValue), "label": .string($0.label), "prompt": .string(host.store.settings.prompt($0)),
+            return ["replies": .array(host.store.settings.quickReplyChips.map {
+                ["id": .string($0.id), "label": .string($0.label), "prompt": .string($0.prompt),
                  "when": .string($0.shownWhen)]
             })]
         case "open":
