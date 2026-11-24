@@ -106,6 +106,32 @@ public enum VCSDetector {
         locate(path).map { (kind: $0.0, root: $0.1) }
     }
 
+    // MARK: An agent's repositories
+
+    /// Where the agent's session started in `root`: the commit of its first turn snapshot. Only for the repo the
+    /// agent runs in, and nil before its first turn.
+    public static func sessionStart(of record: AgentRecord, in root: String) -> String? {
+        guard Self.root(of: record.cwd)?.root == root,
+              let first = record.turnSnapshots.min(by: { $0.key < $1.key })?.value else { return nil }
+        return Git.commit(ofSnapshot: first)
+    }
+
+    /// The repository Review reads for one of an agent's directories. A git repo gets the session start as its
+    /// base fallback, so on the default branch with no remote (merge base = HEAD) the agent's own commits still
+    /// show. The Mac's Review and the phone's both build their repos here, so they list the same commits.
+    public static func detected(_ root: String, for record: AgentRecord) async -> (any VCS)? {
+        var vcs = await detected(root)
+        if var git = vcs as? Git { git.sessionStart = sessionStart(of: record, in: root); vcs = git }
+        return vcs
+    }
+
+    /// Whether a repository set up earlier by `detected(_:for:)` is still right: a git repo first seen before
+    /// the agent's first snapshot existed has to be set up again with it.
+    public static func isCurrent(_ vcs: (any VCS)?, root: String, for record: AgentRecord) -> Bool {
+        guard let start = sessionStart(of: record, in: root) else { return true }
+        return (vcs as? Git).map { $0.sessionStart == start } ?? true
+    }
+
     private static func locate(_ path: String) -> (VCSKind, String)? {
         var url = URL(fileURLWithPath: path).standardizedFileURL
         let fm = FileManager.default

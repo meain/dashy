@@ -33,6 +33,10 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var archivedAt: Date?
     public var model: String?
     public var mode: String?
+    /// The effort chosen for the running agent (a planned one keeps it in `plannedEffort` until it starts). Nil
+    /// leaves the session's own default. Model, mode and effort are put back on every session the agent
+    /// opens (`AgentSession.adopt`), since a loaded or forked session starts on the adapter's defaults.
+    public var effort: String?
     /// VCS state at each turn start, indexed by turn number.
     public var turnSnapshots: [Int: String]
     /// Cumulative cost reported by the adapter.

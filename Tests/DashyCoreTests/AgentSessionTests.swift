@@ -275,3 +275,140 @@ func apply(_ lines: [DiffLine]) -> (old: [String], new: [String]) {
     #expect(h[0].oldStart == 3)
     #expect(h[0].lines.count == 6)
 }
+
+// MARK: - The agent's model, mode and effort survive a reloaded or forked session
+
+/// A fake adapter on pipes. Every session it opens (new, load, fork) starts on sonnet / auto / default effort,
+/// the way the real adapter brings one up whatever the agent ran on; `set_config_option` changes that one option.
+final class FakeOptionsAdapter: @unchecked Sendable {
+    let agent = FakeAgent()
+    static let defaults = ["model": "sonnet", "mode": "auto", "effort": "default"]
+    private let lock = NSLock()
+    private var state: [String: [String: String]] = [:]
+    private var log: [(method: String, params: JSONValue)] = []
+    private var made = 0
+
+    var calls: [(method: String, params: JSONValue)] { lock.withLock { log } }
+    /// The (option, value) pairs set, in order.
+    var sets: [String] {
+        calls.filter { $0.method == ACPMethod.sessionSetConfigOption }
+            .map { "\($0.params["configId"]?.stringValue ?? "")=\($0.params["value"]?.stringValue ?? "")" }
+    }
+
+    func current(_ sid: String) -> [String: String] { lock.withLock { state[sid] ?? Self.defaults } }
+
+    func options(_ sid: String) -> JSONValue {
+        let s = current(sid)
+        func opt(_ id: String, _ category: String, _ values: [String]) -> JSONValue {
+            .object(["id": .string(id), "name": .string(id), "category": .string(category), "type": "select",
+                     "currentValue": .string(s[id]!), "options": .array(values.map { .object(["value": .string($0), "name": .string($0)]) })])
+        }
+        return .array([opt("mode", "mode", ["default", "acceptEdits", "plan", "auto"]),
+                       opt("model", "model", ["default", "sonnet", "haiku"]),
+                       opt("effort", "thought_level", ["default", "low", "high"])])
+    }
+
+    func run() {
+        Thread.detachNewThread { [self] in
+            while true {
+                guard let m = try? agent.readLine() else { return }
+                let method = m["method"]?.stringValue ?? ""
+                let params = m["params"] ?? .null
+                lock.withLock { log.append((method, params)) }
+                guard let id = m["id"] else { continue }
+                let sid = params["sessionId"]?.stringValue ?? ""
+                var result: JSONValue = .object([:])
+                switch method {
+                case ACPMethod.sessionLoad where sid.hasPrefix("missing"):
+                    try? agent.send(["jsonrpc": "2.0", "id": id, "error": ["code": -32002, "message": .string("Resource not found: \(sid)")]])
+                    continue
+                case ACPMethod.sessionLoad:
+                    result = ["configOptions": options(sid)]
+                case ACPMethod.sessionNew, ACPMethod.sessionFork:
+                    let new = lock.withLock { made += 1; return "\(method == ACPMethod.sessionNew ? "new" : "fork")-\(made)" }
+                    result = ["sessionId": .string(new), "configOptions": options(new)]
+                case ACPMethod.sessionSetConfigOption:
+                    let key = params["configId"]?.stringValue ?? ""
+                    let value = params["value"]?.stringValue ?? ""
+                    lock.withLock { var s = state[sid] ?? Self.defaults; s[key] = value; state[sid] = s }
+                    result = ["configOptions": options(sid)]
+                default: break
+                }
+                try? agent.send(["jsonrpc": "2.0", "id": id, "result": result])
+            }
+        }
+    }
+}
+
+@Suite(.serialized) @MainActor struct SessionOptionsTests {
+    func up(model: String? = "haiku", mode: String? = "default", effort: String? = "low") async throws -> (AgentSession, FakeOptionsAdapter) {
+        let fake = FakeOptionsAdapter()
+        fake.run()
+        let conn = Connection(input: fake.agent.toClient.fileHandleForReading, output: fake.agent.fromClient.fileHandleForWriting)
+        let rt = AgentRuntime(testConnection: conn)
+        await rt.connectForTests()
+        var r = AgentRecord(title: "t", cwd: "/tmp", projectPath: "/tmp", model: model, mode: mode)
+        r.effort = effort
+        r.sessionId = "s1"
+        let s = AgentSession(record: r)
+        s.toolsOverride = SessionTools.none
+        await s.start(runtime: rt)
+        try #require(s.status == .ready, "didn't start: \(s.status)")
+        return (s, fake)
+    }
+
+    @Test func aLoadedSessionGetsTheRecordedModelModeAndEffortBack() async throws {
+        let (s, fake) = try await up()
+        // The load came up on sonnet / auto / default; each recorded value is put back, in order.
+        #expect(fake.sets == ["model=haiku", "mode=default", "effort=low"])
+        #expect(fake.current("s1") == ["model": "haiku", "mode": "default", "effort": "low"])
+        #expect(s.modelOption?.currentString == "haiku" && s.modeOption?.currentString == "default" && s.effortOption?.currentString == "low")
+        #expect(s.record.model == "haiku" && s.record.mode == "default" && s.record.effort == "low")
+    }
+
+    @Test func nothingIsSetWhenTheSessionAlreadyMatches() async throws {
+        let (s, fake) = try await up(model: "sonnet", mode: "auto", effort: nil)
+        #expect(fake.sets.isEmpty)
+        #expect(s.record.model == "sonnet" && s.record.effort == nil)
+    }
+
+    @Test func aRewindForkGetsThemBackToo() async throws {
+        let (s, fake) = try await up()
+        s.addFixtureEntry(TranscriptEntry(kind: .user, text: "one", turn: 1))
+        s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "a", messageId: "m1", turn: 1))
+        let second = TranscriptEntry(kind: .user, text: "two", turn: 2)
+        s.addFixtureEntry(second)
+        s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "b", messageId: "m2", turn: 2))
+        let before = fake.sets.count
+        _ = try await s.rewind(at: second.id)
+        let fork = try #require(s.record.sessionId)
+        #expect(fork.hasPrefix("fork-"))
+        #expect(Array(fake.sets.dropFirst(before)) == ["model=haiku", "mode=default", "effort=low"])
+        #expect(fake.current(fork) == ["model": "haiku", "mode": "default", "effort": "low"])
+        #expect(s.record.model == "haiku" && s.modelOption?.currentString == "haiku")
+    }
+
+    @Test func settingOneOptionLeavesTheOthersInTheRecord() async throws {
+        let (s, fake) = try await up()
+        await s.setOption(categoryOrId: "effort", value: "high")
+        #expect(fake.sets.last == "effort=high")
+        #expect(s.record.effort == "high" && s.record.model == "haiku" && s.record.mode == "default")
+    }
+
+    @Test func recordingAChoiceTouchesOnlyThatOption() throws {
+        // The session reports sonnet (an adapter default), but only the effort was set.
+        let opts = [
+            try #require(SessionConfigOption(json: ["id": "model", "name": "Model", "category": "model", "currentValue": "sonnet",
+                                                     "options": [["value": "sonnet", "name": "Sonnet"], ["value": "haiku", "name": "Haiku"]]])),
+            try #require(SessionConfigOption(json: ["id": "effort", "name": "Effort", "category": "thought_level", "currentValue": "low",
+                                                     "options": [["value": "low", "name": "Low"]]])),
+        ]
+        var r = AgentRecord(title: "t", cwd: "/tmp", projectPath: "/tmp", model: "haiku", mode: "default")
+        r = AgentSession.recordingChoice(of: "effort", in: opts, into: r)
+        #expect(r.model == "haiku" && r.mode == "default" && r.effort == "low")
+        r = AgentSession.recordingChoice(of: "model", in: opts, into: r)
+        #expect(r.model == "sonnet")
+        // The plan for putting the record back: only what differs, matched loosely like `set`.
+        #expect(AgentSession.reapplyPlan(opts, model: "Haiku", mode: nil, effort: "low").map { "\($0.0)=\($0.1)" } == ["model=haiku"])
+    }
+}

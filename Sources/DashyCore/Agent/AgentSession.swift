@@ -545,16 +545,12 @@ public final class AgentSession: Identifiable {
                     throw error
                 }
                 endReplay(before, failed: false)
-                apply(configOptions: r.configOptions, modes: r.modes)
                 rt.register(self)
+                await adopt(configOptions: r.configOptions, modes: r.modes)
             } else {
                 let r = try await rt.createSession(for: self)
                 record.sessionId = r.sessionId
-                apply(configOptions: r.configOptions, modes: r.modes)
-                // Capture both first: each change writes the session's current values back into the record.
-                let wantModel = record.model, wantMode = record.mode
-                if let m = wantModel { await setOption(categoryOrId: "model", value: m) }
-                if let m = wantMode { await setOption(categoryOrId: "mode", value: m) }
+                await adopt(configOptions: r.configOptions, modes: r.modes)
                 onRecordChange?(self)
             }
             status = .ready
@@ -1198,7 +1194,6 @@ public final class AgentSession: Identifiable {
         cancelPending()
         let forkPoint = entries[..<cut].last { $0.kind == .agent && $0.messageId != nil }?.messageId
         let subagents = children.compactMap(\.sessionId)
-        let wantModel = record.model, wantMode = record.mode
         if let forkPoint {
             let tools = await rt.sessionTools(for: self)
             let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: tools)
@@ -1206,14 +1201,12 @@ public final class AgentSession: Identifiable {
             rt.closeSession(old, subagents: subagents)
             record.sessionId = r.sessionId
             rt.register(self)
-            apply(configOptions: r.configOptions, modes: r.modes)
+            await adopt(configOptions: r.configOptions, modes: r.modes)
         } else {
             rt.closeSession(old, subagents: subagents)
             let r = try await rt.createSession(for: self)
             record.sessionId = r.sessionId
-            apply(configOptions: r.configOptions, modes: r.modes)
-            if let m = wantModel { await setOption(categoryOrId: "model", value: m) }
-            if let m = wantMode { await setOption(categoryOrId: "mode", value: m) }
+            await adopt(configOptions: r.configOptions, modes: r.modes)
         }
         children = []
         // The old session is closed, and its shells with it.
@@ -1415,7 +1408,7 @@ public final class AgentSession: Identifiable {
         rt.closeSession(old, subagents: subagents)
         record.sessionId = r.sessionId
         rt.register(self)
-        apply(configOptions: r.configOptions, modes: r.modes)
+        await adopt(configOptions: r.configOptions, modes: r.modes)
         children = []
         asyncTasks = []
         sawAsyncTasks = false
@@ -1473,7 +1466,7 @@ public final class AgentSession: Identifiable {
             let r = try await rt.client.loadSession(id: target, cwd: record.cwd, tools: sessionTools)
             hasDashyTools = !sessionTools.servers.isEmpty
             isReplaying = false
-            apply(configOptions: r.configOptions, modes: r.modes)
+            await adopt(configOptions: r.configOptions, modes: r.modes)
         } catch {
             isReplaying = false
             status = .failed(describe(error))
@@ -1539,23 +1532,74 @@ public final class AgentSession: Identifiable {
     public func setOption(categoryOrId: String, value: String) async {
         let opt = configOptions.first { $0.category == categoryOrId || $0.id == categoryOrId }
             ?? (categoryOrId == "effort" ? effortOption : nil)
-        guard let opt else { return }
-        let match = opt.options.first { $0.value == value }
-            ?? opt.options.first { $0.value.lowercased().contains(value.lowercased()) || $0.name.lowercased().contains(value.lowercased()) }
-        guard let match else { return }
+        guard let opt, let match = Self.match(value, in: opt) else { return }
         await setOption(configId: opt.id, value: .string(match.value))
     }
 
+    /// The option value a requested one stands for: the exact value, else the first whose value or label contains it.
+    nonisolated static func match(_ value: String, in opt: SessionConfigOption) -> SessionConfigOption.SelectOption? {
+        let lower = value.lowercased()
+        return opt.options.first { $0.value == value }
+            ?? opt.options.first { $0.value.lowercased().contains(lower) || $0.name.lowercased().contains(lower) }
+    }
+
+    /// Change one option. Only that option's new value is written to the record (model, mode or effort): the
+    /// others stay as the agent chose them, even when the session reports something else for them.
     public func setOption(configId: String, value: JSONValue) async {
         guard let rt = runtime, let sid = record.sessionId else { return }
         do {
             let opts = try await rt.client.setConfigOption(sessionId: sid, configId: configId, value: value)
             if !opts.isEmpty { configOptions = opts }
-            if let m = modeOption?.currentString { currentModeId = m; record.mode = m }
-            if let m = modelOption?.currentString { record.model = m }
+            if let m = modeOption?.currentString { currentModeId = m }
+            let r = Self.recordingChoice(of: configId, in: configOptions, into: record)
+            if r != record { record = r }
             onRecordChange?(self)
         } catch {
             notices.append("Couldn't change \(configId): \(describe(error))")
+        }
+    }
+
+    /// `record` with the session's current value of the one option that was set copied into it.
+    nonisolated static func recordingChoice(of configId: String, in opts: [SessionConfigOption], into record: AgentRecord) -> AgentRecord {
+        guard let opt = opts.first(where: { $0.id == configId }), let v = opt.currentString else { return record }
+        var r = record
+        switch Self.kind(of: opt) {
+        case "mode": if r.mode != v { r.mode = v }
+        case "model": if r.model != v { r.model = v }
+        case "effort": if r.effort != v { r.effort = v }
+        default: break
+        }
+        return r
+    }
+
+    /// "mode", "model" or "effort" for the three options Dashy keeps on the record; nil for any other.
+    nonisolated static func kind(of opt: SessionConfigOption) -> String? {
+        if opt.category == "mode" || opt.id == "mode" { return "mode" }
+        if opt.category == "model" || opt.id == "model" { return "model" }
+        if opt.category == "thought_level" || opt.id == "effort" { return "effort" }
+        return nil
+    }
+
+    /// The `set_config_option` calls (option id, value) that bring a session back to the agent's recorded model,
+    /// mode and effort, in that order: one for each recorded value the session offers and isn't already on.
+    nonisolated static func reapplyPlan(_ opts: [SessionConfigOption], model: String?, mode: String?, effort: String?) -> [(String, String)] {
+        let wanted: [(String, String?)] = [("model", model), ("mode", mode), ("effort", effort)]
+        return wanted.compactMap { kind, value in
+            guard let value, !value.isEmpty, let opt = opts.first(where: { Self.kind(of: $0) == kind }),
+                  let match = Self.match(value, in: opt), match.value != opt.currentString
+            else { return nil }
+            return (opt.id, match.value)
+        }
+    }
+
+    /// Take the options a new, loaded or forked session reports, then put back the agent's own model, mode and
+    /// effort. A loaded or forked session comes up on the adapter's defaults (sonnet, whatever the agent ran on),
+    /// so every path that opens a session for an existing agent (start and resume, crash reload, restart,
+    /// rewind and summarize, compaction undo and redo, a fork's first start) goes through here.
+    func adopt(configOptions opts: [SessionConfigOption]?, modes: SessionModeState?) async {
+        apply(configOptions: opts, modes: modes)
+        for (id, value) in Self.reapplyPlan(configOptions, model: record.model, mode: record.mode, effort: record.effort) {
+            await setOption(configId: id, value: .string(value))
         }
     }
 
@@ -1732,8 +1776,9 @@ public final class AgentSession: Identifiable {
             availableCommands = c
         case .currentMode(let m):
             currentModeId = m
-            // `record` is one observed value: skip same-value writes so Overview doesn't re-sort.
-            if record.mode != m { record.mode = m }
+            // `record` is one observed value: skip same-value writes so Overview doesn't re-sort. A replayed mode
+            // change is history, not a choice: `adopt` puts the recorded mode back after the load.
+            if !isReplaying, record.mode != m { record.mode = m }
         case .configOptions(let c):
             if !c.isEmpty { configOptions = c }
             currentModeId = modeOption?.currentString ?? currentModeId

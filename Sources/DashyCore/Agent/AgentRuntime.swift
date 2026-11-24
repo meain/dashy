@@ -79,7 +79,21 @@ final class AgentRuntime {
         bridge.runtime = self
     }
 
-    var isAlive: Bool { !exited && !stopping && process.isRunning }
+    /// For tests: a runtime on a connection to a fake adapter (pipes). Its process is never started; it counts as
+    /// alive while the fake is, and `connectForTests` wires the connection up instead of `launch`.
+    init(testConnection conn: Connection) {
+        process = AdapterProcess(config: AdapterConfig(adapterPath: "/usr/bin/false", claudePath: nil, cwd: "/tmp", logName: "runtime-test"))
+        client = ACPClient(connection: conn)
+        bridge = RuntimeBridge()
+        bridge.runtime = self
+        fakeAdapter = true
+    }
+
+    func connectForTests() async { await client.start(delegate: bridge) }
+
+    private var fakeAdapter = false
+
+    var isAlive: Bool { !exited && !stopping && (fakeAdapter || process.isRunning) }
 
     func launch() async throws {
         // Spawning reads the login PATH (`ShellEnvironment.base`), which may still be resolving: off the main actor.

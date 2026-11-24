@@ -62,7 +62,7 @@ After either succeeds the server sends an `agents` event.
 
 ### Review (what the Mac's Review screen shows)
 
-- `review.repos {agent}` → `{repos: [{root, name, kind: jj|git|none, error?, commits: [{id, commitId, shortId, subject, author, date, isWorkingCopy, state: new|partial|reviewed|changed, files?, done?}]}]}`. Commits are oldest first. `files` and `done` are present once that commit's diff has been loaded (`review.commit`). A directory without a repository lists one pseudo commit `tool-edits` rebuilt from the agent's edits.
+- `review.repos {agent}` → `{repos: [{root, name, kind: jj|git|none, error?, commits: [{id, commitId, shortId, subject, author, date, isWorkingCopy, state: new|partial|reviewed|changed, files?, done?}]}]}`. Commits are oldest first. `files` and `done` are present once that commit's diff has been loaded (`review.commit`). The repos are built like the Mac's Review (`VCSDetector.detected(_:for:)`), so in a git repo with no remote where the agent commits on `main` its commits are listed from the session start (see sessions-and-vcs.md). A directory without a repository lists one pseudo commit `tool-edits` rebuilt from the agent's edits.
 - `review.commit {agent, repo, commit}` → `{commit, body, files: [{path, status, added, removed, isBinary, reviewed}]}`.
 - `review.diff {agent, repo, commit, path}` → `{path, status, added, removed, isBinary, reviewed, truncated, lines: [{t, old?, new?, text}]}`, `t` is `+`, `-`, space or `@` (hunk header). At most 3000 lines.
 - `review.mark {agent, repo, commit, path?, reviewed}`: a file mark, or the whole commit when `path` is omitted (like the Mac's commit tick).
@@ -80,7 +80,7 @@ After either succeeds the server sends an `agents` event.
 ### Managing agents and starting them
 
 - `options {}` → `{modes, models, efforts, isolations: [{value, name}], defaults: {mode, model, effort, isolation}}`. Models and efforts come from the shared `AgentOptions` list (so a model the adapter reported shows up), modes are the four phone modes.
-- `start {project, prompt, plan?, planOnly?, isolation?, model?, mode?, effort?, title?, resume?}`: `plan` starts in plan mode, `planOnly` stores the prompt without starting ("Plan for later"), `resume` is a session id from `past-chats`.
+- `start {project, prompt, plan?, planOnly?, isolation?, model?, mode?, effort?, title?, resume?}`: `plan` starts in plan mode, `planOnly` stores the prompt without starting ("Plan for later"), `resume` is a session id from `past-chats`. `mode: "default"` is Manual (the id `options` lists for it); only a missing or empty mode takes the Mac's default mode. For `model` and `effort`, "default" means the Mac's default, as in the New Agent sheet (`RemoteSession.startChoices`). A `resume` of a session another agent already has is refused with that agent's title and short id (fork it, or unarchive it when archived), and a resume that fails leaves no agent behind.
 - `past-chats {project}` → `{chats: [{sessionId, title, updated}]}`.
 - `begin {agent, mode?}`: starts a planned agent. `rename {agent, title}`, `tag {agent, tag}`, `unarchive {id}`, `delete {id}` (archived and not bookmarked only).
 - `rewind {agent, entry}` → `{text}` (the user text that was cut) and `summarize {agent, entry}`; `entry` is an Entry `id`. Both change the conversation, so the phone asks first. `set`, `rename`, `unarchive`, `rewind` and `summarize` check and audit here, then run the control command of the same name (`Control/AgentManageCommands.swift`), the one `dashy-cli` uses.

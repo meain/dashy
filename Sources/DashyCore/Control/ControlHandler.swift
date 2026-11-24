@@ -339,6 +339,10 @@ public final class ControlHandler {
             guard resume.count <= 200, resume.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
                 throw ControlError("\"\(resume)\" isn't a session id")
             }
+            // `create` refuses it too (for the phone and the window); here the message can name the command.
+            if let why = store.resumeConflict(resume), let (r, isArchived) = store.agentUsingSession(resume) {
+                throw ControlError("\(why) (dashy-cli \(isArchived ? "unarchive" : "fork") \(r.id.uuidString.prefix(8)))")
+            }
         }
         guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
         guard Self.isDirectory((project as NSString).expandingTildeInPath) else {

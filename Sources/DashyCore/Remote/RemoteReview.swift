@@ -39,7 +39,13 @@ final class RemoteReview {
         var next: [Repo] = []
         for root in roots(s) {
             let r: Repo
-            if let known = cache[s.id]?.first(where: { $0.root == root }) { r = known } else { r = Repo(root: root, vcs: await VCSDetector.detected(root)) }
+            // Built like the Mac's Review (`VCSDetector.detected(_:for:)`), so a git repo gets the session start as
+            // its base and the agent's commits on a remote-less main show.
+            if let known = cache[s.id]?.first(where: { $0.root == root }), VCSDetector.isCurrent(known.vcs, root: root, for: s.record) {
+                r = known
+            } else {
+                r = Repo(root: root, vcs: await VCSDetector.detected(root, for: s.record))
+            }
             await loadCommits(r, s)
             next.append(r)
         }

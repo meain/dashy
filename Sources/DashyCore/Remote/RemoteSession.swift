@@ -88,6 +88,15 @@ final class RemoteSession {
         guard phoneModes.contains(mode) else { throw ControlError("That mode can only be set on the Mac") }
     }
 
+    /// `start`'s mode, model and effort, nil meaning "the app's default". For mode only a missing or empty value
+    /// means that: "default" is Manual (the id the phone lists and sends), so it is kept. For model and effort
+    /// "default" is the app's default too, as in the New Agent sheet.
+    nonisolated static func startChoices(_ args: JSONValue) -> (mode: String?, model: String?, effort: String?) {
+        func given(_ k: String) -> String? { args[k]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        return (given("mode"), given("model").flatMap { $0 == "default" ? nil : $0 },
+                given("effort").flatMap { $0 == "default" ? nil : $0 })
+    }
+
     /// A thread to read: any agent, and also a subagent by its exact id.
     private func threadSession(_ args: JSONValue) throws -> AgentSession {
         if let ref = args["agent"]?.stringValue, let id = UUID(uuidString: ref), let s = findThread(id) { return s }
@@ -309,11 +318,11 @@ final class RemoteSession {
             let iso = args["isolation"]?.stringValue.flatMap(Isolation.init(rawValue:))
                 ?? st.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
             let plan = args["plan"]?.boolValue ?? false
-            func pick(_ k: String) -> String? { args[k]?.stringValue.flatMap { $0 == "default" || $0.isEmpty ? nil : $0 } }
             try Self.checkMode(args["mode"]?.stringValue)
+            let picked = Self.startChoices(args)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
-            var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : pick("mode"),
-                                      model: pick("model"), effort: pick("effort"), resumeSessionId: args["resume"]?.stringValue,
+            var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : picked.mode,
+                                      model: picked.model, effort: picked.effort, resumeSessionId: args["resume"]?.stringValue,
                                       title: args["title"]?.stringValue, planOnly: args["planOnly"]?.boolValue ?? false)
             if plan, req.planOnly { req.mode = nil }
             let created = await host.store.create(req, keepSelection: true)

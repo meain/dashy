@@ -719,15 +719,12 @@ final class ReviewState {
         }
         var next: [RepoReview] = []
         for d in directories() {
-            let start = sessionStart(for: d.root)
             if let existing = repos.first(where: { $0.root == d.root && $0.manual == d.manual }),
-               // A git repo first seen before the session's first snapshot was taken is set up again with it.
-               start == nil || (existing.vcs as? Git).map({ $0.sessionStart == start }) ?? true
+               VCSDetector.isCurrent(existing.vcs, root: d.root, for: agent.record)
             {
                 next.append(existing); continue
             }
-            var vcs = await VCSDetector.detected(d.root)
-            if var git = vcs as? Git { git.sessionStart = start; vcs = git }
+            let vcs = await VCSDetector.detected(d.root, for: agent.record)
             next.append(RepoReview(root: d.root, vcs: vcs, manual: d.manual))
         }
         guard gen == generation else { return }
@@ -769,12 +766,6 @@ final class ReviewState {
 
     /// The commit the agent's own repository was at when its first turn started (from that turn's snapshot), which
     /// git uses as the base when the agent commits straight onto the default branch. Nil for other directories.
-    private func sessionStart(for root: String) -> String? {
-        guard VCSDetector.root(of: agent.record.cwd)?.root == root,
-              let first = agent.record.turnSnapshots.min(by: { $0.key < $1.key })?.value else { return nil }
-        return Git.commit(ofSnapshot: first)
-    }
-
     /// The agent chose a commit to show. Reloads first, so a commit made a moment ago is in the rail.
     func pick(repo: String, commit: String) {
         pendingPick = (repo, commit)

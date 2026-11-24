@@ -171,4 +171,56 @@ private func makeStore() -> (AgentStore, AgentSession, AgentRecord) {
         await #expect(throws: ControlError.self) { _ = try await h.handle("start", ["project": "/tmp", "resume": "abc", "model": "opuss"]) }
         #expect(store.agents.isEmpty)
     }
+
+    @Test func resumingASessionAnotherAgentHasIsRefused() async throws {
+        var liveRecord = record("Live one")
+        liveRecord.sessionId = "live-session"
+        let live = AgentSession(record: liveRecord)
+        var archived = record("Old archived chat")
+        archived.archived = true
+        archived.sessionId = "old-session"
+        let store = AgentStore(persistence: nil)
+        store.load(fixtures: [live], archived: [archived])
+        let h = ControlHandler(store: store)
+        let before = store.agents.count
+        do {
+            _ = try await h.handle("start", ["project": "/tmp", "resume": "live-session"])
+            Issue.record("expected a refusal")
+        } catch let e as ControlError {
+            #expect(e.message.contains("already open in \"\(live.title)\"") && e.message.contains("dashy-cli fork \(live.id.uuidString.prefix(8))"))
+        }
+        do {
+            _ = try await h.handle("start", ["project": "/tmp", "resume": "old-session"])
+            Issue.record("expected a refusal")
+        } catch let e as ControlError {
+            #expect(e.message.contains("archived agent") && e.message.contains("dashy-cli unarchive \(archived.id.uuidString.prefix(8))"))
+        }
+        // The store refuses it too, for the phone and the window.
+        #expect(await store.create(NewAgentRequest(prompt: "", projectPath: "/tmp", resumeSessionId: "live-session")) == nil)
+        #expect(store.lastError?.contains("Fork that agent") == true)
+        #expect(store.agents.count == before)
+    }
+
+    @Test func aResumeThatFailsLeavesNoAgentBehind() async throws {
+        let fake = FakeOptionsAdapter()
+        fake.run()
+        let rt = AgentRuntime(testConnection: Connection(input: fake.agent.toClient.fileHandleForReading,
+                                                         output: fake.agent.fromClient.fileHandleForWriting))
+        await rt.connectForTests()
+        rt.envEnabled = { _ in false }
+        let store = AgentStore(persistence: nil)
+        store.useRuntimeForTests(rt)
+        let h = ControlHandler(store: store)
+        do {
+            _ = try await h.handle("start", ["project": "/tmp", "resume": "missing-123"])
+            Issue.record("expected the resume to fail")
+        } catch let e as ControlError {
+            #expect(e.message.contains("Couldn't resume missing-123") && e.message.contains("Resource not found"))
+        }
+        #expect(store.agents.isEmpty)
+        // A free session still resumes, with the model asked for.
+        _ = try await h.handle("start", ["project": "/tmp", "resume": "free-1", "model": "haiku"])
+        #expect(store.agents.count == 1 && store.agents[0].record.sessionId == "free-1")
+        #expect(fake.current("free-1")["model"] == "haiku")
+    }
 }

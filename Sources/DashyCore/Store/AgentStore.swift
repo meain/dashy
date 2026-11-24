@@ -293,9 +293,30 @@ public final class AgentStore {
 
     // MARK: Creating
 
+    /// The agent, live or archived, whose session is `sessionId`. Resuming that session as a second agent would
+    /// route both agents' traffic to whichever registered last, so it is refused.
+    public func agentUsingSession(_ sessionId: String) -> (record: AgentRecord, archived: Bool)? {
+        if let s = agents.first(where: { $0.record.sessionId == sessionId }) { return (s.record, false) }
+        if let r = archived.first(where: { $0.sessionId == sessionId }) { return (r, true) }
+        return nil
+    }
+
+    /// Why `sessionId` can't be resumed as a new agent, or nil when it is free.
+    public func resumeConflict(_ sessionId: String) -> String? {
+        guard let (r, isArchived) = agentUsingSession(sessionId) else { return nil }
+        let short = r.id.uuidString.prefix(8)
+        return isArchived
+            ? "Session \(sessionId) belongs to the archived agent \"\(r.title)\" (\(short)). Unarchive it to continue that chat."
+            : "Session \(sessionId) is already open in \"\(r.title)\" (\(short)). Fork that agent to get a second one on the same history."
+    }
+
     @discardableResult
     public func create(_ req: NewAgentRequest, keepSelection: Bool = false,
                        onCreated: (@MainActor (AgentSession) -> Void)? = nil) async -> AgentSession? {
+        if let sid = req.resumeSessionId, let why = resumeConflict(sid) {
+            lastError = why
+            return nil
+        }
         let project = (req.projectPath as NSString).standardizingPath
         var cwd = project
         var workspaceName: String?
@@ -333,6 +354,17 @@ public final class AgentStore {
         if !req.planOnly {
             await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, blocks: req.blocks, display: req.display,
                         effort: req.effort)
+        }
+        // A session that couldn't be resumed leaves nothing to keep: the agent never had a conversation of its
+        // own, so drop it rather than leave an errored "New agent" behind.
+        if let sid = req.resumeSessionId, !req.planOnly, s.status != .ready {
+            let why: String
+            if case .failed(let m) = s.status { why = m } else { why = lastError ?? "the session didn't load" }
+            agents.removeAll { $0.id == s.id }
+            if selectedId == s.id { selectedId = agents.first?.id }
+            save()
+            lastError = "Couldn't resume \(sid): \(why)"
+            return nil
         }
         return s
     }
@@ -538,6 +570,9 @@ public final class AgentStore {
     }
 
     /// The shared adapter, started if it isn't running.
+    /// For tests: use this runtime (on a fake adapter) instead of launching one.
+    func useRuntimeForTests(_ rt: AgentRuntime) { runtime = rt }
+
     func ensureHost() async throws -> AgentRuntime {
         if let rt = runtime, rt.isAlive { return rt }
         if let t = hostTask { return try await t.value }
@@ -856,6 +891,7 @@ public final class AgentStore {
         rt.closeSession(r.sessionId, subagents: [])
         var record = AgentRecord(title: title ?? "Fork of \(s.title)", cwd: s.record.cwd, projectPath: s.record.projectPath,
                                  isolation: .sameDirectory, workspaceName: nil, model: s.record.model, mode: s.record.mode)
+        record.effort = s.record.effort
         record.sessionId = r.sessionId
         let f = makeSession(record)
         let at = agents.firstIndex { $0.id == s.id }.map { $0 + 1 } ?? agents.count

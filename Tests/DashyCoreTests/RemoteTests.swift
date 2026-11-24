@@ -231,6 +231,49 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await c.call("schedule", ["name": "none", "action": "delete"]) }
     }
 
+    @Test func phoneStartKeepsManualModeAndRefusesABusySession() async throws {
+        let (host, sessions, port) = try await makeHost(["Alpha"])
+        defer { host.stop() }
+        let project = FileManager.default.temporaryDirectory.appendingPathComponent("phone-start-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: project) }
+        host.store.settings.projectRoots = ["/nonexistent-dashy-root"]
+        host.store.settings.defaultMode = "auto"
+        host.store.recentProjects = [project]
+        host.newPairCode()
+        let c = Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+
+        func start(_ extra: JSONValue) async throws -> AgentSession {
+            var a: [String: JSONValue] = ["project": .string(project), "prompt": "x", "planOnly": true]
+            for (k, v) in extra.objectValue ?? [:] { a[k] = v }
+            let card = try await c.call("start", .object(a))
+            let id = try #require(card["agent"]?["id"]?.stringValue.flatMap(UUID.init(uuidString:)))
+            return try #require(host.store.agents.first { $0.id == id })
+        }
+        // "default" is Manual, the id the phone lists for it: kept, not read as "the app's default" (auto here).
+        #expect(try await start(["mode": "default"]).record.mode == "default")
+        #expect(try await start([:]).record.mode == "auto")
+        #expect(try await start(["mode": ""]).record.mode == "auto")
+        #expect(try await start(["mode": "acceptEdits"]).record.mode == "acceptEdits")
+        // For model and effort "default" still means the app's default.
+        host.store.settings.defaultModel = "haiku"
+        #expect(try await start(["model": "default"]).record.model == "haiku")
+        let choices = RemoteSession.startChoices(["mode": "default", "model": "default", "effort": "default"])
+        #expect(choices.mode == "default" && choices.model == nil && choices.effort == nil)
+
+        // A session another agent already has is refused, naming that agent, and nothing is added.
+        sessions[0].record.sessionId = "busy-session"
+        let count = host.store.agents.count
+        do {
+            _ = try await c.call("start", ["project": .string(project), "prompt": "", "resume": "busy-session"])
+            Issue.record("expected a refusal")
+        } catch let e as ControlError {
+            #expect(e.message.contains("Alpha") && e.message.contains(String(sessions[0].id.uuidString.prefix(8))) && e.message.contains("Fork"))
+        }
+        #expect(host.store.agents.count == count)
+    }
+
     @Test func phoneCanListReadReplyAndMarkTheBoard() async throws {
         let (host, sessions, port) = try await makeHost(["Alpha"])
         defer { host.stop() }
@@ -337,6 +380,63 @@ import Testing
         p.standardError = FileHandle.nullDevice
         try p.run()
         p.waitUntilExit()
+    }
+
+    func out(_ dir: String, _ args: String...) throws -> String {
+        let p = Process()
+        let pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = args
+        p.currentDirectoryURL = URL(fileURLWithPath: dir)
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A git repo with no remote where the agent commits on main: the merge base with main is HEAD, so only the
+    /// session start (the first turn's snapshot) shows the agent's commits. The phone and the Mac share
+    /// `VCSDetector.detected(_:for:)`, so both list them.
+    @Test func agentCommitsOnARemotelessMainAreListed() async throws {
+        let dir = "/tmp/dashy-review-main-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try sh(dir, "init", "-q", "-b", "main")
+        try sh(dir, "config", "user.email", "t@t"); try sh(dir, "config", "user.name", "t")
+        try "one\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
+        try sh(dir, "add", "."); try sh(dir, "commit", "-q", "-m", "init")
+        let start = try out(dir, "rev-parse", "HEAD")
+        try "one\ntwo\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
+        try sh(dir, "commit", "-q", "-am", "agent work")
+        let agentCommit = try out(dir, "rev-parse", "HEAD")
+
+        var record = AgentRecord(title: "On main", cwd: dir, projectPath: dir)
+        record.turnSnapshots = [1: start]
+        // The shared helper: the Mac's Review builds its repos with it too.
+        let vcs = try #require(await VCSDetector.detected(dir, for: record))
+        #expect(try await vcs.log(revset: nil).map(\.commitId).contains(agentCommit))
+        #expect(VCSDetector.isCurrent(vcs, root: dir, for: record))
+        #expect(!VCSDetector.isCurrent(await VCSDetector.detected(dir), root: dir, for: record))
+
+        let store = AgentStore(persistence: nil)
+        let s = AgentSession(record: record)
+        store.load(fixtures: [s])
+        let host = RemoteHost(store: store, devices: RemoteDevices(url: nil))
+        let port = Int.random(in: 40000..<60000)
+        host.start(port: port)
+        for _ in 0..<50 where !host.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        defer { host.stop() }
+        host.newPairCode()
+        let c = RemoteHostTests.Client(port: port)
+        _ = try await c.call("pair", ["code": .string(host.pairCode!.code), "name": "P"])
+        let repos = try await c.call("review.repos", ["agent": .string(s.id.uuidString)])
+        let commits = try #require(repos["repos"]?[0]?["commits"]?.arrayValue)
+        let listed = try #require(commits.first { $0["commitId"]?.stringValue == agentCommit })
+        #expect(listed["subject"]?.stringValue == "agent work")
+        let commit = try await c.call("review.commit", ["agent": .string(s.id.uuidString), "repo": .string(dir),
+                                                         "commit": .string(listed["id"]?.stringValue ?? "")])
+        #expect(commit["files"]?.arrayValue?.first?["path"]?.stringValue == "a.txt")
     }
 
     @Test func reviewsCommentsMarksAndEditsFiles() async throws {
