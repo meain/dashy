@@ -52,6 +52,8 @@ import dev.meain.dashy.ui.DashyTheme
 import dev.meain.dashy.ui.BoardEntryScreen
 import dev.meain.dashy.ui.BoardScreen
 import dev.meain.dashy.ui.BrowseScreen
+import dev.meain.dashy.ui.Incoming
+import dev.meain.dashy.ui.ShareSheet
 import dev.meain.dashy.ui.CommentsScreen
 import dev.meain.dashy.ui.MainScreen
 import dev.meain.dashy.ui.ReviewScreen
@@ -78,6 +80,10 @@ class MainActivity : FragmentActivity() {
     private var openBoard by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<Shared?>(null)
     private var shareTick by mutableStateOf(0)
+    private var incoming by mutableStateOf<Incoming?>(null)
+    private var incomingTick by mutableStateOf(0)
+    private var link by mutableStateOf<DashyLink?>(null)
+    private var pairLink by mutableStateOf<PairTarget?>(null)
     private var newOpen by mutableStateOf(false)
     /** The schedule sheet: the schedule's name (null for a new one) and a prompt to start it with. */
     private var scheduleOpen by mutableStateOf<Pair<String?, String>?>(null)
@@ -145,6 +151,40 @@ class MainActivity : FragmentActivity() {
                         newOpen = true
                     }
                 }
+                LaunchedEffect(incomingTick) {
+                    if (incomingTick > 0 && incoming != null) {
+                        if (vm.prefs.token == null) { incoming = null; vm.toast("Pair with your Mac first") }
+                        else nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                    }
+                }
+                // A dashy:// link waits for the agent list (a cold start connects first), then fills, never sends.
+                val agentsNow by vm.agents.collectAsState()
+                LaunchedEffect(link, agentsNow) {
+                    val l = link ?: return@LaunchedEffect
+                    when (l) {
+                        is DashyLink.Pair -> {
+                            link = null
+                            pairLink = l.target
+                            if (vm.prefs.token == null) nav.navigate("pair") { popUpTo(0) } else nav.navigate("addinstance")
+                        }
+                        is DashyLink.Refused -> { link = null; vm.toast(l.reason) }
+                        is DashyLink.Send, is DashyLink.Open -> {
+                            if (vm.prefs.token == null) { link = null; vm.toast("Pair with your Mac first"); return@LaunchedEffect }
+                            if (agentsNow.isEmpty()) return@LaunchedEffect
+                            link = null
+                            val ref = if (l is DashyLink.Send) l.agent else (l as DashyLink.Open).agent
+                            matchAgent(ref, agentsNow).onSuccess { a ->
+                                if (l is DashyLink.Send) vm.addLinkDraft(a.id, l.text)
+                                nav.navigate("thread/${a.id}") { launchSingleTop = true }
+                            }.onFailure { vm.toast(it.message ?: "No such agent") }
+                        }
+                    }
+                }
+                LaunchedEffect(link) {
+                    if (link == null) return@LaunchedEffect
+                    kotlinx.coroutines.delay(20_000)
+                    if (link != null) { link = null; vm.toast("The link's agent did not load: is the Mac reachable?") }
+                }
                 LaunchedEffect(locked) { if (locked) promptUnlock() }
                 // Outside a thread (the board, notes) only web images load; a thread reads Mac files through its agent.
                 val webImages: suspend (String) -> MdImageResult = remember { { src -> vm.loadImage(null, src) } }
@@ -152,7 +192,9 @@ class MainActivity : FragmentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     NavHost(nav, startDestination = if (vm.prefs.token == null) "pair" else "home") {
                         composable("pair") {
-                            PairScreen(vm, snackbar) { nav.navigate("home") { popUpTo("pair") { inclusive = true } } }
+                            key(pairLink) {
+                                PairScreen(vm, snackbar, prefill = pairLink) { pairLink = null; nav.navigate("home") { popUpTo("pair") { inclusive = true } } }
+                            }
                         }
                         composable("home") {
                             MainScreen(
@@ -170,6 +212,11 @@ class MainActivity : FragmentActivity() {
                                     shared = null
                                     newOpen = false
                                     nav.navigate("thread/$id")
+                                }
+                            }
+                            incoming?.let { inc ->
+                                key(incomingTick) {
+                                    ShareSheet(vm, inc, onDismiss = { incoming = null }) { id -> incoming = null; nav.navigate("thread/$id") }
                                 }
                             }
                             // Editing or creating a schedule is a sheet over Home, like starting an agent.
@@ -218,8 +265,11 @@ class MainActivity : FragmentActivity() {
                         }
                         composable("settings") { SettingsScreen(vm, snackbar, onAddInstance = { nav.navigate("addinstance") }) { nav.popBackStack() } }
                         composable("addinstance") {
-                            PairScreen(vm, snackbar, adding = true, onBack = { nav.popBackStack() }) {
-                                nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                            key(pairLink) {
+                                PairScreen(vm, snackbar, adding = true, onBack = { pairLink = null; nav.popBackStack() }, prefill = pairLink) {
+                                    pairLink = null
+                                    nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                                }
                             }
                         }
                     }
@@ -248,16 +298,17 @@ class MainActivity : FragmentActivity() {
                 if (i.getStringExtra(EXTRA_NONCE) == vm.prefs.openNonce) openAgent = i.getStringExtra(EXTRA_AGENT)
             ACTION_OPEN_BOARD ->
                 if (i.getStringExtra(EXTRA_NONCE) == vm.prefs.openNonce) openBoard = i.getStringExtra(EXTRA_BOARD)
-            Intent.ACTION_SEND -> {
+            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                 val text = i.getStringExtra(Intent.EXTRA_TEXT)
-                val image = if (i.type?.startsWith("image/") == true) {
-                    IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { isContentUri(it.scheme) }
-                } else null
-                if (text != null || image != null) {
-                    shared = Shared(text, image)
-                    shareTick++
+                val uris = (if (i.action == Intent.ACTION_SEND) listOfNotNull(IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java))
+                else IntentCompat.getParcelableArrayListExtra(i, Intent.EXTRA_STREAM, Uri::class.java).orEmpty())
+                    .filter { isContentUri(it.scheme) }
+                if (text != null || uris.isNotEmpty()) {
+                    incoming = Incoming(text, uris, uris.map { contentResolver.getType(it) ?: i.type })
+                    incomingTick++
                 }
             }
+            Intent.ACTION_VIEW -> i.dataString?.let(::parseDashyLink)?.let { link = it }
         }
         i?.action = null // handled once, even if the activity is recreated
     }

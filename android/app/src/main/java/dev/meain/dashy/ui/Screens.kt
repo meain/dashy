@@ -120,18 +120,23 @@ internal fun OptionPicker(label: String, options: List<ValueName>, current: Stri
 }
 
 @Composable
-fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, adding: Boolean = false, onBack: (() -> Unit)? = null, onPaired: () -> Unit) {
+fun PairScreen(
+    vm: DashyViewModel, snackbar: SnackbarHostState, adding: Boolean = false, onBack: (() -> Unit)? = null,
+    /** From a dashy://pair link: the form is filled in, and pairing waits for the user's tap. */
+    prefill: dev.meain.dashy.PairTarget? = null,
+    onPaired: () -> Unit,
+) {
     val ctx = LocalContext.current
     // Adding an instance starts blank: a prefilled address would match, and overwrite, the active one.
-    var host by rememberSaveable { mutableStateOf(if (adding) "" else vm.prefs.host.orEmpty()) }
-    var node by rememberSaveable { mutableStateOf(if (adding) "" else vm.prefs.node.orEmpty()) }
-    var instanceName by rememberSaveable { mutableStateOf("") }
-    var debugHint by rememberSaveable { mutableStateOf(false) }
-    var code by rememberSaveable { mutableStateOf("") }
+    var host by rememberSaveable { mutableStateOf(prefill?.lan ?: if (adding) "" else vm.prefs.host.orEmpty()) }
+    var node by rememberSaveable { mutableStateOf(prefill?.node ?: if (adding) "" else vm.prefs.node.orEmpty()) }
+    var instanceName by rememberSaveable { mutableStateOf(prefill?.name.orEmpty()) }
+    var debugHint by rememberSaveable { mutableStateOf(prefill?.debug == true) }
+    var code by rememberSaveable { mutableStateOf(prefill?.code.orEmpty()) }
     var name by rememberSaveable { mutableStateOf(vm.prefs.deviceName) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var manual by rememberSaveable { mutableStateOf(false) }
+    var manual by rememberSaveable { mutableStateOf(prefill != null) }
 
     fun pair(h: String, n: String, c: String) {
         busy = true
@@ -144,6 +149,7 @@ fun PairScreen(vm: DashyViewModel, snackbar: SnackbarHostState, adding: Boolean 
 
     Page(if (adding) "Add instance" else "Pair with your Mac", snackbar, onBack, vm) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (prefill != null) Text("Opened from a pairing link. Check the details below, then tap Pair.", color = DC.need, fontSize = 13.sp)
             Text("On the Mac open Dashy, Settings, Remote and show the pairing QR code. For a debug instance, use its own Settings, Remote.", color = DC.muted)
             PlainField(instanceName, { instanceName = it }, Modifier.fillMaxWidth(), label = "Name for this instance (optional)", placeholder = "Dashy debug")
             Button(

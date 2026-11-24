@@ -323,7 +323,8 @@ fun ThreadScreen(
                         more = requests.size - 1,
                     )
                 }
-                Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject) { inject = null }
+                val linkDrafts by vm.linkDrafts.collectAsState()
+                Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject, linkDrafts[agentId], { vm.takeLinkDraft(agentId) }) { inject = null }
             }
         },
     ) { pad ->
@@ -977,10 +978,19 @@ private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedStri
 @Composable
 private fun Composer(
     vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean, meta: Meta, showChips: Boolean,
-    inject: String?, onInjected: () -> Unit,
+    inject: String?, linkText: String?, onLinkTaken: () -> Unit, onInjected: () -> Unit,
 ) {
     var text by rememberSaveable(agentId) { mutableStateOf("") }
+    var fromLink by rememberSaveable(agentId) { mutableStateOf(false) }
     LaunchedEffect(inject) { if (inject != null) { text = inject; onInjected() } }
+    // A dashy://send link only fills the box (on a new line after a draft); sending stays the user's tap.
+    LaunchedEffect(linkText) {
+        if (linkText != null) {
+            text = if (text.isBlank()) linkText else text.trimEnd() + "\n" + linkText
+            fromLink = true
+            onLinkTaken()
+        }
+    }
     val buzz = rememberBuzz()
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
@@ -999,6 +1009,10 @@ private fun Composer(
         }
     }
     Column(Modifier.padding(horizontal = 8.dp).padding(top = 6.dp)) {
+        if (fromLink && text.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RoundedCornerShape(10.dp)).background(DC.needBg).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("From a link. Review the text, then send.", fontSize = 12.sp, color = DC.need, modifier = Modifier.weight(1f))
+            TextButton({ text = ""; fromLink = false }) { Text("Clear", fontSize = 12.sp) }
+        }
         if (slash.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(DC.chip)) {
             slash.forEach { c ->
                 Row(Modifier.fillMaxWidth().clickable { text = "/${commandName(c)} " }.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1061,7 +1075,7 @@ private fun Composer(
                 IconButton(
                     onClick = {
                         buzz()
-                        vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; atts.clear() } }
+                        vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
                     },
                     enabled = canSend,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }

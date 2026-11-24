@@ -72,6 +72,12 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     fun watchBoard(): () -> Unit = dashy.board.watch()
     fun boardChanged() = dashy.board.kick()
 
+    /** Text a dashy://send link put in an agent's message box, until its thread picks it up. */
+    private val _linkDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val linkDrafts: StateFlow<Map<String, String>> = _linkDrafts
+    fun addLinkDraft(agent: String, text: String) = _linkDrafts.update { m -> m + (agent to (m[agent]?.let { "$it\n" }.orEmpty() + text)) }
+    fun takeLinkDraft(agent: String) = _linkDrafts.update { it - agent }
+
     private val _thread = MutableStateFlow(ThreadState())
     val thread: StateFlow<ThreadState> = _thread
     private val held = LinkedHashMap<String, Entry>()
