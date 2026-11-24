@@ -386,6 +386,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             isErr -> Text(a.error ?: a.activity.ifBlank { "Error" }, color = DC.err, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             else -> Text(a.activity.ifBlank { "Waiting for you" }, color = DC.muted, fontSize = 13.sp)
         }
+        a.widgetSummary?.let { WidgetLineView(it) }
         MetaLine(a)
     }
 }
@@ -470,6 +471,7 @@ internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, on
                 },
                 fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            a.widgetSummary?.let { WidgetLineView(it) }
             MetaLine(a)
         }
     }

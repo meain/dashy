@@ -38,6 +38,7 @@ data class ThreadState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val files: List<FileChange> = emptyList(),
+    val widgets: List<AgentWidget> = emptyList(),
 )
 
 class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -98,6 +99,9 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
                     when (ev.name) {
                         "agents" -> setLive(parseAgents(ev.data))
                         "thread" -> applyThreadEvent(ev.data.decode())
+                        "widgets" -> ev.data.decode<WidgetsEvent>().let { w ->
+                            if (w.agent == _thread.value.agentId) _thread.update { it.copy(widgets = w.widgets) }
+                        }
                     }
                 }
             }
@@ -230,7 +234,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
             r.entries.forEach { held[it.id] = it }
             r.agent?.let { card -> _agents.update { list -> list.map { if (it.id == card.id) card else it } } }
             filesFor = null
-            _thread.value = ThreadState(id, sorted(), r.meta, r.hasMore)
+            _thread.value = ThreadState(id, sorted(), r.meta, r.hasMore, widgets = r.widgets)
             syncFiles(id, r.meta)
         } catch (e: Exception) {
             _thread.update { it.copy(loading = false) }
@@ -287,6 +291,12 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun stopProcess(agent: String, id: String) = act("stop-process", buildJsonObject { put("agent", agent); put("id", id) })
+
+    /** Ticks or unticks a checklist item (or a markdown "- [ ]" line); the Mac answers with the new list. */
+    fun checkWidget(agent: String, widget: String, block: Int, index: Int, on: Boolean) =
+        remote({ c -> c.checkWidget(agent, widget, block, index, on) }) { list ->
+            if (list != null && _thread.value.agentId == agent) _thread.update { it.copy(widgets = list) }
+        }
 
     fun cancelWakeup(agent: String, id: String) = act("wakeup-cancel", buildJsonObject { put("agent", agent); put("id", id) })
 

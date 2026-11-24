@@ -304,7 +304,7 @@ fun ThreadScreen(
                 MetaStrip(meta)
                 // Mode, model and effort first, then what the agent produced; both are in one scrolling row at the top.
                 val showConfig = !readOnly && meta.config.isNotEmpty()
-                DetailChips(meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size, showConfig, { detail = it }) {
+                DetailChips(meta, thread.files.size.takeIf { it > 0 } ?: meta.changedFiles.size, thread.widgets.size, showConfig, { detail = it }) {
                     if (showConfig) ConfigSummary(meta.config, enabled) { id, v -> vm.setOption(agentId, id, v) }
                 }
             }
@@ -385,7 +385,12 @@ fun ThreadScreen(
     }
     }
     detail?.let { d ->
-        DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
+        val widgetActions = WidgetActions(
+            enabled && !readOnly,
+            check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
+            send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
+        )
+        DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, thread.widgets, widgetActions, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
             onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() },
             onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
             onCancelWakeup = { vm.cancelWakeup(agentId, it) }) { diffPath = it }
@@ -425,12 +430,13 @@ fun ThreadScreen(
 val LocalOpenSub = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 val LocalOpenDiff = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
-enum class ThreadTab(val label: String) { Thread("Thread"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Wakeups("Wakeups"), Session("Session") }
+enum class ThreadTab(val label: String) { Thread("Thread"), Widgets("Widgets"), Files("Files"), Links("Links"), Background("Background"), Subagents("Subagents"), Wakeups("Wakeups"), Session("Session") }
 
 /** Small chips for what the agent produced (files, links, background, subagents); only the non-empty ones show. */
 @Composable
-private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (ThreadTab) -> Unit, leading: @Composable () -> Unit) {
+private fun DetailChips(meta: Meta, files: Int, widgets: Int, hasLeading: Boolean, onOpen: (ThreadTab) -> Unit, leading: @Composable () -> Unit) {
     val chips = listOf(
+        Triple(ThreadTab.Widgets, widgets, dev.meain.dashy.widgetChipLabel(widgets)),
         Triple(ThreadTab.Files, files, if (files == 1) "1 file" else "$files files"),
         Triple(ThreadTab.Links, meta.links.size, "${meta.links.size} links".replace("1 links", "1 link")),
         Triple(ThreadTab.Background, meta.background.size, "${meta.background.size} background"),
@@ -451,11 +457,13 @@ private fun DetailChips(meta: Meta, files: Int, hasLeading: Boolean, onOpen: (Th
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailSheet(
-    current: ThreadTab, meta: Meta, files: List<FileChange>, card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
+    current: ThreadTab, meta: Meta, files: List<FileChange>, widgets: List<dev.meain.dashy.AgentWidget>, widgetActions: WidgetActions,
+    card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
     onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit,
     onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onCancelWakeup: (String) -> Unit, onDiff: (String) -> Unit,
 ) {
     val available = buildList {
+        if (widgets.isNotEmpty()) add(ThreadTab.Widgets)
         if (files.isNotEmpty()) add(ThreadTab.Files)
         if (meta.links.isNotEmpty()) add(ThreadTab.Links)
         if (meta.background.isNotEmpty()) add(ThreadTab.Background)
@@ -469,6 +477,7 @@ private fun DetailSheet(
             if (available.size > 1) Segmented(available.map { it.label }, available.indexOf(shown)) { onSwitch(available[it]) }
             Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 520.dp)) {
                 when (shown) {
+                    ThreadTab.Widgets -> WidgetsTab(widgets, widgetActions)
                     ThreadTab.Files -> FilesTab(files, readOnly, drafts, onReview, onBrowse, onDiff)
                     ThreadTab.Links -> LinksTab(meta.links)
                     ThreadTab.Background -> BackgroundTab(meta.background, enabled, onStop)

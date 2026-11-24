@@ -76,6 +76,8 @@ data class AgentCard(
     val pendingRequests: List<Request> = emptyList(),
     /** The soonest pending wakeup the agent set for itself, so an idle card doesn't look finished. */
     val nextWakeup: NextWakeup? = null,
+    /** The pinned widget's line (or the first callout), as on the Mac's Overview card. */
+    val widgetSummary: WidgetLine? = null,
 )
 
 @Serializable data class NextWakeup(val title: String = "", val due: String? = null)
@@ -232,6 +234,7 @@ data class OpenResult(
     val total: Int = 0,
     val hasMore: Boolean = false,
     val meta: Meta = Meta(),
+    val widgets: List<AgentWidget> = emptyList(),
 )
 
 @Serializable
