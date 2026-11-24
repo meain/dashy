@@ -187,7 +187,7 @@ final class AppModel {
     }() {
         didSet { UserDefaults.standard.set(Double(terminalHeight), forKey: "terminalHeight") }
     }
-    // MARK: Notes drawer (⌥⌘J)
+    // MARK: Notes drawer (⇧⌘J)
     var notes = NoteStore(directory: DashyPaths.appSupport.appendingPathComponent("notes", isDirectory: true))
     var notesOpen = false
     var selectedNoteId: String?
@@ -233,13 +233,6 @@ final class AppModel {
         if let tv = view as? NotesTextView { return tv }
         for sub in view.subviews { if let found = notesEditor(in: sub) { return found } }
         return nil
-    }
-
-    /// ⌥⌘J: opens on a fresh note (an empty one is reused), so jotting starts at once; again closes.
-    func toggleNewNote() {
-        if notesOpen { closeNotes(); return }
-        notes.reload()
-        openNotes(selecting: notes.emptyOrNew())
     }
 
     /// Opens the drawer on a note (a click on a chip of the bottom strip).

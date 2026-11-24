@@ -247,32 +247,32 @@ extension AppModel {
                 reviewPaneOpen = true
                 composerFocusToken += 1
             }
-            add("find-chat", "Find in chat", g, "⌘F", keywords: "search") { [self] in findToken += 1 }
-            add("copy-reply", "Copy last reply", g, "⇧⌘C", keywords: "clipboard") { [self] in copyLastReply() }
-            add("read-aloud", narrator.isActive ? "Stop reading" : "Read last reply aloud", g, "⇧⌘L", keywords: "speak listen voice") { [self] in listenToLastReply() }
+            add("find-chat", "Find in chat", g, Shortcut.findChat.label, keywords: "search") { [self] in findToken += 1 }
+            add("copy-reply", "Copy last reply", g, Shortcut.copyReply.label, keywords: "clipboard") { [self] in copyLastReply() }
+            add("read-aloud", narrator.isActive ? "Stop reading" : "Read last reply aloud", g, Shortcut.readAloud.label, keywords: "speak listen voice") { [self] in listenToLastReply() }
             add("open-terminal-app", "Open in Terminal app", g, keywords: "ghostty shell cwd") { [self] in openInTerminalApp(a) }
             add("open-log", logFile(a).isSession ? "Open session log" : "Open adapter log", g, keywords: "transcript jsonl stderr") { [self] in openLog(a) }
             let reviewing = reviewOpen && expandedId == a.id
-            add("toggle-review", reviewing ? "Hide review" : "Show review", g, "⌘D", keywords: "diff changes commits") { [self] in toggleReview() }
-            add("toggle-terminal", terminalOpen.contains(a.id) ? "Hide terminal" : "Show terminal", g, "⌃`", keywords: "shell") { [self] in toggleTerminal(a) }
+            add("toggle-review", reviewing ? "Hide review" : "Show review", g, Shortcut.review.label, keywords: "diff changes commits") { [self] in toggleReview() }
+            add("toggle-terminal", terminalOpen.contains(a.id) ? "Hide terminal" : "Show terminal", g, Shortcut.terminal.label, keywords: "shell") { [self] in toggleTerminal(a) }
         }
 
-        add("tab-agents", "Show Agents", "Go to", "⇧⌘1", keywords: "overview tab") { [self] in showTab(.agents) }
-        if !store.snoozed.isEmpty { add("tab-snoozed", "Show Snoozed", "Go to", "⇧⌘2", keywords: "tab hidden") { [self] in showTab(.snoozed) } }
-        add("tab-bookmarks", "Show Bookmarks", "Go to", "⇧⌘3", keywords: "tab starred") { [self] in showTab(.bookmarks) }
-        add("tab-schedules", "Show Schedules", "Go to", "⇧⌘4", keywords: "tab cron timer") { [self] in showTab(.schedules) }
-        add("tab-archived", "Show Archived", "Go to", "⇧⌘5", keywords: "tab closed old") { [self] in showTab(.archived) }
-        add("tab-board", "Show Board", "Go to", "⇧⌘6", keywords: "tab messages inbox") { [self] in showTab(.board) }
+        add("tab-agents", "Show Agents", "Go to", Shortcut.tabAgents.label, keywords: "overview tab") { [self] in showTab(.agents) }
+        if !store.snoozed.isEmpty { add("tab-snoozed", "Show Snoozed", "Go to", Shortcut.tabSnoozed.label, keywords: "tab hidden") { [self] in showTab(.snoozed) } }
+        add("tab-bookmarks", "Show Bookmarks", "Go to", Shortcut.tabBookmarks.label, keywords: "tab starred") { [self] in showTab(.bookmarks) }
+        add("tab-schedules", "Show Schedules", "Go to", Shortcut.tabSchedules.label, keywords: "tab cron timer") { [self] in showTab(.schedules) }
+        add("tab-archived", "Show Archived", "Go to", Shortcut.tabArchived.label, keywords: "tab closed old") { [self] in showTab(.archived) }
+        add("tab-board", "Show Board", "Go to", Shortcut.tabBoard.label, keywords: "tab messages inbox") { [self] in showTab(.board) }
         if expandedId != nil { add("back-overview", "Back to Overview", "Go to", "⎋", keywords: "collapse grid") { [self] in collapse() } }
-        add("next-needing", "Next agent needing you or finished", "Go to", "⌘J", keywords: "waiting attention finished done unread") { [self] in jumpToNextNeedingYou() }
+        add("next-needing", "Next agent needing you or finished", "Go to", Shortcut.nextNeeding.label, keywords: "waiting attention finished done unread") { [self] in jumpToNextNeedingYou() }
         if !unreadAgents.isEmpty {
             add("next-finished", "Next finished agent", "Go to", keywords: "done unread completed read") { [self] in jumpToNextFinished() }
         }
-        add("go-agent", "Go to agent…", "Go to", "⌘K", keywords: "switch find message") { [self] in openSwitcher() }
-        add("agent-back", "Previous agent", "Go to", "⌥⌘←", keywords: "history back") { [self] in goBack() }
-        add("agent-forward", "Next agent in history", "Go to", "⌥⌘→", keywords: "history forward") { [self] in goForward() }
-        add("card-next", "Next card", "Go to", "⌘]", keywords: "agent") { [self] in stepCard(1) }
-        add("card-previous", "Previous card", "Go to", "⌘[", keywords: "agent") { [self] in stepCard(-1) }
+        add("go-agent", "Go to agent…", "Go to", Shortcut.goToAgent.label, keywords: "switch find message") { [self] in openSwitcher() }
+        add("agent-back", "Previous agent", "Go to", Shortcut.historyBack.label, keywords: "history back") { [self] in goBack() }
+        add("agent-forward", "Next agent in history", "Go to", Shortcut.historyForward.label, keywords: "history forward") { [self] in goForward() }
+        add("card-next", "Next card", "Go to", Shortcut.nextCard.label, keywords: "agent") { [self] in stepCard(1) }
+        add("card-previous", "Previous card", "Go to", Shortcut.previousCard.label, keywords: "agent") { [self] in stepCard(-1) }
         for s in store.schedules {
             add("schedule-open:\(s.id)", "Open schedule: \(s.name)", "Schedules", keywords: "edit \(s.spec)") { [self] in showSchedule(s.id) }
             add("schedule-run:\(s.id)", "Run schedule now: \(s.name)", "Schedules", keywords: "start trigger") { [self] in
@@ -280,13 +280,13 @@ extension AppModel {
             }
         }
 
-        add("new-agent", "New agent…", "Create", "⌘N", keywords: "start session") { [self] in showNewAgent = true }
-        add("quick-agent", "Quick agent…", "Create", "⇧⌘N", keywords: "ask start helper") { [self] in toggleQuickStart() }
-        add("new-note", "New note", "Create", "⌥⌘J", keywords: "jot write") { [self] in newNote(open: true) }
+        add("new-agent", "New agent…", "Create", Shortcut.newAgent.label, keywords: "start session") { [self] in showNewAgent = true }
+        add("quick-agent", "Quick agent…", "Create", Shortcut.quickAgent.label, keywords: "ask start helper") { [self] in toggleQuickStart() }
+        add("new-note", "New note", "Create", Shortcut.newNote.label, keywords: "jot write") { [self] in newNote(open: true) }
 
-        add("toggle-notes", notesOpen ? "Hide notes" : "Show notes", "Notes", "⇧⌘J", keywords: "drawer") { [self] in toggleNotes() }
+        add("toggle-notes", notesOpen ? "Hide notes" : "Show notes", "Notes", Shortcut.notes.label, keywords: "drawer") { [self] in toggleNotes() }
         if notesOpen {
-            add("find-note", "Find note…", "Notes", "⌘P", keywords: "search open") { [self] in toggleNotesSwitcher() }
+            add("find-note", "Find note…", "Notes", Shortcut.findNote.label, keywords: "search open") { [self] in toggleNotesSwitcher() }
             if let id = selectedNoteId {
                 add("note-archive", "Archive note (close tab)", "Notes", "⌘W", keywords: "close") { [self] in closeCurrentNoteTab() }
                 add("note-delete", "Delete note", "Notes", keywords: "remove trash", destructive: true) { [self] in deleteNote(id) }
@@ -296,17 +296,17 @@ extension AppModel {
         }
 
         let paneOpen = reviewOpen ? reviewPaneOpen : overviewPaneOpen
-        add("toggle-chat-pane", paneOpen ? "Hide chat pane" : "Show chat pane", "View", "⌥⌘I", keywords: "side pane sidebar") { [self] in
+        add("toggle-chat-pane", paneOpen ? "Hide chat pane" : "Show chat pane", "View", Shortcut.sidePane.label, keywords: "side pane sidebar") { [self] in
             if reviewOpen { reviewPaneOpen.toggle() } else { overviewPaneOpen.toggle() }
         }
-        add("filter", "Filter agents", "View", "⇧⌘F", keywords: "search grid") { [self] in collapse(); filterFocusToken += 1 }
-        add("text-bigger", "Bigger text", "View", "⌘=", keywords: "font size zoom") { [self] in bumpFontSize(0.1) }
-        add("text-smaller", "Smaller text", "View", "⌘-", keywords: "font size zoom") { [self] in bumpFontSize(-0.1) }
-        add("text-reset", "Actual size", "View", "⌘0", keywords: "font size zoom reset") { [self] in setFonts(scale: 1) }
+        add("filter", "Filter agents", "View", Shortcut.filter.label, keywords: "search grid") { [self] in collapse(); filterFocusToken += 1 }
+        add("text-bigger", "Bigger text", "View", Shortcut.biggerText.label, keywords: "font size zoom") { [self] in bumpFontSize(0.1) }
+        add("text-smaller", "Smaller text", "View", Shortcut.smallerText.label, keywords: "font size zoom") { [self] in bumpFontSize(-0.1) }
+        add("text-reset", "Actual size", "View", Shortcut.actualSize.label, keywords: "font size zoom reset") { [self] in setFonts(scale: 1) }
         if reviewOpen {
-            add("diff-find", "Find in diff", "View", "⌥⌘F", keywords: "search review") { [self] in reviewFindToken += 1 }
-            add("diff-next", "Next match in diff", "View", "⌘G", keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, 1) }
-            add("diff-previous", "Previous match in diff", "View", "⇧⌘G", keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, -1) }
+            add("diff-find", "Find in diff", "View", Shortcut.findDiff.label, keywords: "search review") { [self] in reviewFindToken += 1 }
+            add("diff-next", "Next match in diff", "View", Shortcut.nextMatch.label, keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, 1) }
+            add("diff-previous", "Previous match in diff", "View", Shortcut.previousMatch.label, keywords: "find review") { [self] in reviewFindStep = (reviewFindStep.token + 1, -1) }
         }
 
         add("settings", "Open Settings", "Settings", "⌘,", keywords: "preferences") { [self] in openSettings() }

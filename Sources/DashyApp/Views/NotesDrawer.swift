@@ -166,8 +166,7 @@ struct NotesPanel: View {
         .background {
             // Hidden buttons so the keys work wherever the focus is inside the drawer.
             Group {
-                Button("") { model.toggleNotesSwitcher() }.keyboardShortcut("p", modifiers: .command)
-                Button("") { model.newNote() }.keyboardShortcut("n", modifiers: [.command, .option])
+                Button("") { model.toggleNotesSwitcher() }.shortcut(.findNote)
             }
             .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
         }
@@ -559,7 +558,7 @@ private struct LanguageMenu: View {
 
 // MARK: Hosts
 
-/// ⌥⌘J: the scratchpad drawer along the bottom.
+/// ⇧⌘J: the scratchpad drawer along the bottom.
 struct NotesDrawer: View {
     @Environment(AppModel.self) private var model
     @ViewState private var dragStart: CGFloat?

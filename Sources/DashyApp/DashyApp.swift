@@ -188,39 +188,39 @@ struct DashyCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut("n")
-            Button("Quick Agent…") { model.toggleQuickStart() }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("New Agent…") { model.showNewAgent = true }.shortcut(.newAgent)
+            Button("Quick Agent…") { model.toggleQuickStart() }.shortcut(.quickAgent)
         }
         CommandGroup(after: .toolbar) {
             // "=" so plain ⌘= (the ⌘+ key without shift) works on US layouts.
-            Button("Bigger Text") { model.bumpFontSize(0.1) }.keyboardShortcut("=")
-            Button("Smaller Text") { model.bumpFontSize(-0.1) }.keyboardShortcut("-")
-            Button("Actual Size") { model.setFonts(scale: 1) }.keyboardShortcut("0")
+            Button("Bigger Text") { model.bumpFontSize(0.1) }.shortcut(.biggerText)
+            Button("Smaller Text") { model.bumpFontSize(-0.1) }.shortcut(.smallerText)
+            Button("Actual Size") { model.setFonts(scale: 1) }.shortcut(.actualSize)
             Divider()
         }
         CommandMenu("Agents") {
-            Button("Command Palette…") { model.togglePalette() }.keyboardShortcut("p", modifiers: [.command, .shift])
-            Button("Go to Agent…") { model.toggleSwitcher() }.keyboardShortcut("k")
-            Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.keyboardShortcut("f", modifiers: [.command, .shift])
-            Button("Next Agent Needing You or Finished") { model.jumpToNextNeedingYou() }.keyboardShortcut("j")
+            Button("Command Palette…") { model.togglePalette() }.shortcut(.palette)
+            Button("Go to Agent…") { model.toggleSwitcher() }.shortcut(.goToAgent)
+            Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.shortcut(.filter)
+            Button("Next Agent Needing You or Finished") { model.jumpToNextNeedingYou() }.shortcut(.nextNeeding)
             // The system's Close ⌘W is stripped from the menu (AppDelegate.freeCommandW); sheets, Settings and
             // pop-out terminals still close with it.
             Button("Archive Agent") {
                 if KeyRouter.keyWindowClosesWithCommandW { NSApp.keyWindow?.performClose(nil) } else { model.archiveActive() }
-            }.keyboardShortcut("w")
-            Button("Undo Archive") { model.undoLastArchive() }.keyboardShortcut("w", modifiers: [.command, .shift])
-            Button("Next Card") { model.stepCard(1) }.keyboardShortcut("]")
-            Button("Previous Card") { model.stepCard(-1) }.keyboardShortcut("[")
-            Button("Focus Message Box") { model.overviewPaneOpen = true; model.reviewPaneOpen = true; model.composerFocusToken += 1 }.keyboardShortcut("l")
-            Button("Find in Chat") { model.findToken += 1 }.keyboardShortcut("f")
-            Button("Find in Diff") { model.reviewFindToken += 1 }.keyboardShortcut("f", modifiers: [.command, .option])
-            Button("Next Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, 1) }.keyboardShortcut("g")
-            Button("Previous Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, -1) }.keyboardShortcut("g", modifiers: [.command, .shift])
-            Button("Copy Last Reply") { model.copyLastReply() }.keyboardShortcut("c", modifiers: [.command, .shift])
+            }.shortcut(.archive)
+            Button("Undo Archive") { model.undoLastArchive() }.shortcut(.undoArchive)
+            Button("Next Card") { model.stepCard(1) }.shortcut(.nextCard)
+            Button("Previous Card") { model.stepCard(-1) }.shortcut(.previousCard)
+            Button("Focus Message Box") { model.overviewPaneOpen = true; model.reviewPaneOpen = true; model.composerFocusToken += 1 }.shortcut(.focusComposer)
+            Button("Find in Chat") { model.findToken += 1 }.shortcut(.findChat)
+            Button("Find in Diff") { model.reviewFindToken += 1 }.shortcut(.findDiff)
+            Button("Next Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, 1) }.shortcut(.nextMatch)
+            Button("Previous Match in Diff") { model.reviewFindStep = (model.reviewFindStep.token + 1, -1) }.shortcut(.previousMatch)
+            Button("Copy Last Reply") { model.copyLastReply() }.shortcut(.copyReply)
             Button(model.narrator.isActive ? "Stop Reading" : "Read Last Reply Aloud") { model.listenToLastReply() }
-                .keyboardShortcut("l", modifiers: [.command, .shift])
-            Button("Previous Agent") { model.goBack() }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-            Button("Next Agent in History") { model.goForward() }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .shortcut(.readAloud)
+            Button("Previous Agent") { model.goBack() }.shortcut(.historyBack)
+            Button("Next Agent in History") { model.goForward() }.shortcut(.historyForward)
             Menu("Go to Agent") {
                 ForEach(1...9, id: \.self) { n in
                     Button("Agent \(n)") { model.jump(toCard: n) }
@@ -229,39 +229,39 @@ struct DashyCommands: Commands {
                 }
             }
             Menu("Show") {
-                Button("Agents") { model.showTab(.agents) }.keyboardShortcut("1", modifiers: [.command, .shift])
-                Button("Snoozed") { model.showTab(.snoozed) }.keyboardShortcut("2", modifiers: [.command, .shift]).disabled(model.store.snoozed.isEmpty)
-                Button("Bookmarks") { model.showTab(.bookmarks) }.keyboardShortcut("3", modifiers: [.command, .shift])
-                Button("Schedules") { model.showTab(.schedules) }.keyboardShortcut("4", modifiers: [.command, .shift])
-                Button("Archived") { model.showTab(.archived) }.keyboardShortcut("5", modifiers: [.command, .shift])
-                Button("Board") { model.showTab(.board) }.keyboardShortcut("6", modifiers: [.command, .shift])
+                Button("Agents") { model.showTab(.agents) }.shortcut(.tabAgents)
+                Button("Snoozed") { model.showTab(.snoozed) }.shortcut(.tabSnoozed).disabled(model.store.snoozed.isEmpty)
+                Button("Bookmarks") { model.showTab(.bookmarks) }.shortcut(.tabBookmarks)
+                Button("Schedules") { model.showTab(.schedules) }.shortcut(.tabSchedules)
+                Button("Archived") { model.showTab(.archived) }.shortcut(.tabArchived)
+                Button("Board") { model.showTab(.board) }.shortcut(.tabBoard)
             }
             Button("Pop Out Chat") {
                 if let id = model.selected?.id { openWindow(id: "chat", value: id) }
-            }.keyboardShortcut(.return, modifiers: [.command, .shift, .option])
+            }.shortcut(.popOutChat)
             Button("Back to Overview") { model.collapse() }.disabled(model.expandedId == nil)
             Divider()
-            Button("Review Changes") { model.toggleReview() }.keyboardShortcut("d")
-            Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.keyboardShortcut("`", modifiers: .control)
-            Button("Notes") { model.toggleNotes() }.keyboardShortcut("j", modifiers: [.command, .shift])
-            Button("New Note") { model.toggleNewNote() }.keyboardShortcut("j", modifiers: [.command, .option])
+            Button("Review Changes") { model.toggleReview() }.shortcut(.review)
+            Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.shortcut(.terminal)
+            Button("Notes") { model.toggleNotes() }.shortcut(.notes)
+            Button("New Note") { model.newNote(open: true) }.shortcut(.newNote)
             Button("Pop Out Terminal") {
                 if let id = model.selected?.id {
                     model.terminalOpen.remove(id)
                     openWindow(id: "terminal", value: id)
                 }
-            }.keyboardShortcut("t", modifiers: [.command, .shift])
+            }.shortcut(.popOutTerminal)
             Button("Toggle Side Pane") {
                 if model.reviewOpen { model.reviewPaneOpen.toggle() } else { model.overviewPaneOpen.toggle() }
-            }.keyboardShortcut("i", modifiers: [.command, .option])
+            }.shortcut(.sidePane)
             Divider()
             Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {
                 if let a = model.selected { model.store.setBookmarked(a.id, !a.record.isBookmarked) }
-            }.keyboardShortcut("b", modifiers: [.command, .shift])
+            }.shortcut(.bookmark)
             Button(model.selected?.record.isPinned == true ? "Unpin Agent" : "Pin Agent") {
                 if let a = model.selected { model.store.setPinned(a.id, !a.record.isPinned) }
             }
-            Button("Cancel Turn") { model.selected?.cancel() }.keyboardShortcut(".")
+            Button("Cancel Turn") { model.selected?.cancel() }.shortcut(.cancelTurn)
             Button("Restart Agent") { if let a = model.selected { model.store.restart(a) } }
             Button("Open in Terminal App") { if let a = model.selected { model.openInTerminalApp(a) } }
         }

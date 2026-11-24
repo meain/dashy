@@ -278,6 +278,7 @@ struct ReviewContent: View {
         r.setLetter(K.markCommit, owner: id) { s.markScopeAndAdvance() }
         r.setLetter(K.tickFile, owner: id) { s.toggleCurrentFile() }
         r.setLetter(K.nextUnreviewedCommit, owner: id) { s.nextCommit() }
+        r.setLetter(K.previousUnreviewedCommit, owner: id) { s.previousCommit(pendingOnly: true) }
         r.setLetter(K.nextCommit, owner: id) { s.nextCommit(pendingOnly: false) }
         r.setLetter(K.previousCommit, owner: id) { s.previousCommit() }
         r.setLetter(K.nextFile, owner: id) { s.moveFile(1) }
@@ -302,12 +303,13 @@ struct ReviewContent: View {
 /// (`J`, `{`, `)`), see `KeyRouter`.
 enum ReviewKeymap {
     // Files and commits
-    static let nextFile: Character = "j"
-    static let previousFile: Character = "k"
+    static let nextFile: Character = "J"
+    static let previousFile: Character = "K"
     static let markAndNext: Character = "m"
     static let tickFile: Character = "r"
-    static let markCommit: Character = "c"
+    static let markCommit: Character = "M"
     static let nextUnreviewedCommit: Character = "n"
+    static let previousUnreviewedCommit: Character = "N"
     static let previousCommit: Character = "["
     static let nextCommit: Character = "]"
     static let stepper: Character = "f"
@@ -316,15 +318,15 @@ enum ReviewKeymap {
     // Hunks, lines and comments
     static let nextHunk: Character = "}"
     static let previousHunk: Character = "{"
-    static let lineDown: Character = "J"
-    static let lineUp: Character = "K"
+    static let lineDown: Character = "j"
+    static let lineUp: Character = "k"
     static let range: Character = "v"
-    static let comment: Character = "i"
+    static let comment: Character = "c"
     static let fold: Character = "z"
     static let nextThread: Character = ")"
     static let previousThread: Character = "("
 
-    static let all: [Character] = [nextFile, previousFile, markAndNext, tickFile, markCommit, nextUnreviewedCommit, previousCommit,
+    static let all: [Character] = [nextFile, previousFile, markAndNext, tickFile, markCommit, nextUnreviewedCommit, previousUnreviewedCommit, previousCommit,
                                    nextCommit, stepper, amended, find, nextHunk, previousHunk, lineDown, lineUp, range, comment,
                                    fold, nextThread, previousThread]
 
@@ -1083,7 +1085,7 @@ struct ScopeHeader: View {
                 Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
                     HStack(spacing: 6) {
                         Text(reviewed ? "✓ Reviewed" : "Mark \(markNoun) reviewed")
-                        Kbd("c")
+                        Kbd(K.label(K.markCommit))
                     }
                 }
                 .buttonStyle(reviewed ? .dashy : .dashyProminent)
@@ -1854,7 +1856,7 @@ struct ReviewBar: View {
             Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
                 .help("Review one file at a time")
             Button { state.previousCommit() } label: { HStack(spacing: 5) { Text("Previous"); Kbd("[") } }
-            Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd("n") } }
+            Button { state.nextCommit() } label: { HStack(spacing: 5) { Text("Next unreviewed"); Kbd(K.label(K.nextUnreviewedCommit)) } }
             Button("Discard") { confirmDiscard = true }
                 .disabled(state.drafts.isEmpty)
                 .help("Drop everything that hasn't been sent")

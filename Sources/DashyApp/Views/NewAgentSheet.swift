@@ -317,7 +317,7 @@ struct NewAgentSheet: View {
     }
 
     @ViewBuilder private var tokenRow: some View {
-        token((project.map { ($0 as NSString).lastPathComponent } ?? "Choose project"), key: "⌘P", accent: true) { goBack() }
+        token((project.map { ($0 as NSString).lastPathComponent } ?? "Choose project"), key: "⌘[", accent: true) { goBack() }
             .help(project.map(Format.tildify) ?? "")
         token(isolation.label, key: "⌥I") { cycleIsolation() }
         token(Self.modes.first { $0.0 == mode }?.1 ?? mode, key: "⌥M") { cycleMode() }
@@ -594,9 +594,8 @@ struct NewAgentSheet: View {
                 if let digit, (1...9).contains(digit) { return .jump(digit) }
                 if key == "o" { return .chooseFolder }
             case .message:
-                if key == "p" { return .back }
+                if key == "[" { return .back }
                 if key == "s" { return .star }
-                if let digit, (1...4).contains(digit) { return .mode(digit) }
             }
             return nil
         }

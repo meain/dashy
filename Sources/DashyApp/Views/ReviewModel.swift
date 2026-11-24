@@ -1250,8 +1250,8 @@ final class ReviewState {
         selectCommit(r, c)
     }
 
-    func previousCommit() {
-        if let (r, c) = neighbour(-1, pendingOnly: false) { selectCommit(r, c) }
+    func previousCommit(pendingOnly: Bool = false) {
+        if let (r, c) = neighbour(-1, pendingOnly: pendingOnly) { selectCommit(r, c) }
     }
 
     /// Mark everything in scope reviewed and move on to the next commit that isn't.
