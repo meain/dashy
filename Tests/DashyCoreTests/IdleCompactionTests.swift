@@ -98,6 +98,29 @@ func theTickLeavesAgentsThatAreNotDue() {
     #expect(!s.isCompacting)
 }
 
+@MainActor
+@Test
+func anAgentWithBackgroundWorkIsNotCompactedWhileIdle() {
+    var rec = AgentRecord(title: "a", cwd: "/tmp/a", projectPath: "/tmp/a")
+    rec.sessionId = "s1"
+    let spawn = SessionUpdate(json: ["sessionUpdate": "async_task_spawned", "asyncTaskId": "x1", "name": "Sleep",
+                                     "taskType": "shell", "canStop": true])
+    let s = AgentSession.fixture(record: rec, updates: [.usage(UsageInfo(used: 150_000, size: 1_000_000, cost: nil)), spawn])
+    s.idleCompactionConfig = { config }
+    s.setCacheClock(CacheClock(lastRequestAt: Date().addingTimeInterval(-600), ttl: 3600))
+    let due = Date().addingTimeInterval(45 * 60)
+    #expect(s.hasBackgroundWork)
+    #expect(s.idleCompactionVerdict(now: due) == .skip(.busy))
+    #expect(s.idleCompactionAt == nil)
+    // Once the task has finished, the agent is compacted as usual.
+    let done = SessionUpdate(json: ["sessionUpdate": "async_task_state_update", "asyncTaskId": "x1", "state": "completed"])
+    let t = AgentSession.fixture(record: rec, updates: [.usage(UsageInfo(used: 150_000, size: 1_000_000, cost: nil)), spawn, done])
+    t.idleCompactionConfig = { config }
+    t.setCacheClock(CacheClock(lastRequestAt: Date().addingTimeInterval(-600), ttl: 3600))
+    #expect(!t.hasBackgroundWork)
+    #expect(t.idleCompactionVerdict(now: due) == .fire)
+}
+
 @Test
 func theCacheClockComesFromTheNewestWritesInTheLog() throws {
     let cwd = "/tmp/idle-clock"

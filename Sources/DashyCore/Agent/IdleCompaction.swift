@@ -45,7 +45,8 @@ public enum IdleCompaction {
         lastRequest.addingTimeInterval(ttl * fireFraction)
     }
 
-    /// What to do with an agent now. `ready` is `canCompactNow`: a running agent with nothing going on.
+    /// What to do with an agent now. `ready` is `canCompactNow` and no subagents or background tasks running:
+    /// an agent with background work counts as active, even if skipping costs a cache bust.
     public static func verdict(now: Date, lastRequestAt: Date?, ttl: TimeInterval?, contextUsed: Int?, config: Config,
                                optedOut: Bool, ready: Bool, attemptedFor: Date?) -> Verdict
     {
@@ -69,7 +70,7 @@ extension AgentSession {
     public func idleCompactionVerdict(now: Date = Date()) -> IdleCompaction.Verdict {
         IdleCompaction.verdict(now: now, lastRequestAt: lastRequestAt, ttl: cacheTTL, contextUsed: usage?.used,
                                config: idleCompactionConfig(), optedOut: record.noIdleCompaction == true,
-                               ready: canCompactNow, attemptedFor: idleAttemptFor)
+                               ready: canCompactNow && !hasBackgroundWork, attemptedFor: idleAttemptFor)
     }
 
     /// When the agent will be compacted, or nil when it won't be (off, too small, busy, on the short cache).
