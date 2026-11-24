@@ -78,6 +78,18 @@ public final class AgentSession: Identifiable {
     public var subagentName: String?
     public var subagentTask: String?
     public var subagentState: String?
+    /// The model id this subagent runs on, read from its log (see `refreshSubagentModel`).
+    public private(set) var subagentModel: String?
+
+    /// Look the model up in the subagent's log until it is found; the view calls this as the thread grows.
+    public func refreshSubagentModel() {
+        guard subagentModel == nil, let parent, let pid = parent.sessionId, let sid = sessionId else { return }
+        let cwd = record.cwd, name = subagentName
+        Task.detached(priority: .utility) {
+            let m = SessionLog.subagentModel(parentSessionId: pid, childId: sid, description: name, cwd: cwd)
+            await MainActor.run { if let m { self.subagentModel = m } }
+        }
+    }
     /// Background shells, workflows and monitors the adapter reports (see `AsyncTask`), oldest first.
     public internal(set) var asyncTasks: [AsyncTask] = []
     /// Once any task was reported, shells come from `asyncTasks` instead of being guessed from the transcript.

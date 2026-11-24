@@ -459,11 +459,13 @@ struct SubagentsTab: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                if let m = c.subagentModel { Pill(text: SessionLog.shortModel(m), style: .mono).help(m) }
                 Pill(text: c.subagentStatus.label, style: c.subagentStatus == .running ? .accent : .plain)
                 Image(systemName: "chevron.right").font(Typo.ui(size: 10)).foregroundStyle(.tertiary)
             }
             .padding(.vertical, 9)
             .contentShape(Rectangle())
+            .task(id: c.entries.count) { c.refreshSubagentModel() }
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -481,8 +483,6 @@ struct SubagentsTab: View {
                 Text("/").foregroundStyle(.tertiary)
                 Text(c.subagentLabel).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Button { model.viewedSubagent = c } label: { Text("Open as sheet").font(Typo.ui(size: 11)) }
-                    .buttonStyle(.dashyBorderless)
                 if c.subagentStatus == .running {
                     Button { _ = c.cancel() } label: { Text("Stop").font(Typo.ui(size: 11)).foregroundStyle(Palette.error) }
                         .buttonStyle(.dashyBorderless).help("Cancel this subagent")
@@ -491,6 +491,17 @@ struct SubagentsTab: View {
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(Palette.subtle.opacity(0.4))
             Divider()
+            if let m = c.subagentModel {
+                HStack(spacing: 6) {
+                    Text(SessionLog.shortModel(m)).font(Typo.mono(size: 10.5)).help(m)
+                    Text("·")
+                    Text(c.subagentStatus.label)
+                    Spacer()
+                }
+                .font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.vertical, 3)
+                Divider()
+            }
             if c.entries.isEmpty && c.subagentPrompt == nil {
                 Text("No messages yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -230,3 +230,46 @@ public enum SessionLog {
         return f
     }
 }
+
+extension SessionLog {
+    /// The model a subagent ran on, from its own log under `<session>/subagents/agent-<id>.jsonl`
+    /// (the adapter's updates don't carry it). Found by the child's id, else by the call's description in the
+    /// `.meta.json` next to each log. Nil until the subagent has answered once.
+    public static func subagentModel(parentSessionId: String, childId: String, description: String?, cwd: String) -> String? {
+        guard let parentFile = file(sessionId: parentSessionId, cwd: cwd) else { return nil }
+        let dir = parentFile.deletingPathExtension().appendingPathComponent("subagents")
+        let fm = FileManager.default
+        let base = childId.hasPrefix("agent-") ? String(childId.dropFirst(6)) : childId
+        var log = dir.appendingPathComponent("agent-\(base).jsonl")
+        if !fm.fileExists(atPath: log.path) {
+            guard let d = description, !d.isEmpty,
+                  let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return nil }
+            let metas = names.filter { $0.hasSuffix(".meta.json") }.compactMap { n -> (URL, Date)? in
+                let u = dir.appendingPathComponent(n)
+                guard let data = try? Data(contentsOf: u),
+                      let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      o["description"] as? String == d else { return nil }
+                let when = (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast
+                return (u, when)
+            }
+            guard let newest = metas.max(by: { $0.1 < $1.1 })?.0 else { return nil }
+            log = newest.deletingLastPathComponent()
+                .appendingPathComponent(newest.lastPathComponent.replacingOccurrences(of: ".meta.json", with: ".jsonl"))
+        }
+        guard let h = try? FileHandle(forReadingFrom: log), let data = try? h.read(upToCount: 256 * 1024) else { return nil }
+        try? h.close()
+        let text = String(decoding: data, as: UTF8.self)
+        guard let r = text.range(of: #""model":"[^"]+""#, options: .regularExpression) else { return nil }
+        return String(text[r].dropFirst(9).dropLast())
+    }
+
+    /// "claude-sonnet-5-5" → "sonnet 5.5"; "claude-opus-4-1-20250805" → "opus 4.1"; anything else as it is.
+    public static func shortModel(_ id: String) -> String {
+        guard id.hasPrefix("claude-") else { return id }
+        var parts = id.dropFirst(7).split(separator: "-").map(String.init)
+        if let last = parts.last, last.count == 8, Int(last) != nil { parts.removeLast() }
+        let name = parts.filter { Int($0) == nil }.joined(separator: " ")
+        let nums = parts.filter { Int($0) != nil }.joined(separator: ".")
+        return nums.isEmpty ? name : "\(name) \(nums)"
+    }
+}
