@@ -369,6 +369,15 @@ enum SnapshotRunner {
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))
+        case "settings-shortcuts":
+            // Settings → Shortcuts with one conflict (Find note moved onto ⌘F), one unassigned key and one rebind.
+            size = NSSize(width: 640, height: 820)
+            ShortcutStore.shared.previewOverrides([
+                Shortcut.findNote.rawValue: KeyChord(key: "f", flags: KeyChord.command),
+                Shortcut.readAloud.rawValue: KeyChord(key: "", flags: 0),
+                Shortcut.nextMatch.rawValue: KeyChord(key: "n", flags: KeyChord.command | KeyChord.option),
+            ])
+            content = AnyView(ShortcutsPage().environment(model).dashyControls().background(.background))
         case "settings-remote":
             // Settings → Remote with "iroh only" on (remote off, so no live addresses), and Agents → Project roots
             // with a second root and a missing one.

@@ -81,23 +81,106 @@ struct ShortcutsPage: View {
         ]
     }
 
+    @ObservedObject private var store = ShortcutStore.shared
+    @ViewState private var query = ""
+    @ViewState private var onlyConflicts = false
+
+    private var needle: String { query.trimmingCharacters(in: .whitespaces).lowercased() }
+
+    /// Keys typed with or without the modifier glyphs match: "cmd f" and "⌘F" both find ⌘F.
+    private func matches(_ text: String) -> Bool {
+        needle.isEmpty || text.lowercased().contains(needle)
+    }
+
+    private var rebindable: [Shortcut] {
+        let conflicts = store.conflicts
+        return Shortcut.allCases.filter { s in
+            (!onlyConflicts || conflicts[s.rawValue] != nil) && matches(s.searchText)
+        }
+    }
+
     var body: some View {
+        let conflicts = store.conflicts
+        let rows = rebindable
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(groups, id: \.0) { title, rows in
-                    VStack(alignment: .leading, spacing: 6) {
-                        SectionHeader(title)
-                        ForEach(rows, id: \.0) { keys, what in
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Kbd(keys).frame(width: 120, alignment: .leading)
-                                Text(what).font(Typo.ui(size: 12.5))
-                                Spacer()
+                HStack(spacing: 8) {
+                    TextField("", text: $query, prompt: Text("Find an action or a key"))
+                        .textFieldStyle(.plain).font(Typo.ui(size: 12.5))
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                    Button { onlyConflicts.toggle() } label: {
+                        Pill(text: "Conflicts \(conflicts.count)", style: onlyConflicts ? .accent : (conflicts.isEmpty ? .plain : .need))
+                    }.buttonStyle(.plain)
+                }
+                if let n = store.notice {
+                    Text(n).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.need)
+                }
+                if !conflicts.isEmpty {
+                    Text(conflictSummary(conflicts)).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.need)
+                }
+                ForEach(Array(Dictionary(grouping: rows, by: \.group).keys.sorted(by: groupOrder)), id: \.self) { g in
+                    VStack(alignment: .leading, spacing: 4) {
+                        SectionHeader(g)
+                        ForEach(rows.filter { $0.group == g }, id: \.rawValue) { s in row(s, conflicts: conflicts[s.rawValue]) }
+                    }
+                }
+                if rows.isEmpty && !needle.isEmpty { Text("No action or key matches.").font(Typo.ui(size: 12)).foregroundStyle(.secondary) }
+                Text("Click a key to record a new one: Esc cancels, ⌫ unassigns. Menu keys need ⌘, ⌃ or ⌥. The keys below are fixed.")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+                ForEach(groups, id: \.0) { title, fixed in
+                    let shown = fixed.filter { matches($0.0 + " " + $0.1 + " " + title) }
+                    if !shown.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionHeader("\(title) · fixed")
+                            ForEach(shown, id: \.0) { keys, what in
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Kbd(keys).frame(width: 120, alignment: .leading)
+                                    Text(what).font(Typo.ui(size: 12.5))
+                                    Spacer()
+                                }
                             }
                         }
                     }
                 }
             }
             .padding(20)
+        }
+        .onDisappear { store.stopRecording() }
+    }
+
+    private static let order = ["Agents", "Tabs", "Chat", "Review", "Notes", "View"]
+    private func groupOrder(_ a: String, _ b: String) -> Bool {
+        (Self.order.firstIndex(of: a) ?? 99) < (Self.order.firstIndex(of: b) ?? 99)
+    }
+
+    private func conflictSummary(_ c: [String: [String]]) -> String {
+        let parts = Shortcut.allCases.compactMap { s -> String? in
+            guard let others = c[s.rawValue], let first = Shortcut.allCases.first(where: { $0.rawValue == others[0] }), s.rawValue < first.rawValue else { return nil }
+            return "\(s.label) is used by \(s.title) and \(others.compactMap { id in Shortcut.allCases.first { $0.rawValue == id }?.title }.joined(separator: ", "))"
+        }
+        return parts.joined(separator: ". ") + "."
+    }
+
+    private func row(_ s: Shortcut, conflicts: [String]?) -> some View {
+        let recording = store.recording == s
+        let bad = conflicts != nil
+        return HStack(spacing: 8) {
+            Text(s.title).font(Typo.ui(size: 12.5))
+            if bad { Text("conflict").font(Typo.ui(size: 10.5)).foregroundStyle(Palette.need) }
+            Spacer()
+            if store.isChanged(s) && !recording {
+                Button { store.reset(s) } label: { Text("↺").font(Typo.ui(size: 12)).foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).help("Back to \(s.defaultChord.label)")
+            }
+            Button { recording ? store.stopRecording() : store.startRecording(s) } label: {
+                Text(recording ? "press keys…" : (s.chord == nil ? "Assign" : s.label))
+                    .font(Typo.mono(size: 11))
+                    .foregroundStyle(recording ? Color.accentColor : (bad ? Palette.need : (s.chord == nil ? Color.secondary : Color.primary)))
+                    .padding(.horizontal, 6).padding(.vertical, 1.5)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(recording ? Color.accentColor : (bad ? Palette.need : Palette.line),
+                                                                           style: StrokeStyle(lineWidth: 1, dash: s.chord == nil && !recording ? [3] : [])))
+            }.buttonStyle(.plain)
         }
     }
 }
