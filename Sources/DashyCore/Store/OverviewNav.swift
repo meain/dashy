@@ -61,6 +61,61 @@ public enum OverviewNav {
         guard let i = waiting.firstIndex(where: { $0 == selected }) else { return waiting[0] }
         return waiting[(i + 1) % waiting.count]
     }
+
+    /// Agents that finished a turn you haven't looked at yet, the one waiting longest first (ties keep the store's
+    /// order). ⌘J walks these once nothing is waiting on you, and the header's "N done" counts them. Subagents and
+    /// snoozed agents are left out: a snoozed agent is one you asked not to see yet.
+    @MainActor
+    public static func unread(_ agents: [AgentSession]) -> [AgentSession] {
+        agents.enumerated()
+            .filter { !$0.element.isSubagent && !$0.element.record.isSnoozed && $0.element.state == .unread }
+            .sorted { ($0.element.record.lastActivityAt, $0.offset) < ($1.element.record.lastActivityAt, $1.offset) }
+            .map(\.element)
+    }
+
+    /// ⌘J's target: the next agent waiting on you, or, when none is, the next finished one you haven't read.
+    public static func nextJump(after selected: UUID?, waiting: [UUID], unread: [UUID]) -> UUID? {
+        next(after: selected, in: waiting) ?? next(after: selected, in: unread)
+    }
+
+    public enum Step: Sendable { case left, right, up, down }
+
+    /// Arrow keys over cards laid out in consecutive grids (Pinned then Agents; active then archived bookmarks), each
+    /// `sections[i]` cards long and `columns` wide, with `index` counting across all of them. Left and right step
+    /// through the cards in order. Up and down keep the column, crossing into the row of the grid above or below at
+    /// the edges; down onto a short last row lands on its last card. Up on the top row goes to the first card and down
+    /// on the bottom row to the last. Nil when there are no cards; the first card when nothing is highlighted yet.
+    public static func move(_ index: Int?, _ step: Step, sections: [Int], columns: Int) -> Int? {
+        let total = sections.reduce(0, +)
+        guard total > 0 else { return nil }
+        guard let index, index >= 0, index < total else { return 0 }
+        let cols = max(1, columns)
+        switch step {
+        case .left: return max(0, index - 1)
+        case .right: return min(total - 1, index + 1)
+        case .up, .down: break
+        }
+        // The grid the card is in, where that grid starts, and the card's place in it.
+        var s = 0, start = 0
+        while index >= start + sections[s] { start += sections[s]; s += 1 }
+        let local = index - start, count = sections[s], col = local % cols
+        if step == .down {
+            if local + cols < count { return start + local + cols }
+            if local / cols < (count - 1) / cols { return start + count - 1 }
+            // The next grid with cards: its first row, same column (or its last card when that row is short).
+            // Empty grids in between hold no cards, so that grid starts right after this one.
+            var t = s + 1
+            while t < sections.count, sections[t] == 0 { t += 1 }
+            guard t < sections.count else { return total - 1 }
+            return start + count + min(col, sections[t] - 1)
+        }
+        if local - cols >= 0 { return start + local - cols }
+        var t = s - 1
+        while t >= 0, sections[t] == 0 { t -= 1 }
+        guard t >= 0 else { return 0 }
+        let prevStart = sections[0 ..< t].reduce(0, +), prevCount = sections[t]
+        return prevStart + min(prevCount - 1, (prevCount - 1) / cols * cols + col)
+    }
 }
 
 /// A global hotkey chord, as Carbon modifier masks.

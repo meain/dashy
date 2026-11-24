@@ -35,6 +35,9 @@ struct OverviewView: View {
     @ViewState private var paneAgent = false
     /// The card just clicked, so moving the highlight to it doesn't scroll the grid.
     @ViewState private var tappedId: UUID?
+    /// Bookmarks: the highlight is on an archived bookmark (`model.viewedArchived`), not on an agent card, so the
+    /// pane shows its transcript and the agent keys (↩, ⌫, digits) leave the agents alone.
+    @ViewState private var archivedFocus = false
 
     private var archivedRecords: [AgentRecord] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
@@ -148,6 +151,7 @@ struct OverviewView: View {
     private func setMode(_ mode: AppModel.OverviewMode) {
         model.overviewMode = mode
         paneAgent = false
+        archivedFocus = false
         if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
         if mode == .board { seedBoardSelection() }
     }
@@ -159,8 +163,8 @@ struct OverviewView: View {
     }
 
     private var sort: AgentStore.Sort {
-        get { model.store.settings.overviewSort.flatMap(AgentStore.Sort.init(rawValue:)) ?? .manual }
-        nonmutating set { model.store.settings.overviewSort = newValue == .manual ? nil : newValue.rawValue }
+        get { model.overviewSort }
+        nonmutating set { model.overviewSort = newValue }
     }
 
     var body: some View {
@@ -168,9 +172,11 @@ struct OverviewView: View {
         // re-sort the whole list once for each card.
         let listed = self.listing
         let agents = (pinnedCollapsed ? [] : listed.pinned) + listed.rest
-        let current = Self.current(in: agents, cursor: cursor)
+        let current = bookmarkArchivedFocused ? nil : Self.current(in: agents, cursor: cursor)
         // Filtered and sorted once: the section, its count and the empty message each asked for it.
         let archived = model.overviewMode == .archived || model.overviewMode == .bookmarks ? archivedRecords : []
+        // Archived shows its highlight always; Bookmarks only while it is on an archived card rather than an agent.
+        let archivedHighlight = model.overviewMode == .archived || archivedFocus ? model.viewedArchived?.id : nil
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
         OverviewHeader().padding(.trailing, 22)
@@ -201,16 +207,34 @@ struct OverviewView: View {
                         .padding(.top, 4).padding(.bottom, 8)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
                             ForEach(archived) { r in
-                                ArchivedCard(record: r, selected: model.viewedArchived?.id == r.id)
-                                    .onTapGesture { model.viewedArchived = r }
+                                ArchivedCard(record: r, selected: archivedHighlight == r.id)
+                                    .id(r.id)
+                                    .onTapGesture {
+                                        model.viewedArchived = r
+                                        archivedFocus = model.overviewMode == .bookmarks
+                                        focused = true
+                                    }
                             }
                         }
                         .padding(.bottom, 20)
+                        .background(GeometryReader { g in
+                            Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
+                        })
                     }
+                }
+                // Arrow keys on Archived, archived bookmarks and Schedules: keep the highlighted card in view. No
+                // anchor, so a card already on screen (a clicked one) doesn't move.
+                .onChange(of: archivedHighlight) { _, id in
+                    if let id { withAnimation { proxy.scrollTo(id) } }
+                }
+                .onChange(of: model.selectedScheduleId) { _, id in
+                    if let id, model.overviewMode == .schedules { withAnimation { proxy.scrollTo(id) } }
                 }
                 // The list or the highlight changed. One handler for both, so the order they are seen in is fixed.
                 .onChange(of: Listed(ids: agents.map(\.id), cursor: model.overviewCursor), initial: true) { old, new in
                     let moved = old.cursor != new.cursor
+                    // ⌘J, the palette or a click put the highlight on an agent: off any archived bookmark.
+                    if moved, archivedFocus { archivedFocus = false }
                     if moved, let id = new.cursor, !new.ids.contains(id), let a = model.store.agent(id) {
                         // Highlighted from outside the grid (a new agent, a fork, a schedule's run): show its tab
                         // and drop the filters hiding it.
@@ -241,6 +265,7 @@ struct OverviewView: View {
                     if let t = tagFilter, !tagOptions.contains(t) { tagFilter = nil }
                     // Also reached by ⇧⌘1–5, not only by the pills.
                     paneAgent = false
+                    archivedFocus = false
                     if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
                     if mode == .board { seedBoardSelection() }
                 }
@@ -268,7 +293,7 @@ struct OverviewView: View {
                         } else {
                             Text("Select an entry to read it").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                    } else if model.overviewMode == .archived {
+                    } else if model.overviewMode == .archived || bookmarkArchivedFocused {
                         if let r = model.viewedArchived, model.store.archived.contains(where: { $0.id == r.id }) {
                             ArchivedTranscriptPane(record: r).id(r.id)
                         } else {
@@ -295,13 +320,23 @@ struct OverviewView: View {
         // otherwise these handlers would swallow typing.
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
             guard gridKeysActive else { return .ignored }
-            if model.overviewMode == .board { moveBoard(press.key); return .handled }
-            move(press.key)
+            switch model.overviewMode {
+            case .board: moveBoard(press.key)
+            case .schedules: moveSchedules(press.key)
+            case .archived: moveArchived(press.key)
+            case .bookmarks: moveBookmarks(press.key)
+            case .agents, .snoozed: move(press.key)
+            }
             return .handled
         }
         .onKeyPress(.return) {
             guard gridKeysActive else { return .ignored }
-            answer(allow: true)
+            switch model.overviewMode {
+            case .schedules: openSchedule()
+            case .archived: openArchived()
+            case .bookmarks where archivedFocus: openArchived()
+            default: answer(allow: true)
+            }
             return .handled
         }
         .onKeyPress(.delete) {
@@ -388,6 +423,64 @@ struct OverviewView: View {
         }
     }
 
+    private static func step(_ key: KeyEquivalent) -> OverviewNav.Step {
+        switch key {
+        case .leftArrow: return .left
+        case .rightArrow: return .right
+        case .upArrow: return .up
+        default: return .down
+        }
+    }
+
+    /// The arrow keys over the schedule cards; the pane follows, as a click does.
+    private func moveSchedules(_ key: KeyEquivalent) {
+        let ids = schedules.map(\.id)
+        guard let j = OverviewNav.move(model.selectedScheduleId.flatMap(ids.firstIndex(of:)), Self.step(key), sections: [ids.count], columns: columns) else { return }
+        model.selectedScheduleId = ids[j]
+        paneAgent = false
+    }
+
+    /// The arrow keys over the archived cards; the pane shows the highlighted one's transcript.
+    private func moveArchived(_ key: KeyEquivalent) {
+        let records = archivedRecords
+        let i = model.viewedArchived.flatMap { v in records.firstIndex { $0.id == v.id } }
+        guard let j = OverviewNav.move(i, Self.step(key), sections: [records.count], columns: columns) else { return }
+        model.viewedArchived = records[j]
+    }
+
+    /// Bookmarks: the active bookmarks, then the archived ones, as one walk across both grids.
+    private func moveBookmarks(_ key: KeyEquivalent) {
+        let active = agents, records = archivedRecords
+        let i = archivedFocus
+            ? model.viewedArchived.flatMap { v in records.firstIndex { $0.id == v.id } }.map { active.count + $0 }
+            : active.firstIndex { $0.id == cursor }
+        guard let j = OverviewNav.move(i, Self.step(key), sections: [active.count, records.count], columns: columns) else { return }
+        if j < active.count {
+            archivedFocus = false
+            cursor = active[j].id
+        } else {
+            model.viewedArchived = records[j - active.count]
+            archivedFocus = true
+        }
+    }
+
+    /// ↩ on a schedule card: its details in the pane (the pane opens if it was hidden).
+    private func openSchedule() {
+        guard let sid = model.selectedScheduleId ?? schedules.first?.id else { return }
+        model.selectedScheduleId = sid
+        paneAgent = false
+        model.overviewPaneOpen = true
+    }
+
+    /// ↩ on an archived card: its transcript in the pane (the pane opens if it was hidden).
+    private func openArchived() {
+        let records = archivedRecords
+        guard let r = model.viewedArchived.flatMap({ v in records.first { $0.id == v.id } }) ?? records.first else { return }
+        model.viewedArchived = r
+        if model.overviewMode == .bookmarks { archivedFocus = true }
+        model.overviewPaneOpen = true
+    }
+
     /// The click being handled is the second of a double-click.
     private static var isDoubleClick: Bool { (NSApp.currentEvent?.clickCount ?? 1) == 2 }
 
@@ -399,16 +492,22 @@ struct OverviewView: View {
                     .onTapGesture {
                         // While the card is being edited, clicks on it belong to the editor.
                         if model.editingScheduleId == s.id { return }
-                        model.selectedScheduleId = s.id; paneAgent = false
+                        model.selectedScheduleId = s.id; paneAgent = false; focused = true
                         if Self.isDoubleClick { model.editingScheduleId = s.id }
                     }
+                    .id(s.id)
             }
             NewScheduleCard()
         }
         .padding(.bottom, 20)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
+        })
     }
 
-    private var current: AgentSession? { Self.current(in: agents, cursor: cursor) }
+    private var bookmarkArchivedFocused: Bool { model.overviewMode == .bookmarks && archivedFocus }
+
+    private var current: AgentSession? { bookmarkArchivedFocused ? nil : Self.current(in: agents, cursor: cursor) }
 
     private static func current(in agents: [AgentSession], cursor: UUID?) -> AgentSession? {
         agents.first { $0.id == cursor } ?? agents.first
@@ -490,31 +589,10 @@ struct OverviewView: View {
     }
 
     /// The projects the open tab can be filtered to: only those with something in it.
-    private var projectOptions: [String] {
-        let paths: [String]
-        switch model.overviewMode {
-        case .archived: paths = model.store.archived.map(\.projectPath)
-        case .schedules: paths = model.store.schedules.map(\.projectPath)
-        case .board: paths = []
-        case .bookmarks: paths = model.store.bookmarkedActive.map(\.record.projectPath) + model.store.archived.filter(\.isBookmarked).map(\.projectPath)
-        case .snoozed: paths = model.store.snoozed.map(\.record.projectPath)
-        default: paths = model.store.unsnoozed.map(\.record.projectPath)
-        }
-        return Array(Set(paths)).sorted()
-    }
+    private var projectOptions: [String] { model.overviewProjectOptions(for: model.overviewMode) }
 
     /// The tags the open tab can be filtered to: only those in use there.
-    private var tagOptions: [String] {
-        let tags: [String?]
-        switch model.overviewMode {
-        case .archived: tags = model.store.archived.map(\.tag)
-        case .schedules, .board: tags = []
-        case .bookmarks: tags = model.store.bookmarkedActive.map(\.record.tag) + model.store.archived.filter(\.isBookmarked).map(\.tag)
-        case .snoozed: tags = model.store.snoozed.map(\.record.tag)
-        default: tags = model.store.unsnoozed.map(\.record.tag)
-        }
-        return Array(Set(tags.compactMap { $0 })).sorted()
-    }
+    private var tagOptions: [String] { model.overviewTagOptions(for: model.overviewMode) }
 
     private static func icon(for g: AgentStore.Group) -> String {
         switch g {
@@ -552,32 +630,12 @@ struct OverviewView: View {
     }
 
     private func move(_ key: KeyEquivalent) {
-        guard !agents.isEmpty else { return }
-        guard let i = agents.firstIndex(where: { $0.id == cursor }) else { cursor = agents.first?.id; return }
-        let cols = columns
-        var j = i
-        switch key {
-        case .leftArrow: j = i - 1
-        case .rightArrow: j = i + 1
-        case .upArrow, .downArrow:
-            // Pinned and the rest are separate grids, so rows are counted inside each one.
-            let p = pinnedCollapsed ? 0 : listing.pinned.count
-            let up = key == .upArrow
-            if i < p {
-                let k = i + (up ? -cols : cols)
-                j = k < 0 ? i : (k >= p ? p + min(i % cols, max(0, agents.count - p - 1)) : k)
-            } else {
-                let k = i - p + (up ? -cols : cols)
-                if k < 0, p > 0 {
-                    let col = (i - p) % cols
-                    j = min(p - 1, (p - 1) / cols * cols + col)
-                } else {
-                    j = p + k
-                }
-            }
-        default: break
-        }
-        cursor = agents[max(0, min(agents.count - 1, j))].id
+        let l = listing
+        let all = (pinnedCollapsed ? [] : l.pinned) + l.rest
+        // Pinned and the rest are separate grids, so rows are counted inside each one.
+        let sections = [pinnedCollapsed ? 0 : l.pinned.count, l.rest.count]
+        guard let j = OverviewNav.move(all.firstIndex { $0.id == cursor }, Self.step(key), sections: sections, columns: columns) else { return }
+        cursor = all[j].id
     }
 
     private func answer(allow: Bool) {
@@ -942,6 +1000,7 @@ struct OverviewCard: View {
                     AgoLabel(date: agent.record.lastActivityAt)
                     CompactionChip(agent: agent)
                     WakeupChip(agent: agent)
+                    QuietPill(agent: agent)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         Text(Format.cost(agent.cost))
@@ -1211,6 +1270,21 @@ struct OverviewHeader: View {
                 }
                 .buttonStyle(.dashyBorderless)
                 .help("Jump to the next agent waiting on you")
+            }
+            // Finished, not yet looked at. Quieter than "need you"; ⌘J falls through to these once nothing waits.
+            let done = model.unreadAgents.count
+            if done > 0 {
+                Button { model.jumpToNextFinished() } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(Palette.done).frame(width: 6, height: 6)
+                        Text("\(done) done")
+                        if needs == 0 { Kbd("⌘J") }
+                    }
+                    .font(Typo.ui(size: 12))
+                    .foregroundStyle(Palette.done)
+                }
+                .buttonStyle(.dashyBorderless)
+                .help("Jump to the finished agent you haven't looked at yet")
             }
             AwakePill()
             HeaderCapsule()

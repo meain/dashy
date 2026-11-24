@@ -389,6 +389,38 @@ final class AppModel {
     var overviewFilters: OverviewFilters {
         OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter)
     }
+    /// The Agents tab's Sort menu, kept in settings (Manual is stored as nil).
+    var overviewSort: AgentStore.Sort {
+        get { store.settings.overviewSort.flatMap(AgentStore.Sort.init(rawValue:)) ?? .manual }
+        set { store.settings.overviewSort = newValue == .manual ? nil : newValue.rawValue }
+    }
+
+    /// The projects a tab can be filtered to: only those with something in it.
+    func overviewProjectOptions(for mode: OverviewMode) -> [String] {
+        let paths: [String]
+        switch mode {
+        case .archived: paths = store.archived.map(\.projectPath)
+        case .schedules: paths = store.schedules.map(\.projectPath)
+        case .board: paths = []
+        case .bookmarks: paths = store.bookmarkedActive.map(\.record.projectPath) + store.archived.filter(\.isBookmarked).map(\.projectPath)
+        case .snoozed: paths = store.snoozed.map(\.record.projectPath)
+        case .agents: paths = store.unsnoozed.map(\.record.projectPath)
+        }
+        return Array(Set(paths)).sorted()
+    }
+
+    /// The tags a tab can be filtered to: only those in use there.
+    func overviewTagOptions(for mode: OverviewMode) -> [String] {
+        let tags: [String?]
+        switch mode {
+        case .archived: tags = store.archived.map(\.tag)
+        case .schedules, .board: tags = []
+        case .bookmarks: tags = store.bookmarkedActive.map(\.record.tag) + store.archived.filter(\.isBookmarked).map(\.tag)
+        case .snoozed: tags = store.snoozed.map(\.record.tag)
+        case .agents: tags = store.unsnoozed.map(\.record.tag)
+        }
+        return Array(Set(tags.compactMap { $0 })).sorted()
+    }
     var composerFocusToken = 0
     var filterFocusToken = 0
     var isActive = true
@@ -714,9 +746,24 @@ final class AppModel {
     /// and the switcher. The header's "N need you" counts these and ⌘J walks them.
     var needingYou: [AgentSession] { OverviewNav.needingYou(store.ordered) }
 
-    /// ⌘J: highlight the next agent waiting on you (and switch the full-window view to it, if open).
+    /// Finished agents you haven't looked at, the one waiting longest first. The header's "N done" counts these and
+    /// ⌘J walks them once nothing needs you. Selecting one marks it read, so it drops out as you go.
+    var unreadAgents: [AgentSession] { OverviewNav.unread(store.ordered) }
+
+    /// ⌘J: highlight the next agent waiting on you, or, when none is, the next finished one you haven't read (and
+    /// switch the full-window view to it, if open).
     func jumpToNextNeedingYou() {
-        guard let id = OverviewNav.next(after: store.selectedId, in: needingYou.map(\.id)), let a = store.agent(id) else { return }
+        let ordered = store.ordered
+        let id = OverviewNav.nextJump(after: store.selectedId, waiting: OverviewNav.needingYou(ordered).map(\.id),
+                                      unread: OverviewNav.unread(ordered).map(\.id))
+        guard let a = store.agent(id) else { return }
+        reveal(a)
+        composerFocusToken += 1
+    }
+
+    /// The header's "N done" pill and the palette's "Next finished agent": the finished agent waiting longest.
+    func jumpToNextFinished() {
+        guard let id = OverviewNav.next(after: store.selectedId, in: unreadAgents.map(\.id)), let a = store.agent(id) else { return }
         reveal(a)
         composerFocusToken += 1
     }

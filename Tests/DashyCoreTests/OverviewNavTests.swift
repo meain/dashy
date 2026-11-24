@@ -110,6 +110,81 @@ import Testing
         #expect(OverviewNav.next(after: ids[0], in: []) == nil)
     }
 
+    // MARK: Finished, not yet read
+
+    private func finished(_ title: String, ago: TimeInterval) -> AgentSession {
+        var r = AgentRecord(title: title, cwd: "/x/api", projectPath: "/x/api")
+        r.lastActivityAt = Date().addingTimeInterval(-ago)
+        return AgentSession.fixture(record: r, updates: [], prompts: [], unread: true)
+    }
+
+    @Test func unreadIsOldestFirstAndSkipsReadSnoozedAndWaiting() {
+        let newer = finished("newer", ago: 60), older = finished("older", ago: 600), read = agent("read")
+        let snoozed = finished("snoozed", ago: 900)
+        snoozed.record.snoozedUntilMessage = true
+        let broken = finished("broken", ago: 1200)
+        broken.setFixtureStatus(.failed("adapter exited"))
+        #expect(newer.state == .unread)
+        #expect(OverviewNav.unread([newer, read, snoozed, older, broken]).map(\.id) == [older.id, newer.id])
+    }
+
+    @Test func unreadTiesKeepTheStoreOrder() {
+        let when = Date()
+        let a = finished("a", ago: 0), b = finished("b", ago: 0)
+        a.record.lastActivityAt = when
+        b.record.lastActivityAt = when
+        #expect(OverviewNav.unread([b, a]).map(\.id) == [b.id, a.id])
+    }
+
+    @Test func jumpPrefersWaitingThenFallsBackToUnread() {
+        let w = [UUID(), UUID()], u = [UUID(), UUID()]
+        #expect(OverviewNav.nextJump(after: nil, waiting: w, unread: u) == w[0])
+        #expect(OverviewNav.nextJump(after: w[1], waiting: w, unread: u) == w[0])
+        #expect(OverviewNav.nextJump(after: nil, waiting: [], unread: u) == u[0])
+        #expect(OverviewNav.nextJump(after: u[0], waiting: [], unread: u) == u[1])
+        #expect(OverviewNav.nextJump(after: u[0], waiting: [], unread: []) == nil)
+    }
+
+    // MARK: Grid movement
+
+    @Test func gridMoveWithNothingListedOrHighlighted() {
+        #expect(OverviewNav.move(nil, .down, sections: [0, 0], columns: 3) == nil)
+        #expect(OverviewNav.move(nil, .right, sections: [4], columns: 3) == 0)
+        #expect(OverviewNav.move(9, .left, sections: [4], columns: 3) == 0)
+    }
+
+    @Test func gridMoveInOneGrid() {
+        // 3 columns, 7 cards: rows [0 1 2] [3 4 5] [6].
+        let s = [7]
+        #expect(OverviewNav.move(0, .left, sections: s, columns: 3) == 0)
+        #expect(OverviewNav.move(2, .right, sections: s, columns: 3) == 3)
+        #expect(OverviewNav.move(6, .right, sections: s, columns: 3) == 6)
+        #expect(OverviewNav.move(1, .down, sections: s, columns: 3) == 4)
+        // Onto a short last row: its last card.
+        #expect(OverviewNav.move(5, .down, sections: s, columns: 3) == 6)
+        // Bottom row down: the last card; top row up: the first.
+        #expect(OverviewNav.move(6, .down, sections: s, columns: 3) == 6)
+        #expect(OverviewNav.move(2, .up, sections: s, columns: 3) == 0)
+        #expect(OverviewNav.move(5, .up, sections: s, columns: 3) == 2)
+    }
+
+    @Test func gridMoveCrossesBetweenGrids() {
+        // Pinned [0 1 2] [3], then Agents [4 5 6] [7 8].
+        let s = [4, 5]
+        #expect(OverviewNav.move(2, .down, sections: s, columns: 3) == 3)
+        #expect(OverviewNav.move(3, .down, sections: s, columns: 3) == 4)
+        #expect(OverviewNav.move(6, .up, sections: s, columns: 3) == 3)
+        #expect(OverviewNav.move(4, .up, sections: s, columns: 3) == 3)
+        #expect(OverviewNav.move(4, .up, sections: [3, 5], columns: 3) == 1)
+        #expect(OverviewNav.move(3, .right, sections: s, columns: 3) == 4)
+        // A short next grid: the column is clamped to its last card.
+        #expect(OverviewNav.move(2, .down, sections: [3, 1], columns: 3) == 3)
+        // Empty grids are skipped.
+        #expect(OverviewNav.move(1, .down, sections: [2, 0, 2], columns: 3) == 3)
+        #expect(OverviewNav.move(2, .up, sections: [2, 0, 2], columns: 3) == 0)
+        #expect(OverviewNav.move(0, .up, sections: [0, 2], columns: 3) == 0)
+    }
+
     // MARK: Hotkey
 
     @Test func aHotkeyNeedsCommandControlOrOption() {

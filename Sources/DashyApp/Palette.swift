@@ -62,7 +62,7 @@ extension AppModel {
     /// then notes and agents that match.
     func paletteRows() -> [PaletteItem] {
         let words = paletteQuery.lowercased().split(separator: " ").map(String.init)
-        let commands = paletteCommands()
+        let commands = paletteCommands() + paletteFilterCommands(words: words)
         var out: [PaletteItem] = []
 
         if words.isEmpty {
@@ -264,7 +264,10 @@ extension AppModel {
         add("tab-archived", "Show Archived", "Go to", "⇧⌘5", keywords: "tab closed old") { [self] in showTab(.archived) }
         add("tab-board", "Show Board", "Go to", "⇧⌘6", keywords: "tab messages inbox") { [self] in showTab(.board) }
         if expandedId != nil { add("back-overview", "Back to Overview", "Go to", "⎋", keywords: "collapse grid") { [self] in collapse() } }
-        add("next-needing", "Next agent needing you", "Go to", "⌘J", keywords: "waiting attention") { [self] in jumpToNextNeedingYou() }
+        add("next-needing", "Next agent needing you", "Go to", "⌘J", keywords: "waiting attention finished done unread") { [self] in jumpToNextNeedingYou() }
+        if !unreadAgents.isEmpty {
+            add("next-finished", "Next finished agent", "Go to", keywords: "done unread completed read") { [self] in jumpToNextFinished() }
+        }
         add("go-agent", "Go to agent…", "Go to", "⌘K", keywords: "switch find message") { [self] in openSwitcher() }
         add("agent-back", "Previous agent", "Go to", "⌥⌘←", keywords: "history back") { [self] in goBack() }
         add("agent-forward", "Next agent in history", "Go to", "⌥⌘→", keywords: "history forward") { [self] in goForward() }
@@ -309,6 +312,71 @@ extension AppModel {
         add("settings", "Open Settings", "Settings", "⌘,", keywords: "preferences") { [self] in openSettings() }
         for p in SettingsPage.allCases {
             add("settings-\(p.rawValue)", "Settings: \(p.title)", "Settings", keywords: p.keywords) { [self] in openSettings(page: p) }
+        }
+        return out
+    }
+
+    /// Overview's State, Project, Tag and Sort menus as rows. The row for the value in use says so and picking it
+    /// again clears it. A row for a filter the open tab doesn't have switches to Agents first. State, Sort and
+    /// Clear are a fixed handful; Project and Tag rows are built only for a query, and only those that match it, so
+    /// a long project list costs nothing until you type.
+    func paletteFilterCommands(words: [String]) -> [PaletteItem] {
+        var out: [PaletteItem] = []
+        let g = "Filter"
+        let on = "in use · ↩ clears it"
+        func add(_ id: String, _ title: String, detail: String = "", keywords: String, _ run: @escaping @MainActor () -> Void) {
+            let item = PaletteItem(id: id, kind: .command, title: title, group: g, detail: detail, keywords: keywords, run: run)
+            out.append(item)
+        }
+        /// Only for a query, and only the rows it matches.
+        func addIfMatching(_ id: String, _ title: String, detail: String, keywords: String, _ run: @escaping @MainActor () -> Void) {
+            guard !words.isEmpty else { return }
+            let item = PaletteItem(id: id, kind: .command, title: title, group: g, detail: detail, keywords: keywords, run: run)
+            if Self.paletteScore(item, words: words) != nil { out.append(item) }
+        }
+        let mode = overviewMode
+
+        for s in AgentStore.Group.allCases {
+            let active = overviewState == s
+            add("filter-state:\(s.rawValue)", "Filter: \(s.rawValue)", detail: active ? on : "", keywords: "state show only") { [self] in
+                if overviewMode != .agents { showTab(.agents) }
+                overviewState = active ? nil : s
+            }
+        }
+
+        // The open tab's projects, or the Agents tab's where the open one has no Project pill.
+        let projectMode: OverviewMode = mode == .board ? .agents : mode
+        let tagMode: OverviewMode = mode == .board || mode == .schedules ? .agents : mode
+        if !words.isEmpty {
+            for p in overviewProjectOptions(for: projectMode) {
+                let active = overviewProject == p
+                let name = URL(fileURLWithPath: p).lastPathComponent
+                addIfMatching("filter-project:\(p)", "Filter: Project → \(name)", detail: active ? on : (p as NSString).abbreviatingWithTildeInPath,
+                              keywords: "project folder repo \(p)") { [self] in
+                    if overviewMode != projectMode { showTab(projectMode) }
+                    overviewProject = active ? nil : p
+                }
+            }
+            for t in overviewTagOptions(for: tagMode) {
+                let active = overviewTag == t
+                addIfMatching("filter-tag:\(t)", "Filter: Tag → \(t)", detail: active ? on : "", keywords: "tag label") { [self] in
+                    if overviewMode != tagMode { showTab(tagMode) }
+                    overviewTag = active ? nil : t
+                }
+            }
+        }
+
+        let sort = overviewSort
+        for s in AgentStore.Sort.allCases {
+            let active = sort == s
+            add("sort:\(s.rawValue)", "Sort by: \(s.rawValue)", detail: active ? (s == .manual ? "in use" : on) : "", keywords: "order arrange") { [self] in
+                if overviewMode != .agents { showTab(.agents) }
+                overviewSort = active ? .manual : s
+            }
+        }
+
+        if overviewState != nil || overviewProject != nil || overviewTag != nil || !filter.isEmpty || boardUnreadOnly {
+            add("filter-clear", "Clear filters", keywords: "reset any all show everything") { [self] in clearOverviewFilters() }
         }
         return out
     }
