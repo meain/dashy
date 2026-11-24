@@ -36,6 +36,12 @@ class SortFilterTest {
         assertEquals(listOf("b", "d"), s.first().second.map { it.id })
     }
 
+    @Test fun twoPaneFrom600dp() {
+        assertEquals(false, twoPane(411))
+        assertEquals(true, twoPane(600))
+        assertEquals(true, twoPane(915))
+    }
+
     @Test fun unknownSortFallsBackToNeedsFirst() {
         assertEquals(AgentSort.NEEDS, AgentSort.of(null))
         assertEquals(AgentSort.COST, AgentSort.of("COST"))

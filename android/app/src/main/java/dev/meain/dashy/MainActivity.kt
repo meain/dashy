@@ -17,6 +17,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -127,16 +133,30 @@ class MainActivity : FragmentActivity() {
                 }
                 val nav = rememberNavController()
                 val snackbar = remember { SnackbarHostState() }
+                val paneSnackbar = remember { SnackbarHostState() }
                 val conn by vm.connection.collectAsState()
                 val unpaired = conn is ConnectionState.Unpaired
                 LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
                 LaunchedEffect(unpaired) {
                     if (unpaired && nav.currentDestination?.route != "pair") nav.navigate("pair") { popUpTo(0) }
                 }
+                // At 600dp and wider (tablet, landscape, an open foldable) Home shows the list and the thread side by side.
+                val wide = twoPane(LocalConfiguration.current.screenWidthDp)
+                var paneAgent by rememberSaveable { mutableStateOf<String?>(null) }
+                val openThread: (String) -> Unit = { id ->
+                    if (wide) {
+                        paneAgent = id
+                        if (nav.currentDestination?.route != "home") nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
+                    } else nav.navigate("thread/$id") { launchSingleTop = true }
+                }
+                LaunchedEffect(wide) {
+                    val id = paneAgent
+                    if (!wide && id != null) { paneAgent = null; if (nav.currentDestination?.route == "home") nav.navigate("thread/$id") }
+                }
                 LaunchedEffect(openAgent) {
                     openAgent?.let { id ->
                         openAgent = null
-                        if (vm.prefs.token != null) nav.navigate("thread/$id") { launchSingleTop = true }
+                        if (vm.prefs.token != null) openThread(id)
                     }
                 }
                 LaunchedEffect(openBoard) {
@@ -175,7 +195,7 @@ class MainActivity : FragmentActivity() {
                             val ref = if (l is DashyLink.Send) l.agent else (l as DashyLink.Open).agent
                             matchAgent(ref, agentsNow).onSuccess { a ->
                                 if (l is DashyLink.Send) vm.addLinkDraft(a.id, l.text)
-                                nav.navigate("thread/${a.id}") { launchSingleTop = true }
+                                openThread(a.id)
                             }.onFailure { vm.toast(it.message ?: "No such agent") }
                         }
                     }
@@ -197,13 +217,36 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                         composable("home") {
-                            MainScreen(
-                                vm, snackbar, { nav.navigate("thread/$it") }, { shared = null; newOpen = true }, { nav.navigate("settings") },
-                                onAddInstance = { nav.navigate("addinstance") },
-                                onSchedule = { name -> scheduleOpen = name to "" },
-                                onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
-                                onBoard = { nav.navigate("board") },
-                            )
+                            val home: @Composable (Modifier) -> Unit = { m ->
+                                Box(m) {
+                                    MainScreen(
+                                        vm, snackbar, openThread, { shared = null; newOpen = true }, { nav.navigate("settings") },
+                                        onAddInstance = { nav.navigate("addinstance") },
+                                        onSchedule = { name -> scheduleOpen = name to "" },
+                                        onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
+                                        onBoard = { nav.navigate("board") },
+                                    )
+                                }
+                            }
+                            if (!wide) home(Modifier.fillMaxSize())
+                            else Row(Modifier.fillMaxSize()) {
+                                home(Modifier.weight(0.42f).fillMaxHeight())
+                                Box(Modifier.width(1.dp).fillMaxHeight().background(DC.line))
+                                Box(Modifier.weight(0.58f).fillMaxHeight()) {
+                                    val id = paneAgent
+                                    if (id == null) Box(Modifier.fillMaxSize().background(DC.bg), Alignment.Center) {
+                                        Text("Pick an agent", color = DC.muted)
+                                    } else key(id) {
+                                        // Its own snackbar host, so a message shows once (in the list pane), not twice.
+                                        ThreadScreen(
+                                            vm, id, false, paneSnackbar,
+                                            onOpenSub = { nav.navigate("thread/$it?ro=true") }, onBack = { paneAgent = null },
+                                            onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
+                                            onBrowse = { nav.navigate("browse/$id") },
+                                        )
+                                    }
+                                }
+                            }
                             if (newOpen) key(shareTick) {
                                 NewAgentSheet(
                                     vm, shared, onDismiss = { shared = null; newOpen = false },
@@ -211,12 +254,12 @@ class MainActivity : FragmentActivity() {
                                 ) { id ->
                                     shared = null
                                     newOpen = false
-                                    nav.navigate("thread/$id")
+                                    openThread(id)
                                 }
                             }
                             incoming?.let { inc ->
                                 key(incomingTick) {
-                                    ShareSheet(vm, inc, onDismiss = { incoming = null }) { id -> incoming = null; nav.navigate("thread/$id") }
+                                    ShareSheet(vm, inc, onDismiss = { incoming = null }) { id -> incoming = null; openThread(id) }
                                 }
                             }
                             // Editing or creating a schedule is a sheet over Home, like starting an agent.

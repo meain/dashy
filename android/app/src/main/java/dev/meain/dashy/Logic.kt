@@ -83,6 +83,11 @@ fun sectionAgents(list: List<AgentCard>, sort: AgentSort): List<Pair<String, Lis
     }
 }
 
+/** Home shows the agent list and the thread side by side from this width (a tablet, landscape, an open foldable). */
+const val TWO_PANE_DP = 600
+
+fun twoPane(widthDp: Int) = widthDp >= TWO_PANE_DP
+
 fun formatCost(c: Double) = if (c <= 0) "" else String.format(Locale.US, "$%.2f", c)
 
 fun linkLabel(l: LinkItem): String =
