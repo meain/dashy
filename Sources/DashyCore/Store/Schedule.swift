@@ -235,7 +235,38 @@ public struct ScheduleEvent: Codable, Sendable, Hashable, Identifiable {
     public var kind: Kind
     public var agentId: UUID?
     public var note: String?
+    /// How a started run ended, written when its turn ends and again when it is archived. The fields below are
+    /// optional so older state files still load; events from before them have no outcome.
+    public var outcome: Outcome?
+    /// When the run's last turn ended (or when it was archived mid-turn).
+    public var endedAt: Date?
+    public var cost: Double?
+    /// The run asked for an answer or approval at some point, even if it went on to finish.
+    public var askedYou: Bool?
     public var id: String { "\(date.timeIntervalSince1970)-\(kind.rawValue)" }
+
+    public enum Outcome: String, Codable, Sendable {
+        case done, error, needsYou, stopped
+
+        public var label: String {
+            switch self {
+            case .done: return "Done"
+            case .error: return "Error"
+            case .needsYou: return "Needed you"
+            case .stopped: return "Stopped"
+            }
+        }
+    }
+
+    /// From the start of the run to `endedAt`.
+    public var duration: TimeInterval? { endedAt.map { max(0, $0.timeIntervalSince(date)) } }
+
+    public init(date: Date, kind: Kind, agentId: UUID? = nil, note: String? = nil) {
+        self.date = date
+        self.kind = kind
+        self.agentId = agentId
+        self.note = note
+    }
 }
 
 extension Schedule {
@@ -245,6 +276,30 @@ extension Schedule {
         var h = history ?? []
         h.append(ScheduleEvent(date: date, kind: kind, agentId: agent, note: note))
         if h.count > 60 { h.removeFirst(h.count - 60) }
+        history = h
+    }
+
+    /// Write how the run of `agent` ended onto its `started` event. `endedAt` nil keeps the end already
+    /// recorded (archiving long after the turn ended doesn't stretch the duration), or uses `now` if none was.
+    /// Returns false when this schedule has no started event for that agent.
+    @discardableResult
+    public mutating func recordOutcome(agent: UUID, outcome: ScheduleEvent.Outcome, cost: Double?, endedAt: Date?,
+                                       now: Date = Date()) -> Bool
+    {
+        guard var h = history, let i = h.lastIndex(where: { $0.kind == .started && $0.agentId == agent }) else { return false }
+        h[i].outcome = outcome
+        if let cost { h[i].cost = cost }
+        h[i].endedAt = endedAt ?? h[i].endedAt ?? now
+        if outcome == .needsYou { h[i].askedYou = true }
+        history = h
+        return true
+    }
+
+    /// Note that the run of `agent` asked for an answer or approval.
+    public mutating func noteAskedYou(agent: UUID) {
+        guard var h = history, let i = h.lastIndex(where: { $0.kind == .started && $0.agentId == agent }),
+              h[i].askedYou != true else { return }
+        h[i].askedYou = true
         history = h
     }
 }

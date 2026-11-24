@@ -54,6 +54,23 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Also reach the phone remote over iroh, away from the local network (nil = on whenever the remote is).
     public var remoteIroh: Bool?
     public var irohEnabled: Bool { remoteIroh ?? true }
+    /// Bind the phone listener to 127.0.0.1 only, so only the iroh sidecar reaches it; LAN and Tailscale
+    /// access stop working (nil = off, every interface).
+    public var remoteIrohOnly: Bool?
+    public var remoteLoopbackOnly: Bool { remoteIrohOnly ?? false }
+    /// Folders the project picker (and the phone's project list) scans for repos, as typed (`~` allowed;
+    /// nil = `~/dev`).
+    public var projectRoots: [String]?
+    /// `projectRoots` with `~` expanded, blanks and repeats dropped.
+    public var projectRootPaths: [String] {
+        var seen = Set<String>()
+        return (projectRoots ?? [ProjectIndex.defaultRoot]).compactMap { raw in
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty else { return nil }
+            let p = ((t as NSString).expandingTildeInPath as NSString).standardizingPath
+            return seen.insert(p).inserted ? p : nil
+        }
+    }
     /// Sound for "needs you" notifications: nil = system default, "none" = silent,
     /// a name from /System/Library/Sounds, or an absolute path to an audio file.
     public var notificationSound: String?

@@ -16,6 +16,8 @@ public final class RemoteHost {
     public private(set) var isRunning = false
     public private(set) var error: String?
     public private(set) var port = RemoteHost.defaultPort
+    /// The listener is bound to 127.0.0.1 ("iroh only"), so there is no LAN or Tailscale address to offer.
+    public private(set) var loopbackOnly = false
     /// Names of the phones connected right now.
     public private(set) var connected: [String] = []
     public private(set) var pairCode: (code: String, expires: Date)?
@@ -31,7 +33,7 @@ public final class RemoteHost {
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var resyncTimer: Task<Void, Never>?
     @ObservationIgnored private var pairExpiry: Task<Void, Never>?
-    @ObservationIgnored private var projectCache: (at: Date, paths: [String])?
+    @ObservationIgnored private var projectCache: (at: Date, roots: [String], paths: [String])?
 
     // Publishing is change-driven: Observation sets a flag when something a card (or an open thread) was
     // built from changes, the flag kicks the publisher, and only flagged cards are rebuilt. An idle Mac
@@ -67,9 +69,12 @@ public final class RemoteHost {
 
     public var hostName: String { Host.current().localizedName ?? ProcessInfo.processInfo.hostName }
 
-    public func start(port: Int, iroh: Bool = true) {
+    /// `loopbackOnly` nil follows the "iroh only" setting.
+    public func start(port: Int, iroh: Bool = true, loopbackOnly: Bool? = nil) {
         stop()
         self.port = port
+        let loopback = loopbackOnly ?? store.settings.remoteLoopbackOnly
+        self.loopbackOnly = loopback
         if iroh {
             let side = RemoteIroh { [weak self] in self?.irohChanged() }
             irohSidecar = side
@@ -77,7 +82,7 @@ public final class RemoteHost {
         }
         error = nil
         guard let p = UInt16(exactly: port) else { error = "Bad port \(port)"; return }
-        let srv = RemoteServer(port: p, pages: { path in RemoteHost.page(path) }, onChannel: { [weak self] ch in
+        let srv = RemoteServer(port: p, loopbackOnly: loopback, pages: { path in RemoteHost.page(path) }, onChannel: { [weak self] ch in
             Task { @MainActor in self?.attach(ch) }
         })
         server = srv
@@ -181,8 +186,10 @@ public final class RemoteHost {
         for s in sessions.values where s.device?.id == id { s.channel.close() }
     }
 
-    /// Where a phone can reach the web client: every local IPv4 address, Tailscale first.
+    /// Where a phone can reach the web client: every local IPv4 address, Tailscale first. None while the
+    /// listener is loopback only ("iroh only"), so no QR, link or status advertises an address that won't answer.
     public func urls() -> [String] {
+        guard !loopbackOnly else { return [] }
         var out: [(Int, String)] = []
         var ifa: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifa) == 0 else { return [] }
@@ -207,7 +214,7 @@ public final class RemoteHost {
     func controlStatus(newCode: Bool) -> JSONValue {
         if newCode, isRunning { newPairCode() }
         var o: [String: JSONValue] = [
-            "running": .bool(isRunning), "port": .int(port), "urls": .array(urls().map { .string($0) }),
+            "running": .bool(isRunning), "port": .int(port), "urls": .array(urls().map { .string($0) }), "irohOnly": .bool(loopbackOnly),
             "devices": .array(devices.all.map { ["id": .string($0.id), "name": .string($0.name), "connected": .bool(connected.contains($0.name))] }),
         ]
         if let e = error { o["error"] = .string(e) }
@@ -252,12 +259,13 @@ public final class RemoteHost {
         connected = sessions.values.compactMap { $0.device?.name }.sorted()
     }
 
-    /// Recent projects and the scan of ~/dev, cached for a minute.
+    /// Recent projects and the scan of the Project roots setting, cached for a minute (or until the roots change).
     func projectPaths() -> [String] {
-        if let c = projectCache, Date().timeIntervalSince(c.at) < 60 { return c.paths }
+        let roots = store.settings.projectRootPaths
+        if let c = projectCache, c.roots == roots, Date().timeIntervalSince(c.at) < 60 { return c.paths }
         var seen = Set<String>()
-        let paths = (store.recentProjects + ProjectIndex.scan()).filter { seen.insert($0).inserted }
-        projectCache = (Date(), paths)
+        let paths = (store.recentProjects + ProjectIndex.scan(roots: roots)).filter { seen.insert($0).inserted }
+        projectCache = (Date(), roots, paths)
         return paths
     }
 

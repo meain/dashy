@@ -545,6 +545,7 @@ struct SettingsView: View {
                 Text("A workspace for repo `~/dev/acme/api` named `fix` goes to `<folder>/acme/api-fix`, or `~/dev/acme/api-fix` when empty.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            ProjectRootsSection()
         }
         .formStyle(.grouped)
     }

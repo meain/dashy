@@ -54,7 +54,7 @@ public final class AgentStore {
     /// `fileMarks` by key, rebuilt on the first lookup after a change (the review asks per file on every render).
     @ObservationIgnored private var fileMarkIndex: FileMarkIndex?
     public var recentProjects: [String] = []
-    public var settings = AppSettings() { didSet { scheduleSave() } }
+    public var settings = AppSettings() { didSet { ProjectIndex.roots = settings.projectRootPaths; scheduleSave() } }
     public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
     public var lastError: String?
     /// Titles and states looked up for links, by URL.
@@ -166,9 +166,10 @@ public final class AgentStore {
     private func scheduleSave() { save() }
 
     /// Insert pre-built sessions (fixtures, previews).
-    public func load(fixtures: [AgentSession]) {
+    public func load(fixtures: [AgentSession], archived: [AgentRecord]? = nil) {
         agents = fixtures
         for a in fixtures { wire(a) }
+        if let archived { self.archived = archived }
     }
 
     // MARK: Lookup and ordering
@@ -419,6 +420,24 @@ public final class AgentStore {
 
     /// Sends waiting for `starting` to clear, by agent.
     @ObservationIgnored private var startWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
+
+    /// The error banner's Retry: send the messages whose prompt failed with a transient error once more.
+    /// They are taken first, so a second click sends nothing. False when there was nothing to retry.
+    @discardableResult
+    public func retryFailedPrompt(_ s: AgentSession) -> Bool {
+        guard let r = s.takeRetry() else { return false }
+        send(blocks: r.blocks, display: r.display, to: s)
+        return true
+    }
+
+    /// The Continue chip on an "Adapter exited… interrupted" row: a short prompt to pick the turn back up.
+    /// Only while that row still offers it (idle, nothing sent since).
+    @discardableResult
+    public func continueInterrupted(_ s: AgentSession) -> Bool {
+        guard s.continueEntryId != nil else { return false }
+        send(AgentSession.continuePrompt, to: s)
+        return true
+    }
 
     /// Rewind an agent at a transcript entry (see `AgentSession.rewind`), resuming it first if it isn't
     /// running. Returns the user text that was cut, for the composer.
@@ -671,9 +690,12 @@ public final class AgentStore {
         s.onRecordChange = { [weak self] _ in self?.save() }
         s.aiSummariesEnabled = { [weak self] in self?.settings.aiSummariesEnabled ?? false }
         s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
-        s.onPending = { [weak self] session, p in self?.wake(Self.top(of: session).id); self?.onPending?(session, p) }
+        s.onPending = { [weak self] session, p in
+            self?.wake(Self.top(of: session).id); self?.noteScheduleAskedYou(Self.top(of: session)); self?.onPending?(session, p)
+        }
         s.onTurnEnd = { [weak self] session, stop in
             self?.wake(Self.top(of: session).id, onlyIfUntilMessage: true)
+            self?.recordScheduleOutcome(session, stop: stop)
             self?.save()
             self?.refreshCommentHints(for: session)
             self?.refreshCacheClock(session)
@@ -762,6 +784,7 @@ public final class AgentStore {
     }
 
     public func archive(_ s: AgentSession, removeWorkspace: Bool, waitForRemoval: Bool = true) async {
+        recordScheduleOutcome(s, archiving: true)
         s.stop()
         var r = s.persistedRecord
         r.archived = true

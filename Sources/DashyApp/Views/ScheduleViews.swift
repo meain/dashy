@@ -112,7 +112,43 @@ struct ScheduleFields: View {
     }
 }
 
-/// Bars for a schedule's recent runs: green done, red failed, grey skipped, blue still running.
+extension ScheduleEvent.Outcome {
+    var color: Color {
+        switch self {
+        case .done: return Palette.work
+        case .error: return Palette.error
+        case .needsYou: return Palette.need
+        case .stopped: return Palette.idle
+        }
+    }
+}
+
+extension ScheduleEvent {
+    /// "Done · 4m 12s · $0.32 · asked you once", for a run's bar and row.
+    var outcomeSummary: String? {
+        guard let o = outcome else { return nil }
+        var parts = [o.label]
+        if let d = duration { parts.append(Format.runDuration(d)) }
+        if let c = cost { parts.append(Format.cost(c)) }
+        if askedYou == true, o != .needsYou { parts.append("asked you") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension Format {
+    /// "42s", "4m 12s", "1h 5m".
+    static func runDuration(_ t: TimeInterval) -> String {
+        let s = Int(t.rounded())
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m \(s % 60)s" }
+        return "\(s / 3600)h \((s % 3600) / 60)m"
+    }
+}
+
+/// Bars for a schedule's recent runs, coloured by how each ended: green done, red error, orange needed you,
+/// grey stopped or skipped, red failed to start, blue still running. Height is the run's cost against the
+/// dearest shown. A finished run is drawn from the outcome written onto its event, so it still says how it
+/// went once archived; old events from before outcomes were recorded keep the flat green half bar.
 struct ScheduleHealth: View {
     let schedule: Schedule
     @Environment(AppModel.self) private var model
@@ -121,25 +157,33 @@ struct ScheduleHealth: View {
         var id: String
         var color: Color
         var height: CGFloat
+        var help: String
     }
 
     private var bars: [Bar] {
         let store = model.store
         let recent = schedule.events.suffix(14)
-        let costs = recent.compactMap { store.agent($0.agentId)?.cost }
+        let costs = recent.compactMap { store.agent($0.agentId)?.cost ?? $0.cost }
         let top = max(costs.max() ?? 0, 0.01)
+        func height(_ cost: Double) -> CGFloat { 0.35 + 0.65 * CGFloat(min(cost / top, 1)) }
         return recent.map { e in
+            let when = e.date.formatted(date: .abbreviated, time: .shortened)
             switch e.kind {
-            case .skipped: return Bar(id: e.id, color: Palette.idle.opacity(0.6), height: 0.3)
-            case .failed: return Bar(id: e.id, color: Palette.error, height: 0.9)
+            case .skipped: return Bar(id: e.id, color: Palette.idle.opacity(0.6), height: 0.3, help: "\(when) · skipped: \(e.note ?? "")")
+            case .failed: return Bar(id: e.id, color: Palette.error, height: 0.9, help: "\(when) · failed to start: \(e.note ?? "")")
             case .started:
-                guard let a = store.agent(e.agentId) else { return Bar(id: e.id, color: Palette.work, height: 0.5) }
-                let h = 0.35 + 0.65 * CGFloat(min(a.cost / top, 1))
-                switch a.state {
-                case .error: return Bar(id: e.id, color: Palette.error, height: h)
-                case .working, .connecting, .needsYou: return Bar(id: e.id, color: Color.accentColor, height: h)
-                default: return Bar(id: e.id, color: Palette.work, height: h)
+                if let a = store.agent(e.agentId) {
+                    let h = height(a.cost)
+                    let help = "\(when) · " + (e.outcomeSummary.map { a.isWorking ? "\(a.state.label) · last turn \($0)" : $0 }
+                        ?? "\(a.state.label) · \(Format.cost(a.cost))")
+                    switch a.state {
+                    case .error: return Bar(id: e.id, color: Palette.error, height: h, help: help)
+                    case .working, .connecting, .needsYou: return Bar(id: e.id, color: Color.accentColor, height: h, help: help)
+                    default: return Bar(id: e.id, color: e.outcome?.color ?? Palette.work, height: h, help: help)
+                    }
                 }
+                guard let o = e.outcome else { return Bar(id: e.id, color: Palette.work, height: 0.5, help: "\(when) · started") }
+                return Bar(id: e.id, color: o.color, height: e.cost.map(height) ?? 0.35, help: "\(when) · \(e.outcomeSummary ?? o.label)")
             }
         }
     }
@@ -152,6 +196,7 @@ struct ScheduleHealth: View {
             }
             ForEach(list) { b in
                 RoundedRectangle(cornerRadius: 1.5).fill(b.color).frame(width: 9, height: max(4, 26 * b.height))
+                    .help(b.help)
             }
         }
         .frame(height: 26 * max(1, FontSettings.shared.scale), alignment: .bottomLeading)
@@ -408,11 +453,19 @@ struct ScheduleDetailPane: View {
     /// Active and archived runs, plus skipped and failed attempts, newest first.
     private func runRows(_ s: Schedule) -> [Row] {
         let store = model.store
+        let started = Dictionary(s.events.filter { $0.kind == .started }.compactMap { e in e.agentId.map { ($0, e) } },
+                                 uniquingKeysWith: { _, b in b })
         var rows = store.runs(of: s.id).map { r -> Row in
             let live = store.agent(r.id)
-            let color = live.map { $0.state.color } ?? Palette.idle
+            let event = started[r.id]
+            // An archived run says how it ended when that was recorded.
+            let color = live.map { $0.state.color } ?? event?.outcome?.color ?? Palette.idle
+            var detail = r.state
+            if live == nil, let e = event, let o = e.outcome {
+                detail = ["archived", o.label.lowercased(), e.duration.map(Format.runDuration)].compactMap { $0 }.joined(separator: " · ")
+            }
             return Row(id: r.id.uuidString, date: r.startedAt, kind: "run", title: r.startedAt.formatted(date: .abbreviated, time: .shortened),
-                       detail: r.state, cost: r.cost, agent: live == nil ? nil : r.id,
+                       detail: detail, cost: r.cost, agent: live == nil ? nil : r.id,
                        archived: live == nil ? store.archived.first { $0.id == r.id } : nil, color: color)
         }
         for e in s.events where e.kind != .started {

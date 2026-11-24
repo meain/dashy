@@ -193,16 +193,34 @@ public final class RemoteServer: @unchecked Sendable {
     public typealias Pages = @Sendable (_ path: String) -> (body: Data, type: String)?
 
     public let port: UInt16
+    /// Listen on 127.0.0.1 only ("iroh only"): the iroh sidecar still connects, nothing on the LAN or Tailscale can.
+    public let loopbackOnly: Bool
     private let pages: Pages
     private let onChannel: @Sendable (RemoteChannel) -> Void
     private let queue = DispatchQueue(label: "dashy.remote.server")
     private var listener: NWListener?
     private let maxMessage = 16 << 20
 
-    public init(port: UInt16, pages: @escaping Pages, onChannel: @escaping @Sendable (RemoteChannel) -> Void) {
+    public init(port: UInt16, loopbackOnly: Bool = false, pages: @escaping Pages, onChannel: @escaping @Sendable (RemoteChannel) -> Void) {
         self.port = port
+        self.loopbackOnly = loopbackOnly
         self.pages = pages
         self.onChannel = onChannel
+    }
+
+    /// 127.0.0.0/8 or ::1 (a second guard behind the bind).
+    static func isLoopback(_ host: NWEndpoint.Host) -> Bool {
+        switch host {
+        case .ipv4(let a): return a.rawValue.first == 127
+        case .ipv6(let a): return a == .loopback || (a.asIPv4.map { $0.rawValue.first == 127 } ?? false)
+        case .name(let n, _): return n == "localhost"
+        @unknown default: return false
+        }
+    }
+
+    /// The local address to bind: nil for every interface, or 127.0.0.1 when `loopbackOnly`.
+    static func localEndpoint(port: NWEndpoint.Port, loopbackOnly: Bool) -> NWEndpoint? {
+        loopbackOnly ? .hostPort(host: .ipv4(.loopback), port: port) : nil
     }
 
     /// Starts listening. Calls `ready` with nil on success, or an error message (port in use, …).
@@ -216,7 +234,13 @@ public final class RemoteServer: @unchecked Sendable {
             }
             params.allowLocalEndpointReuse = true
             guard let p = NWEndpoint.Port(rawValue: port) else { ready("Bad port \(port)"); return }
-            let l = try NWListener(using: params, on: p)
+            let l: NWListener
+            if let local = Self.localEndpoint(port: p, loopbackOnly: loopbackOnly) {
+                params.requiredLocalEndpoint = local
+                l = try NWListener(using: params)
+            } else {
+                l = try NWListener(using: params, on: p)
+            }
             let once = OnceFlag()
             l.stateUpdateHandler = { state in
                 switch state {
@@ -239,7 +263,7 @@ public final class RemoteServer: @unchecked Sendable {
     }
 
     private func accept(_ c: NWConnection) {
-        if case .hostPort(let host, _) = c.endpoint, !PrivateNetwork.allows(host) {
+        if case .hostPort(let host, _) = c.endpoint, !PrivateNetwork.allows(host) || (loopbackOnly && !Self.isLoopback(host)) {
             c.cancel()
             return
         }

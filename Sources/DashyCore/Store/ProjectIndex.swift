@@ -13,8 +13,26 @@ public struct ProjectEntry: Equatable, Identifiable, Sendable {
 public enum ProjectIndex {
     public static var defaultRoot: String { NSHomeDirectory() + "/dev" }
 
+    private static let rootsLock = NSLock()
+    nonisolated(unsafe) private static var rootsValue: [String]?
+
+    /// The folders `scan()` looks in: the Project roots setting, set by `AgentStore` whenever its settings
+    /// change. `~/dev` until then.
+    public static var roots: [String] {
+        get { rootsLock.withLock { rootsValue } ?? [defaultRoot] }
+        set { rootsLock.withLock { rootsValue = newValue } }
+    }
+
+    /// Repositories under every root in `roots`, each to `depth`, in root order without repeats.
+    /// Missing roots are skipped quietly.
+    public static func scan(roots: [String]? = nil, depth: Int = 2) -> [String] {
+        var seen = Set<String>()
+        return (roots ?? self.roots).flatMap { scan(root: ($0 as NSString).expandingTildeInPath, depth: depth) }
+            .filter { seen.insert($0).inserted }
+    }
+
     /// Git or jj repositories up to `depth` folders below `root` (`~/dev/<group>/<repo>` is depth 2).
-    public static func scan(root: String = defaultRoot, depth: Int = 2) -> [String] {
+    public static func scan(root: String, depth: Int = 2) -> [String] {
         var found: [String] = []
         let fm = FileManager.default
         func visit(_ dir: String, _ level: Int) {

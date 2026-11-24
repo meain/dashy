@@ -134,6 +134,40 @@ extension AgentStore {
 }
 
 extension AgentStore {
+    /// Write a scheduled run's outcome onto its `started` event. Called when a turn ends (`archiving` false)
+    /// and when the agent is archived, before it is stopped (`archiving` true). Does nothing for agents no
+    /// schedule started.
+    public func recordScheduleOutcome(_ s: AgentSession, stop: StopReason? = nil, archiving: Bool = false, now: Date = Date()) {
+        guard let sid = s.scheduleId, let i = schedules.firstIndex(where: { $0.id == sid }) else { return }
+        let outcome: ScheduleEvent.Outcome
+        switch s.state {
+        case .needsYou: outcome = .needsYou
+        case .error: outcome = .error
+        // Archived while still going: it never finished.
+        case .working, .connecting: outcome = archiving ? .stopped : .done
+        case .unread, .idle, .background:
+            if archiving {
+                // Settled: what its last turn end said stands (a stopped turn stays stopped).
+                outcome = schedules[i].events.last { $0.kind == .started && $0.agentId == s.id }?.outcome ?? .done
+            } else {
+                outcome = stop == .cancelled ? .stopped : .done
+            }
+        }
+        // At archive time, keep the turn's end unless the run was cut off mid-turn.
+        let cutOff = s.state == .working || s.state == .connecting
+        let ended: Date? = archiving && !cutOff ? nil : now
+        let cost = s.cost
+        schedules[i].recordOutcome(agent: s.id, outcome: outcome, cost: cost > 0 ? cost : nil, endedAt: ended, now: now)
+    }
+
+    /// A scheduled run asked for an answer or approval.
+    public func noteScheduleAskedYou(_ s: AgentSession) {
+        guard let sid = s.scheduleId, let i = schedules.firstIndex(where: { $0.id == sid }) else { return }
+        schedules[i].noteAskedYou(agent: s.id)
+    }
+}
+
+extension AgentStore {
     /// The name of the schedule an agent was started by, if it still exists.
     public func scheduleName(_ id: UUID?) -> String? {
         guard let id else { return nil }

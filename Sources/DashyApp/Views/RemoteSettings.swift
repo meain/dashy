@@ -5,8 +5,10 @@ import SwiftUI
 /// Settings → Remote: turn the phone server on, pair a phone with a QR code, see and revoke paired phones.
 struct RemotePage: View {
     @Environment(AppModel.self) private var model
+    /// A host to show instead of the app's (snapshot scenes).
+    var host: RemoteHost?
 
-    private var remote: RemoteHost { AppDelegate.shared.remote }
+    private var remote: RemoteHost { host ?? AppDelegate.shared.remote }
     private var enabled: Bool { model.store.settings.remoteEnabled ?? false }
     private var port: Int { model.store.settings.remotePort ?? RemoteHost.defaultPort }
 
@@ -27,17 +29,24 @@ struct RemotePage: View {
                 irohStatus
                 Text("On the local network or Tailscale the phone connects directly, unencrypted. Over iroh it is end-to-end encrypted, hole punched or relayed by the public n0 servers, and the phone still needs its pairing token. Every approve, send and start from a phone is written to remote-audit.log.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("iroh only: listen on this Mac alone (127.0.0.1)", isOn: Binding(get: { irohOnly }, set: { setIrohOnly($0) }))
+                    .toggleStyle(DashyCheckboxStyle())
+                Text(irohOnly && !irohOn
+                     ? "iroh is off, so no phone can reach Dashy at all. Turn iroh on, or turn this off."
+                     : "Only the iroh sidecar can connect, so nothing travels unencrypted. Tailscale and LAN access stop working while this is on, and pairing offers iroh alone.")
+                    .font(.caption).foregroundStyle(irohOnly && !irohOn ? Palette.error : .secondary)
             }
             if remote.isRunning {
                 Section("Pair a phone") {
-                    if let c = remote.pairCode, let url = remote.urls().first {
-                        let link = remote.irohLink() ?? "\(url)/#pair=\(c.code)"
+                    let url = remote.urls().first
+                    if let c = remote.pairCode, let link = remote.irohLink() ?? url.map({ "\($0)/#pair=\(c.code)" }) {
                         HStack(alignment: .top, spacing: 18) {
                             QRView(text: link).frame(width: 168, height: 168)
                             VStack(alignment: .leading, spacing: 8) {
-                                Text(remote.irohLink() != nil ? "Scan with the Dashy app: it connects on this network or over iroh. Or type the code." : "Scan with the phone camera, or open this address and type the code.")
+                                Text(url == nil ? "Scan with the Dashy app: it connects over iroh. Or type the code."
+                                     : remote.irohLink() != nil ? "Scan with the Dashy app: it connects on this network or over iroh. Or type the code." : "Scan with the phone camera, or open this address and type the code.")
                                     .font(.caption).foregroundStyle(.secondary)
-                                Text(url).font(Typo.mono(size: 12)).textSelection(.enabled)
+                                if let url { Text(url).font(Typo.mono(size: 12)).textSelection(.enabled) }
                                 if let id = remote.irohId, remote.irohOnline {
                                     Text("iroh \(id)").font(Typo.mono(size: 10)).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
                                 }
@@ -46,6 +55,14 @@ struct RemotePage: View {
                                     .font(.caption).foregroundStyle(.secondary)
                                 Button("Cancel") { remote.clearPairCode() }.buttonStyle(.dashy)
                             }
+                        }
+                    } else if remote.pairCode != nil {
+                        // iroh only, and iroh isn't online yet: there is no address to put in a QR.
+                        HStack {
+                            Text("Waiting for iroh to come online. With iroh only on there is no local address to pair with.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Cancel") { remote.clearPairCode() }.buttonStyle(.dashy)
                         }
                     } else {
                         Button("Pair a phone") { remote.newPairCode() }.buttonStyle(.dashyProminent)
@@ -78,7 +95,7 @@ struct RemotePage: View {
         if let e = remote.error {
             Text(e).font(.caption).foregroundStyle(Palette.error)
         } else if remote.isRunning {
-            Text(remote.connected.isEmpty ? "On, listening on port \(remote.port)." : "On, \(remote.connected.joined(separator: ", ")) connected.")
+            Text(remote.connected.isEmpty ? "On, listening on \(remote.loopbackOnly ? "127.0.0.1:" : "port ")\(remote.port)." : "On, \(remote.connected.joined(separator: ", ")) connected.")
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             Text("Off.").font(.caption).foregroundStyle(.secondary)
@@ -102,6 +119,14 @@ struct RemotePage: View {
     private func setIroh(_ on: Bool) {
         model.store.settings.remoteIroh = on
         if enabled { remote.start(port: port, iroh: on) }
+    }
+
+    private var irohOnly: Bool { model.store.settings.remoteLoopbackOnly }
+
+    /// Rebinds the listener at once (a restart, which drops connected phones; they reconnect).
+    private func setIrohOnly(_ on: Bool) {
+        model.store.settings.remoteIrohOnly = on ? true : nil
+        if enabled { remote.start(port: port, iroh: irohOn, loopbackOnly: on) }
     }
 
     private func detail(_ d: RemoteDevice) -> String {
