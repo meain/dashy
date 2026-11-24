@@ -1294,7 +1294,8 @@ public final class AgentSession: Identifiable {
         }
     }
 
-    func handle(_ update: SessionUpdate) {
+    /// Public so `dashy --bench` can stream synthetic updates into fixture sessions; the app routes them through `AgentRuntime`.
+    public func handle(_ update: SessionUpdate) {
         if !isReplaying {
             switch update {
             case .agentMessageChunk(let b, let mid):
