@@ -256,11 +256,22 @@ extension SessionLog {
             log = newest.deletingLastPathComponent()
                 .appendingPathComponent(newest.lastPathComponent.replacingOccurrences(of: ".meta.json", with: ".jsonl"))
         }
-        guard let h = try? FileHandle(forReadingFrom: log), let data = try? h.read(upToCount: 256 * 1024) else { return nil }
+        // The first answer sits after large attachment lines (hundreds of KB), so read a good head of the file.
+        guard let h = try? FileHandle(forReadingFrom: log), let data = try? h.read(upToCount: 4 * 1024 * 1024) else { return nil }
         try? h.close()
-        let text = String(decoding: data, as: UTF8.self)
-        guard let r = text.range(of: #""model":"[^"]+""#, options: .regularExpression) else { return nil }
-        return String(text[r].dropFirst(9).dropLast())
+        return model(inLog: data)
+    }
+
+    /// `message.model` of the first assistant line. Other lines mention models too (an attachment's
+    /// `advisorModel` is the advisor's, not this subagent's), so this reads lines, not text.
+    static func model(inLog data: Data) -> String? {
+        for raw in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            guard raw.starts(with: Array(#"{"#.utf8)), let v = try? JSONValue.parse(Data(raw)),
+                  v["type"]?.stringValue == "assistant", let m = v["message"]?["model"]?.stringValue,
+                  !m.isEmpty, m != "<synthetic>" else { continue }
+            return m
+        }
+        return nil
     }
 
     /// "claude-sonnet-5-5" → "sonnet 5.5"; "claude-opus-4-1-20250805" → "opus 4.1"; anything else as it is.
