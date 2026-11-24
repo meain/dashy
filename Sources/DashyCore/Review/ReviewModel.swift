@@ -240,10 +240,32 @@ public struct FileMark: Codable, Sendable, Hashable {
     public static func fingerprint(_ f: FileDiff) -> String {
         var h = SHA256()
         h.update(data: Data("\(f.status.rawValue)|\(f.oldPath ?? "")|\(f.isBinary)\n".utf8))
+        // The same bytes as hashing line by line, fed one hunk at a time (stored marks depend on the exact value).
+        var buf = ""
         for hunk in f.hunks {
-            for l in hunk.lines { h.update(data: Data("\(l.kind)|\(l.oldLine ?? -1)|\(l.newLine ?? -1)|\(l.text)\n".utf8)) }
+            buf.removeAll(keepingCapacity: true)
+            for l in hunk.lines {
+                switch l.kind {
+                case .context: buf += "context|"
+                case .added: buf += "added|"
+                case .removed: buf += "removed|"
+                }
+                buf += String(l.oldLine ?? -1)
+                buf += "|"
+                buf += String(l.newLine ?? -1)
+                buf += "|"
+                buf += l.text
+                buf += "\n"
+            }
+            var bytes = buf
+            bytes.withUTF8 { h.update(bufferPointer: UnsafeRawBufferPointer($0)) }
         }
-        return h.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
+        let digest = h.finalize()
+        let hex: [UInt8] = Array("0123456789abcdef".utf8)
+        var out = [UInt8]()
+        out.reserveCapacity(24)
+        for b in digest.prefix(12) { out.append(hex[Int(b >> 4)]); out.append(hex[Int(b & 0xf)]) }
+        return String(decoding: out, as: UTF8.self)
     }
 }
 

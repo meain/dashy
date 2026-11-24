@@ -114,10 +114,20 @@ public struct JJ: VCS {
     public let base: String
     public var kind: VCSKind { .jj }
     public var defaultRevset: String { "\(base)..@" }
+    /// Pass `--ignore-working-copy`: skip the snapshot of the working copy every jj command takes by default.
+    public private(set) var ignoresWorkingCopy = false
 
     public init(root: String) {
         self.root = root
         base = JJ.resolveBase(root)
+    }
+
+    /// The same repo, with commands that don't snapshot the working copy first. For the commands after the
+    /// first one in a reload: that one snapshotted already, and each snapshot walks the whole working copy.
+    public func withoutSnapshot() -> JJ {
+        var j = self
+        j.ignoresWorkingCopy = true
+        return j
     }
 
     /// Resolved bases per repo root. Resolving runs up to four `jj` processes, and it happens on every turn
@@ -166,7 +176,7 @@ public struct JJ: VCS {
     }
 
     func jj(_ args: [String]) async throws -> String {
-        try await Shell.run("jj", ["--no-pager", "--color=never"] + args, cwd: root)
+        try await Shell.run("jj", ["--no-pager", "--color=never"] + (ignoresWorkingCopy ? ["--ignore-working-copy"] : []) + args, cwd: root)
     }
 
     public func history(limit: Int) async throws -> [Commit] {
@@ -276,13 +286,21 @@ public struct Git: VCS {
         try await git(["show", "\(rev):\(path)"])
     }
 
+    /// The default-branch refs `base()` tries, in order, with the full names `for-each-ref` reports.
+    static let baseRefs = [("origin/HEAD", "refs/remotes/origin/HEAD"), ("origin/main", "refs/remotes/origin/main"),
+                           ("main", "refs/heads/main"), ("origin/master", "refs/remotes/origin/master"),
+                           ("master", "refs/heads/master")]
+
     /// Merge base with the default branch (origin/HEAD, main, master), or the root commit.
     public func base() async throws -> String {
         func mergeBase(_ a: String, _ b: String) async throws -> String {
             try await git(["merge-base", a, b], allowFailure: true).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        // One call finds which of the refs exist, so missing ones don't each cost a merge-base.
+        let existing = Set(try await git(["for-each-ref", "--format=%(refname)"] + Git.baseRefs.map(\.1), allowFailure: true)
+            .split(separator: "\n").map(String.init))
         var base: String?
-        for ref in ["origin/HEAD", "origin/main", "main", "origin/master", "master"] {
+        for (ref, full) in Git.baseRefs where existing.contains(full) {
             let mb = try await mergeBase("HEAD", ref)
             if !mb.isEmpty { base = mb; break }
         }
@@ -300,12 +318,26 @@ public struct Git: VCS {
     }
 
     public func history(limit: Int) async throws -> [Commit] {
-        try await commits(["-n", String(limit), try await base()])
+        try await history(limit: limit, base: try await base())
+    }
+
+    /// `history(limit:)` with a base already worked out (a reload resolves it once for `log` and `history`).
+    public func history(limit: Int, base: String) async throws -> [Commit] {
+        try await commits(["-n", String(limit), base])
     }
 
     public func log(revset: String?) async throws -> [Commit] {
+        try await log(revset: revset, base: nil)
+    }
+
+    /// `log(revset:)`, with `@base` replaced by `base` when given instead of resolving it again.
+    public func log(revset: String?, base known: String?) async throws -> [Commit] {
         var range = revset ?? defaultRevset
-        if range.contains("@base") { range = range.replacingOccurrences(of: "@base", with: try await base()) }
+        if range.contains("@base") {
+            let b: String
+            if let known { b = known } else { b = try await base() }
+            range = range.replacingOccurrences(of: "@base", with: b)
+        }
         var commits = try await self.commits([range])
         // Represent uncommitted changes as a pseudo working-copy node, like jj's @.
         let status = try await git(["status", "--porcelain"])
@@ -427,8 +459,11 @@ public struct Git: VCS {
     }
 
     public func listFiles() async throws -> [String] {
-        let out = try await git(["ls-files", "--cached", "--others", "--exclude-standard"])
-        return Set(out.split(separator: "\n").map(String.init)).sorted()
+        async let listed = git(["ls-files", "--cached", "--others", "--exclude-standard"])
+        // Tracked files deleted from disk are still in the index; they aren't in the working copy.
+        async let deleted = git(["ls-files", "--deleted"])
+        let gone = Set(try await deleted.split(separator: "\n").map(String.init))
+        return Set(try await listed.split(separator: "\n").map(String.init)).subtracting(gone).sorted()
     }
 
     public func addWorktree(path: String, branch: String) async throws {

@@ -116,6 +116,10 @@ struct RepoFileList: View {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         if let dir = state.newFileDir { newFileField(dir: dir) }
                         ForEach(rows) { row in rowView(row) }
+                        if state.repoFilesTruncated {
+                            Text("Only the first \(FolderFiles.limit.formatted()) files are listed." + (state.vcs != nil && state.filesIncludeIgnored ? " Turn off Ignored to list what the repository tracks." : ""))
+                                .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).padding(8)
+                        }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 8)
                 }
@@ -201,6 +205,10 @@ struct RepoFileList: View {
                     optionChip("Aa", on: $state.contentCaseSensitive, help: "Match case")
                     optionChip(".*", on: $state.contentRegex, help: "Regular expression")
                     optionChip("W", on: $state.contentWholeWord, help: "Whole word")
+                } else if state.vcs != nil {
+                    optionChip("Ignored", on: Binding(get: { state.filesIncludeIgnored }, set: { state.setIncludeIgnored($0) }),
+                               help: state.filesIncludeIgnored ? "Listing every file on disk, ignored ones (build output, dependencies) too"
+                                   : "Include files the repository ignores (build output, dependencies)")
                 }
                 Spacer(minLength: 0)
             }
@@ -687,8 +695,25 @@ private struct FileEditor: NSViewRepresentable {
     var onScroll: (CGFloat) -> Void = { _ in }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate {
+    final class Coordinator: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
         var parent: FileEditor
+        /// Where each line starts, for line numbers on caret moves and gutter draws; dropped on every text edit
+        /// and rebuilt when next asked for.
+        private var lineTable: LineStarts?
+
+        /// 1-based line of a character offset in the editor's text.
+        func line(at offset: Int) -> Int {
+            guard let tv = textView else { return 1 }
+            if lineTable == nil || lineTable?.length != tv.textStorage?.length { lineTable = LineStarts(tv.string as NSString) }
+            return lineTable?.line(at: offset) ?? 1
+        }
+
+        nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
+                                     range editedRange: NSRange, changeInLength delta: Int)
+        {
+            guard editedMask.contains(.editedCharacters) else { return }
+            MainActor.assumeIsolated { lineTable = nil }
+        }
         nonisolated(unsafe) var scrollObserver: NSObjectProtocol?
         var restored = false
         deinit { if let o = scrollObserver { NotificationCenter.default.removeObserver(o) } }
@@ -714,7 +739,7 @@ private struct FileEditor: NSViewRepresentable {
             }
             guard let word else { return }
             peekAnchor = usages ? nil : sel
-            parent.onGoto(word, Self.line(at: at, in: text as NSString), usages)
+            parent.onGoto(word, line(at: at), usages)
         }
 
         /// F12 / ⇧F12, ⌃-, and Esc, ⏎ and ⌥←/⌥→ while a peek is open. Returns whether the key was used.
@@ -759,7 +784,7 @@ private struct FileEditor: NSViewRepresentable {
             }
             // A selection that ends right after a newline doesn't include the next line.
             let last = r.length > 0 ? r.location + r.length - 1 : r.location
-            parent.onSelect((Self.line(at: r.location, in: s), Self.line(at: last, in: s)))
+            parent.onSelect((line(at: min(r.location, s.length)), line(at: min(last, s.length))))
         }
 
         /// 1-based line number of a character offset.
@@ -854,6 +879,8 @@ private struct FileEditor: NSViewRepresentable {
         let gutter = LineNumberGutter(scrollView: scroll, textView: tv)
         context.coordinator.textView = tv
         context.coordinator.ruler = gutter
+        tv.textStorage?.delegate = coordinator
+        gutter.lineNumber = { [weak coordinator] offset in coordinator?.line(at: offset) ?? 1 }
         context.coordinator.rehighlight()
         // Back on a file already read: a fresh reveal is replaced by the remembered offset, once layout has settled.
         if let y = restoreY, y > 0 {
@@ -901,6 +928,8 @@ private struct FileEditor: NSViewRepresentable {
 private final class LineNumberGutter: NSView {
     static let width: CGFloat = 50
     var marked: Set<Int> = [] { didSet { needsDisplay = true } }
+    /// The line of a character offset (the editor keeps a table of line starts, so this isn't a count from the top).
+    var lineNumber: (Int) -> Int = { _ in 1 }
     private weak var scrollView: NSScrollView?
     private weak var clientView: NSTextView?
     private var ruleThickness: CGFloat { Self.width }
@@ -932,7 +961,7 @@ private final class LineNumberGutter: NSView {
         let s = tv.string as NSString
         let glyphs = lm.glyphRange(forBoundingRect: visible, in: tc)
         let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        var number = LineNumberGutter.lineNumber(at: chars.location, in: s)
+        var number = lineNumber(chars.location)
         var idx = s.lineRange(for: NSRange(location: min(chars.location, s.length), length: 0)).location
 
         func draw(_ n: Int, fragment: NSRect) {
@@ -958,10 +987,6 @@ private final class LineNumberGutter: NSView {
             let extra = lm.extraLineFragmentRect
             if extra.height > 0 { draw(number, fragment: extra) }
         }
-    }
-
-    private static func lineNumber(at offset: Int, in s: NSString) -> Int {
-        FileEditor.Coordinator.line(at: offset, in: s)
     }
 }
 

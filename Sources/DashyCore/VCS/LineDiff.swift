@@ -83,15 +83,22 @@ public enum LineDiff {
 
     enum Op { case equal(Int, Int), delete(Int), insert(Int) }
 
-    static func myers(_ a: [String], _ b: [String]) -> [Op] {
+    /// Above this many edits the texts are treated as unrelated: everything old is removed and everything new
+    /// added. Keeps the work (O((N+M)·D)) and the trace (O(D²)) bounded for large rewrites.
+    static let maxEdits = 2_000
+
+    static func myers(_ a: [String], _ b: [String], maxEdits: Int = LineDiff.maxEdits) -> [Op] {
         let n = a.count, m = b.count
         if n == 0 { return (0..<m).map { .insert($0) } }
         if m == 0 { return (0..<n).map { .delete($0) } }
         let max = n + m
         var v = [Int](repeating: 0, count: 2 * max + 2)
-        var trace: [[Int]] = []
-        outer: for d in 0...max {
-            trace.append(v)
+        // trace[d] holds V as it was before step d, only for the diagonals step d can read: k in -(d+1)...(d+1).
+        var trace: [(lower: Int, v: [Int])] = []
+        var found = false
+        outer: for d in 0...Swift.min(max, maxEdits) {
+            let lower = Swift.max(0, max - d - 1), upper = Swift.min(v.count - 1, max + d + 1)
+            trace.append((lower, Array(v[lower...upper])))
             for k in stride(from: -d, through: d, by: 2) {
                 let idx = k + max
                 var x: Int
@@ -99,19 +106,20 @@ public enum LineDiff {
                 var y = x - k
                 while x < n, y < m, a[x] == b[y] { x += 1; y += 1 }
                 v[idx] = x
-                if x >= n, y >= m { trace.append(v); break outer }
+                if x >= n, y >= m { found = true; break outer }
             }
         }
+        guard found else { return (0..<n).map { .delete($0) } + (0..<m).map { .insert($0) } }
         // Backtrack.
         var ops: [Op] = []
         var x = n, y = m
-        for d in stride(from: trace.count - 2, through: 0, by: -1) {
-            let vv = trace[d]
+        for d in stride(from: trace.count - 1, through: 0, by: -1) {
+            let slice = trace[d]
+            func vv(_ k: Int) -> Int { slice.v[k + max - slice.lower] }
             let k = x - y
-            let idx = k + max
             let prevK: Int
-            if k == -d || (k != d && vv[idx - 1] < vv[idx + 1]) { prevK = k + 1 } else { prevK = k - 1 }
-            let prevX = vv[prevK + max]
+            if k == -d || (k != d && vv(k - 1) < vv(k + 1)) { prevK = k + 1 } else { prevK = k - 1 }
+            let prevX = vv(prevK)
             let prevY = prevX - prevK
             while x > prevX, y > prevY { x -= 1; y -= 1; ops.append(.equal(x, y)) }
             if d > 0 {

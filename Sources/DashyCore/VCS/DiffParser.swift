@@ -25,8 +25,14 @@ public struct FileDiff: Identifiable, Sendable, Hashable {
         self.newMode = newMode
     }
 
-    public var added: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .added }.count } }
-    public var removed: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .removed }.count } }
+    public var added: Int { count(.added) }
+    public var removed: Int { count(.removed) }
+    /// Added plus removed lines.
+    public var changedLines: Int { hunks.reduce(0) { n, h in h.lines.reduce(n) { $1.kind == .context ? $0 : $0 + 1 } } }
+
+    private func count(_ kind: DiffLine.Kind) -> Int {
+        hunks.reduce(0) { n, h in h.lines.reduce(n) { $1.kind == kind ? $0 + 1 : $0 } }
+    }
 
     /// The letter for a status badge (A, D, R); nil for a plain modification, which needs none.
     public var badge: String? { status == .modified ? nil : status.rawValue }

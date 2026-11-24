@@ -26,4 +26,19 @@ public enum FolderFiles {
         }
         return (out.sorted(), false)
     }
+
+    /// The Files tree's listing of `root`: what the repository lists (tracked and untracked, not ignored) by
+    /// default, or the walk of the folder (`list`) with `includeIgnored`, without a repository, or when the
+    /// repository can't list. `root` may be a folder inside the repository; paths are relative to it.
+    public static func listing(_ root: String, vcs: (any VCS)?, includeIgnored: Bool) async -> (paths: [String], truncated: Bool) {
+        if let vcs, !includeIgnored, let all = try? await vcs.listFiles() {
+            let base = URL(fileURLWithPath: vcs.root).standardizedFileURL.path
+            let dir = URL(fileURLWithPath: root).standardizedFileURL.path
+            guard dir != base else { return (all, false) }
+            guard dir.hasPrefix(base + "/") else { return await Task.detached { list(root) }.value }
+            let prefix = String(dir.dropFirst(base.count + 1)) + "/"
+            return (all.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }, false)
+        }
+        return await Task.detached { list(root) }.value
+    }
 }

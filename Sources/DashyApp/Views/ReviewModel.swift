@@ -12,17 +12,35 @@ final class RepoReview: Identifiable {
     /// Added by hand, so it can be removed again.
     let manual: Bool
     /// Oldest first, so reviewing goes down the list. Includes the working copy when it has changes.
-    var commits: [Commit] = []
+    var commits: [Commit] = [] { didSet { version += 1 } }
     /// Diffs by `key(_:)`, loaded when a commit is shown (or in the background for the counters).
-    var diffs: [String: [FileDiff]] = [:]
+    var diffs: [String: [FileDiff]] = [:] {
+        didSet {
+            version += 1
+            fingerprints.update(old: oldValue, new: diffs)
+        }
+    }
+    /// The files' fingerprints, worked out once when a diff is stored (reads happen on every render).
+    @ObservationIgnored private(set) var fingerprints = DiffFingerprints()
     /// Recent commits at and behind the workspace base (oldest first), shown dimmed under the session's commits so the
     /// rail is never empty. Browsable like any commit but left out of the review counters.
-    var history: [Commit] = []
+    var history: [Commit] = [] { didSet { version += 1 } }
     var historyLimit = 6
     /// History first, then the session's commits: everything a scope can point at.
     var browsable: [Commit] { history + commits }
     /// Repo-relative paths of changed files that are generated (lockfiles, codegen), found as diffs load.
-    var generated: Set<String> = []
+    var generated: Set<String> = [] { didSet { version += 1 } }
+    /// The turn that produced each commit (by commit id), worked out when the commits load so rows don't read the
+    /// transcript on every render.
+    var turns: [String: Int] = [:]
+    /// Bumped when anything the file tree is built from changes, so the tree can be kept between renders.
+    @ObservationIgnored private(set) var version = 0
+
+    /// Reads what the file tree is built from (so a view computing the tree observes it) and returns its version.
+    func treeVersion() -> Int {
+        _ = commits; _ = history; _ = diffs; _ = generated
+        return version
+    }
     var error: ReviewError?
     nonisolated var id: String { root }
     var name: String { (root as NSString).lastPathComponent }
@@ -174,6 +192,20 @@ final class ReviewState {
     // Files tab
     var filesRepoRoot: String?
     var repoFiles: [String] = []
+    /// The folder walk stopped at `FolderFiles.limit`, so `repoFiles` is not everything.
+    var repoFilesTruncated = false
+    /// The Files tree lists ignored files too (the folder as it is on disk) instead of what the repository lists.
+    var filesIncludeIgnored: Bool = UserDefaults.standard.bool(forKey: "filesIncludeIgnored") {
+        didSet { UserDefaults.standard.set(filesIncludeIgnored, forKey: "filesIncludeIgnored") }
+    }
+    /// Listings by folder and mode, kept until the next reload (switching tabs or files doesn't list again).
+    @ObservationIgnored private var fileListings: [String: (paths: [String], truncated: Bool)] = [:]
+
+    func setIncludeIgnored(_ on: Bool) {
+        guard on != filesIncludeIgnored else { return }
+        filesIncludeIgnored = on
+        Task { await loadFiles() }
+    }
     /// Folders opened in the Files tree; everything starts folded.
     var expandedDirs: Set<String> = []
 
@@ -340,6 +372,33 @@ final class ReviewState {
     /// A whole file's colours, for the lines you expand into view; keyed by entry id and colour scheme.
     var fileSpans: [String: [[CodeSpan]]] = [:]
 
+    /// Drops colours and expanded lines of diffs that are no longer loaded (a rewritten commit, a changed working
+    /// copy, a commit gone from the rail). They're worked out again if the diff comes back.
+    private func pruneCaches() {
+        var liveEntries = Set<String>(), livePrints = Set<String>()
+        for r in repos {
+            for c in r.browsable where r.files(c) != nil {
+                for e in entries(r, c) {
+                    liveEntries.insert(e.id)
+                    livePrints.insert("\(e.id)|\(e.fingerprint)")
+                }
+            }
+        }
+        // Keys are "<entry id>|<fingerprint>|<dark>|<since>|<interdiff>" (see `EntryDiff.highlightKey`).
+        func entryPart(_ key: String, dropping n: Int) -> String {
+            key.split(separator: "|", omittingEmptySubsequences: false).dropLast(n).joined(separator: "|")
+        }
+        if hunkSpans.keys.contains(where: { !livePrints.contains(entryPart($0, dropping: 3)) }) {
+            hunkSpans = hunkSpans.filter { livePrints.contains(entryPart($0.key, dropping: 3)) }
+        }
+        if fileSpans.keys.contains(where: { !liveEntries.contains(entryPart($0, dropping: 1)) }) {
+            fileSpans = fileSpans.filter { liveEntries.contains(entryPart($0.key, dropping: 1)) }
+        }
+        if fileLines.keys.contains(where: { !liveEntries.contains($0) }) {
+            fileLines = fileLines.filter { liveEntries.contains($0.key) }
+        }
+    }
+
     /// Colour each hunk's two sides on their own, so removed code isn't read as a continuation of the added code.
     func highlightHunks(key: String, path: String, hunks: [DiffHunk], dark: Bool) async {
         guard hunkSpans[key] == nil, CodeHighlighter.language(for: path) != nil else { return }
@@ -391,8 +450,12 @@ final class ReviewState {
     // MARK: Find in the diff
 
     /// A line of one file's diff that contains the find query (`line` is `EntryDiff.key` of the line).
-    struct FindHit: Equatable { let entry: String; let line: String }
+    struct FindHit: Equatable, Sendable { let entry: String; let line: String }
+    /// The text in the find field.
     var findQuery = ""
+    /// The query the hits and highlights are for: `findQuery` once typing pauses.
+    var findApplied = ""
+    @ObservationIgnored private var findTask: Task<Void, Never>?
     var findHits: [FindHit] = []
     /// Index into `findHits` of the hit the arrows are on; -1 when there is none.
     var findCurrent = -1
@@ -408,34 +471,74 @@ final class ReviewState {
         findFocusToken += 1
     }
 
+    /// The field changed: the search runs once typing pauses for a moment, off the main thread.
     func setFind(_ query: String) {
         findQuery = query
-        findCurrent = -1
-        refreshFind()
-        revealFindHit(unfold: false)
+        findTask?.cancel()
+        guard !query.isEmpty else {
+            findApplied = ""; findHits = []; findCurrent = -1
+            return
+        }
+        findTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.runFind(fresh: true)
+        }
     }
 
-    /// Looks for the query in every line of the scope's diffs, removed lines and folded files too.
-    func refreshFind() {
-        let q = findQuery
-        guard !q.isEmpty else { findHits = []; findCurrent = -1; return }
+    /// The scope's files as find searches them (the "since review" diff where that is shown).
+    private var findInputs: [(entry: String, file: FileDiff)] {
+        scopeEntries.map { e in (e.id, sinceReview.contains(e.id) ? (interdiffs[e.id] ?? e.file) : e.file) }
+    }
+
+    /// Every line of `files` that contains `q` (case-insensitive unless `q` has a capital), removed lines and
+    /// folded files too.
+    nonisolated static func findHits(_ q: String, in files: [(entry: String, file: FileDiff)]) -> [FindHit] {
         let opts: String.CompareOptions = q.contains(where: \.isUppercase) ? [] : [.caseInsensitive]
         var out: [FindHit] = []
-        for e in scopeEntries {
-            let file = sinceReview.contains(e.id) ? (interdiffs[e.id] ?? e.file) : e.file
+        for (entry, file) in files {
             for h in file.hunks {
                 for l in h.lines where l.text.range(of: q, options: opts) != nil {
-                    out.append(FindHit(entry: e.id, line: "\(l.newLine ?? l.oldLine ?? -1)-\(l.newLine == nil)"))
+                    out.append(FindHit(entry: entry, line: "\(l.newLine ?? l.oldLine ?? -1)-\(l.newLine == nil)"))
                 }
             }
         }
-        let keep = findCurrent >= 0 && findCurrent < findHits.count ? findHits[findCurrent] : nil
-        findHits = out
-        findCurrent = keep.flatMap { out.firstIndex(of: $0) } ?? (out.isEmpty ? -1 : 0)
+        return out
+    }
+
+    /// Searches for `findQuery` in the background and applies the hits, unless the query or the files changed
+    /// meanwhile. `fresh` is a new query: start at its first hit and bring it into view.
+    private func runFind(fresh: Bool) async {
+        let q = findQuery
+        guard !q.isEmpty else { return }
+        let inputs = findInputs
+        let hits = await Task.detached { Self.findHits(q, in: inputs) }.value
+        guard q == findQuery, !Task.isCancelled else { return }
+        apply(hits, query: q, fresh: fresh)
+    }
+
+    private func apply(_ hits: [FindHit], query: String, fresh: Bool) {
+        let keep = !fresh && findCurrent >= 0 && findCurrent < findHits.count ? findHits[findCurrent] : nil
+        findApplied = query
+        findHits = hits
+        findCurrent = keep.flatMap { hits.firstIndex(of: $0) } ?? (hits.isEmpty ? -1 : 0)
+        if fresh { revealFindHit(unfold: false) }
+    }
+
+    /// The files in scope changed (a reload, another scope): search them again, keeping the hit the arrows are on.
+    func refreshFind() {
+        guard !findQuery.isEmpty else { return }
+        findTask?.cancel()
+        findTask = Task { [weak self] in await self?.runFind(fresh: false) }
     }
 
     /// Next (1) or previous (-1) hit, wrapping; opens the file if it was folded.
     func stepFind(_ delta: Int) {
+        // ↩ right after typing: search now rather than step through the previous query's hits.
+        if findApplied != findQuery, !findQuery.isEmpty {
+            findTask?.cancel()
+            apply(Self.findHits(findQuery, in: findInputs), query: findQuery, fresh: true)
+        }
         let n = findHits.count
         guard n > 0 else { return }
         findCurrent = findCurrent < 0 ? (delta > 0 ? 0 : n - 1) : (findCurrent + delta + n) % n
@@ -455,13 +558,18 @@ final class ReviewState {
     // MARK: Folding files
 
     func isFolded(_ e: ReviewEntry) -> Bool {
-        foldOverride[e.id] ?? (e.repo.generated.contains(e.file.path) || status(of: [e]) == .reviewed)
+        foldOverride[e.id] ?? (e.repo.generated.contains(e.file.path) || ReviewFolding.isLarge(e.file) || status(of: [e]) == .reviewed)
+    }
+
+    /// Folded only because it is large (not generated, not reviewed, not folded by hand): shows the "Large diff" row.
+    func isFoldedForSize(_ e: ReviewEntry) -> Bool {
+        foldOverride[e.id] == nil && ReviewFolding.isLarge(e.file) && !e.repo.generated.contains(e.file.path) && status(of: [e]) != .reviewed
     }
 
     func setFolded(_ e: ReviewEntry, _ folded: Bool) { foldOverride[e.id] = folded }
 
     /// The entries of the scope, in list order (the filtered files, each with the commits that touch it).
-    var scopeEntries: [ReviewEntry] { tree.flatMap { $0.files.flatMap(\.entries) } }
+    var scopeEntries: [ReviewEntry] { memo.scopeEntries }
 
     func foldAll(_ folded: Bool) {
         for e in scopeEntries { foldOverride[e.id] = folded }
@@ -500,10 +608,14 @@ final class ReviewState {
         }
         if let primary = repos.first(where: { $0.root == primaryRoot }) ?? repos.first { primaryRoot = primary.root }
         store.adoptLegacyReview(of: agent.id, repoRoot: primaryRoot)
-        for r in repos {
-            await loadCommits(r)
-            guard gen == generation else { return }
-        }
+        // The Files tab lists each folder again after a reload.
+        fileListings = [:]
+        // Repos load side by side: each is a few jj/git processes, mostly waiting.
+        let starts = turnStarts()
+        let loads = repos.map { r in Task { await loadCommits(r, turnStarts: starts) } }
+        for l in loads { await l.value }
+        guard gen == generation else { return }
+        pruneCaches()
         if filesRepoRoot == nil || !repos.contains(where: { $0.root == filesRepoRoot }) { filesRepoRoot = primaryRoot }
         if case .commits(let repo, let ids) = scope {
             let live = repos.first { $0.root == repo }?.browsable.map(\.id) ?? []
@@ -543,23 +655,46 @@ final class ReviewState {
         selectCommit(r, c)
     }
 
-    private func loadCommits(_ r: RepoReview) async {
+    /// When each turn started (turn, date of its prompt), oldest first, for `turn(for:)`.
+    private func turnStarts() -> [(turn: Int, date: Date)] {
+        agent.entries.filter { $0.kind == .user }.map { ($0.turn, $0.date) }
+    }
+
+    private static func turns(of commits: [Commit], starts: [(turn: Int, date: Date)]) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for c in commits { if let t = turn(for: c, starts: starts) { out[c.id] = t } }
+        return out
+    }
+
+    private func loadCommits(_ r: RepoReview, turnStarts starts: [(turn: Int, date: Date)]) async {
         guard let vcs = r.vcs else {
             let tools = toolDiffs(under: r.root)
             r.commits = tools.isEmpty ? [] : [Commit(id: "tool-edits", commitId: "tool-edits-\(tools.count)",
                                                     shortId: "edits", subject: "Edits from tool calls (partial)",
                                                     author: "", date: agent.record.lastActivityAt, parents: [])]
             r.diffs = r.commits.isEmpty ? [:] : [r.key(r.commits[0]): tools]
+            r.turns = Self.turns(of: r.commits, starts: starts)
             return
         }
         do {
-            let log = try await vcs.log(revset: nil)
+            // git: the base once for the log and the history (finding it is several processes).
+            var gitBase: String?
+            let log: [Commit]
+            if let git = vcs as? Git {
+                gitBase = try await git.base()
+                log = try await git.log(revset: nil, base: gitBase)
+            } else {
+                // The log goes first and is the only jj command that snapshots the working copy; the rest reuse it.
+                log = try await vcs.log(revset: nil)
+            }
+            let quiet = Self.withoutSnapshot(vcs)
+            async let history = Self.history(quiet, limit: r.historyLimit, gitBase: gitBase)
             // The working copy changes without its id changing (git's has a fixed one), so its diff is always read again.
             // The old diff stays on screen until the new one is read, so the page doesn't blank (a comment landing
             // from the agent ends its turn, which reloads).
             var fresh: [(Commit, [FileDiff])] = []
             for c in r.commits where c.isWorkingCopy {
-                if let files = try? await vcs.diff(.commit(c.id)) { fresh.append((c, files)) }
+                if let files = try? await quiet.diff(.commit(c.id)) { fresh.append((c, files)) }
             }
             for (c, files) in fresh {
                 if let old = r.diffs[r.key(c)], old == files { continue }
@@ -572,10 +707,11 @@ final class ReviewState {
             }
             r.commits = log.reversed()
             r.error = nil
+            setHistory(r, await history)
+            r.turns = Self.turns(of: r.browsable, starts: starts)
             // Forget diffs of commits that no longer exist in this form.
-            await loadHistory(r)
             let live = Set(r.browsable.map { r.key($0) })
-            r.diffs = r.diffs.filter { live.contains($0.key) }
+            if r.diffs.keys.contains(where: { !live.contains($0) }) { r.diffs = r.diffs.filter { live.contains($0.key) } }
         } catch {
             r.error = ReviewError(error)
             r.commits = []
@@ -583,10 +719,27 @@ final class ReviewState {
         }
     }
 
+    /// jj without the working-copy snapshot (for commands after the reload's first); git as it is.
+    private static func withoutSnapshot(_ vcs: any VCS) -> any VCS {
+        (vcs as? JJ)?.withoutSnapshot() ?? vcs
+    }
+
+    /// The history behind the base; nil when it couldn't be read.
+    private static func history(_ vcs: any VCS, limit: Int, gitBase: String?) async -> [Commit]? {
+        if let git = vcs as? Git, let gitBase { return try? await git.history(limit: limit, base: gitBase) }
+        return try? await vcs.history(limit: limit)
+    }
+
+    private func setHistory(_ r: RepoReview, _ history: [Commit]?) {
+        let seen = Set(r.commits.map(\.id))
+        r.history = (history ?? []).reversed().filter { !seen.contains($0.id) && !$0.isWorkingCopy }
+    }
+
     private func loadHistory(_ r: RepoReview) async {
         guard let vcs = r.vcs else { r.history = []; return }
-        let seen = Set(r.commits.map(\.id))
-        r.history = ((try? await vcs.history(limit: r.historyLimit)) ?? []).reversed().filter { !seen.contains($0.id) && !$0.isWorkingCopy }
+        setHistory(r, await Self.history(Self.withoutSnapshot(vcs), limit: r.historyLimit, gitBase: nil))
+        let starts = turnStarts()
+        for c in r.history where r.turns[c.id] == nil { if let t = Self.turn(for: c, starts: starts) { r.turns[c.id] = t } }
     }
 
     /// The rail's "Show more": ten more commits of history.
@@ -613,7 +766,8 @@ final class ReviewState {
     func load(_ r: RepoReview, _ c: Commit) async {
         guard let vcs = r.vcs, r.files(c) == nil else { return }
         do {
-            let files = try await vcs.diff(.commit(c.id))
+            // A commit's diff doesn't depend on the working copy, so only the working copy's own snapshots it.
+            let files = try await (c.isWorkingCopy ? vcs : Self.withoutSnapshot(vcs)).diff(.commit(c.id))
             let fresh = files.map(\.path).filter { !r.generated.contains($0) }
             if !fresh.isEmpty { r.generated.formUnion(await GeneratedFiles.detect(root: r.root, paths: fresh)) }
             r.diffs[r.key(c)] = files
@@ -657,7 +811,9 @@ final class ReviewState {
 
     func entries(_ r: RepoReview, _ c: Commit) -> [ReviewEntry] {
         let kind = r.vcs?.kind
-        return (r.files(c) ?? []).map { ReviewEntry(repo: r, commit: c, file: $0, fingerprint: FileMark.fingerprint($0), kind: kind) }
+        guard let files = r.files(c) else { return [] }
+        let prints = r.fingerprints.prints(r.key(c)).flatMap { $0.count == files.count ? $0 : nil } ?? files.map(FileMark.fingerprint)
+        return files.indices.map { ReviewEntry(repo: r, commit: c, file: files[$0], fingerprint: prints[$0], kind: kind) }
     }
 
     /// Whether `text` contains every whitespace-separated word of `query`, ignoring case. An empty query matches.
@@ -672,17 +828,68 @@ final class ReviewState {
         Self.matches(commitFilter, ([c.subject, c.body, c.author, c.shortId, c.id, c.commitId] + c.bookmarks).joined(separator: "\n"))
     }
 
-    /// The files of the scope that match the file filter (all of them when it is empty).
-    var tree: [(repo: RepoReview, files: [TreeFile])] {
-        guard !treeFilter.isEmpty else { return fullTree }
-        return fullTree.compactMap { g in
-            let files = g.files.filter { Self.matches(treeFilter, $0.ref.path) }
+    typealias TreeGroups = [(repo: RepoReview, files: [TreeFile])]
+
+    /// What the tree was built from: the scope, the filter and each repo's version.
+    private struct TreeKey: Equatable {
+        var scope: ReviewScope
+        var repos: [ObjectIdentifier]
+        var versions: [Int]
+    }
+
+    /// The tree and the lists derived from it, kept until what they're built from changes. The rail, the diff list
+    /// and every j/k, tick and find step read them, often several times per render.
+    private struct TreeMemo {
+        var key: TreeKey
+        var full: TreeGroups
+        var byRef: [FileRef: TreeFile]
+        var filter: String
+        var filtered: TreeGroups
+        var flat: [TreeFile]
+        var scopeEntries: [ReviewEntry]
+    }
+
+    @ObservationIgnored private var treeMemo: TreeMemo?
+
+    /// The memo for the current state, rebuilt when it is stale. Reading the inputs here keeps a view that asks
+    /// for the tree observing them, even when the memo answers.
+    private var memo: TreeMemo {
+        let key = TreeKey(scope: scope, repos: repos.map(ObjectIdentifier.init), versions: repos.map { $0.treeVersion() })
+        let filter = treeFilter
+        if var m = treeMemo, m.key == key {
+            if m.filter != filter {
+                m.filter = filter
+                m.filtered = Self.filtered(m.full, filter)
+                m.flat = m.filtered.flatMap(\.files)
+                m.scopeEntries = m.flat.flatMap(\.entries)
+                treeMemo = m
+            }
+            return m
+        }
+        let full = buildFullTree()
+        var byRef: [FileRef: TreeFile] = [:]
+        for g in full { for f in g.files { byRef[f.ref] = f } }
+        let filtered = Self.filtered(full, filter)
+        let flat = filtered.flatMap(\.files)
+        let m = TreeMemo(key: key, full: full, byRef: byRef, filter: filter, filtered: filtered, flat: flat,
+                         scopeEntries: flat.flatMap(\.entries))
+        treeMemo = m
+        return m
+    }
+
+    private static func filtered(_ full: TreeGroups, _ filter: String) -> TreeGroups {
+        guard !filter.isEmpty else { return full }
+        return full.compactMap { g in
+            let files = g.files.filter { matches(filter, $0.ref.path) }
             return files.isEmpty ? nil : (g.repo, files)
         }
     }
 
+    /// The files of the scope that match the file filter (all of them when it is empty).
+    var tree: TreeGroups { memo.filtered }
+
     /// Files of the scope grouped by repo, each with the commits that touch it.
-    private var fullTree: [(repo: RepoReview, files: [TreeFile])] {
+    private func buildFullTree() -> TreeGroups {
         var out: [(repo: RepoReview, files: [TreeFile])] = []
         for r in repos {
             var order: [String] = []
@@ -700,9 +907,9 @@ final class ReviewState {
         return out
     }
 
-    var flatFiles: [TreeFile] { tree.flatMap(\.files) }
+    var flatFiles: [TreeFile] { memo.flat }
     /// Looks in the whole scope, so the file on screen stays put when the filter hides it from the tree.
-    func treeFile(_ ref: FileRef?) -> TreeFile? { ref.flatMap { r in fullTree.lazy.flatMap(\.files).first { $0.ref == r } } }
+    func treeFile(_ ref: FileRef?) -> TreeFile? { ref.flatMap { memo.byRef[$0] } }
     var currentTreeFile: TreeFile? { treeFile(currentFile) }
 
     func selectAll() {
@@ -930,9 +1137,12 @@ final class ReviewState {
     }
 
     /// The turn that produced a commit: the last prompt sent before the commit's timestamp.
-    func turn(for c: Commit) -> Int? {
-        let starts = agent.entries.filter { $0.kind == .user }.map { ($0.turn, $0.date) }
-        return starts.last { $0.1 <= c.date.addingTimeInterval(1) }?.0
+    /// Worked out when the repo's commits load, so rail rows don't read the transcript (which changes on every
+    /// streamed chunk) in their body.
+    func turn(for c: Commit, in r: RepoReview) -> Int? { r.turns[c.id] }
+
+    private static func turn(for c: Commit, starts: [(turn: Int, date: Date)]) -> Int? {
+        starts.last { $0.date <= c.date.addingTimeInterval(1) }?.turn
     }
 
     // MARK: Since review
@@ -1002,13 +1212,26 @@ final class ReviewState {
         Task { await loadFiles() }
     }
 
-    func loadFiles() async {
-        loading = true
-        error = nil
-        // The folder as it is now: ignored and untracked files too, not just what the VCS lists.
+    /// Lists the Files tab's folder (from the cache unless `refresh`), then re-reads the open file.
+    func loadFiles(refresh: Bool = false) async {
         let root = repoRoot
-        repoFiles = await Task.detached { FolderFiles.list(root).paths }.value
-        loading = false
+        let ignored = filesIncludeIgnored
+        let key = "\(root)|\(ignored)"
+        let listing: (paths: [String], truncated: Bool)
+        if !refresh, let cached = fileListings[key] {
+            listing = cached
+        } else {
+            loading = true
+            error = nil
+            // What the repository lists (tracked and untracked, not ignored), or with `ignored` the folder as it is.
+            listing = await FolderFiles.listing(root, vcs: filesRepo?.vcs, includeIgnored: ignored)
+            loading = false
+            fileListings[key] = listing
+            // Switched folders or modes while listing: the newer call shows its own.
+            guard root == repoRoot, ignored == filesIncludeIgnored else { return }
+        }
+        if repoFiles != listing.paths { repoFiles = listing.paths }
+        if repoFilesTruncated != listing.truncated { repoFilesTruncated = listing.truncated }
         if let s = Self.initialFile, repoFiles.contains(s.path) {   // snapshot scenes
             Self.initialFile = nil
             expandAncestors(of: s.path)
@@ -1230,7 +1453,7 @@ final class ReviewState {
         if let failure { newFileError = failure; return }
         cancelNewFile()
         expandAncestors(of: rel)
-        await loadFiles()
+        await loadFiles(refresh: true)
         selectRepoFile(rel)
     }
 
@@ -1249,14 +1472,14 @@ final class ReviewState {
                 selectedRepoFile = nil; fileText = nil; editText = nil; selection = nil; diskChanged = false
             }
         }
-        await loadFiles()
+        await loadFiles(refresh: true)
     }
 
     /// Drops unsaved edits: back to the file as it is on disk (as last read).
     func revertEdit() {
         editText = fileText; saveError = nil; diskChanged = false
         // Nothing left to show when the file is gone; a reload closes it.
-        if fileText == nil { Task { await loadFiles() } }
+        if fileText == nil { Task { await loadFiles(refresh: true) } }
     }
 
     /// Reads the file as it is on disk now; large or non-UTF-8 files show as binary. Unsaved edits are kept

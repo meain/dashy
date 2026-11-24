@@ -23,11 +23,20 @@ public struct ShellError: Error, CustomStringConvertible, Sendable {
 }
 
 public enum Shell {
+    /// How long `run` waits before it stops a tool, in seconds.
+    public static let defaultTimeout: Double = 120
+
+    /// Exit status reported for a tool stopped by `run`'s timeout (as `timeout(1)` does).
+    public static let timedOutStatus: Int32 = 124
+
     /// Run a tool from the login PATH and return stdout. Never blocks a thread: output is
     /// collected with readability handlers and the result arrives from the termination handler.
+    /// The child is terminated after `timeout` seconds (throwing a `ShellError` with `timedOutStatus`, even with
+    /// `allowFailure`) or when the calling task is cancelled (throwing `CancellationError`).
     public static func run(_ tool: String, _ args: [String], cwd: String, env: [String: String] = [:],
-                           allowFailure: Bool = false) async throws -> String
+                           allowFailure: Bool = false, timeout: Double = Shell.defaultTimeout) async throws -> String
     {
+        try Task.checkCancellation()
         let p = try makeProcess(tool, args, cwd: cwd, env: env)
         let out = Pipe(), err = Pipe()
         p.standardOutput = out
@@ -36,23 +45,62 @@ public enum Shell {
         out.fileHandleForReading.readabilityHandler = { h in buffers.append(h.availableData, err: false) }
         err.fileHandleForReading.readabilityHandler = { h in buffers.append(h.availableData, err: true) }
         let command = ([tool] + args).joined(separator: " ")
-        return try await withCheckedThrowingContinuation { cont in
-            p.terminationHandler = { proc in
-                out.fileHandleForReading.readabilityHandler = nil
-                err.fileHandleForReading.readabilityHandler = nil
-                // Drain what the handlers haven't delivered yet (the child's write ends are closed now).
-                buffers.append((try? out.fileHandleForReading.readToEnd()) ?? Data(), err: false)
-                buffers.append((try? err.fileHandleForReading.readToEnd()) ?? Data(), err: true)
-                let (o, e) = buffers.strings
-                if proc.terminationStatus != 0 && !allowFailure {
-                    cont.resume(throwing: ShellError(command: command, status: proc.terminationStatus, stderr: e))
-                } else {
-                    cont.resume(returning: o)
+        let stop = StopFlags()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                p.terminationHandler = { proc in
+                    out.fileHandleForReading.readabilityHandler = nil
+                    err.fileHandleForReading.readabilityHandler = nil
+                    // Drain what the handlers haven't delivered yet (the child's write ends are closed now).
+                    buffers.append((try? out.fileHandleForReading.readToEnd()) ?? Data(), err: false)
+                    buffers.append((try? err.fileHandleForReading.readToEnd()) ?? Data(), err: true)
+                    let (o, e) = buffers.strings
+                    switch stop.reason {
+                    case .cancelled:
+                        cont.resume(throwing: CancellationError())
+                    case .timedOut:
+                        cont.resume(throwing: ShellError(command: command, status: timedOutStatus,
+                                                         stderr: e + "\nerror: timed out after \(Int(timeout)) s"))
+                    case nil:
+                        if proc.terminationStatus != 0 && !allowFailure {
+                            cont.resume(throwing: ShellError(command: command, status: proc.terminationStatus, stderr: e))
+                        } else {
+                            cont.resume(returning: o)
+                        }
+                    }
+                }
+                do { try p.run() } catch {
+                    p.terminationHandler = nil
+                    out.fileHandleForReading.readabilityHandler = nil
+                    err.fileHandleForReading.readabilityHandler = nil
+                    cont.resume(throwing: error)
+                    return
+                }
+                // Cancelled while it was starting: the handler below found nothing to stop yet.
+                if stop.reason == .cancelled { p.terminate() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak p] in
+                    guard let p, p.isRunning, stop.set(.timedOut) else { return }
+                    p.terminate()
                 }
             }
-            do { try p.run() } catch {
-                p.terminationHandler = nil
-                cont.resume(throwing: error)
+        } onCancel: {
+            guard stop.set(.cancelled) else { return }
+            if p.isRunning { p.terminate() }
+        }
+    }
+
+    /// Why `run` stopped a child; the first reason set wins.
+    final class StopFlags: @unchecked Sendable {
+        enum Reason { case cancelled, timedOut }
+        private let lock = NSLock()
+        private var r: Reason?
+        var reason: Reason? { lock.withLock { r } }
+        /// Records `reason` unless one is set already; returns whether it was recorded.
+        func set(_ reason: Reason) -> Bool {
+            lock.withLock {
+                guard r == nil else { return false }
+                r = reason
+                return true
             }
         }
     }

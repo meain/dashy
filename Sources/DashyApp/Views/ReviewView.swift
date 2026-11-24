@@ -36,6 +36,9 @@ struct ReviewView: View {
             if let kept = model.reviewStates[agent.id] { state = kept; return }
             let cwd = agent.record.cwd
             let fresh = ReviewState(agent: agent, store: model.store, primaryRoot: VCSDetector.root(of: cwd)?.root ?? cwd)
+            // Let go of the reviews of agents that were archived or deleted since (their diffs, colours and lines).
+            let live = Set(model.store.agents.map(\.id))
+            model.reviewStates = model.reviewStates.filter { live.contains($0.key) }
             model.reviewStates[agent.id] = fresh
             state = fresh
         }
@@ -701,7 +704,7 @@ struct RailCommitRow: View {
         .contentShape(Rectangle())
         .onTapGesture { state.selectCommit(repo, commit, extend: NSEvent.modifierFlags.contains(.shift)) }
         .help({ let t = commit.isWorkingCopy && !commit.subject.isEmpty ? "Working copy: \(title)" : title
-                return state.turn(for: commit).map { "\(t) · turn \($0)" } ?? t }())
+                return state.turn(for: commit, in: repo).map { "\(t) · turn \($0)" } ?? t }())
         .contextMenu {
             Button(mark == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleCommit(repo, commit) }
             // jj copies the change id (the working copy has one too); git's working copy has no sha to copy.
@@ -861,7 +864,8 @@ struct DiffFindField: View {
                     return .handled
                 }
             if !state.findQuery.isEmpty {
-                Text(state.findHits.isEmpty ? "No matches" : "\(state.findCurrent + 1) / \(state.findHits.count)")
+                // The count of the last search; the search runs once typing pauses.
+                Text(state.findApplied.isEmpty ? " " : state.findHits.isEmpty ? "No matches" : "\(state.findCurrent + 1) / \(state.findHits.count)")
                     .font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 IconButton("chevron.up", help: "Previous match (⇧⌘G)", size: .small) { state.stepFind(-1) }
                     .disabled(state.findHits.isEmpty)
@@ -1056,9 +1060,6 @@ struct EntryDiff: View {
     @Environment(\.colorScheme) private var scheme
     /// The pane's width, for the horizontal scroll when lines don't wrap.
     @ViewState private var viewport: CGFloat = 600
-    @ViewState private var lineFrames = LineFrames()
-    @ViewState private var dragAnchor: DiffLine?
-    @ViewState private var dragHead: DiffLine?
 
     private var dark: Bool { scheme == .dark }
     /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
@@ -1072,6 +1073,9 @@ struct EntryDiff: View {
     var body: some View {
         let mark = state.status(of: [entry])
         let byLine = commentsByLine
+        let folded = self.folded
+        // Built once per render, for the rows and for the orphaned comments.
+        let rows = folded || part == .header ? [] : self.rows
         VStack(alignment: .leading, spacing: 0) {
             if part != .body {
             HStack(spacing: 8) {
@@ -1123,6 +1127,9 @@ struct EntryDiff: View {
             if !folded { Divider() }
             }
             if part != .header {
+            if folded && state.isFoldedForSize(entry) {
+                largeDiffRow
+            }
             if !folded && file.isBinary {
                 Text("Binary file").font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 8)
             }
@@ -1131,16 +1138,19 @@ struct EntryDiff: View {
                     .padding(.horizontal, 18).padding(.vertical, 8)
             }
             if !folded {
-                if state.wrapCode {
-                    rowsView(byLine)
+                let wrap = state.wrapCode
+                let lines = EntryDiffRowsGate(state: state, entry: entry, rows: rows, rowsToken: rowsToken(rows), byLine: byLine,
+                                              viewport: viewport, wrap: wrap)
+                if wrap {
+                    lines
                 } else {
                     // One scroll for the whole file, so its lines move together; the width keeps tints and threads full.
                     ScrollView(.horizontal) {
-                        rowsView(byLine).frame(minWidth: viewport, alignment: .leading)
+                        lines.frame(minWidth: viewport, alignment: .leading)
                     }
                 }
             }
-            let orphans = folded ? [] : orphanComments(byLine)
+            let orphans = folded ? [] : orphanComments(byLine, rows: rows)
             if !orphans.isEmpty {
                 Text("Comments on lines not in this diff").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                     .padding(.horizontal, 18).padding(.top, 14)
@@ -1161,88 +1171,29 @@ struct EntryDiff: View {
         }
     }
 
-    private func rowsView(_ byLine: [String: [ReviewComment]]) -> some View {
-        rowsStack(byLine)
-            .coordinateSpace(name: Self.rowSpace)
-            .onPreferenceChange(LineFramesKey.self) { lineFrames.items = $0 }
-            .gesture(dragSelect)
-    }
-
-    private func rowsStack(_ byLine: [String: [ReviewComment]]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows, id: \.id) { row in
-                switch row.kind {
-                case .hunk(let title):
-                    Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
-                        .background(Palette.hunkBackground)
-                case .line(let l, let spans):
-                    VStack(alignment: .leading, spacing: 0) {
-                        lineRow(l, spans)
-                            .id("find|\(entry.id)|\(key(l))")
-                        // Without wrapping the rows are as wide as the longest line; threads stay the width of the pane.
-                        threads(after: l, comments: byLine[key(l)] ?? []).frame(width: state.wrapCode ? nil : viewport)
-                    }
-                case .gap(let g, let hidden):
-                    gapRow(g, hidden: hidden)
-                }
-            }
+    /// In place of a large file's lines until asked for: building thousands of line views makes the review slow.
+    private var largeDiffRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "text.badge.xmark").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+            Text("Large diff — \(entry.file.changedLines.formatted()) changed lines, folded").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            Button("Show") { state.setFolded(entry, false) }
+                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.subtle.opacity(0.4))
+        .contentShape(Rectangle())
+        .onTapGesture { state.setFolded(entry, false) }
     }
 
-    private func lineNo(_ l: DiffLine) -> Int? { l.newLine ?? l.oldLine }
-
-    private func isSelected(_ l: DiffLine) -> Bool {
-        guard let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
-              let n = lineNo(l) else { return false }
-        return (l.newLine == nil) == s.oldSide && n >= s.start && n <= s.end
+    /// Changes whenever the rows would draw differently (lines expanded, colours arrived, another scheme), so the
+    /// line views can skip re-rendering when it is the same.
+    private func rowsToken(_ rows: [Row]) -> String {
+        "\(highlightKey)|\(state.hunkSpans[highlightKey] != nil)|\(state.fileSpans["\(entry.id)|\(dark)"] != nil)|\(rows.count)|\(rows.first?.id ?? "")|\(rows.last?.id ?? "")"
     }
 
-    private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?) -> some View {
-        let selected = isSelected(l)
-        let current = state.findCurrent >= 0 && state.findCurrent < state.findHits.count
-            && state.findHits[state.findCurrent] == ReviewState.FindHit(entry: entry.id, line: key(l))
-        return DiffLineRow(line: l, spans: spans, wrap: state.wrapCode, find: state.findQuery, findCurrent: current)
-            .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
-            .background(selected ? Color.accentColor.opacity(0.08) : .clear)
-            .contentShape(Rectangle())
-            .contextMenu {
-                if selected, let s = state.selection, s.quoted.count > 1 {
-                    Button("Copy \(s.quoted.count) Selected Lines") { Self.copy(s.quoted.joined(separator: "\n")) }
-                }
-                Button("Copy Line") { Self.copy(l.text) }
-            }
-            .background(GeometryReader { g in
-                Color.clear.preference(key: LineFramesKey.self, value: [LineFrame(line: l, frame: g.frame(in: .named(Self.rowSpace)))])
-            })
-    }
-
-    private static let rowSpace = "diff-rows"
-
-    private static func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-    }
-
-    /// Press on a line to comment on it, drag across lines to take a range.
-    private var dragSelect: some Gesture {
-        let frames = lineFrames
-        return DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.rowSpace))
-            .onChanged { g in
-                func hit(_ p: CGPoint) -> DiffLine? {
-                    frames.items.first { $0.frame.minY <= p.y && p.y < $0.frame.maxY }?.line
-                }
-                guard let a = hit(g.startLocation), let b = hit(g.location) else { return }
-                state.selecting = true
-                if dragAnchor != a { dragAnchor = a; dragHead = nil; state.select(line: a, entry: entry) }
-                guard b != a, b != dragHead, (b.newLine == nil) == (a.newLine == nil) else { return }
-                dragHead = b
-                state.select(line: a, entry: entry)
-                state.select(line: b, entry: entry, extend: true)
-            }
-            .onEnded { _ in dragAnchor = nil; dragHead = nil; state.selecting = false }
-    }
+    static func lineNo(_ l: DiffLine) -> Int? { l.newLine ?? l.oldLine }
 
     struct Row {
         enum Kind { case hunk(String), line(DiffLine, [CodeSpan]?), gap(DiffGap, hidden: Int?) }
@@ -1306,10 +1257,172 @@ struct EntryDiff: View {
         return out
     }
 
+    static func key(_ l: DiffLine) -> String { "\(lineNo(l) ?? -1)-\(l.newLine == nil)" }
+
+    private var commentsByLine: [String: [ReviewComment]] {
+        Dictionary(grouping: state.comments(on: entry)) {
+            "\($0.anchor.endLine)-\($0.anchor.onOldSide)"
+        }
+    }
+
+    private func orphanComments(_ byLine: [String: [ReviewComment]], rows: [Row]) -> [ReviewComment] {
+        // Only the commit's own diff lists them, so a "since review" view doesn't repeat them.
+        guard !showingSince, !byLine.isEmpty else { return [] }
+        var present = Set<String>()
+        for h in entry.file.hunks { for l in h.lines { present.insert(Self.key(l)) } }
+        // Context lines expanded into view show their own threads.
+        for r in rows { if case .line(let l, _) = r.kind { present.insert(Self.key(l)) } }
+        return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }
+    }
+}
+
+/// Reads what changes on every click, drag step and find keystroke (the selection and the find state) and passes
+/// on only the part that concerns this file, so the rows of the other files aren't rebuilt.
+private struct EntryDiffRowsGate: View {
+    @Bindable var state: ReviewState
+    let entry: ReviewEntry
+    let rows: [EntryDiff.Row]
+    let rowsToken: String
+    let byLine: [String: [ReviewComment]]
+    let viewport: CGFloat
+    let wrap: Bool
+
+    var body: some View {
+        let sel = state.selection.flatMap { s in
+            s.repoRoot == entry.repo.root && s.path == entry.file.path && s.change == entry.commentChange ? s : nil
+        }
+        let q = state.findApplied
+        let i = state.findCurrent
+        let hit = i >= 0 && i < state.findHits.count ? state.findHits[i] : nil
+        EntryDiffRows(state: state, entry: entry, rows: rows, rowsToken: rowsToken, byLine: byLine, viewport: viewport, wrap: wrap,
+                      selection: sel, selecting: sel != nil && state.selecting, find: q,
+                      currentHit: hit?.entry == entry.id ? hit?.line : nil)
+            .equatable()
+    }
+}
+
+/// One file's diff lines, hunk headers, expandable gaps and threads, with press-and-drag line selection.
+/// Re-renders only when its inputs change (see `==`).
+private struct EntryDiffRows: View, Equatable {
+    let state: ReviewState
+    let entry: ReviewEntry
+    let rows: [EntryDiff.Row]
+    let rowsToken: String
+    let byLine: [String: [ReviewComment]]
+    let viewport: CGFloat
+    let wrap: Bool
+    /// The selection, when it is in this file.
+    let selection: ReviewState.LineSelection?
+    let selecting: Bool
+    let find: String
+    /// `EntryDiff.key` of the current find hit, when it is in this file.
+    let currentHit: String?
+    @Environment(\.colorScheme) private var scheme
+    @ViewState private var lineFrames = LineFrames()
+    @ViewState private var dragAnchor: DiffLine?
+    @ViewState private var dragHead: DiffLine?
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        MainActor.assumeIsolated {
+            a.entry.id == b.entry.id && a.rowsToken == b.rowsToken && a.rows.count == b.rows.count && a.byLine == b.byLine
+                && a.viewport == b.viewport && a.wrap == b.wrap && a.selection == b.selection && a.selecting == b.selecting
+                && a.find == b.find && a.currentHit == b.currentHit && a.state === b.state
+        }
+    }
+
+    private var dark: Bool { scheme == .dark }
+
+    var body: some View {
+        let opts: String.CompareOptions = find.contains(where: \.isUppercase) ? [] : [.caseInsensitive]
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows, id: \.id) { row in
+                switch row.kind {
+                case .hunk(let title):
+                    Text(title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .background(Palette.hunkBackground)
+                case .line(let l, let spans):
+                    let key = EntryDiff.key(l)
+                    VStack(alignment: .leading, spacing: 0) {
+                        // Only lines with a match get the query, so the others stay as they were while you type.
+                        let matches = !find.isEmpty && l.text.range(of: find, options: opts) != nil
+                        lineRow(l, spans, find: matches ? find : "", current: currentHit == key)
+                            .id("find|\(entry.id)|\(key)")
+                        // Without wrapping the rows are as wide as the longest line; threads stay the width of the pane.
+                        threads(after: l, comments: byLine[key] ?? []).frame(width: wrap ? nil : viewport)
+                    }
+                case .gap(let g, let hidden):
+                    gapRow(g, hidden: hidden)
+                }
+            }
+        }
+        .coordinateSpace(name: Self.rowSpace)
+        .onPreferenceChange(LineFramesKey.self) { lineFrames.items = $0 }
+        .gesture(dragSelect)
+    }
+
+    private func isSelected(_ l: DiffLine) -> Bool {
+        guard let s = selection, let n = EntryDiff.lineNo(l) else { return false }
+        return (l.newLine == nil) == s.oldSide && n >= s.start && n <= s.end
+    }
+
+    private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?, find: String, current: Bool) -> some View {
+        let selected = isSelected(l)
+        let quoted = selected ? (selection?.quoted ?? []) : []
+        return DiffLineRow(line: l, spans: spans, wrap: wrap, find: find, findCurrent: current)
+            .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
+            .background(selected ? Color.accentColor.opacity(0.08) : .clear)
+            .contentShape(Rectangle())
+            .contextMenu {
+                if quoted.count > 1 {
+                    Button("Copy \(quoted.count) Selected Lines") { Self.copy(quoted.joined(separator: "\n")) }
+                }
+                Button("Copy Line") { Self.copy(l.text) }
+            }
+            .background(GeometryReader { g in
+                Color.clear.preference(key: LineFramesKey.self, value: [LineFrame(line: l, frame: g.frame(in: .named(Self.rowSpace)))])
+            })
+    }
+
+    private static let rowSpace = "diff-rows"
+
+    private static func copy(_ s: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
+
+    @ViewBuilder private func threads(after l: DiffLine, comments: [ReviewComment]) -> some View {
+        ForEach(comments) { c in CommentThread(state: state, comment: c) }
+        if !selecting, let s = selection, s.end == (EntryDiff.lineNo(l) ?? -1), s.oldSide == (l.newLine == nil) {
+            CommentComposer(state: state)
+        }
+    }
+
+    /// Press on a line to comment on it, drag across lines to take a range.
+    private var dragSelect: some Gesture {
+        let frames = lineFrames
+        return DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.rowSpace))
+            .onChanged { g in
+                func hit(_ p: CGPoint) -> DiffLine? {
+                    frames.items.first { $0.frame.minY <= p.y && p.y < $0.frame.maxY }?.line
+                }
+                guard let a = hit(g.startLocation), let b = hit(g.location) else { return }
+                state.selecting = true
+                if dragAnchor != a { dragAnchor = a; dragHead = nil; state.select(line: a, entry: entry) }
+                guard b != a, b != dragHead, (b.newLine == nil) == (a.newLine == nil) else { return }
+                dragHead = b
+                state.select(line: a, entry: entry)
+                state.select(line: b, entry: entry, extend: true)
+            }
+            .onEnded { _ in dragAnchor = nil; dragHead = nil; state.selecting = false }
+    }
+
     /// "N lines hidden" with buttons to reveal more from either side of the gap, or all of it.
     private func gapRow(_ g: DiffGap, hidden: Int?) -> some View {
         let step = 10
         let hasMore = hidden.map { $0 > step } ?? true
+        let dark = self.dark
         return HStack(spacing: 10) {
             Text(hidden.map { "\($0) lines hidden" } ?? "more lines below").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             if !g.isFirst {
@@ -1326,33 +1439,6 @@ struct EntryDiff: View {
         .padding(.horizontal, 12).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.subtle.opacity(0.4))
-    }
-
-    private func key(_ l: DiffLine) -> String { "\(lineNo(l) ?? -1)-\(l.newLine == nil)" }
-
-    private var commentsByLine: [String: [ReviewComment]] {
-        Dictionary(grouping: state.comments(on: entry)) {
-            "\($0.anchor.endLine)-\($0.anchor.onOldSide)"
-        }
-    }
-
-    @ViewBuilder private func threads(after l: DiffLine, comments: [ReviewComment]) -> some View {
-        ForEach(comments) { c in CommentThread(state: state, comment: c) }
-        if !state.selecting, let s = state.selection, s.repoRoot == entry.repo.root, s.path == entry.file.path, s.change == entry.commentChange,
-           s.end == (lineNo(l) ?? -1), s.oldSide == (l.newLine == nil)
-        {
-            CommentComposer(state: state)
-        }
-    }
-
-    private func orphanComments(_ byLine: [String: [ReviewComment]]) -> [ReviewComment] {
-        var present = Set<String>()
-        for h in entry.file.hunks { for l in h.lines { present.insert(key(l)) } }
-        // Context lines expanded into view show their own threads.
-        for r in rows { if case .line(let l, _) = r.kind { present.insert(key(l)) } }
-        // Only the commit's own diff lists them, so a "since review" view doesn't repeat them.
-        guard !showingSince else { return [] }
-        return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }
     }
 }
 
