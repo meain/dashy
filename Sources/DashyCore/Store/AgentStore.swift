@@ -78,6 +78,8 @@ public final class AgentStore {
     @ObservationIgnored private var restoring = false
     @ObservationIgnored private var runtime: AgentRuntime?
     @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
+    @ObservationIgnored private var commandProbes: [String: (commands: [AvailableCommand], at: Date)] = [:]
+    @ObservationIgnored private var commandProbeTasks: [String: Task<[AvailableCommand]?, Never>] = [:]
     @ObservationIgnored private var hostCrashes: [Date] = []
     @ObservationIgnored var schedulerTask: Task<Void, Never>?
     @ObservationIgnored var idleCompactionTask: Task<Void, Never>?
@@ -713,6 +715,32 @@ public final class AgentStore {
         } catch QuickStart.Failure.unreadable {
             throw QuickStart.Failure.failed("Unreadable reply: \(text.prefix(300))")
         }
+    }
+
+    /// Slash commands and skills Claude Code offers in `cwd`, asked of a throwaway session on the shared adapter
+    /// (plugin and bundled skills included, which a disk scan misses). The session is never in `agents`, gets no
+    /// MCP servers or project env, and is never prompted, so it writes no session log. Cached for a minute per folder;
+    /// returns nil when the adapter can't be reached or sends nothing within `timeout`.
+    public func probeCommands(cwd: String, timeout: TimeInterval = 8) async -> [AvailableCommand]? {
+        if let c = commandProbes[cwd], Date().timeIntervalSince(c.at) < 60 { return c.commands }
+        if let t = commandProbeTasks[cwd] { return await t.value }
+        let task = Task { @MainActor () -> [AvailableCommand]? in
+            defer { commandProbeTasks[cwd] = nil }
+            guard let rt = try? await ensureHost() else { return nil }
+            let s = AgentSession(record: AgentRecord(title: "Command probe", cwd: cwd, projectPath: cwd, model: "haiku"))
+            s.toolsOverride = SessionTools(servers: [], meta: .object([:]))
+            defer { s.stop(closing: true) }
+            await s.start(runtime: rt)
+            guard s.status == .ready else { return nil }
+            let deadline = Date().addingTimeInterval(timeout)
+            while s.availableCommands.isEmpty, Date() < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+            let found = s.availableCommands
+            guard !found.isEmpty else { return nil }
+            commandProbes[cwd] = (found, Date())
+            return found
+        }
+        commandProbeTasks[cwd] = task
+        return await task.value
     }
 
     private func makeSession(_ r: AgentRecord) -> AgentSession {

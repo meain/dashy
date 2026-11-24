@@ -79,6 +79,7 @@ struct NewAgentSheet: View {
     @ViewState private var isDropTargeted = false
     @ViewState private var slashIndex = 0
     @ViewState private var skills: [AvailableCommand] = []
+    @ViewState private var probeTask: Task<Void, Never>?
     @ViewState private var keyMonitor: Any?
     @ViewState private var keyEvent: KeyEvent?
     @ViewState private var keyCount = 0
@@ -506,7 +507,13 @@ struct NewAgentSheet: View {
         project = p
         resume = nil
         resumeOpen = false
+        // The disk scan shows at once; the adapter's list (plugin and bundled skills too) replaces it when it arrives.
         skills = SkillScanner.commands(project: p)
+        probeTask?.cancel()
+        probeTask = Task { @MainActor in
+            guard let found = await model.store.probeCommands(cwd: p), !Task.isCancelled, project == p else { return }
+            skills = found.sorted { $0.name < $1.name }
+        }
         let settings = model.store.settings
         let kind = VCSDetector.kind(p)
         vcs = kind
