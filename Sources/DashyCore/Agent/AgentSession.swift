@@ -102,7 +102,8 @@ public final class AgentSession: Identifiable {
     public private(set) var tools: [String: ToolCallState] = [:]
     public private(set) var plan: [PlanEntry] = []
     public private(set) var usage: UsageInfo?
-    public private(set) var configOptions: [SessionConfigOption] = []
+    /// New models or efforts the adapter reports go into the shared pickers and validation (`AgentOptions`).
+    public private(set) var configOptions: [SessionConfigOption] = [] { didSet { AgentOptions.shared.absorb(configOptions) } }
     public private(set) var availableCommands: [AvailableCommand] = []
     public private(set) var currentModeId: String?
     public private(set) var notices: [String] = []
@@ -152,7 +153,7 @@ public final class AgentSession: Identifiable {
     /// Error from the last prompt (cleared on the next send).
     public private(set) var lastError: String?
     /// The ✕ on the error banner.
-    public func dismissError() { lastError = nil }
+    public func dismissError() { lastError = nil; retryable = [] }
     /// Last time each path was read or edited, for overlap warnings.
     public private(set) var touched: [String: Date] = [:]
     /// Output of agent-requested terminals (ACP terminal/*).
@@ -354,7 +355,7 @@ public final class AgentSession: Identifiable {
         if allPending.contains(where: { if case .question = $0.1.kind { return true }; return false }) {
             return "Reply in your own words (skips the question)…"
         }
-        if isWorking { return "Message — queued until this turn ends…" }
+        if isWorking { return "Message — queued until its next step…" }
         if status == .connecting { return "Message — sent once the agent is up…" }
         if status != .ready { return isPreview ? "Message — resumes this session…" : "Message — starts the agent…" }
         return "Message \(isSubagent ? "subagent" : "this agent")…"
@@ -574,7 +575,8 @@ public final class AgentSession: Identifiable {
         status = .stopped
         inFlightPrompts = 0
         dropUnsolicitedTurn()
-        queuedUserIds = []
+        queue = []
+        stopQuietWatch()
         // Shells die with the adapter; a resumed session reports its own.
         asyncTasks = []
         sawAsyncTasks = false
@@ -608,7 +610,8 @@ public final class AgentSession: Identifiable {
         status = wasActive && giveUp ? .failed(message) : .stopped
         inFlightPrompts = 0
         dropUnsolicitedTurn()
-        queuedUserIds = []
+        queue = []
+        stopQuietWatch()
         settleIdleWaiters(.cancelled)
         turnStartedAt = nil
         cancelPending()
@@ -636,11 +639,26 @@ public final class AgentSession: Identifiable {
     public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil,
                      silent: Bool = false, shown: [ContentBlock]? = nil)
     {
+        send(blocks: blocks, display: display, after: cancelling, silent: silent, shown: shown, carried: [])
+    }
+
+    /// `carried`: queued messages withdrawn by the cancel this prompt follows (an interrupt). They go out
+    /// again in front of this one, in one prompt, and keep their own bubbles.
+    private func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>?,
+                      silent: Bool, shown: [ContentBlock]?, carried: [QueuedPart])
+    {
         guard let rt = runtime, let sid = record.sessionId else { return }
         lastError = nil
         lastRequestAt = Date()
+        noteUpdate()
+        if !silent {
+            // A new message supersedes any failed one: Retry is only offered until you send something else.
+            retryable = []
+            promptSeq += 1
+            retryFloor = promptSeq
+        }
         let summary = silent ? nil : record.pendingSummary
-        let prompt = silent ? blocks : takePromptBlocks(blocks)
+        let prompt = silent ? blocks : takePromptBlocks(carried.flatMap(\.blocks) + blocks)
         // Typing a reply while a question is open answers it by declining, then sends the message.
         for p in pending {
             switch p.kind {
@@ -655,16 +673,15 @@ public final class AgentSession: Identifiable {
         if !silent { turn += 1 }
         let thisTurn = turn
         if !silent { onTurnStart?(self, thisTurn) }
+        var parts = carried
         if !silent {
             let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn,
                                       images: (shown ?? blocks).compactMap(EntryImage.init(block:)))
-            if inFlightPrompts > 0 {
-                queuedUserIds.append(userEntry.id)
-                queuedPrompts[userEntry.id] = prompt
-            }
+            parts.append(QueuedPart(id: userEntry.id, blocks: blocks, display: display))
+            if inFlightPrompts > 0 { queue.append(QueuedPrompt(parts: parts, summary: summary)) }
             entries.append(userEntry)
         }
-        if inFlightPrompts == 0 { turnStartedAt = Date() }
+        if inFlightPrompts == 0 { turnStartedAt = Date(); startQuietWatch() }
         inFlightPrompts += 1
         if !silent {
             unread = false
@@ -678,7 +695,20 @@ public final class AgentSession: Identifiable {
             }
         }
         onRecordChange?(self)
+        runPrompt(rt, sid, prompt, parts: parts, summary: summary, turn: thisTurn, silent: silent, after: cancelling)
+    }
+
+    /// Sees each prompt as it is handed to the adapter (tests).
+    @ObservationIgnored var onPromptDispatch: (([ContentBlock]) -> Void)?
+
+    /// Hand one prompt to the adapter and finish it when it ends. `parts` are the user messages it carries,
+    /// kept so a transient failure can offer Retry.
+    private func runPrompt(_ rt: AgentRuntime, _ sid: String, _ prompt: [ContentBlock], parts: [QueuedPart],
+                           summary: String?, turn thisTurn: Int, silent: Bool, after cancelling: Task<Void, Never>?)
+    {
         let generation = runtimeGeneration
+        let seq = promptSeq
+        onPromptDispatch?(prompt)
         Task {
             await cancelling?.value
             let stop: StopReason
@@ -687,19 +717,83 @@ public final class AgentSession: Identifiable {
             } catch {
                 // A prompt that died with its runtime was already accounted for by disconnected()/stop().
                 guard generation == self.runtimeGeneration else { return }
-                // The summary didn't get there, so it still waits for the next prompt.
-                if let summary, self.record.pendingSummary == nil {
-                    self.record.pendingSummary = summary
-                    self.onRecordChange?(self)
-                }
-                let msg = self.describe(error)
-                self.lastError = msg
-                self.appendEntry(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
+                self.promptFailed(error, parts: parts, summary: summary, turn: thisTurn, silent: silent, seq: seq)
                 stop = .cancelled
             }
             guard generation == self.runtimeGeneration else { return }
             self.finishPrompt(stop, turn: thisTurn, silent: silent)
         }
+    }
+
+    /// A prompt was refused or failed. The error shows on the banner and in the thread; a transient one
+    /// (overloaded, rate limit, network, timeout) keeps the messages so Retry can send them again.
+    func promptFailed(_ error: Error, parts: [QueuedPart], summary: String?, turn thisTurn: Int, silent: Bool, seq: Int) {
+        // The summary didn't get there, so it still waits for the next prompt.
+        if let summary, record.pendingSummary == nil {
+            record.pendingSummary = summary
+            onRecordChange?(self)
+        }
+        let msg = describe(error)
+        lastError = msg
+        appendEntry(TranscriptEntry(kind: .error, text: msg, turn: thisTurn))
+        // A message sent after this one supersedes it (`retryFloor`), so Retry can't send it behind your back.
+        if !silent, !parts.isEmpty, seq >= retryFloor, Self.isTransient(error, message: msg) {
+            retryable += parts.map { FailedPrompt(blocks: $0.blocks, display: $0.display) }
+        }
+    }
+
+    // MARK: Retry
+
+    /// A message whose prompt failed with a transient error, kept for Retry.
+    public struct FailedPrompt: Equatable, Sendable {
+        public var blocks: [ContentBlock]
+        public var display: String
+    }
+
+    /// The messages Retry would send again, oldest first. Emptied by any new message, Retry itself and
+    /// dismissing the error.
+    public private(set) var retryable: [FailedPrompt] = []
+    /// Counts non-silent prompts; a failure only counts for Retry when no newer message went out since.
+    @ObservationIgnored private var promptSeq = 0
+    @ObservationIgnored private var retryFloor = 0
+    /// The sequence number of the latest prompt (tests).
+    var retrySeqForTests: Int { promptSeq }
+
+    /// The error banner offers Retry.
+    public var canRetry: Bool { lastError != nil && !retryable.isEmpty }
+
+    /// Take the failed messages for a resend, as one message: they are gone from here afterwards, so a second
+    /// click (or the banner lingering) can't send them twice.
+    public func takeRetry() -> (blocks: [ContentBlock], display: String)? {
+        guard canRetry else { return nil }
+        let items = retryable
+        retryable = []
+        return (items.flatMap(\.blocks), items.map(\.display).joined(separator: "\n\n"))
+    }
+
+    /// Errors worth one more try as they are: the API was overloaded or rate limited, the network dropped,
+    /// or something timed out. Auth, billing, bad requests and a dead session are not.
+    static func isTransient(_ error: Error, message: String) -> Bool {
+        if let kind = (error as? ACPError)?.data?["errorKind"]?.stringValue?.lowercased(),
+           ["rate_limit", "server_error", "overloaded", "overloaded_error", "api_error", "timeout", "network"].contains(kind)
+        {
+            return true
+        }
+        return isTransient(message: message)
+    }
+
+    static func isTransient(message: String) -> Bool {
+        let m = message.lowercased()
+        let permanent = ["authentication", "please run /login", "billing", "credit balance", "invalid_request",
+                         "session not found", "prompt is too long"]
+        if permanent.contains(where: { m.contains($0) }) { return false }
+        let words = ["overloaded", "rate limit", "rate_limit", "ratelimit", "too many requests", "timed out", "timeout",
+                     "network", "connection error", "connection reset", "connection refused", "econnreset", "econnrefused",
+                     "etimedout", "enotfound", "socket hang up", "fetch failed", "temporarily unavailable",
+                     "service unavailable", "bad gateway", "gateway timeout", "internal server error", "server_error",
+                     "api_error", "stream dropped", "please retry"]
+        if words.contains(where: { m.contains($0) }) { return true }
+        return m.range(of: #"\b(429|500|502|503|504|529)\b"#, options: .regularExpression) != nil
     }
 
     /// The blocks to send: a summary the agent hasn't seen yet goes first, in a block of its own. It is used once.
@@ -721,13 +815,16 @@ public final class AgentSession: Identifiable {
         inFlightPrompts = max(0, inFlightPrompts - 1)
         // The adapter starts the oldest queued message now; its output goes after it. That holds after a
         // silent prompt too: a compaction only starts on an idle agent, so it is never queued itself, but a
-        // message typed while it runs is queued behind it.
-        if !queuedUserIds.isEmpty { queuedPrompts[queuedUserIds.removeFirst()] = nil }
+        // message typed while it runs is queued behind it. Every prompt the adapter holds answers once (a
+        // cancelled one too), so dropping one per answer keeps the count, withdrawn ones included.
+        if !queue.isEmpty { queue.removeFirst() }
         if !silent { lastStopReason = stop }
         refreshEnvStale()
+        noteUpdate()
         if inFlightPrompts == 0 {
             if let start = turnStartedAt, !silent { lastTurnDuration = Date().timeIntervalSince(start) }
             turnStartedAt = nil
+            stopQuietWatch()
             if !silent {
                 if stop != .cancelled { unread = true }
                 entries.append(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
@@ -827,6 +924,7 @@ public final class AgentSession: Identifiable {
         turnSummary = nil
         suggestedReplies = []
         scheduleUnsolicitedCheck(after: unsolicitedQuiet)
+        startQuietWatch()
     }
 
     private func scheduleUnsolicitedCheck(after delay: TimeInterval) {
@@ -882,6 +980,7 @@ public final class AgentSession: Identifiable {
         unsolicitedTurn = false
         unsolicitedResultSeen = false
         unsolicitedCancelled = false
+        if inFlightPrompts == 0 { stopQuietWatch() }
     }
 
     /// Cancel the current turn, then send a new prompt (the prompt goes out after the cancel).
@@ -891,9 +990,169 @@ public final class AgentSession: Identifiable {
 
     public func interrupt(blocks: [ContentBlock], display: String) {
         // The adapter drops every queued prompt on cancel, so they go out again ahead of this one.
-        let dropped = queuedUserIds.flatMap { queuedPrompts[$0] ?? [] }
+        let carried = withdrawAllQueued()
         let c = cancel()
-        send(blocks: dropped + blocks, display: display, after: c, shown: blocks)
+        send(blocks: blocks, display: display, after: c, silent: false, shown: nil, carried: carried)
+    }
+
+    // MARK: Quiet
+
+    /// A working agent with nothing new for this long counts as quiet. A long build is quiet too, so the UI
+    /// words it neutrally ("quiet 6m"), not as stuck.
+    public static let quietAfter: TimeInterval = 180
+    /// How often a working agent looks at its clock. The label is in whole minutes.
+    static let quietCheckInterval: Duration = .seconds(20)
+
+    /// Whole minutes since the last update while the agent works with no request open, from `quietAfter` on;
+    /// nil otherwise. Written when the minute changes and cleared by the next update, so a view reading it
+    /// redraws about once a minute and needs no clock of its own.
+    public private(set) var quietMinutes: Int?
+    /// When this agent (or one of its subagents) last heard anything: an update, a prompt, a prompt's end.
+    /// Not observed: it moves on every chunk.
+    @ObservationIgnored var lastUpdateAt = Date()
+    @ObservationIgnored private var quietTask: Task<Void, Never>?
+
+    /// Something happened: stamp the clock here and up the parent chain (a busy subagent keeps its parent from
+    /// looking quiet). Called per update, so it only writes `quietMinutes` when it was set.
+    private func noteUpdate(now: Date = Date()) {
+        var s: AgentSession? = self
+        while let a = s {
+            a.lastUpdateAt = now
+            if a.quietMinutes != nil { a.quietMinutes = nil }
+            s = a.parent
+        }
+    }
+
+    private func startQuietWatch() {
+        guard quietTask == nil, !isSubagent, !buildingFixture else { return }
+        quietTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.quietCheckInterval)
+                guard !Task.isCancelled, let self else { return }
+                self.refreshQuiet()
+            }
+        }
+    }
+
+    private func stopQuietWatch() {
+        quietTask?.cancel()
+        quietTask = nil
+        if quietMinutes != nil { quietMinutes = nil }
+    }
+
+    /// Recompute `quietMinutes` (the watch calls it; tests pass a clock).
+    func refreshQuiet(now: Date = Date()) {
+        var next: Int?
+        if isWorking, status == .ready, !hasPending {
+            let last = ([lastUpdateAt] + descendants.map(\.session.lastUpdateAt)).max() ?? lastUpdateAt
+            let quiet = now.timeIntervalSince(last)
+            if quiet >= Self.quietAfter { next = Int(quiet / 60) }
+        }
+        if next != quietMinutes { quietMinutes = next }
+    }
+
+    /// "quiet 6m", "quiet 1h 5m".
+    public static func quietLabel(_ minutes: Int) -> String {
+        minutes < 60 ? "quiet \(minutes)m" : "quiet \(minutes / 60)h \(minutes % 60)m"
+    }
+
+    // MARK: Continue after a crash
+
+    /// What the Continue chip sends after an adapter crash cut a turn short.
+    public static let continuePrompt = "Continue from where you were interrupted."
+
+    /// The "Adapter exited… interrupted" row that may offer Continue: the latest one, while the agent is idle
+    /// with nothing open and nothing has been sent since. Scans back from the end only to the last user message.
+    public var continueEntryId: String? { continueEntryId(in: entries) }
+
+    /// `continueEntryId` over the entries a view already holds (the chat's throttled feed), so asking doesn't
+    /// make the view observe every streamed chunk.
+    public func continueEntryId(in entries: [TranscriptEntry]) -> String? {
+        guard !isSubagent, !isWorking, !hasPending, status != .connecting, !isReplaying, !isRewinding else { return nil }
+        for e in entries.reversed() {
+            switch e.kind {
+            case .user: return nil
+            case .error where Self.isInterruptedNotice(e.text): return e.id
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    static func isInterruptedNotice(_ text: String) -> Bool {
+        text.hasPrefix("Adapter exited") && text.hasSuffix("The running turn was interrupted.")
+    }
+
+    // MARK: Queued messages
+
+    /// One user message riding on a prompt: its transcript entry, what it sent and what it showed.
+    struct QueuedPart: Equatable {
+        var id: String
+        var blocks: [ContentBlock]
+        var display: String
+    }
+
+    /// A prompt the adapter holds behind the running one. Usually one message; after a withdrawal the
+    /// remaining messages go out again together as one prompt and keep their own bubbles.
+    struct QueuedPrompt {
+        var parts: [QueuedPart]
+        /// The "Summarize from here" summary this prompt took, put back if it is withdrawn.
+        var summary: String?
+        /// Withdrawn by a cancel. The adapter still answers it (cancelled), so it stays to keep the count.
+        var withdrawn = false
+    }
+
+    /// Prompts sent while a turn was running, oldest first. The adapter holds them (Claude Code takes one in at
+    /// the next tool boundary or when the turn ends; the running prompt then answers), so they stay at the
+    /// end of the transcript and the running turn's output goes in before them. Only a cancel withdraws one.
+    private var queue: [QueuedPrompt] = []
+
+    /// Ids of the user messages still waiting in the adapter's queue, oldest first.
+    private var queuedUserIds: [String] { queue.flatMap { $0.withdrawn ? [] : $0.parts.map(\.id) } }
+
+    /// The transcript entries of messages that are queued (sent, but not taken in yet). The chat dims them.
+    public var queuedEntryIds: Set<String> { Set(queuedUserIds) }
+
+    /// A queued message can be taken back now (Edit and Remove in the chat).
+    /// Reads only `status` (a ready session has a runtime and an id), so the chat can ask without observing `record`.
+    public var canWithdrawQueued: Bool { status == .ready && runtime != nil }
+
+    /// Mark every queued prompt withdrawn and return their messages in order. Summaries they took go back.
+    private func withdrawAllQueued() -> [QueuedPart] {
+        var parts: [QueuedPart] = []
+        for i in queue.indices where !queue[i].withdrawn {
+            parts += queue[i].parts
+            if let s = queue[i].summary, record.pendingSummary == nil { record.pendingSummary = s }
+            queue[i].withdrawn = true
+            queue[i].parts = []
+        }
+        return parts
+    }
+
+    /// Take a queued message back (Remove, or Edit, which puts it in the composer). The adapter can only drop
+    /// queued prompts by cancelling, which also stops the running turn; the other queued messages then go out
+    /// again in their order, as one prompt, keeping their bubbles. Returns what the message sent (text and
+    /// attachments), or nil when it isn't queued any more.
+    @discardableResult
+    public func withdrawQueued(_ entryId: String) -> (blocks: [ContentBlock], display: String)? {
+        guard canWithdrawQueued, let rt = runtime, let sid = record.sessionId, queuedUserIds.contains(entryId) else { return nil }
+        flushChunks()
+        var rest = withdrawAllQueued()
+        guard let i = rest.firstIndex(where: { $0.id == entryId }) else { return nil }
+        let removed = rest.remove(at: i)
+        let c = cancel()
+        entries.removeAll { $0.id == entryId }
+        if let last = entries.last(where: { $0.kind == .user }) { turn = max(last.turn, turn - 1) } else { turn = max(0, turn - 1) }
+        if !rest.isEmpty {
+            // The cancelled prompts haven't answered yet, so this one is queued behind them.
+            let summary = record.pendingSummary
+            let prompt = takePromptBlocks(rest.flatMap(\.blocks))
+            queue.append(QueuedPrompt(parts: rest, summary: summary))
+            inFlightPrompts += 1
+            runPrompt(rt, sid, prompt, parts: rest, summary: summary, turn: turn, silent: false, after: c)
+        }
+        onRecordChange?(self)
+        return (removed.blocks, removed.display)
     }
 
     public func markRead() { unread = false }
@@ -1406,6 +1665,7 @@ public final class AgentSession: Identifiable {
     /// Public so `dashy --bench` can stream synthetic updates into fixture sessions; the app routes them through `AgentRuntime`.
     public func handle(_ update: SessionUpdate) {
         if !isReplaying {
+            noteUpdate()
             switch update {
             case .agentMessageChunk, .agentThoughtChunk, .toolCall:
                 // Output with no prompt of ours in flight: a wakeup firing (or a task notification).
@@ -1629,15 +1889,12 @@ public final class AgentSession: Identifiable {
                                     text: "\(c.subagentLabel) \(failed ? "failed" : "finished") · \(took)", turn: turn))
     }
 
-    /// Ids of user messages sent while a turn was running. The adapter holds them until that turn ends, so
-    /// they stay at the end of the transcript and the running turn's output goes in before them.
-    private var queuedUserIds: [String] = [] { didSet { if queuedUserIds.isEmpty { queuedPrompts = [:] } } }
-    /// What each queued message sent, kept so an interrupt can resend it.
-    private var queuedPrompts: [String: [ContentBlock]] = [:]
-
+    /// Where output goes: before the queued messages at the end of the transcript.
     private var tailIndex: Int? {
+        guard !queue.isEmpty else { return entries.count }
+        let queued = Set(queuedUserIds)
         var i = entries.count
-        while i > 0, queuedUserIds.contains(entries[i - 1].id) { i -= 1 }
+        while i > 0, queued.contains(entries[i - 1].id) { i -= 1 }
         return i
     }
 
@@ -1755,7 +2012,7 @@ public final class AgentSession: Identifiable {
         chunkFlush?.cancel()
         chunkFlush = nil
         chunkBuffer = []
-        queuedUserIds = []
+        queue = []
         entries = []
         tools = [:]
         toolOrder = []
@@ -1804,4 +2061,20 @@ public final class AgentSession: Identifiable {
     public func addFixtureEntry(_ e: TranscriptEntry) { entries.append(e) }
 
     public func setFixtureStatus(_ s: ConnectionStatus) { status = s }
+
+    /// Show the agent as quiet for this many minutes (fixtures only).
+    public func setFixtureQuiet(minutes: Int) { quietMinutes = minutes }
+
+    /// Show a failed prompt with Retry on the banner (fixtures only).
+    public func setFixtureRetry(error: String, display: String) {
+        lastError = error
+        retryable = [FailedPrompt(blocks: [.text(display)], display: display)]
+    }
+
+    /// Mark user messages as queued behind the running turn (fixtures only; nothing is sent).
+    public func addFixtureQueued(_ ids: [String]) {
+        queue.append(QueuedPrompt(parts: ids.compactMap { id in
+            entries.first { $0.id == id }.map { QueuedPart(id: id, blocks: [.text($0.text)], display: $0.text) }
+        }))
+    }
 }

@@ -156,6 +156,10 @@ struct TranscriptView: View {
             let canRewind = agent.canRewindNow
             let summarizable = agent.summarizableEntryIds()
             let stamps = Self.turnStamps(all, from: hidden)
+            // Messages still waiting in the adapter's queue, and the crash row that offers Continue.
+            let queued = agent.queuedEntryIds
+            let canWithdraw = !queued.isEmpty && agent.canWithdrawQueued
+            let continueId = agent.continueEntryId(in: feed.entries)
             ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
@@ -172,7 +176,8 @@ struct TranscriptView: View {
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
                         EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
-                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id])
+                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
+                                  queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
                             .equatable()
                             .id(e.id)
                             .background {
@@ -309,6 +314,7 @@ struct WorkingIndicator: View {
             if let start = agent.turnStartedAt {
                 ElapsedText(since: start).foregroundStyle(.tertiary).monospacedDigit()
             }
+            QuietPill(agent: agent)
         }
         .font(Typo.ui(size: 12))
     }
@@ -401,16 +407,27 @@ struct EntryView: View, Equatable {
     var canSummarize = false
     /// On a turn-end divider: " · 14:32 · 3m 10s" (see `TranscriptView.turnStamps`).
     var turnStamp: String?
+    /// A user message still waiting in the adapter's queue (`AgentSession.queuedEntryIds`).
+    var queued = false
+    /// Edit and Remove are offered on queued messages (`AgentSession.canWithdrawQueued`).
+    var canWithdraw = false
+    /// The "Adapter exited… interrupted" row that shows the Continue chip (`AgentSession.continueEntryId`).
+    var offersContinue = false
 
     nonisolated static func == (a: EntryView, b: EntryView) -> Bool {
         a.agent === b.agent && a.entry == b.entry && a.tool == b.tool
             && a.canRewind == b.canRewind && a.canSummarize == b.canSummarize && a.turnStamp == b.turnStamp
+            && a.queued == b.queued && a.canWithdraw == b.canWithdraw && a.offersContinue == b.offersContinue
     }
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
     @ViewState private var armed = false
     @ViewState private var summarizeArmed = false
+    /// Edit or Remove on a queued message, waiting for the second click (both stop the running turn).
+    @ViewState private var withdrawArmed: WithdrawAction?
+
+    enum WithdrawAction { case edit, remove }
 
     var body: some View {
         switch entry.kind {
@@ -424,19 +441,22 @@ struct EntryView: View, Equatable {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                            .opacity(queued ? 0.55 : 1)
                     }
                     if !entry.images.isEmpty {
                         HStack(spacing: 6) {
                             ForEach(entry.images) { img in EntryImageView(image: img, agent: agent) }
                         }
+                        .opacity(queued ? 0.55 : 1)
                     }
                     HStack(spacing: 10) {
+                        if queued { queuedActions }
                         copyButton
                         rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
                     }
                 }
             }
-            .onHover { hovering = $0 }
+            .onHover { hovering = $0; if !$0 { withdrawArmed = nil } }
         case .agent:
             VStack(alignment: .leading, spacing: 4) {
                 NarratedMarkdown(entryId: entry.id, text: entry.text)
@@ -480,8 +500,19 @@ struct EntryView: View, Equatable {
         case .summary:
             SummaryBlock(agent: agent, entry: entry)
         case .error:
-            Label(entry.text, systemImage: "exclamationmark.triangle.fill")
-                .font(Typo.ui(size: 12.5)).foregroundStyle(Palette.error).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 6) {
+                Label(entry.text, systemImage: "exclamationmark.triangle.fill")
+                    .font(Typo.ui(size: 12.5)).foregroundStyle(Palette.error).textSelection(.enabled)
+                if offersContinue {
+                    // Only on the latest crash row, while the agent is idle and nothing was sent since. Nothing
+                    // is sent until you click.
+                    Button { model.store.continueInterrupted(agent) } label: {
+                        Label("Continue", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.dashy).controlSize(.small)
+                    .help("Send “\(AgentSession.continuePrompt)”")
+                }
+            }
         case .turnEnd(let stop):
             HStack(spacing: 8) {
                 Rectangle().fill(Palette.line).frame(height: 1)
@@ -498,6 +529,43 @@ struct EntryView: View, Equatable {
         CopyButton(help: "Copy as markdown and rich text") { NSPasteboard.general.setMarkdown(entry.text) }
             .opacity(hovering ? 1 : 0)
             .allowsHitTesting(hovering)
+    }
+
+    /// The "queued" chip, always shown, and on hover Edit and Remove. The adapter can only drop a queued
+    /// message by cancelling, which stops the running turn too, so both ask for a second click.
+    @ViewBuilder private var queuedActions: some View {
+        if canWithdraw {
+            let shown = hovering || withdrawArmed != nil
+            Group {
+                if let a = withdrawArmed {
+                    Button(a == .edit ? "Stop the turn and edit? Click again" : "Stop the turn and remove? Click again") {
+                        withdraw(a)
+                    }
+                    .foregroundStyle(Palette.error)
+                } else {
+                    Button("Edit") { withdrawArmed = .edit }
+                    Button("Remove") { withdrawArmed = .remove }
+                }
+            }
+            .buttonStyle(.dashyBorderless).controlSize(.small)
+            .help("Taking a queued message back cancels the running turn; your other queued messages are sent again, in order.")
+            .opacity(shown ? 1 : 0)
+            .allowsHitTesting(shown)
+        }
+        Text("queued").font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .background(Palette.subtle, in: Capsule())
+            .help("Sent while the agent works. Claude takes it in at its next step or when the turn ends.")
+    }
+
+    private func withdraw(_ a: WithdrawAction) {
+        withdrawArmed = nil
+        guard let taken = agent.withdrawQueued(entry.id), a == .edit else { return }
+        let back = Attachment.decompose(taken.blocks)
+        let existing = model.drafts[agent.id] ?? ""
+        model.drafts[agent.id] = existing.isEmpty ? back.text : back.text + "\n\n" + existing
+        if !back.attachments.isEmpty { model.attachments[agent.id, default: []] += back.attachments }
+        model.composerFocusToken += 1
     }
 
     /// Messages after this one. O(n), so only read it when a button is armed or clicked, never per row per render.
@@ -710,7 +778,7 @@ struct ToolCallView: View {
             ReadPreview(path: p, fallback: tool.textContent.isEmpty ? (tool.rawInput?.prettyString ?? "") : tool.textContent, agent: agent, toolId: tool.id)
         } else if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
-                DiffHunksView(hunks: fd.hunks, maxLines: 60)
+                DiffHunksView(hunks: fd.hunks, path: fd.path, maxLines: 60)
             }
         } else if let out = tool.terminalOutput, !out.isEmpty {
             OutputBlock(text: out)
@@ -866,150 +934,7 @@ struct OutputBlock: View {
     }
 }
 
-/// Read-only diff hunks (transcript). The review screen has its own commentable renderer.
-struct DiffHunksView: View {
-    /// Cut to `maxLines` once here, not on every render.
-    private let budget: (hunks: [DiffHunk], hidden: Int)
-    /// Every hunk, kept only when `expandable`.
-    private let all: [DiffHunk]
-    /// A pending edit isn't applied yet, so Review can't show the cut lines: offer "Show all" here
-    /// instead of pointing at Review.
-    private let expandable: Bool
-    @ViewState private var expanded = false
-
-    init(hunks: [DiffHunk], maxLines: Int = .max, expandable: Bool = false) {
-        budget = Self.budgeted(hunks, maxLines: maxLines)
-        self.expandable = expandable
-        all = expandable ? hunks : []
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if expandable, expanded {
-                // The whole diff scrolls in a box of its own: the card it sits in doesn't scroll.
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) { rows(all) }
-                }
-                .frame(height: Self.expandedHeight(all))
-                toggle("Show less")
-            } else {
-                rows(budget.hunks)
-                if budget.hidden > 0 {
-                    if expandable {
-                        toggle("Show all (\(budget.hidden) more line\(budget.hidden == 1 ? "" : "s"))")
-                    } else {
-                        Text("\(budget.hidden) more lines — open the review (⌘D) to see everything")
-                            .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(6)
-                    }
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
-    }
-
-    @ViewBuilder private func rows(_ hunks: [DiffHunk]) -> some View {
-        ForEach(Array(hunks.enumerated()), id: \.offset) { _, h in
-            Text(h.title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 3)
-                .background(Palette.hunkBackground)
-            ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in
-                DiffLineRow(line: l)
-            }
-        }
-    }
-
-    private func toggle(_ title: String) -> some View {
-        Button { expanded.toggle() } label: {
-            Text(title).font(Typo.ui(size: 11)).padding(6).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-    }
-
-    /// An explicit height for the expanded box (a ScrollView has no size of its own), from a per-row estimate.
-    private static func expandedHeight(_ hunks: [DiffHunk]) -> CGFloat {
-        let lines = hunks.reduce(0) { $0 + $1.lines.count }
-        return min(480, CGFloat(lines) * 15 + CGFloat(hunks.count) * 20)
-    }
-
-    private static func budgeted(_ hunks: [DiffHunk], maxLines: Int) -> (hunks: [DiffHunk], hidden: Int) {
-        var left = maxLines
-        var out: [DiffHunk] = []
-        var hidden = 0
-        for var h in hunks {
-            if left <= 0 { hidden += h.lines.count; continue }
-            if h.lines.count > left {
-                hidden += h.lines.count - left
-                h.lines = Array(h.lines.prefix(left))
-            }
-            left -= h.lines.count
-            out.append(h)
-        }
-        return (out, hidden)
-    }
-}
-
-struct DiffLineRow: View {
-    let line: DiffLine
-    var showNumbers = true
-    /// The line's syntax colours, when they have been worked out.
-    var spans: [CodeSpan]?
-    /// Long lines wrap; when false each stays on one line (the caller scrolls).
-    var wrap = true
-    /// Review's find-in-diff query: its matches get a background, orange when this is the current hit.
-    var find = ""
-    var findCurrent = false
-
-    /// The code, coloured per span, or plain until the highlighter has run.
-    private var code: Text {
-        guard let spans, !spans.isEmpty else {
-            if !find.isEmpty, !line.text.isEmpty {
-                return codeText(CodeSpan.marking([CodeSpan(text: line.text, rgb: nil)], query: find, current: findCurrent), defaultColor: .primary)
-            }
-            return Text(line.text.isEmpty ? " " : line.text).foregroundColor(.primary)
-        }
-        return codeText(find.isEmpty ? spans : CodeSpan.marking(spans, query: find, current: findCurrent), defaultColor: .primary)
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if showNumbers {
-                Text(line.oldLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
-                Text(line.newLine.map(String.init) ?? "").frame(width: 38, alignment: .trailing)
-            }
-            Text(sign).frame(width: 18)
-            // Selectable text is heavier to lay out; only the code needs it, not the numbers and sign.
-            code
-                .lineLimit(wrap ? nil : 1)
-                .fixedSize(horizontal: !wrap, vertical: false)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(Typo.ui(size: 11.5, design: .monospaced))
-        .foregroundStyle(.tertiary)
-        .padding(.vertical, 0.5)
-        .background(background)
-    }
-
-    private var sign: String {
-        switch line.kind {
-        case .added: return "+"
-        case .removed: return "−"
-        case .context: return ""
-        }
-    }
-
-    private var background: Color {
-        switch line.kind {
-        case .added: return Palette.addedBackground
-        case .removed: return Palette.removedBackground
-        case .context: return .clear
-        }
-    }
-}
-
+// DiffHunksView and DiffLineRow live in DiffViews.swift.
 
 /// An image sent with a user message, decoded once and shown at a capped size.
 struct EntryImageView: View {

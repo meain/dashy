@@ -215,6 +215,14 @@ struct StatusBanner: View {
             }
             if let e = agent.lastError {
                 banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: e, selectable: true) {
+                    // Only for transient errors (overloaded, rate limit, network, timeout), and gone once you
+                    // send anything else: Retry sends the failed message once.
+                    if agent.canRetry {
+                        Button("Retry") { model.store.retryFailedPrompt(agent) }
+                            .buttonStyle(.dashy).controlSize(.small)
+                            .help(agent.retryable.count > 1 ? "Send the \(agent.retryable.count) failed messages again, as one"
+                                                           : "Send the failed message again")
+                    }
                     IconButton("xmark", help: "Dismiss", size: .small) { agent.dismissError() }
                 }
             }
@@ -294,5 +302,27 @@ struct PlannedTitleField: View {
             .onDisappear { commit() }
             .padding(.leading, 6)
             .overlay(alignment: .leading) { Rectangle().fill(Color.accentColor).frame(width: 2) }
+    }
+}
+
+/// "quiet 6m": a working agent that has had no update for a few minutes (`AgentSession.quietMinutes`). Neutral
+/// on purpose: a long build is quiet too. It redraws when the minute changes, with no clock of its own.
+struct QuietPill: View {
+    let agent: AgentSession
+
+    var body: some View {
+        if let m = agent.quietMinutes {
+            HStack(spacing: 3) {
+                Image(systemName: "moon.zzz").font(Typo.ui(size: 9.5))
+                Text(AgentSession.quietLabel(m))
+            }
+            .font(Typo.ui(size: 10.5)).lineLimit(1).fixedSize()
+            .padding(.horizontal, 7).padding(.vertical, 1)
+            .foregroundStyle(.secondary)
+            .background(Palette.subtle, in: Capsule())
+            .help(agent.runningTool != nil
+                  ? "Still working, but nothing new for \(m) minutes. The running tool may just be slow (a build, a test run)."
+                  : "Still working, but nothing new from the agent for \(m) minutes.")
+        }
     }
 }

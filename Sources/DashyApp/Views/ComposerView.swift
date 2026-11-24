@@ -17,6 +17,25 @@ struct ComposerView: View {
     static let btwCommand = AvailableCommand(name: "btw", description: "Ask a side question without interrupting the agent")
 
     @ViewState private var caret = 0
+    /// ↑/↓ stepping through the messages sent to this agent (see `MessageRecall`).
+    @ViewState private var recall = MessageRecall()
+
+    /// ↑ or ↓ for recall; false leaves the key to the text view (caret movement) or the menu.
+    private func recallKey(_ key: SlashMenu.Key) -> Bool {
+        let k: MessageRecall.Key
+        switch key {
+        case .up: k = .up
+        case .down: k = .down
+        default: return false
+        }
+        // Read only on a key press, never in `body`, so the composer doesn't observe the transcript.
+        guard let next = recall.step(k, text: text, history: MessageRecall.history(agent.entries)) else { return false }
+        if next != text {
+            caret = (next as NSString).length
+            text = next
+        }
+        return true
+    }
 
     private var commandMatches: [AvailableCommand] {
         // /btw only means something at the very start of the text.
@@ -69,7 +88,10 @@ struct ComposerView: View {
                                  onDragTarget: { isDropTargeted = $0 },
                                  onSubmit: submit,
                                  onMenuKey: { key in
-                                     SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { pickCommand($0) }
+                                     // ↑/↓ recall earlier messages while the composer is empty or still shows an
+                                     // unmodified recalled one (a recalled "/command" mustn't hand them to the menu).
+                                     if text.isEmpty || text == recall.shown, recallKey(key) { return true }
+                                     return SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { pickCommand($0) }
                                  },
                                  onEscape: {
                                      guard agent.isWorking else { return false }
@@ -109,7 +131,7 @@ struct ComposerView: View {
             return "Or just reply in your own words — the questions are skipped and your message goes to Claude…"
         }
         if agent.status != .ready && agent.status != .connecting { return "Message Claude… (resumes the session)" }
-        return agent.isWorking ? "Steer this agent… (queued until the current turn ends, ⌘↩ to interrupt)" : "Message Claude…"
+        return agent.isWorking ? "Steer this agent… (queued until its next step, ⌘↩ to interrupt)" : "Message Claude…"
     }
 
     private var attached: [Attachment] { model.attachments[agent.id] ?? [] }
@@ -140,7 +162,39 @@ struct ComposerView: View {
         // Starts (resumes) the agent first when it isn't running.
         model.store.send(blocks: msg.blocks, display: msg.display, to: agent, interrupt: interrupt)
         text = ""
+        recall.reset()
         model.attachments[agent.id] = nil
+    }
+}
+
+extension Attachment {
+    /// The reverse of `compose`: a sent message's text and attachments, for putting a queued message back in
+    /// the composer (Edit). "Attached file: path" paragraphs at the end become file attachments again.
+    static func decompose(_ blocks: [ContentBlock]) -> (text: String, attachments: [Attachment]) {
+        var texts: [String] = []
+        var files: [Attachment] = []
+        var images: [Attachment] = []
+        for b in blocks {
+            switch b {
+            case .text(let t):
+                var paras = t.components(separatedBy: "\n\n")
+                var found: [Attachment] = []
+                while let last = paras.last, last.hasPrefix("Attached file: "), !last.contains("\n") {
+                    let path = String(last.dropFirst("Attached file: ".count))
+                    found.insert(Attachment(name: (path as NSString).lastPathComponent, payload: .file(path: path), thumbnail: nil), at: 0)
+                    paras.removeLast()
+                }
+                files += found
+                let rest = paras.joined(separator: "\n\n")
+                if !rest.isEmpty { texts.append(rest) }
+            case .image(let data, let mime):
+                let thumb = Data(base64Encoded: data).flatMap(NSImage.init(data:))
+                images.append(Attachment(name: "Image", payload: .image(base64: data, mimeType: mime), thumbnail: thumb))
+            default:
+                break
+            }
+        }
+        return (texts.joined(separator: "\n\n"), files + images)
     }
 }
 
