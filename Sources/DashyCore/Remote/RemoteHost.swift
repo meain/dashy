@@ -13,6 +13,7 @@ public final class RemoteHost {
     public let devices: RemoteDevices
     let handler: ControlHandler
     let review: RemoteReview
+    @ObservationIgnored lazy var quickAsks = RemoteQuickAsks(host: self)
     public private(set) var isRunning = false
     public private(set) var error: String?
     public private(set) var port = RemoteHost.defaultPort

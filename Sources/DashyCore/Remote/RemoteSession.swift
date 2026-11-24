@@ -19,6 +19,9 @@ final class RemoteSession {
     /// Set when something the open thread's window (entries, tools, subagents) or its meta was built from changes.
     private var entriesFlag: ChangeFlag?
     private var metaFlag: ChangeFlag?
+    /// The open thread's widgets, sent as their own `widgets` event so a busy meta doesn't resend them.
+    private var widgetsFlag: ChangeFlag?
+    private var lastWidgets: JSONValue = .null
 
     struct EntryInput: Equatable {
         let i: Int
@@ -224,8 +227,12 @@ final class RemoteSession {
             entriesFlag = ef; metaFlag = mf
             inputs = ef.track { Dictionary(windowInputs(s, total: total).map { ($0.entry.id, $0) }, uniquingKeysWith: { $1 }) }
             lastMeta = mf.track { RemoteJSON.meta(s, handler: host.handler) }
+            let wf = host.makeFlag()
+            _ = wf.take()
+            widgetsFlag = wf
+            lastWidgets = wf.track { RemoteJSON.widgets(s.record) }
             return ["agent": RemoteJSON.card(s, handler: host.handler), "entries": .array(list), "total": .int(total),
-                    "hasMore": .bool(from > 0), "meta": lastMeta]
+                    "hasMore": .bool(from > 0), "meta": lastMeta, "widgets": lastWidgets]
         case "history":
             let s = try threadSession(args)
             let before = min(args["before"]?.intValue ?? s.entries.count, s.entries.count)
@@ -236,7 +243,26 @@ final class RemoteSession {
             openId = nil
             cache = [:]
             inputs = [:]
-            entriesFlag = nil; metaFlag = nil
+            entriesFlag = nil; metaFlag = nil; widgetsFlag = nil
+            lastWidgets = .null
+            return [:]
+        case "widgets":
+            let s = try threadSession(args)
+            return ["widgets": RemoteJSON.widgets(s.record)]
+        case "widget.check":
+            let s = try host.handler.resolve(args)
+            return try checkWidget(s, args, who: who)
+        case "quickask":
+            host.audit(who, "quick ask: \((args["text"]?.stringValue ?? "").prefix(120))")
+            return try host.quickAsks.ask(args, device: d.id, session: self)
+        case "quickask.read":
+            return RemoteQuickAsks.json(try host.quickAsks.job(args, device: d.id))
+        case "quickask.agent":
+            let j = try host.quickAsks.job(args, device: d.id)
+            host.audit(who, "quick ask to agent: \(j.question.prefix(120))")
+            return try host.quickAsks.makeAgent(j)
+        case "quickask.cancel":
+            host.quickAsks.cancel(try host.quickAsks.job(args, device: d.id))
             return [:]
         case "send":
             let s = try host.handler.resolve(args)
@@ -448,6 +474,33 @@ final class RemoteSession {
         }
     }
 
+    /// `widget.check {agent, widget, block, index, on}`: tick or untick a checklist row (`index` is the item) or a
+    /// "- [ ]" line of a markdown block (`index` is the line in its text), through the Mac's own toggles. `block` is
+    /// the block's index or id. A checklist with `notify` tells the agent, in the Mac's words.
+    private func checkWidget(_ s: AgentSession, _ args: JSONValue, who: String) throws -> JSONValue {
+        guard let wid = args["widget"]?.stringValue, let w = s.record.liveWidgets.first(where: { $0.id == wid }) else { throw ControlError("No such widget") }
+        let bi: Int? = args["block"]?.intValue ?? args["block"]?.stringValue.flatMap { b in w.blocks.firstIndex { $0.id == b } }
+        guard let bi, w.blocks.indices.contains(bi), let n = args["index"]?.intValue, let on = args["on"]?.boolValue else {
+            throw ControlError("Missing block, index or on")
+        }
+        let b = w.blocks[bi]
+        switch b.type {
+        case "checklist":
+            guard let items = b.items, items.indices.contains(n) else { throw ControlError("No such row") }
+            if (items[n].done == true) != on, let r = host.store.toggleWidgetItem(s, widget: wid, block: bi, item: n), r.notify {
+                host.audit(who, "widget tick in \(name(s)): \(r.text.prefix(80))")
+                host.store.send("\(r.done ? "Ticked" : "Unticked") “\(r.text)” in widget “\(w.title ?? wid)”", to: s)
+            }
+        case "markdown":
+            let line = WidgetMarkdown.segments(b.text ?? "").first { if case .check(let l, _, _) = $0 { return l == n }; return false }
+            guard case .check(_, let done, _) = line else { throw ControlError("No checkbox on that line") }
+            if done != on { host.store.toggleWidgetLine(s, widget: wid, block: bi, line: n) }
+        default:
+            throw ControlError("That block has nothing to tick")
+        }
+        return ["widgets": RemoteJSON.widgets(s.record)]
+    }
+
     /// The last path component of an uploaded file name with anything odd replaced, or nil if nothing usable is left.
     static func safeFileName(_ name: String) -> String? {
         let base = (name as NSString).lastPathComponent
@@ -502,6 +555,16 @@ final class RemoteSession {
     /// re-encoding the whole window and diffing it against what the phone already has.
     func publishThread(full: Bool = false) {
         guard let id = openId, let s = findThread(id), let ef = entriesFlag, let mf = metaFlag else { return }
+        if let wf = widgetsFlag {
+            let dirty = wf.take()
+            if dirty || full {
+                let w = dirty ? wf.track { RemoteJSON.widgets(s.record) } : RemoteJSON.widgets(s.record)
+                if w != lastWidgets {
+                    lastWidgets = w
+                    channel.send(Self.event("widgets", ["agent": .string(s.id.uuidString), "widgets": w]))
+                }
+            }
+        }
         let entriesDirty = ef.take(), metaDirty = mf.take()
         guard entriesDirty || metaDirty || full else { return }
         host.stats.threadBuilds += 1

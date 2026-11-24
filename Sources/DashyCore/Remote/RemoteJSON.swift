@@ -14,6 +14,87 @@ enum RemoteJSON {
         if let w = s.nextWakeup {
             o["nextWakeup"] = ["title": .string(w.title), "due": w.due.map { .string(iso.string(from: $0)) } ?? .null]
         }
+        if let h = widgetSummary(s.record) { o["widgetSummary"] = h }
+        return .object(o)
+    }
+
+    // MARK: Widgets
+
+    /// The Overview card's widget line (`AgentRecord.widgetHighlight`): the first callout, else a pinned widget's
+    /// summary, with that widget's first progress block as `progress`.
+    static func widgetSummary(_ r: AgentRecord) -> JSONValue? {
+        guard let h = r.widgetHighlight else { return nil }
+        var o: [String: JSONValue] = ["text": .string(h.text), "callout": .bool(h.callout)]
+        if let t = h.tone { o["tone"] = .string(t) }
+        if !h.callout, let w = r.orderedWidgets.first(where: \.isPinned), let f = w.blocks.first(where: { $0.type == "progress" })?.fraction {
+            o["progress"] = .double(f)
+        }
+        return .object(o)
+    }
+
+    /// Live widgets in the Mac's order: pinned first, then newest first.
+    static func widgets(_ r: AgentRecord) -> JSONValue {
+        .array(r.orderedWidgets.map { widget($0, open: r.isWidgetOpen($0)) })
+    }
+
+    static func widget(_ w: AgentWidget, open: Bool) -> JSONValue {
+        var o: [String: JSONValue] = [
+            "id": .string(w.id), "pinned": .bool(w.isPinned), "open": .bool(open),
+            "updated": .string(iso.string(from: w.updatedAt)),
+            "blocks": .array(w.blocks.enumerated().map { widgetBlock($1, index: $0) }),
+        ]
+        if let t = w.title { o["title"] = .string(t) }
+        if let s = w.effectiveSummary {
+            var so: [String: JSONValue] = ["text": .string(s.text)]
+            if let t = s.tone { so["tone"] = .string(t) }
+            o["summary"] = .object(so)
+        }
+        if let e = w.expiresAt { o["expires"] = .string(iso.string(from: e)) }
+        return .object(o)
+    }
+
+    /// Every block type with the fields it uses; fields that are unset are left out.
+    static func widgetBlock(_ b: WidgetBlock, index: Int) -> JSONValue {
+        var o: [String: JSONValue] = ["type": .string(b.type), "index": .int(index)]
+        func put(_ k: String, _ v: String?) { if let v { o[k] = .string(v) } }
+        put("id", b.id)
+        put("text", b.text)
+        put("label", b.label)
+        put("value", b.value)
+        put("detail", b.detail)
+        put("tone", b.tone)
+        put("path", b.path)
+        put("since", b.since)
+        if let f = b.fraction { o["fraction"] = .double(f) }
+        if let t = b.trend { o["trend"] = .array(t.map { .double($0) }) }
+        if let c = b.columns { o["columns"] = .array(c.map { .string($0) }) }
+        if let r = b.rows { o["rows"] = .array(r.map { .array($0.map { .string($0) }) }) }
+        if let l = b.lines { o["lines"] = .array(l.map { .string($0) }) }
+        if let m = b.max { o["max"] = .int(m) }
+        if let n = b.notify { o["notify"] = .bool(n) }
+        if let items = b.items {
+            o["items"] = .array(items.map { i in
+                var d: [String: JSONValue] = ["text": .string(i.text)]
+                if let x = i.done { d["done"] = .bool(x) }
+                if let x = i.url { d["url"] = .string(x) }
+                if let x = i.note { d["note"] = .string(x) }
+                if let x = i.state { d["state"] = .string(x) }
+                // The word read the way the Mac colours it (done, running, todo, failed, held).
+                if let x = WidgetState.classify(i.state) { d["status"] = .string(x.rawValue) }
+                if let x = i.value { d["value"] = .string(x) }
+                if let x = i.tone { d["tone"] = .string(x) }
+                return .object(d)
+            })
+        }
+        if let bs = b.buttons {
+            o["buttons"] = .array(bs.map { x in
+                var d: [String: JSONValue] = ["label": .string(x.label), "confirm": .bool(x.confirm == true), "primary": .bool(x.primary == true)]
+                if let a = x.action { d["action"] = .string(a) }
+                if let u = x.open { d["open"] = .string(u) }
+                if let c = x.copy { d["copy"] = .string(c) }
+                return .object(d)
+            })
+        }
         return .object(o)
     }
 

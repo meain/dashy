@@ -77,6 +77,22 @@ After either succeeds the server sends an `agents` event.
 - `fs.read {agent, repo?, path, raw?}` → `{path, size, binary, tooLarge?, text?, etag?, data?}` (text files up to 1 MB). With `raw`, any file up to 8 MB comes back as base64 in `data` (images, "open in another app").
 - `fs.write {agent, repo?, path, text, etag?}` → `{etag}`. Paths are confined to the agent's repositories: no `..`, no symlink out, nothing in `.git` or `.jj`. With `etag`, the write is refused if the file changed since it was read.
 
+### Widgets (what agents publish with `widget_set` / `widget_patch`)
+
+- `widgets {agent}` → `{widgets: [Widget]}`: the live (unexpired) widgets in the Mac's order, pinned first, then newest first. `open` also returns `widgets`, and while a thread is open the `widgets` event keeps it current.
+- `widget.check {agent, widget, block, index, on}` → `{widgets: [Widget]}`: tick (`on: true`) or untick a row. `block` is the block's `index` or `id`. For a `checklist` block `index` is the item; for a `markdown` block it is the line number (0-based, the block's `text` split on `\n`) of a `- [ ]` / `- [x]` line. Asking for the state a row already has does nothing. A checklist with `notify: true` also sends the agent "Ticked “<row>” in widget “<title>”" (Unticked when off), as a tick on the Mac does. Uses `AgentStore.toggleWidgetItem` / `toggleWidgetLine`.
+- Buttons need no command. `action`: `send {agent, text: action}`; `open`: open the http(s) link on the phone; `copy`: put the text on the phone's clipboard. A button with `confirm: true` must be confirmed on the phone first (the Mac arms it on the first press and acts on the second).
+
+### Quick ask (the Mac's ⇧⌘N helper)
+
+The same hidden haiku helper as the Mac's quick-agent panel (`QuickStart.prepare` + `AgentStore.quickAsk`: read-only tools, nothing saved, permissions refused), picking from the phone's `projects` list. Code: `Remote/RemoteQuickAsk.swift`. Jobs belong to the device that made them and are dropped after 30 minutes (at most 20 kept).
+
+- `quickask {text, previous?}` → QuickAsk (state `working`), at once. `previous` is the id of an answered ask, for follow-ups ("and China?").
+- `quickask.read {id}` → QuickAsk. The connection that asked also gets a `quickask` event (QuickAsk) on every change, so polling is only needed after a reconnect.
+- `quickask.agent {id}` → QuickAsk (state `starting`), at once: starts a normal agent (no countdown). A `task` uses the helper's pick; any other state (an answer, a failure, still working) asks the helper for a pick first, like ⌘↩ on the Mac, and an answer is passed on as "A quick answer was already given". The project must be in `projects` and a mode the phone can't pick falls back to the default, as with `start`. Ends `started` with `agent` set (the new agent also arrives in the `agents` event), or `failed`.
+- `quickask.cancel {id}`: stops it and forgets it.
+- `quickask` and `quickask.agent` are audited.
+
 ### Managing agents and starting them
 
 - `options {}` → `{modes, models, efforts, isolations: [{value, name}], defaults: {mode, model, effort, isolation}}`. Models and efforts come from the shared `AgentOptions` list (so a model the adapter reported shows up), modes are the four phone modes.
@@ -90,6 +106,8 @@ After either succeeds the server sends an `agents` event.
 
 - `agents {agents: [AgentCard]}`: the whole list, whenever any card changes.
 - `thread {agent, entries: [Entry], total, reset, meta?}`: entries are upserts by `id`, ordered by `i`. If `reset` is true, replace everything held for that agent. `meta` is present only when it changed.
+- `widgets {agent, widgets: [Widget]}`: the open thread's whole widget list, whenever it changes (its own change flag, so a busy meta doesn't resend widgets). An expiry shows up within the 15 s resync.
+- `quickask` QuickAsk: to the connection that asked, on every change (streamed text, activity, state).
 - **How they're produced** (`RemoteHost.tick`, `RemoteSession.publishThread`): change-driven, not a fixed tick. Each card, the agent list and an open thread's window (last 60 entries) and meta are built under Observation tracking (`ChangeFlag` in `RemoteChanges.swift`); a change to anything they read sets the flag and wakes the publisher, which rebuilds only flagged cards and re-encodes only window entries whose inputs (entry, tool call, subagent link) changed. Publishes are at least 250 ms apart, so a streaming agent still goes out at most four times a second; an idle Mac does nothing while a phone is connected. A full rebuild and compare runs every 15 s as a backstop for state Observation can't see. What is sent is the same as before.
 
 ## Shapes
@@ -101,6 +119,8 @@ id, title, state, project, cwd, turn, cost, pending (count), bookmarked, updated
 tag?, model?, mode?, lastMessage? (the agent's last reply on one line), lastUser? (your last message on one line), error?, schedule?,
 activity (one line: what it is doing now), context (0..1 used fraction),
 nextWakeup? ({title, due?}: the soonest pending wakeup, so an idle agent that will wake itself isn't read as finished),
+widgetSummary? ({text, tone?, callout, progress?}: the Overview card's widget line, `AgentRecord.widgetHighlight`: the first callout
+  (callout true, tone defaults to warn), else "<pinned widget title>: <summary>" with that widget's first progress block as progress 0..1),
 pendingRequests: [Request]
 ```
 
@@ -145,6 +165,47 @@ config: [{id, name, category, current, options: [{value, name}]}],
 links: [{url, title?, count}]
 ```
 
+Widget (`RemoteJSON.widget`; optional fields are left out when unset)
+
+```
+id, title?, pinned (bool), open (bool: the Mac's open or collapsed state), updated (ISO), expires? (ISO),
+summary? ({text, tone?}: what the agent set, else derived from the first callout, progress, metric, steps or checklist),
+blocks: [Block]
+```
+
+Block: `type`, `index` (position in the widget), `id?`, then the fields its type uses. `tone` is `ok`, `warn` or `error`.
+
+```
+markdown   text (may hold "- [ ]" / "- [x]" lines: tickable with widget.check)
+progress   label?, fraction (0..1), detail?, tone?
+metric     label?, value, detail?, tone?, since? (ISO: show a live age), trend? ([number], a sparkline)
+checklist  items: [Item] (done), notify? (a tick tells the agent)
+steps      items: [Item] (state: the agent's word, status: done|running|todo|failed|held when the word is known, note?)
+stats      items: [Item] (text = label, value, tone?)
+kv         items: [Item] (text = key, value)
+chips      items: [Item] (text, tone?)
+links      items: [Item] (text, url?, note?)
+table      columns: [string], rows: [[string]]
+compare    columns (first is the row name, e.g. Test, Before, After), rows
+callout    text, tone? (the Mac uses warn when unset), buttons?
+buttons    buttons: [Button]
+code       text
+file       path, label? (a path on the Mac)
+log        lines: [string] (oldest first), max? (show only the last max lines)
+```
+
+Item: `text, done?, url?, note?, state?, status?, value?, tone?`. Button: `label, confirm (bool), primary (bool)` and exactly one of `action` (send it as a message), `open` (http(s) link) or `copy` (text for the clipboard).
+
+QuickAsk (`RemoteQuickAsks.json`)
+
+```
+id, question, state: working | answered | task | starting | started | failed,
+text (the answer: streamed while working, final once answered; empty for a task),
+activity? (what the helper is doing: "Running gh pr view…"), sources? ([string], answered),
+task? ({project, name, isolation, summary, model?, mode?, effort?, context?}: the helper's pick, once it says it is a task),
+agent? (AgentCard id, once started), error? (failed)
+```
+
 ## Not on the phone
 
-Settings, a terminal, free-path arguments outside the agent's repositories, "always allow". Every approve, deny, send, start, stop and archive is appended to `remote-audit.log` with the device name.
+Settings, a terminal, free-path arguments outside the agent's repositories, "always allow". Every approve, deny, send, start, stop, archive, quick ask and notifying widget tick is appended to `remote-audit.log` with the device name.
