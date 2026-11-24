@@ -8,10 +8,15 @@ struct MarkdownText: View {
     var speech: SpeechCursor?
     /// With a prefix, each block gets the id "prefix#index" so the chat can scroll to the block being read.
     var idPrefix: String?
+    /// In an agent's thread, inline-code file paths that exist in its working directory become links.
+    @Environment(\.viewerAgent) private var agent
+    @Environment(AppModel.self) private var model: AppModel?
 
     typealias Block = MarkdownBlock
 
     var body: some View {
+        // Read here, not only inside the ForEach rows, so a path link that resolves draws this text again.
+        let _ = agent != nil && text.contains("`") ? PathLinks.shared.generation : 0
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(MarkdownText.blocks(text).enumerated()), id: \.offset) { i, b in
                 Group {
@@ -24,7 +29,7 @@ struct MarkdownText: View {
                     if lang.lowercased() == "mermaid", MermaidRenderer.isInstalled {
                         MermaidBlock(code: body)
                     } else {
-                        CodeBlockView(code: body)
+                        CodeBlockView(code: body, language: lang)
                     }
                 case .rule:
                     Palette.line.frame(height: 1).padding(.vertical, 4)
@@ -63,11 +68,44 @@ struct MarkdownText: View {
     /// Text with links is drawn by AppKit (link cursor, clicks); the rest stays SwiftUI.
     @ViewBuilder private func rich(_ s: String, size: CGFloat, weight: Font.Weight? = nil, lineSpacing: CGFloat = 0,
                                    highlight: SpeechCursor? = nil) -> some View {
-        let a = MarkdownText.inline(s)
+        let a = withPathLinks(MarkdownText.inline(s), source: s)
         if MarkdownText.hasLink(a) || MarkdownText.hasBullet(s) {
-            LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing, highlight: highlight)
+            LinkText(text: a, size: size, weight: weight == .semibold ? .semibold : .regular, lineSpacing: lineSpacing, highlight: highlight,
+                     openFile: openFile)
         } else {
             Text(MarkdownText.highlighted(MarkdownText.monoCode(a, size: size), highlight)).font(Typo.ui(size: size, weight: weight)).lineSpacing(lineSpacing).textSelection(.enabled)
+        }
+    }
+
+    /// `a` with its file-path code spans linked, in an agent's thread. Text without a path-like code span returns
+    /// at once and never reads the agent or the resolver, so it doesn't draw again when a path elsewhere resolves.
+    private func withPathLinks(_ a: AttributedString, source s: String) -> AttributedString {
+        guard let agent, model != nil else { return a }
+        let refs = MarkdownText.pathRefs(s)
+        guard !refs.isEmpty else { return a }
+        return PathLinks.shared.linked(a, source: s, refs: refs, cwd: agent.record.cwd)
+    }
+
+    /// Opens a path link in the agent's Review, on the Files tab at the line (the same route as the open_file tool).
+    private var openFile: ((URL) -> Void)? {
+        guard let agent, let model else { return nil }
+        return { url in
+            guard let t = PathLinks.target(of: url) else { return }
+            model.store.onOpenCode?(agent, t.root, t.path, t.line, nil)
+        }
+    }
+
+    /// Inline code spans of `s` that look like file paths, by span text. Cached by source text.
+    static func pathRefs(_ s: String) -> [String: PathRef] {
+        guard s.contains("`") else { return [:] }
+        return MarkdownCache.pathRefs.value(s) { s in
+            let a = inline(s)
+            var out: [String: PathRef] = [:]
+            for run in a.runs where run.link == nil && (run.inlinePresentationIntent?.contains(.code) ?? false) {
+                let t = String(a[run.range].characters)
+                if out[t] == nil, let ref = PathRef.parse(t) { out[t] = ref }
+            }
+            return out
         }
     }
 
@@ -310,6 +348,9 @@ enum MarkdownCache {
     static var inline = Memo<AttributedString>()
     static var blocks = Memo<[MarkdownText.Block]>()
     static var preview = Memo<AttributedString>()
+    static var pathRefs = Memo<[String: PathRef]>()
+    /// Inline text with its path links, by resolver generation, working directory and source text.
+    static var linked = Memo<AttributedString>()
 
     /// Two generations instead of recency tracking: when the current one is full it becomes the old one,
     /// and anything still in use moves back on its next hit. Wiping everything at once made every message
@@ -333,6 +374,88 @@ enum MarkdownCache {
             currentBytes += key.utf8.count
             return v
         }
+    }
+}
+
+/// Which inline-code paths in replies are real files, checked off the main thread and remembered, so a render
+/// never touches the filesystem. Text with path-like spans reads `generation`, which goes up (batched) when a
+/// check finds a file, so that text draws again with its link.
+@MainActor @Observable
+final class PathLinks {
+    static let shared = PathLinks()
+    nonisolated static let scheme = "dashy-chat-file"
+
+    private(set) var generation = 0
+
+    struct Target: Hashable, Sendable {
+        var root: String
+        var path: String
+        var line: Int?
+    }
+
+    /// By "cwd \0 path": the file it resolved to, or nil with when it was checked (a missing file is checked
+    /// again after a while, since the agent may write it after naming it).
+    @ObservationIgnored private var known: [String: (root: String, path: String)?] = [:]
+    @ObservationIgnored private var missingAt: [String: Date] = [:]
+    @ObservationIgnored private var pending: Set<String> = []
+    @ObservationIgnored private var bumpQueued = false
+
+    func linked(_ a: AttributedString, source: String, refs: [String: PathRef], cwd: String) -> AttributedString {
+        let gen = generation
+        return MarkdownCache.linked.value("\(gen)\u{0}\(cwd)\u{0}\(source)") { _ in
+            var out = a
+            for run in a.runs where run.link == nil && (run.inlinePresentationIntent?.contains(.code) ?? false) {
+                guard let ref = refs[String(a[run.range].characters)], let hit = lookup(ref, cwd: cwd) else { continue }
+                out[run.range].link = Self.url(Target(root: hit.root, path: hit.path, line: ref.line))
+            }
+            return out
+        }
+    }
+
+    /// The resolved file, or nil when it is missing or not checked yet (then a check is queued).
+    private func lookup(_ ref: PathRef, cwd: String) -> (root: String, path: String)? {
+        let key = cwd + "\u{0}" + ref.path
+        if let v = known[key] {
+            if v != nil { return v }
+            if let at = missingAt[key], Date().timeIntervalSince(at) < 20 { return nil }
+        }
+        guard pending.insert(key).inserted else { return nil }
+        Task.detached(priority: .utility) {
+            let r = PathRef.resolve(ref, cwd: cwd)
+            await self.finish(key, r)
+        }
+        return nil
+    }
+
+    private func finish(_ key: String, _ r: (root: String, path: String)?) {
+        pending.remove(key)
+        if known.count > 5000 { known = [:]; missingAt = [:] }
+        known[key] = .some(r)
+        if r == nil { missingAt[key] = Date(); return }
+        missingAt[key] = nil
+        guard !bumpQueued else { return }
+        bumpQueued = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            self.bumpQueued = false
+            self.generation += 1
+        }
+    }
+
+    nonisolated static func url(_ t: Target) -> URL? {
+        var c = URLComponents()
+        c.scheme = scheme
+        c.host = "open"
+        c.queryItems = [URLQueryItem(name: "root", value: t.root), URLQueryItem(name: "path", value: t.path)]
+            + (t.line.map { [URLQueryItem(name: "line", value: String($0))] } ?? [])
+        return c.url
+    }
+
+    nonisolated static func target(of url: URL) -> Target? {
+        guard url.scheme == scheme, let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        func q(_ n: String) -> String? { c.queryItems?.first { $0.name == n }?.value }
+        guard let root = q("root"), let path = q("path") else { return nil }
+        return Target(root: root, path: path, line: q("line").flatMap(Int.init))
     }
 }
 
@@ -385,6 +508,8 @@ private struct LinkText: NSViewRepresentable {
     var maxLines = 0
     var color: NSColor = .labelColor
     var passive = false
+    /// Opens a file-path link (`PathLinks`); without it those links do nothing.
+    var openFile: ((URL) -> Void)?
 
     /// What `build()` depends on. The fonts are part of it so a change in Settings rebuilds the text.
     struct Inputs: Equatable {
@@ -423,9 +548,15 @@ private struct LinkText: NSViewRepresentable {
             return lm
         }()
 
+        var openFile: ((URL) -> Void)?
+
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
             guard let url else { return false }
+            if url.scheme == PathLinks.scheme {
+                openFile?(url)
+                return true
+            }
             return MarkdownText.launch(url)
         }
     }
@@ -470,6 +601,7 @@ private struct LinkText: NSViewRepresentable {
         tv.textContainer?.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
         tv.isSelectable = !passive
         (tv as? WrappingTextView)?.passive = passive
+        context.coordinator.openFile = openFile
         let built = cached(context.coordinator)
         if let storage = tv.textStorage, !storage.isEqual(to: built) { storage.setAttributedString(built) }
     }
@@ -556,7 +688,10 @@ private struct LinkText: NSViewRepresentable {
             var attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: para]
             if intent.contains(.code) { attrs[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.08) }
             if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if let link = run.link { attrs[.link] = link }
+            if let link = run.link {
+                attrs[.link] = link
+                if let t = PathLinks.target(of: link) { attrs[.toolTip] = "Open \(t.path)\(t.line.map { ":\($0)" } ?? "") in Files" }
+            }
             out.append(NSAttributedString(string: s, attributes: attrs))
         }
         hangBullets(in: out, para: para, font: fs.nsUI(size: size))
