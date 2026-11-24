@@ -42,9 +42,16 @@ dashy-cli — control the running Dashy app
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
   ping                                   is Dashy up?
   mcp                                    MCP server on stdio for one agent (needs DASHY_AGENT_ID; Dashy starts it for its agents)
+  help | --help | -h                     this text (also what a bare dashy-cli prints)
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
---json prints the raw result. Exit codes: 0 done, 1 failed, 2 usage, 3 needs you, 4 timed out.
+--json prints the raw result. A flag the command doesn't take is an error, not ignored.
+Exit codes: 0 done, 1 failed, 2 usage (unknown command or flag), 3 needs you, 4 timed out.
+
+Dev harness (these start their own adapter and real sessions, apart from preview; none touches the running app):
+  handshake | list | prompt "text" | resume SESSION_ID "text" | session "text" | quickask "text" | preview SESSION_ID
+  store | shared | rewind | summarize | compactcheck | control
+      [--cwd DIR] [--model M] [--mode MODE] [--permission allow|deny|cancel] [--answer first|skip|cancel] [--trace] [--stop-background]
 States: needs-you error working starting done idle planned archived.
 """
 
@@ -53,8 +60,57 @@ struct RemoteArgs {
     var flags: [String: String] = [:]
     var switches: Set<String> = []
     var attachments: [String] = []
+    /// Every flag name given, switch or not, in the order typed.
+    var given: [String] = []
 
-    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread"]
+    /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
+    static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help"]
+
+    /// The flags a remote command reads, besides `--json`. `link`, `board` and `schedule` depend on their first word.
+    static func allowedFlags(_ cmd: String, _ positional: [String]) -> Set<String> {
+        let sub = positional.first ?? ""
+        switch cmd {
+        case "agents": return ["all", "state", "schedule", "bookmarked"]
+        case "show": return ["tail"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait"]
+        case "send": return ["attach", "interrupt", "wait"]
+        case "wait": return ["timeout"]
+        case "approve": return ["always", "request", "option"]
+        case "deny": return ["request"]
+        case "begin": return ["plan"]
+        case "archive", "delete": return ["remove-workspace"]
+        case "fork": return ["title", "wait"]
+        case "compact": return ["undo", "redo", "list"]
+        case "bookmark", "pin": return ["off"]
+        case "env": return ["allow", "reload", "skip"]
+        case "link":
+            switch sub {
+            case "new": return ["project", "isolation", "mode", "model", "effort", "title"]
+            case "open": return ["tab"]
+            default: return []
+            }
+        case "board":
+            switch sub {
+            case "done": return ["off"]
+            case "show", "reply", "unread", "rm", "fork": return []
+            default: return ["unread", "all", "limit"]
+            }
+        case "schedule":
+            let common: Set<String> = ["when", "every", "cron", "project", "isolation", "model", "mode", "effort", "catch-up"]
+            switch sub {
+            case "add": return common
+            case "edit": return common.union(["name", "prompt", "no-catch-up"])
+            default: return []
+            }
+        default: return []
+        }
+    }
+
+    /// The flags given that `cmd` doesn't read, in the order typed.
+    func unknownFlags(for cmd: String) -> [String] {
+        let allowed = Self.allowedFlags(cmd, positional).union(["json"])
+        return given.filter { !allowed.contains($0) }
+    }
 
     init(_ args: [String]) {
         var i = 0
@@ -62,6 +118,7 @@ struct RemoteArgs {
             let a = args[i]
             if a.hasPrefix("--"), a.count > 2 {
                 let name = String(a.dropFirst(2))
+                if !given.contains(name) { given.append(name) }
                 if Self.switchNames.contains(name) {
                     switches.insert(name)
                 } else {
@@ -174,6 +231,16 @@ func runRemote(_ argv: [String]) async -> Int32? {
     guard known.contains(cmd) else { return nil }
     let a = RemoteArgs(Array(argv.dropFirst()))
     let json = a.has("json")
+    // `-h` only when it is the whole rest of the line, so a message that is "-h" still goes through.
+    if a.has("help") || Array(argv.dropFirst()) == ["-h"] { out(remoteHelp); return 0 }
+    // A flag the command doesn't read is a typo, not something to ignore: `archive X --remove-worktree`
+    // would archive without removing anything.
+    let unknown = a.unknownFlags(for: cmd)
+    if !unknown.isEmpty {
+        let allowed = RemoteArgs.allowedFlags(cmd, a.positional).sorted() + ["json"]
+        errOut("dashy-cli \(cmd): unknown flag\(unknown.count == 1 ? "" : "s") \(unknown.map { "--" + $0 }.joined(separator: ", ")) (it takes \(allowed.map { "--" + $0 }.joined(separator: ", "))). See dashy-cli help.")
+        return 2
+    }
 
     func usage(_ s: String) -> Int32 { out("usage: dashy-cli \(s)"); return 2 }
     func agentRef() -> String? { a.positional.first }

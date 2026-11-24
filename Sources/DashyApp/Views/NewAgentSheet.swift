@@ -512,11 +512,14 @@ struct NewAgentSheet: View {
     /// What a link asked for beyond the prompt. A resumed session ignores isolation, like the sheet does.
     private func applyLinkOptions() {
         guard let l = linkOptions else { return }
+        // Rebuilt for each folder: the isolation note belongs to the folder picked now, not to every one tried.
+        var notes = Self.linkNotes(l, recents: model.store.recentProjects)
         if let i = l.isolation {
             if available(i) { isolation = i } else {
-                linkNotes.append(LinkNote(text: "no \(i.rawValue) here", detail: "Isolation “\(i.rawValue)” isn't available in this folder."))
+                notes.append(LinkNote(text: "no \(i.rawValue) here", detail: "Isolation “\(i.rawValue)” isn't available in this folder."))
             }
         }
+        linkNotes = notes
         if let m = l.mode { mode = m }
         if let m = l.model { modelId = m }
         if let e = l.effort { effort = e }

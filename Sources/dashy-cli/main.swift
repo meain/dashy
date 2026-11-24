@@ -50,6 +50,14 @@ func out(_ s: String) {
     FileHandle.standardOutput.write(Data((s + "\n").utf8))
 }
 
+func errOut(_ s: String) {
+    FileHandle.standardError.write(Data((s + "\n").utf8))
+}
+
+/// The dev harness commands. Anything else must not reach the code that spawns an adapter.
+let harnessCommands: Set<String> = ["handshake", "prompt", "list", "resume", "quickask", "rewind", "summarize",
+                                    "compactcheck", "session", "shared", "store", "preview"]
+
 final class Harness: ACPClientDelegate, @unchecked Sendable {
     let options: Options
     let terminals = AgentTerminals()
@@ -611,8 +619,16 @@ func runCompactCheck(_ o: Options) async -> Int32 {
 }
 
 func run() async -> Int32 {
-    if CommandLine.arguments.dropFirst().first == "control" { return await runControlE2E(parse()) }
-    if let code = await runRemote(Array(CommandLine.arguments.dropFirst())) { return code }
+    let argv = Array(CommandLine.arguments.dropFirst())
+    // No command, or a typo, used to fall through to `handshake` and start a real adapter session.
+    guard let first = argv.first, first != "--help", first != "-h" else { out(remoteHelp); return 0 }
+    if first == "control" { return await runControlE2E(parse()) }
+    if let code = await runRemote(argv) { return code }
+    guard harnessCommands.contains(first) else {
+        errOut("dashy-cli: unknown command \(first)\n")
+        errOut(remoteHelp)
+        return 2
+    }
     let o = parse()
     if o.command == "quickask" { return await runQuickAsk(o) }
     if o.command == "rewind" { return await runRewind(o) }

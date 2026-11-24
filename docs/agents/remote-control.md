@@ -12,7 +12,7 @@ The running app listens on a Unix socket, and `dashy-cli` is the client. Schedul
 
 ## Commands
 
-`dashy-cli help` is the reference. The CLI binary is also in the bundle: `build/Dashy.app/Contents/MacOS/dashy-cli`.
+`dashy-cli help` is the reference; a bare `dashy-cli`, `--help` and `-h` print it too. An unknown command prints "unknown command" and the help on stderr and exits 2 without starting an adapter (the dev harness commands are checked against `harnessCommands` in `dashy-cli/main.swift` first). Each remote command accepts only its own flags plus `--json` (`RemoteArgs.allowedFlags` in `dashy-cli/Remote.swift`): any other flag is an error on stderr with exit 2, before the app is contacted. A new flag has to be added there, and to `RemoteArgs.switchNames` when it takes no value. The CLI binary is also in the bundle: `build/Dashy.app/Contents/MacOS/dashy-cli`.
 
 - **`agents`, `show`:** `state` is one of needs-you, error, working, starting, done, idle, planned, archived. `show` includes pending requests with option ids and the last N messages.
 - **`new`, `send`:** both wait until the prompt has actually gone out (the agent may have to start first), so a following `wait` never sees a half-started agent as idle. `--wait` blocks until the turn ends. `--attach PATH` (repeatable) adds `Attached file: <abs path>` lines to the message; the CLI makes paths absolute, the app rejects missing files. Files only, never inline images, since the image encoding lives in the app target.
@@ -62,7 +62,7 @@ A third way in next to the CLI and the phone: `dashy://new` pre-fills the New Ag
 
 ## Keeping the Mac awake
 
-`AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working or has background tasks running (shells, async tasks, subagents) and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake" pill (no count) in the list header shows whenever an agent is working or has background tasks, even with the setting off; it is only a label, and the setting is turned off in Settings → Power. By default it also holds a `PreventUserIdleDisplaySleep` assertion (`AppSettings.keepScreenOnWhileWorking`, nil = on, its own checkbox in Settings → Power), which keeps the display on and the screensaver off; turn it off to let the screen sleep. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
+`AwakeKeeper` holds an IOKit `PreventUserIdleSystemSleep` assertion while any agent is working or has background tasks running (shells, async tasks, subagents) and Settings → Power is on (`AppSettings.keepAwakeWhileWorking`). A green "awake" pill (no count) in the list header shows only while that assertion is really held (`AwakeKeeper.isHolding`), so not with the setting off; it is only a label, and the setting is turned off in Settings → Power. By default it also holds a `PreventUserIdleDisplaySleep` assertion (`AppSettings.keepScreenOnWhileWorking`, nil = on, its own checkbox in Settings → Power), which keeps the display on and the screensaver off; turn it off to let the screen sleep. Closing the lid still sleeps the Mac, and it can't wake a sleeping Mac for a schedule. A schedule can only run while Dashy is awake and open (see "Missed runs" above).
 
 ## Phone remote
 

@@ -244,6 +244,7 @@ struct ScheduleCardEditor: View {
     @ViewState private var loaded = false
     @ViewState private var saveTask: Task<Void, Never>?
     @ViewState private var original: Schedule?
+    @ViewState private var cancelled = false
 
     private var specProblem: String? {
         let s = spec.trimmingCharacters(in: .whitespaces)
@@ -259,7 +260,7 @@ struct ScheduleCardEditor: View {
 
     private func commit() {
         saveTask?.cancel()
-        guard loaded else { return }
+        guard loaded, !cancelled else { return }
         model.store.updateSchedule(schedule.id, ScheduleEdit(name: name, prompt: prompt, spec: specProblem == nil ? spec : nil))
     }
 
@@ -275,6 +276,8 @@ struct ScheduleCardEditor: View {
     private func finish(cancel: Bool) {
         saveTask?.cancel()
         if cancel, let o = original {
+            // Clearing the id removes this view, and its onDisappear would save the edits again.
+            cancelled = true
             model.store.updateSchedule(schedule.id, ScheduleEdit(name: o.name, prompt: o.prompt, spec: o.spec))
         } else {
             commit()
