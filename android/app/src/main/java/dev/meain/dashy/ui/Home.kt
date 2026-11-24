@@ -311,8 +311,9 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         // While the Mac is away the list is the last one seen, dimmed (its buttons are disabled anyway).
-        // The bottom padding leaves room for the quick ask and the New button over the list's end.
-        LazyColumn(Modifier.alpha(if (enabled) 1f else 0.55f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 150.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The quick ask is the first row: it scrolls away with the list, and its answer takes list space.
+        LazyColumn(Modifier.alpha(if (enabled) 1f else 0.55f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "quick-ask") { QuickAskDock(vm, enabled, onOpen, Modifier.fillMaxWidth()) }
             if (agents.isEmpty()) {
                 item {
                     Text(
@@ -336,8 +337,6 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
                 }
             }
         }
-        // Above the New button (16 dp margin + 56 dp button).
-        QuickAskDock(vm, enabled, onOpen, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 80.dp))
         }
     }
 }

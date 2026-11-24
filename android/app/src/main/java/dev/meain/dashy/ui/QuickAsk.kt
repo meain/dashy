@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -46,7 +43,7 @@ import dev.meain.dashy.quickActions
 import dev.meain.dashy.quickStartedAgent
 
 /**
- * The quick ask above the New button: one line goes to the Mac's ⇧⌘N helper. The answer streams into a card
+ * The quick ask, the first row of the Agents list: one line goes to the Mac's ⇧⌘N helper. The answer streams into a card
  * with "Make it an agent"; a task shows the helper's pick with Start; a started agent opens.
  */
 @Composable
@@ -105,7 +102,8 @@ private fun QuickCard(q: QuickAsk, enabled: Boolean, follow: String, onFollow: (
             val what = q.activity?.takeIf { it.isNotBlank() } ?: if (q.state == "starting") "Starting an agent" + (q.task?.name?.let { " in $it" } ?: "") + "…" else "Thinking…"
             Text(what, fontSize = 12.sp, color = DC.work, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // No height cap: the card lives in the list, which scrolls.
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when (q.state) {
                 "task" -> q.task?.let { t ->
                     Text("Looks like a task for an agent", fontSize = 12.sp, color = DC.muted)
