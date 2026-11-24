@@ -753,7 +753,7 @@ struct ArchivedCard: View {
             }
             let cwd = record.cwd
             let text = await Task.detached(priority: .utility) {
-                SessionLog.preview(sessionId: sid, cwd: cwd)?.lines.last { $0.role == "Claude" }?.text
+                SessionLog.lastReplyText(sessionId: sid, cwd: cwd)
             }.value
             // Four lines show; the cap keeps the cache small with hundreds of archived agents.
             let snippet = text.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1000)) }

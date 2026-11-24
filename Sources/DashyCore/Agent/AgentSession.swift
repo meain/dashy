@@ -298,9 +298,47 @@ public final class AgentSession: Identifiable {
     public private(set) var toolOrder: [String] = []
     public var orderedTools: [ToolCallState] { toolOrder.compactMap { tools[$0] } }
 
-    public var runningTool: ToolCallState? {
-        for id in toolOrder.reversed() { if let t = tools[id], t.isRunning { return t } }
-        return nil
+    /// The newest tool call still running. Reads `tools` only while one runs; with none it reads just
+    /// `runningToolId`, which changes as tools start and finish, not on every tool update.
+    public var runningTool: ToolCallState? { runningToolId.flatMap { tools[$0] } }
+    /// Id of `runningTool`, written only when it changes.
+    public private(set) var runningToolId: String?
+    /// What `activityLine` says about `runningTool` ("Running …" or its title), written only when it changes,
+    /// so the "Working…" line and the Overview card don't re-render on every output delta.
+    public private(set) var runningToolLabel: String?
+    /// Ids of the tool calls that are running, and each tool's position in `toolOrder` (to pick the newest).
+    @ObservationIgnored private var runningIds = Set<String>()
+    @ObservationIgnored private var toolPosition: [String: Int] = [:]
+
+    private func appendToolOrder(_ id: String) {
+        toolPosition[id] = toolOrder.count
+        toolOrder.append(id)
+    }
+
+    /// Keep `runningToolId`, `runningToolLabel` and `changedFilesVersion` current after `t` was stored.
+    /// `edited`: its content or status may have changed, which can change the changed files.
+    private func toolChanged(_ t: ToolCallState, edited: Bool) {
+        let wasRunning = runningIds.contains(t.id)
+        if t.isRunning { runningIds.insert(t.id) } else { runningIds.remove(t.id) }
+        if wasRunning != t.isRunning || t.id == runningToolId { updateRunningTool() }
+        if edited, t.content.contains(where: { if case .diff = $0 { return true }; return false }) {
+            changedFilesVersion &+= 1
+        }
+    }
+
+    private func updateRunningTool() {
+        let top = runningIds.max { (toolPosition[$0] ?? -1) < (toolPosition[$1] ?? -1) }
+        if top != runningToolId { runningToolId = top }
+        let label = top.flatMap { tools[$0] }.map { $0.commandLabel.map { "Running \($0)" } ?? $0.title }
+        if label != runningToolLabel { runningToolLabel = label }
+    }
+
+    /// After `tools` or `toolOrder` was replaced wholesale.
+    private func rebuildToolIndex() {
+        toolPosition = Dictionary(toolOrder.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        runningIds = Set(tools.values.lazy.filter(\.isRunning).map(\.id))
+        updateRunningTool()
+        changedFilesVersion &+= 1
     }
 
     /// True if the title, project name or directory contains `query` (case-insensitive). Empty matches everything.
@@ -328,7 +366,7 @@ public final class AgentSession: Identifiable {
         if case .failed(let msg) = status { return msg }
         if let e = lastError { return e }
         if status == .connecting { return "Starting…" }
-        if let t = runningTool { return t.commandLabel.map { "Running \($0)" } ?? t.title }
+        if let l = runningToolLabel { return l }
         // From `cardText`, not `entries`: cards show this line, and reading entries re-renders them per chunk.
         if isWorking { return cardText.thinking ? "Thinking…" : "Working…" }
         let line = cardText.agent?.split(separator: "\n").first.map(String.init) ?? ""
@@ -403,10 +441,28 @@ public final class AgentSession: Identifiable {
         return joined.isEmpty ? nil : String(joined.prefix(240))
     }
 
+    /// Bumped when an edit tool lands, fails or the tools are replaced: the only times `changedFiles` can change.
+    public private(set) var changedFilesVersion = 0
+    @ObservationIgnored private var changedFilesCache: (version: Int, files: [ChangedFile])?
+    /// How many times `changedFiles` walked the tools (tests).
+    @ObservationIgnored private(set) var changedFilesWalks = 0
+
+    /// Files this agent changed, merged across its edits. Cached per `changedFilesVersion`, and observed
+    /// through it only, so the tab bar doesn't re-walk (and force the lazy diffs of) every tool on each update.
     public var changedFiles: [ChangedFile] {
+        let v = changedFilesVersion
+        if let c = changedFilesCache, c.version == v { return c.files }
+        // Read the backing storage so a view that asks doesn't start observing every tool update.
+        let files = Self.changedFiles(order: _toolOrder, tools: _tools)
+        changedFilesCache = (v, files)
+        changedFilesWalks += 1
+        return files
+    }
+
+    private static func changedFiles(order toolOrder: [String], tools: [String: ToolCallState]) -> [ChangedFile] {
         var byPath: [String: ChangedFile] = [:]
         var order: [String] = []
-        for t in orderedTools where t.status != .failed {
+        for t in toolOrder.compactMap({ tools[$0] }) where t.status != .failed {
             for d in t.fileDiffs {
                 if var f = byPath[d.path] {
                     f.added += d.added
@@ -511,6 +567,7 @@ public final class AgentSession: Identifiable {
 
     /// Stop the agent. `closing` also asks the adapter to drop the session; skip it when the adapter is going away.
     public func stop(closing: Bool = true) {
+        flushChunks()
         cancelPending()
         if closing, let rt = runtime { unregisterAll(from: rt) }
         runtime = nil
@@ -786,6 +843,7 @@ public final class AgentSession: Identifiable {
     /// `unsolicitedStall` of silence.
     func checkUnsolicitedTurn(now: Date = Date()) {
         guard unsolicitedTurn else { return }
+        flushChunks()  // `runningTool` below must see buffered tool updates
         let quiet = now.timeIntervalSince(unsolicitedActivityAt)
         let limit = unsolicitedResultSeen ? unsolicitedResultGrace : unsolicitedQuiet
         let held = hasPending || (!unsolicitedResultSeen && runningTool != nil && quiet < Self.unsolicitedStall)
@@ -902,10 +960,12 @@ public final class AgentSession: Identifiable {
         // The old session is closed, and its shells with it.
         asyncTasks = []
         sawAsyncTasks = false
+        flushChunks()
         entries.removeSubrange(cut...)
         let kept = Set(entries.compactMap(\.toolCallId))
         toolOrder = toolOrder.filter { kept.contains($0) }
         tools = tools.filter { kept.contains($0.key) }
+        rebuildToolIndex()
         plan = []
         turn = min(turn, entries.filter { $0.kind == .user }.count)
         lastStopReason = nil
@@ -1100,11 +1160,13 @@ public final class AgentSession: Identifiable {
         children = []
         asyncTasks = []
         sawAsyncTasks = false
+        flushChunks()
         if let ci = entries.firstIndex(where: { $0.compactionId == id }), entries[..<ci].contains(where: { $0.kind == .agent }) {
             entries.removeSubrange(ci...)
             let kept = Set(entries.compactMap(\.toolCallId))
             toolOrder = toolOrder.filter { kept.contains($0) }
             tools = tools.filter { kept.contains($0.key) }
+            rebuildToolIndex()
             turn = min(turn, entries.filter { $0.kind == .user }.count)
         } else if let p = SessionLog.preview(sessionId: r.sessionId, cwd: record.cwd, maxLines: 6000) {
             // After a restart the transcript only holds what came after the compaction: read the whole
@@ -1247,6 +1309,8 @@ public final class AgentSession: Identifiable {
 
     func waitFor(_ kind: PendingRequest.Kind, toolCallId: String?) async -> PendingResolution {
         let req = PendingRequest(kind: kind, toolCallId: toolCallId)
+        // The tool call this asks about may still be buffered: show it before the card that refers to it.
+        flushChunks()
         return await withCheckedContinuation { cont in
             continuations[req.id] = cont
             pending.append(req)
@@ -1297,10 +1361,17 @@ public final class AgentSession: Identifiable {
 
     // MARK: Updates
 
-    /// Streamed text waiting to reach the transcript. Every chunk invalidates the cards, the pane and the
-    /// list, so live chunks are applied in batches (about ten a second) instead of one by one.
-    private var chunkBuffer: [(kind: TranscriptEntry.Kind, text: String, messageId: String?)] = []
-    private var chunkFlush: Task<Void, Never>?
+    /// Live updates waiting to reach the transcript: message and thought chunks, tool calls and tool call
+    /// updates. Every change to `entries` or `tools` invalidates the cards, the pane and the list, and costs
+    /// the rendered transcript a full SwiftUI update, so they are applied in batches (about ten a second)
+    /// instead of one by one. They are kept in arrival order and applied in that order; any other update,
+    /// a permission request, a prompt or a turn end flushes them first, so nothing is reordered or stale.
+    @ObservationIgnored private var chunkBuffer: [SessionUpdate] = []
+    @ObservationIgnored private var chunkFlush: Task<Void, Never>?
+    /// How long a live update can wait in `chunkBuffer`.
+    static let flushInterval: Duration = .milliseconds(100)
+    /// Live updates are waiting to be applied (tests).
+    var hasBufferedUpdates: Bool { !chunkBuffer.isEmpty }
 
     /// `record` is one observed value, so every write re-evaluates each view that reads any of its fields
     /// (Overview's sort and filters, every card). Updates arrive many times a second; labels read "now"
@@ -1310,21 +1381,23 @@ public final class AgentSession: Identifiable {
         if now.timeIntervalSince(record.lastActivityAt) >= 4 { record.lastActivityAt = now }
     }
 
-    func flushChunks() {
+    /// Apply every buffered live update now, in arrival order. Called before anything that reads or adds to
+    /// the transcript or the tools outside a flush (a request, a prompt, a turn end, a replay).
+    public func flushChunks() {
         chunkFlush?.cancel()
         chunkFlush = nil
         guard !chunkBuffer.isEmpty else { return }
         let batch = chunkBuffer
         chunkBuffer = []
-        for c in batch { appendChunk(c.kind, c.text, messageId: c.messageId) }
+        for u in batch { applyUpdate(u) }
         touchActivity()
     }
 
-    private func bufferChunk(_ kind: TranscriptEntry.Kind, _ text: String, messageId: String?) {
-        chunkBuffer.append((kind, text, messageId))
+    private func buffer(_ update: SessionUpdate) {
+        chunkBuffer.append(update)
         guard chunkFlush == nil else { return }
         chunkFlush = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: Self.flushInterval)
             guard !Task.isCancelled else { return }
             self?.flushChunks()
         }
@@ -1334,27 +1407,27 @@ public final class AgentSession: Identifiable {
     public func handle(_ update: SessionUpdate) {
         if !isReplaying {
             switch update {
-            case .agentMessageChunk(let b, let mid):
+            case .agentMessageChunk, .agentThoughtChunk, .toolCall:
                 // Output with no prompt of ours in flight: a wakeup firing (or a task notification).
                 if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
                 noteLiveOutput()
-                bufferChunk(.agent, b.text ?? "", messageId: mid)
+                buffer(update)
                 return
-            case .agentThoughtChunk(let b, let mid):
-                if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
-                noteLiveOutput()
-                bufferChunk(.thought, b.text ?? "", messageId: mid)
+            case .toolCallUpdate:
+                // Tool results keep an unsolicited turn alive, but don't start one.
+                if unsolicitedTurn { unsolicitedActivityAt = Date() }
+                buffer(update)
                 return
-            case .toolCall:
-                if inFlightPrompts == 0, !wakeups.isEmpty { flushChunks(); noteUnsolicitedOutput() }
-                noteLiveOutput()
             default:
-                // Tool results and the like keep an unsolicited turn alive, but don't start one.
                 if unsolicitedTurn { unsolicitedActivityAt = Date() }
             }
         }
         flushChunks()
         touchActivity()
+        applyUpdate(update)
+    }
+
+    private func applyUpdate(_ update: SessionUpdate) {
         switch update {
         case .userMessageChunk(let b, let mid):
             // Only replays (session/load) echo user messages; live prompts are added locally.
@@ -1371,22 +1444,26 @@ public final class AgentSession: Identifiable {
             t.merge(f)
             if tools[f.toolCallId] == nil {
                 appendEntry(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
-                toolOrder.append(f.toolCallId)
+                appendToolOrder(f.toolCallId)
             }
             tools[f.toolCallId] = t
+            toolChanged(t, edited: true)
             touch(t)
         case .toolCallUpdate(let f):
             if tools[f.toolCallId] != nil {
                 // Merged in place, so appending terminal output doesn't copy the whole string each time.
                 tools[f.toolCallId]!.merge(f)
                 let t = tools[f.toolCallId]!
+                // Output deltas carry neither content nor status: they can't change the changed files.
+                toolChanged(t, edited: f.content != nil || f.status != nil)
                 touch(t)
                 if !isReplaying { noteWakeupTool(t) }
             } else {
                 var t = ToolCallState(id: f.toolCallId, turn: turn)
                 t.merge(f)
                 tools[f.toolCallId] = t
-                toolOrder.append(f.toolCallId)
+                appendToolOrder(f.toolCallId)
+                toolChanged(t, edited: true)
                 appendEntry(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
             }
         case .plan(let e):
@@ -1518,7 +1595,8 @@ public final class AgentSession: Identifiable {
         var t = ToolCallState(id: id, title: c.subagentLabel, kind: .think, status: .inProgress, turn: turn)
         t.toolName = "Agent"
         tools[id] = t
-        toolOrder.append(id)
+        appendToolOrder(id)
+        toolChanged(t, edited: false)
         appendEntry(TranscriptEntry(kind: .tool(id), turn: turn))
     }
 
@@ -1534,6 +1612,7 @@ public final class AgentSession: Identifiable {
         let justFinished = (t.status == .completed || t.status == .failed) && t.finishedAt == nil
         if justFinished { t.finishedAt = Date() }
         tools[t.id] = t
+        toolChanged(t, edited: false)
         // A replay (session/load) delivers every past subagent update at once, so the divider would land
         // at the end of the thread with a 0s time. Only live completions get one.
         if justFinished, !isReplaying { announceSubagentDone(c, tool: t) }
@@ -1627,6 +1706,7 @@ public final class AgentSession: Identifiable {
         record.lastActivityAt = p.lastActivity.map { max($0, lastActivity) } ?? lastActivity
         // Tools that never got a result in the log aren't running now.
         for (id, t) in tools where t.isRunning { tools[id]?.status = .completed }
+        rebuildToolIndex()
         turn = max(turn, p.turns)
         if (record.title == "New agent" || record.title.isEmpty), let t = p.title { record.title = t }
     }
@@ -1663,6 +1743,7 @@ public final class AgentSession: Identifiable {
             entries = saved.entries
             tools = saved.tools
             toolOrder = saved.toolOrder
+            rebuildToolIndex()
             isPreview = saved.wasPreview
             return
         }
@@ -1678,6 +1759,7 @@ public final class AgentSession: Identifiable {
         entries = []
         tools = [:]
         toolOrder = []
+        rebuildToolIndex()
         plan = []
         asyncTasks = []
         sawAsyncTasks = false
