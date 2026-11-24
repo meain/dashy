@@ -20,10 +20,13 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
     public var cursor: Date
     public var lastRunAt: Date?
     public var lastAgentId: UUID?
-    /// "started", "skipped: …" or "failed: …".
+    /// "started", "skipped: …" or "failed: …" (ending "(paused after N in a row)" when it paused itself).
     public var lastResult: String?
     /// What it did, oldest first (capped). Optional so older state files still load.
     public var history: [ScheduleEvent]?
+    /// Timer runs that failed to start in a row since the last one that started (or the last auto-pause).
+    /// At `AgentStore.schedulePauseAfter` the schedule pauses itself. Optional so older state files still load.
+    public var failStreak: Int?
 
     public init(name: String, prompt: String, projectPath: String, spec: String, isolation: Isolation = .sameDirectory,
                 model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date())

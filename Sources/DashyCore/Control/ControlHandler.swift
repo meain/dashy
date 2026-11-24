@@ -303,9 +303,13 @@ public final class ControlHandler {
         let prompt = try withAttachments(args["prompt"]?.stringValue ?? "", args)
         guard !prompt.isEmpty else { throw ControlError("Missing prompt") }
         guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
-        guard FileManager.default.fileExists(atPath: (project as NSString).expandingTildeInPath) else {
+        guard Self.isDirectory((project as NSString).expandingTildeInPath) else {
             throw ControlError("No such directory: \(project)")
         }
+        // Checked before anything starts: the session drops a value it can't match without a word.
+        let mode = try Self.option("mode", args)
+        let model = try Self.option("model", args).flatMap { $0 == "default" ? nil : $0 }
+        let effort = try Self.option("effort", args).flatMap { $0 == "default" ? nil : $0 }
         let iso: Isolation
         switch args["isolation"]?.stringValue ?? "same" {
         case "same", "sameDirectory": iso = .sameDirectory
@@ -314,14 +318,36 @@ public final class ControlHandler {
         case let other: throw ControlError("Unknown isolation \"\(other)\" (same, jj or git)")
         }
         let req = NewAgentRequest(prompt: prompt, projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
-                                  mode: args["mode"]?.stringValue, model: args["model"]?.stringValue,
-                                  effort: args["effort"]?.stringValue, title: args["title"]?.stringValue, planOnly: plan)
+                                  mode: mode, model: model,
+                                  effort: effort, title: args["title"]?.stringValue, planOnly: plan)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)
         guard let s = created else { throw ControlError(store.lastError ?? "Couldn't start the agent") }
         if !plan { try await waitForTurn(s, after: 0) }
         return summary(s)
+    }
+
+    /// True for an existing directory; a file of the same name isn't a project.
+    static func isDirectory(_ path: String) -> Bool {
+        var dir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &dir) && dir.boolValue
+    }
+
+    /// `model`, `mode` or `effort` from the args, checked against the values a `dashy://new` link takes
+    /// (`LinkRouter`), so a typo is an error instead of a silent run on the default. nil when not given.
+    static func option(_ key: String, _ args: JSONValue) throws -> String? {
+        guard let v = args[key]?.stringValue else { return nil }
+        let allowed: Set<String>
+        switch key {
+        case "model": allowed = LinkRouter.models
+        case "mode": allowed = LinkRouter.modes
+        default: allowed = LinkRouter.efforts
+        }
+        guard allowed.contains(v) else {
+            throw ControlError("Unknown \(key) \"\(v)\" (\(allowed.sorted().joined(separator: ", ")))")
+        }
+        return v
     }
 
     /// Attached files go in as "Attached file: <path>" lines, like the app's composer does for non-image files.
@@ -454,16 +480,19 @@ public final class ControlHandler {
             guard let prompt = args["prompt"]?.stringValue, !prompt.isEmpty else { throw ControlError("Missing prompt") }
             guard let project = args["project"]?.stringValue, !project.isEmpty else { throw ControlError("Missing project") }
             let path = (project as NSString).expandingTildeInPath
-            guard FileManager.default.fileExists(atPath: path) else { throw ControlError("No such directory: \(project)") }
+            guard Self.isDirectory(path) else { throw ControlError("No such directory: \(project)") }
             guard let spec = args["when"]?.stringValue else { throw ControlError("Missing --when (or --every / --cron)") }
+            // A schedule stores nil for "use the default".
+            let model = try Self.option("model", args).flatMap { $0 == "default" ? nil : $0 }
+            let mode = try Self.option("mode", args).flatMap { $0 == "default" ? nil : $0 }
+            let effort = try Self.option("effort", args).flatMap { $0 == "default" ? nil : $0 }
             do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }
             guard !store.schedules.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
                 throw ControlError("A schedule named \"\(name)\" already exists")
             }
             let iso = try Self.isolation(args["isolation"]?.stringValue ?? "same")
             let sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
-                               model: args["model"]?.stringValue, mode: args["mode"]?.stringValue,
-                               effort: args["effort"]?.stringValue, catchUp: args["catchUp"]?.boolValue ?? false)
+                               model: model, mode: mode, effort: effort, catchUp: args["catchUp"]?.boolValue ?? false)
             store.schedules.append(sch)
             return scheduleJSON(sch)
         case "schedule.edit":
@@ -483,18 +512,18 @@ public final class ControlHandler {
             }
             if let project = args["project"]?.stringValue {
                 let path = (project as NSString).expandingTildeInPath
-                guard FileManager.default.fileExists(atPath: path) else { throw ControlError("No such directory: \(project)") }
+                guard Self.isDirectory(path) else { throw ControlError("No such directory: \(project)") }
                 s.projectPath = path
             }
             if let iso = args["isolation"]?.stringValue { s.isolation = try Self.isolation(iso) }
             // "default" clears an override.
-            func opt(_ k: String) -> String?? {
-                guard let v = args[k]?.stringValue else { return nil }
+            func opt(_ k: String) throws -> String?? {
+                guard let v = try Self.option(k, args) else { return nil }
                 return .some(v == "default" ? nil : v)
             }
-            if let v = opt("model") { s.model = v }
-            if let v = opt("mode") { s.mode = v }
-            if let v = opt("effort") { s.effort = v }
+            if let v = try opt("model") { s.model = v }
+            if let v = try opt("mode") { s.mode = v }
+            if let v = try opt("effort") { s.effort = v }
             if let c = args["catchUp"]?.boolValue { s.catchUp = c }
             if let spec = args["when"]?.stringValue, spec != s.spec {
                 do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }

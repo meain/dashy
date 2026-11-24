@@ -34,6 +34,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             self?.turnEnded(s, stop)
         }
         store.onNotify = { [weak self] s, title, body, level in self?.agentNotification(s, title, body, level) }
+        store.onScheduleAlert = { [weak self] sid, s, title, body in self?.scheduleNotification(sid, s, title, body) }
         trackBadge()
         guard let center else { return }
         center.delegate = self
@@ -157,6 +158,20 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "agent-\(s.id)-\(UUID().uuidString)", content: content, trigger: nil))
     }
 
+    /// A scheduled run failed or was skipped. With an agent, clicking opens it; without, it opens the schedule.
+    private func scheduleNotification(_ sid: UUID, _ s: AgentSession?, _ title: String, _ body: String) {
+        if let s { agentNotification(s, title, body, "warn"); return }
+        guard model.store.settings.notifications, let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.subtitle = "Warning"
+        content.body = body
+        content.categoryIdentifier = "open"
+        content.userInfo = ["schedule": sid.uuidString]
+        applySound(to: content)
+        center.add(UNNotificationRequest(identifier: "schedule-\(sid)-\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
     private func turnEnded(_ s: AgentSession, _ stop: StopReason) {
         guard model.store.settings.notifications, stop != .cancelled, s.inFlightPrompts == 0, !isWatching(s),
               !s.isSubagent, let center else { return }
@@ -198,7 +213,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let requestId = info["request"] as? String
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
+        let scheduleId = (info["schedule"] as? String).flatMap(UUID.init(uuidString:))
         Task { @MainActor in
+            if agentId == nil, let scheduleId { NSApp.activate(); self.model.showSchedule(scheduleId); return }
             self.handle(action: action, agentId: agentId, rootId: rootId, requestId: requestId, text: text)
         }
         completionHandler()

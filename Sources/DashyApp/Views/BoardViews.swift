@@ -122,6 +122,7 @@ struct BoardReaderPane: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var draft = ""
+    @ViewState private var confirmDelete = false
     @FocusState private var replyFocused: Bool
 
     private var entry: BoardEntry? { model.store.board.first { $0.id == entryId } }
@@ -186,8 +187,17 @@ struct BoardReaderPane: View {
                     .help("Start a new agent with this entry and its thread as context")
                 Button("Mark unread") { model.store.markBoard(e.id, unread: true) }.buttonStyle(.dashyBorderless).controlSize(.small)
                 Spacer()
-                Button("Delete") { model.store.removeBoard(e.id); model.selectedBoardId = model.boardVisible.first?.id }
-                    .buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(.secondary)
+                // Press twice, like the schedule pane's Delete: the first press arms it for 3 seconds.
+                Button(confirmDelete ? "Delete entry?" : "Delete") {
+                    if confirmDelete {
+                        confirmDelete = false
+                        model.store.removeBoard(e.id); model.selectedBoardId = model.boardVisible.first?.id
+                    } else {
+                        confirmDelete = true
+                        Task { try? await Task.sleep(for: .seconds(3)); confirmDelete = false }
+                    }
+                }
+                .buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(confirmDelete ? Palette.error : Color.secondary)
             }
         }
         .padding(.horizontal, 20).padding(.vertical, 10)

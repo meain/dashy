@@ -90,6 +90,7 @@ struct WidgetCard: View {
     let widget: AgentWidget
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @ViewState private var armRemove = false
 
     private var isOpen: Bool { agent.record.isWidgetOpen(widget) }
 
@@ -111,8 +112,13 @@ struct WidgetCard: View {
         .contextMenu {
             Button(widget.isPinned ? "Unpin" : "Pin to the top") { model.store.setWidgetView(agent, id: widget.id, pin: !widget.isPinned) }
             Button("Open in Window") { popOut() }
-            Button("Remove") { model.store.removeWidget(agent, id: widget.id) }
+            Button("Remove") { armRemoveNow() }
         }
+    }
+
+    private func armRemoveNow() {
+        armRemove = true
+        Task { try? await Task.sleep(for: .seconds(3)); armRemove = false }
     }
 
     private func popOut() { openWindow(id: "widget", value: WidgetRef(agentId: agent.id, widgetId: widget.id)) }
@@ -131,7 +137,14 @@ struct WidgetCard: View {
                 }
             }
             IconButton("arrow.up.forward.app", help: "Open in a window", size: .small) { popOut() }
-            IconButton("xmark", help: "Remove this widget", size: .small) { model.store.removeWidget(agent, id: widget.id) }
+            // Press twice, like a widget button with `confirm`: the first press arms it for 3 seconds.
+            if armRemove {
+                Button("Remove?") { armRemove = false; model.store.removeWidget(agent, id: widget.id) }
+                    .buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(Palette.error)
+                    .help("Click again to remove this widget")
+            } else {
+                IconButton("xmark", help: "Remove this widget", size: .small) { armRemoveNow() }
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { model.store.setWidgetView(agent, id: widget.id, open: !open) }

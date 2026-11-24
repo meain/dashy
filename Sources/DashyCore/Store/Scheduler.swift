@@ -48,9 +48,15 @@ extension AgentStore {
         let sch = schedules[i]
         schedules[i].cursor = now
         if !force, let prev = agent(sch.lastAgentId), prev.state == .working || prev.state == .needsYou || prev.state == .connecting {
-            let why = "the previous run is still \(prev.state == .needsYou ? "waiting for you" : "going")"
+            let waiting = prev.state == .needsYou
+            let why = "the previous run is still \(waiting ? "waiting for you" : "going")"
+            // Tell once per blocked run, not at every tick it keeps blocking.
+            let told = sch.events.contains { $0.kind == .skipped && $0.agentId == prev.id && $0.note == why }
             schedules[i].lastResult = "skipped: \(why)"
-            schedules[i].log(.skipped, at: now, note: why)
+            schedules[i].log(.skipped, at: now, agent: prev.id, note: why)
+            if waiting, !told {
+                onScheduleAlert?(id, prev, "\(sch.name): run skipped", "The previous run is still waiting for you. Answer it so the next run can start.")
+            }
             return nil
         }
         let f = DateFormatter()
@@ -66,13 +72,38 @@ extension AgentStore {
             schedules[j].lastAgentId = s.id
             schedules[j].lastResult = "started"
             schedules[j].log(.started, at: now, agent: s.id)
+            schedules[j].failStreak = nil
             save()
         } else {
             let why = lastError ?? "couldn't start"
             schedules[j].lastResult = "failed: \(why)"
             schedules[j].log(.failed, at: now, note: why)
+            // A manual run reports its error to whoever pressed it; only timer runs notify and count towards a pause.
+            if !force { scheduledRunFailed(j, why) }
         }
         return s
+    }
+
+    /// Timer runs that fail in a row before the schedule pauses itself.
+    public static let schedulePauseAfter = 3
+
+    /// Notify about a failed timer run, and pause the schedule after `schedulePauseAfter` in a row. The pause is the
+    /// ordinary one (`enabled = false`), so Resume in the pane or `schedule resume` turns it back on.
+    private func scheduledRunFailed(_ j: Int, _ why: String) {
+        let streak = (schedules[j].failStreak ?? 0) + 1
+        let name = schedules[j].name
+        if streak >= Self.schedulePauseAfter {
+            schedules[j].enabled = false
+            // Start counting again after a resume, so one more failure doesn't pause it straight away.
+            schedules[j].failStreak = nil
+            schedules[j].lastResult = "failed: \(why) (paused after \(streak) in a row)"
+            onScheduleAlert?(schedules[j].id, nil, "\(name): paused",
+                             "Paused after \(streak) failed runs in a row. Last error: \(why). Fix it, then resume the schedule.")
+        } else {
+            schedules[j].failStreak = streak
+            onScheduleAlert?(schedules[j].id, nil, "\(name): run failed", why)
+        }
+        save()
     }
 }
 

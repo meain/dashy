@@ -177,6 +177,7 @@ struct ScheduleCard: View {
     var selected: Bool
     @Environment(AppModel.self) private var model
     @ViewState private var hovering = false
+    @ViewState private var confirmDelete = false
 
     /// Name, prompt and repeat are being edited on the card (✎, double-click or E). A click on the card then
     /// belongs to the editor, not the grid.
@@ -203,8 +204,15 @@ struct ScheduleCard: View {
             Button("Edit on card") { model.selectedScheduleId = schedule.id; model.editingScheduleId = schedule.id }
             Button(schedule.enabled ? "Pause" : "Resume") { model.setScheduleEnabled(schedule.id, !schedule.enabled) }
             Divider()
-            Button("Delete") { store.schedules.removeAll { $0.id == schedule.id } }
+            Button("Delete…") { confirmDelete = true }
         }
+        // A menu item can't be pressed twice like the pane's Delete, so it asks the way the notes' delete does.
+        .confirmationDialog("Delete the schedule “\(schedule.name)”?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) {
+                store.schedules.removeAll { $0.id == schedule.id }
+                if model.selectedScheduleId == schedule.id { model.selectedScheduleId = nil }
+            }
+        } message: { Text("Its past runs stay as agents.") }
     }
 
     private func summary(_ store: AgentStore) -> some View {
@@ -271,6 +279,8 @@ struct ScheduleDetailPane: View {
     var openRun: (UUID) -> Void
     @Environment(AppModel.self) private var model
     @ViewState private var confirmDelete = false
+    /// An archived run whose transcript is open in place of the schedule.
+    @ViewState private var viewedRun: AgentRecord?
 
     private struct Row: Identifiable {
         var id: String
@@ -280,12 +290,30 @@ struct ScheduleDetailPane: View {
         var detail: String
         var cost: Double?
         var agent: UUID?
+        /// An archived run: opens its transcript here, the way the Archived tab shows it.
+        var archived: AgentRecord?
         var color: Color
     }
 
     var body: some View {
         let store = model.store
-        if let s = store.schedules.first(where: { $0.id == scheduleId }) {
+        if let s = store.schedules.first(where: { $0.id == scheduleId }),
+           let r = viewedRun, store.archived.contains(where: { $0.id == r.id })
+        {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Button { viewedRun = nil } label: {
+                        HStack(spacing: 4) { Image(systemName: "chevron.left"); Text(s.name).lineLimit(1) }
+                            .font(Typo.ui(size: 12))
+                    }
+                    .buttonStyle(.dashyBorderless).controlSize(.small).help("Back to the schedule")
+                    Spacer()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                Divider()
+                ArchivedTranscriptPane(record: r).id(r.id)
+            }
+        } else if let s = store.schedules.first(where: { $0.id == scheduleId }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {
@@ -299,7 +327,9 @@ struct ScheduleDetailPane: View {
                     }
                     Text(headline(s)).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     if !s.enabled {
-                        ScheduleNote(text: "Paused. No runs until it is resumed. You can still edit it.", tint: Palette.need) {
+                        let auto = s.lastResult?.hasSuffix("in a row)") == true
+                        ScheduleNote(text: auto ? "Paused itself after \(AgentStore.schedulePauseAfter) failed runs in a row (\(s.lastResult ?? "")). Fix it, then resume."
+                                                : "Paused. No runs until it is resumed. You can still edit it.", tint: Palette.need) {
                             Button("Resume") { model.setScheduleEnabled(s.id, true) }.buttonStyle(.dashy).controlSize(.small)
                         }
                     }
@@ -334,7 +364,9 @@ struct ScheduleDetailPane: View {
                     if rows.isEmpty { Text("No runs yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary) }
                     VStack(spacing: 0) {
                         ForEach(rows) { r in
-                            Button { if let a = r.agent { openRun(a) } } label: {
+                            Button {
+                                if let a = r.agent { openRun(a) } else if let rec = r.archived { viewedRun = rec }
+                            } label: {
                                 HStack(spacing: 8) {
                                     Circle().fill(r.color).frame(width: 7, height: 7)
                                     Text(r.title).font(Typo.ui(size: 12)).lineLimit(1)
@@ -346,7 +378,8 @@ struct ScheduleDetailPane: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .allowsHitTesting(r.agent != nil)
+                            .allowsHitTesting(r.agent != nil || r.archived != nil)
+                            .help(r.archived != nil ? "Read this archived run's transcript" : "")
                             Divider()
                         }
                     }
@@ -379,11 +412,12 @@ struct ScheduleDetailPane: View {
             let live = store.agent(r.id)
             let color = live.map { $0.state.color } ?? Palette.idle
             return Row(id: r.id.uuidString, date: r.startedAt, kind: "run", title: r.startedAt.formatted(date: .abbreviated, time: .shortened),
-                       detail: r.state, cost: r.cost, agent: live == nil ? nil : r.id, color: color)
+                       detail: r.state, cost: r.cost, agent: live == nil ? nil : r.id,
+                       archived: live == nil ? store.archived.first { $0.id == r.id } : nil, color: color)
         }
         for e in s.events where e.kind != .started {
             rows.append(Row(id: e.id, date: e.date, kind: e.kind.rawValue, title: e.date.formatted(date: .abbreviated, time: .shortened),
-                            detail: "\(e.kind.rawValue): \(e.note ?? "")", cost: nil, agent: nil,
+                            detail: "\(e.kind.rawValue): \(e.note ?? "")", cost: nil, agent: nil, archived: nil,
                             color: e.kind == .failed ? Palette.error : Palette.idle.opacity(0.6)))
         }
         return rows.sorted { $0.date > $1.date }

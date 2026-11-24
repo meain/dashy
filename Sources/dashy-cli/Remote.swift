@@ -9,10 +9,12 @@ dashy-cli — control the running Dashy app
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
-      [--effort E] [--title T] [--attach PATH]... [--plan] [--wait]
+      [--effort E] [--title T] [--attach PATH]... [--plan] [--wait [--timeout SECONDS]]
                                           start an agent (--plan creates it without starting; --attach adds a file path to the message, repeatable)
-  send AGENT "text" [--attach PATH]... [--interrupt] [--wait]  message an agent (starts it if needed)
-  wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out
+                                          model: default opus sonnet haiku; mode: default acceptEdits plan auto; effort: default low medium high xhigh max
+  send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed)
+  wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out (default 600 s, 0 waits forever)
+                                          --wait on new, send and fork does the same wait, with the same --timeout and exit codes
   approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
   deny AGENT [--request ID]               reject a pending permission
   stop AGENT                              cancel the running turn
@@ -32,7 +34,7 @@ dashy-cli — control the running Dashy app
   tag AGENT ["text"]                    label shown on the card, coloured by its hash; no text removes it
   archive AGENT [--remove-workspace]
   delete AGENT [--remove-workspace]       permanently remove an archived agent (archive it first)
-  fork AGENT ["prompt"] [--title T] [--wait]   copy the conversation into a new agent, optionally sending a prompt
+  fork AGENT ["prompt"] [--title T] [--wait [--timeout SECONDS]]   copy the conversation into a new agent, optionally sending a prompt
   compact AGENT [--undo|--redo|--list]   compact the conversation now (starts the agent if needed); --undo brings the full history back in a new session, --redo goes back to the compacted one, --list shows the compactions
   btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
@@ -45,8 +47,9 @@ dashy-cli — control the running Dashy app
   help | --help | -h                     this text (also what a bare dashy-cli prints)
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.
---json prints the raw result. A flag the command doesn't take is an error, not ignored.
-Exit codes: 0 done, 1 failed, 2 usage (unknown command or flag), 3 needs you, 4 timed out.
+--json prints the raw result on stdout. Errors and usage always go to stderr as plain text (stdout stays empty).
+A flag the command doesn't take is an error, not ignored.
+Exit codes, with or without --json: 0 done, 1 failed, 2 usage (unknown command or flag), 3 needs you, 4 timed out.
 
 Dev harness (these start their own adapter and real sessions, apart from preview; none touches the running app):
   handshake | list | prompt "text" | resume SESSION_ID "text" | session "text" | quickask "text" | preview SESSION_ID
@@ -72,14 +75,14 @@ struct RemoteArgs {
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait"]
-        case "send": return ["attach", "interrupt", "wait"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout"]
+        case "send": return ["attach", "interrupt", "wait", "timeout"]
         case "wait": return ["timeout"]
         case "approve": return ["always", "request", "option"]
         case "deny": return ["request"]
         case "begin": return ["plan"]
         case "archive", "delete": return ["remove-workspace"]
-        case "fork": return ["title", "wait"]
+        case "fork": return ["title", "wait", "timeout"]
         case "compact": return ["undo", "redo", "list"]
         case "bookmark", "pin": return ["off"]
         case "env": return ["allow", "reload", "skip"]
@@ -202,18 +205,31 @@ private func printAgent(_ a: JSONValue) {
     }
 }
 
-/// The result of `wait`: what happened, then the agent's last reply.
-private func printWait(_ r: JSONValue) -> Int32 {
-    let reason = r["reason"]?.stringValue ?? ""
-    out("\(reason): \(r["title"]?.stringValue ?? "") (\(r["state"]?.stringValue ?? ""), \(money(r["cost"])))")
-    printPending(r["pendingRequests"])
-    if let m = r["lastMessage"]?.stringValue { out("\n" + m) }
+/// The exit code for a `wait` reason, the same with or without `--json`.
+func waitExitCode(_ reason: String) -> Int32 {
     switch reason {
     case "needs-you": return 3
     case "timeout": return 4
     case "error": return 1
     default: return 0
     }
+}
+
+/// The result of `wait`: what happened, then the agent's last reply (or the raw result with `--json`).
+private func printWait(_ r: JSONValue, json: Bool) -> Int32 {
+    let reason = r["reason"]?.stringValue ?? ""
+    if json { printJSON(r); return waitExitCode(reason) }
+    out("\(reason): \(r["title"]?.stringValue ?? "") (\(r["state"]?.stringValue ?? ""), \(money(r["cost"])))")
+    printPending(r["pendingRequests"])
+    if let m = r["lastMessage"]?.stringValue { out("\n" + m) }
+    return waitExitCode(reason)
+}
+
+/// `wait` on an agent id, with `--timeout` passed through (the app's default is 600 seconds).
+private func waitFor(_ id: String, _ a: RemoteArgs, json: Bool) async throws -> Int32 {
+    var args: JSONValue = ["agent": .string(id)]
+    if let t = a.flag("timeout").flatMap(Double.init) { args = args.setting("timeout", .double(t)) }
+    return printWait(try await ControlClient.call("wait", args), json: json)
 }
 
 func runRemote(_ argv: [String]) async -> Int32? {
@@ -242,8 +258,17 @@ func runRemote(_ argv: [String]) async -> Int32? {
         return 2
     }
 
-    func usage(_ s: String) -> Int32 { out("usage: dashy-cli \(s)"); return 2 }
+    func usage(_ s: String) -> Int32 { errOut("usage: dashy-cli \(s)"); return 2 }
     func agentRef() -> String? { a.positional.first }
+    // A --timeout that isn't a number would otherwise be dropped for the 600 s default.
+    if let t = a.flag("timeout"), Double(t) == nil {
+        errOut("dashy-cli \(cmd): --timeout takes a number of seconds, got \"\(t)\"")
+        return 2
+    }
+    if a.flag("timeout") != nil, cmd != "wait", !a.has("wait") {
+        errOut("dashy-cli \(cmd): --timeout only applies with --wait")
+        return 2
+    }
 
     do {
         switch cmd {
@@ -296,29 +321,20 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let r = try await ControlClient.call("start", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
             if !json { out("started \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
-            if a.has("wait"), let id = r["id"]?.stringValue {
-                let w = try await ControlClient.call("wait", ["agent": .string(id)])
-                if json { printJSON(w); return 0 }
-                return printWait(w)
-            }
+            if a.has("wait"), let id = r["id"]?.stringValue { return try await waitFor(id, a, json: json) }
         case "send":
-            guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--attach PATH]... [--interrupt] [--wait]") }
+            guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]") }
             let r = try await ControlClient.call("send", ["agent": .string(a.positional[0]), "text": .string(readText(a.positional[1])),
                                                           "attachments": a.attachmentPaths, "interrupt": .bool(a.has("interrupt"))])
             if !a.has("wait") {
                 if json { printJSON(r) } else { out("sent to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
                 return 0
             }
-            let w = try await ControlClient.call("wait", ["agent": .string(a.positional[0])])
-            if json { printJSON(w); return 0 }
-            return printWait(w)
+            // The id send resolved, not the typed reference: a retitle mid-turn could make that miss.
+            return try await waitFor(r["id"]?.stringValue ?? a.positional[0], a, json: json)
         case "wait":
             guard let ref = agentRef() else { return usage("wait AGENT [--timeout SECONDS]") }
-            var args: JSONValue = ["agent": .string(ref)]
-            if let t = a.flag("timeout").flatMap(Double.init) { args = args.setting("timeout", .double(t)) }
-            let w = try await ControlClient.call("wait", args)
-            if json { printJSON(w); return 0 }
-            return printWait(w)
+            return try await waitFor(ref, a, json: json)
         case "btw":
             guard a.positional.count >= 2 else { return usage("btw AGENT \"question\" [\"follow-up\" ...]") }
             let qs = a.positional.dropFirst().map { JSONValue.string(readText($0)) }
@@ -337,11 +353,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             let r = try await ControlClient.call("fork", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
             if !json { out("forked to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
-            if a.has("wait"), let id = r["id"]?.stringValue {
-                let w = try await ControlClient.call("wait", ["agent": .string(id)])
-                if json { printJSON(w); return 0 }
-                return printWait(w)
-            }
+            if a.has("wait"), let id = r["id"]?.stringValue { return try await waitFor(id, a, json: json) }
         case "remote":
             let r = try await ControlClient.call(a.positional.first == "pair" ? "remote-pair" : "remote-status")
             if json { printJSON(r); return 0 }
@@ -455,7 +467,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             return nil
         }
     } catch {
-        out("error: \((error as? ControlError)?.message ?? "\(error)")")
+        errOut("error: \((error as? ControlError)?.message ?? "\(error)")")
         return 1
     }
     return 0
@@ -463,7 +475,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        out("usage: dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (L = last day of month, 5L = last Friday, 5#1 = first Friday; also --every 30m / --cron EXPR)")
+        errOut("usage:dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (L = last day of month, 5L = last Friday, 5#1 = first Friday; also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -482,7 +494,7 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
         case "add":
             guard a.positional.count == 3 else { return usage() }
             let when = a.flag("when") ?? a.flag("every").map { "every \($0)" } ?? a.flag("cron")
-            guard let when else { out("error: give --when, --every or --cron"); return 2 }
+            guard let when else { errOut("error: give --when, --every or --cron"); return 2 }
             var args: JSONValue = ["name": .string(a.positional[1]), "prompt": .string(readText(a.positional[2])), "when": .string(when),
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "catchUp": .bool(a.has("catch-up"))]
@@ -499,7 +511,7 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             if a.has("catch-up") { args = args.setting("catchUp", .bool(true)) }
             if a.has("no-catch-up") { args = args.setting("catchUp", .bool(false)) }
-            guard args.objectValue?.count ?? 0 > 1 else { out("error: nothing to change"); return 2 }
+            guard args.objectValue?.count ?? 0 > 1 else { errOut("error: nothing to change"); return 2 }
             let r = try await ControlClient.call("schedule.edit", args)
             if json { printJSON(r) } else { out("updated \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
         case "runs":
@@ -524,7 +536,7 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             return usage()
         }
     } catch {
-        out("error: \((error as? ControlError)?.message ?? "\(error)")")
+        errOut("error: \((error as? ControlError)?.message ?? "\(error)")")
         return 1
     }
     return 0

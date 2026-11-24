@@ -356,6 +356,8 @@ public final class AgentStore {
     @ObservationIgnored public var onSendFailed: ((AgentSession, String) -> Void)?
     /// An agent asked for a notification (title, body, level info|warn|error). The app posts it.
     @ObservationIgnored public var onNotify: ((AgentSession, String, String, String) -> Void)?
+    /// A scheduled run failed or was skipped (schedule id, the agent it concerns if any, title, body). The app posts it.
+    @ObservationIgnored public var onScheduleAlert: ((UUID, AgentSession?, String, String) -> Void)?
     /// An agent asked the UI to show something: "agent", "thread", "widgets", "files" or "review".
     @ObservationIgnored public var onOpen: ((AgentSession, String) -> Void)?
     /// An agent asked the Review's Files tab to open a file (repo root, path relative to it, first and last line to scroll to and mark).

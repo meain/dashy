@@ -314,6 +314,7 @@ private struct NoteTab: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @ViewState private var hovering = false
+    @ViewState private var confirmDelete = false
 
     var body: some View {
         let pinned = model.notes.isPinned(note.id)
@@ -364,8 +365,12 @@ private struct NoteTab: View {
             Button(pinned ? "Unpin" : "Pin") { model.notes.setPinned(note.id, !pinned) }
             if !pinned { Button("Close tab") { model.closeNoteTab(note.id) } }
             Divider()
-            Button("Delete note", role: .destructive) { model.deleteNote(note.id) }
+            Button("Delete note…", role: .destructive) { confirmDelete = true }
         }
+        // Same confirm as the footer's trash button.
+        .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { model.deleteNote(note.id) }
+        } message: { Text("The file moves to the notes .trash folder.") }
     }
 
     private func popOut() { model.popOutNote(note.id) { openWindow(id: "note", value: note.id) } }
