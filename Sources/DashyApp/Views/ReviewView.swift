@@ -97,6 +97,7 @@ struct ExpandedTopBar<Center: View>: View {
 struct ReviewContent: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
+    @ObservedObject private var keyStore = ShortcutStore.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -218,7 +219,8 @@ struct ReviewContent: View {
             guard model.reviewTab == .review, model.isShowing(state.agent) else { return }
             state.stepFind(model.reviewFindStep.delta)
         }
-        .onDisappear { for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: state.agent.id) } }
+        .onReceive(keyStore.$overrides) { _ in registerKeys() }
+        .onDisappear { KeyRouter.shared.clearLetters(owner: state.agent.id) }
     }
 
     private var banners: some View {
@@ -267,11 +269,10 @@ struct ReviewContent: View {
 
     // The keys and what they do are in `ReviewKeymap`. ⌥⌘F also opens find (when a field has focus); ⌘G and ⇧⌘G
     // step through the matches.
-    private static var keys: [Character] { ReviewKeymap.all }
 
     private func registerKeys() {
         let s = state
-        for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: s.agent.id) }
+        KeyRouter.shared.clearLetters(owner: s.agent.id)
         guard model.reviewTab == .review else { return }
         let r = KeyRouter.shared, id = s.agent.id
         r.setLetter(K.markAndNext, owner: id) { s.markAndStep() }
@@ -298,41 +299,41 @@ struct ReviewContent: View {
     }
 }
 
-/// Review's bare keys in one table, so changing one is a one-line edit: `registerKeys` binds them and the hints
-/// (stepper, review bar) and notices read their labels from here. Shifted keys arrive as their shifted character
-/// (`J`, `{`, `)`), see `KeyRouter`.
+/// Review's bare keys: defaults live in `ContextKey`, the user's rebinds in `ShortcutStore`. `registerKeys` binds them
+/// and the hints (stepper, review bar) and notices read their labels from here. Shifted keys arrive as their shifted
+/// character (`J`, `{`, `)`), see `KeyRouter`. A key the user unassigned reads as a space and is never registered.
 enum ReviewKeymap {
+    private static func c(_ k: ContextKey) -> Character { k.character ?? "\u{0}" }
     // Files and commits
-    static let nextFile: Character = "J"
-    static let previousFile: Character = "K"
-    static let markAndNext: Character = "m"
-    static let tickFile: Character = "r"
-    static let markCommit: Character = "M"
-    static let nextUnreviewedCommit: Character = "n"
-    static let previousUnreviewedCommit: Character = "N"
-    static let previousCommit: Character = "["
-    static let nextCommit: Character = "]"
-    static let stepper: Character = "f"
-    static let amended: Character = "a"
-    static let find: Character = "/"
+    static var nextFile: Character { c(.nextFile) }
+    static var previousFile: Character { c(.previousFile) }
+    static var markAndNext: Character { c(.markAndNext) }
+    static var tickFile: Character { c(.tickFile) }
+    static var markCommit: Character { c(.markCommit) }
+    static var nextUnreviewedCommit: Character { c(.nextUnreviewedCommit) }
+    static var previousUnreviewedCommit: Character { c(.previousUnreviewedCommit) }
+    static var previousCommit: Character { c(.previousCommit) }
+    static var nextCommit: Character { c(.nextCommit) }
+    static var stepper: Character { c(.stepper) }
+    static var amended: Character { c(.amended) }
+    static var find: Character { c(.find) }
     // Hunks, lines and comments
-    static let nextHunk: Character = "}"
-    static let previousHunk: Character = "{"
-    static let lineDown: Character = "j"
-    static let lineUp: Character = "k"
-    static let range: Character = "v"
-    static let comment: Character = "c"
-    static let fold: Character = "z"
-    static let nextThread: Character = ")"
-    static let previousThread: Character = "("
+    static var nextHunk: Character { c(.nextHunk) }
+    static var previousHunk: Character { c(.previousHunk) }
+    static var lineDown: Character { c(.lineDown) }
+    static var lineUp: Character { c(.lineUp) }
+    static var range: Character { c(.range) }
+    static var comment: Character { c(.comment) }
+    static var fold: Character { c(.fold) }
+    static var nextThread: Character { c(.nextThread) }
+    static var previousThread: Character { c(.previousThread) }
 
-    static let all: [Character] = [nextFile, previousFile, markAndNext, tickFile, markCommit, nextUnreviewedCommit, previousUnreviewedCommit, previousCommit,
-                                   nextCommit, stepper, amended, find, nextHunk, previousHunk, lineDown, lineUp, range, comment,
-                                   fold, nextThread, previousThread]
+    /// Every Review key (assigned or not), to clear before registering again.
+    static var all: [Character] { ContextKey.allCases.filter { $0.context == "review" }.compactMap { $0.character } }
 
-    static func label(_ c: Character) -> String { String(c) }
+    static func label(_ c: Character) -> String { c == "\u{0}" ? "–" : (c == " " ? "Space" : String(c)) }
     /// "a/b" for a pair of keys.
-    static func pair(_ a: Character, _ b: Character) -> String { "\(a)/\(b)" }
+    static func pair(_ a: Character, _ b: Character) -> String { "\(label(a))/\(label(b))" }
 }
 
 /// How often Review reads the diff again without being asked.

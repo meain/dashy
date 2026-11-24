@@ -115,7 +115,7 @@ Notes for this toolchain:
 
 ## Keyboard
 
-The full list is in Settings → Shortcuts: search by action or key, click a key to record a new one (Esc cancels, ⌫ unassigns, ↺ restores the default), and conflicting keys are marked red with a Conflicts filter. Menu-level keys are rebindable; Review's and the grid's bare keys are listed as fixed.
+The full list is in Settings → Shortcuts: search by action or key, click a key to record a new one (Esc cancels, ⌫ unassigns, ↺ restores the default), and conflicting keys are marked red with a Conflicts filter. Menu keys, Review's and the grid's bare keys and the New agent sheet's ⌥ keys are rebindable (a clash only counts within one place); arrows, Return, Esc, digits and vim stay fixed.
 
 | Keys | Action |
 |---|---|

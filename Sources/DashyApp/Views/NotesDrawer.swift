@@ -196,8 +196,8 @@ struct NoteBody: View {
         }
         .background {
             Group {
-                Button("") { languageOpen.toggle() }.keyboardShortcut("l", modifiers: [.command, .option])
-                Button("") { preview.toggle() }.keyboardShortcut("p", modifiers: [.command, .option])
+                Button("") { languageOpen.toggle() }.shortcut(.noteLanguage)
+                Button("") { preview.toggle() }.shortcut(.notePreview)
             }
             .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
         }

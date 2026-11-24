@@ -599,20 +599,21 @@ struct NewAgentSheet: View {
             }
             return nil
         }
-        if mods == .option, step == .message {
-            switch key {
-            case "i": return .isolation
-            case "m": return .mode(0)
-            case "o": return .model
-            case "e": return .effort
-            case "r": return .resume
-            case "s": return .schedule
-            case "c": return scheduling ? .catchUp : nil
-            case "a": return .attach
-            default:
-                if scheduling, let digit, (1...4).contains(digit) { return .repeatKind(digit) }
-                return nil
-            }
+        if step == .message, !mods.isEmpty {
+            // The sheet's keys (⌥I, ⌥M, … by default) are rebindable: see `ContextKey.sheet*`.
+            var f = 0
+            if mods.contains(.command) { f |= KeyChord.command }
+            if mods.contains(.shift) { f |= KeyChord.shift }
+            if mods.contains(.option) { f |= KeyChord.option }
+            if mods.contains(.control) { f |= KeyChord.control }
+            let pressed = KeyChord(key: key, flags: f)
+            let table: [(ContextKey, KeyAction?)] = [
+                (.sheetIsolation, .isolation), (.sheetMode, .mode(0)), (.sheetModel, .model), (.sheetEffort, .effort),
+                (.sheetResume, .resume), (.sheetSchedule, .schedule), (.sheetCatchUp, scheduling ? .catchUp : nil), (.sheetAttach, .attach),
+            ]
+            if let hit = table.first(where: { $0.0.chord == pressed }) { return hit.1 }
+            if mods == .option, scheduling, let digit, (1...4).contains(digit) { return .repeatKind(digit) }
+            return nil
         }
         return nil
     }

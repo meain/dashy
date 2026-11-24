@@ -10,7 +10,7 @@ enum Shortcut: String, CaseIterable {
     case tabAgents, tabSnoozed, tabBookmarks, tabSchedules, tabArchived, tabBoard
     case focusComposer, findChat, findDiff, nextMatch, previousMatch, copyReply, readAloud, cancelTurn
     case review, terminal, popOutTerminal, popOutChat, sidePane
-    case notes, newNote, findNote
+    case notes, newNote, findNote, noteLanguage, notePreview
     case bookmark
     case biggerText, smallerText, actualSize
 
@@ -51,6 +51,8 @@ enum Shortcut: String, CaseIterable {
         case .notes: return ("j", [c, s])
         case .newNote: return ("n", [c, o])
         case .findNote: return ("p", c)
+        case .noteLanguage: return ("l", [c, o])
+        case .notePreview: return ("p", [c, o])
         case .bookmark: return ("b", [c, s])
         case .biggerText: return ("=", c)
         case .smallerText: return ("-", c)
@@ -70,7 +72,7 @@ enum Shortcut: String, CaseIterable {
     }
 
     /// What is bound now: the user's override, the default, or nil when they cleared it.
-    var chord: KeyChord? { ShortcutStore.shared.chord(for: self) }
+    var chord: KeyChord? { ShortcutStore.shared.chord(id: rawValue, default: defaultChord) }
 
     var key: KeyEquivalent { chord.map { KeyEquivalent(Character($0.key)) } ?? spec.key }
     var modifiers: EventModifiers {
@@ -122,6 +124,8 @@ enum Shortcut: String, CaseIterable {
         case .notes: return "Notes drawer"
         case .newNote: return "New note"
         case .findNote: return "Find note"
+        case .noteLanguage: return "Note language"
+        case .notePreview: return "Preview markdown note"
         case .bookmark: return "Bookmark agent"
         case .biggerText: return "Bigger text"
         case .smallerText: return "Smaller text"
@@ -134,7 +138,7 @@ enum Shortcut: String, CaseIterable {
         case .newAgent, .quickAgent, .palette, .goToAgent, .filter, .nextNeeding, .archive, .undoArchive, .nextCard,
              .previousCard, .historyBack, .historyForward, .bookmark: return "Agents"
         case .tabAgents, .tabSnoozed, .tabBookmarks, .tabSchedules, .tabArchived, .tabBoard: return "Tabs"
-        case .notes, .newNote, .findNote: return "Notes"
+        case .notes, .newNote, .findNote, .noteLanguage, .notePreview: return "Notes"
         case .findDiff, .nextMatch, .previousMatch, .review: return "Review"
         case .biggerText, .smallerText, .actualSize: return "View"
         default: return "Chat"
@@ -143,94 +147,7 @@ enum Shortcut: String, CaseIterable {
 
     /// Search text beyond the title: the group and the current key.
     var searchText: String { "\(title) \(group) \(label)".lowercased() }
+
+    var binding: KeyBinding { KeyBinding(id: rawValue, title: title, group: group, context: "global", defaultChord: defaultChord) }
 }
 
-/// The user's rebinds, kept in UserDefaults. Only differences from the default are stored; an empty key means
-/// "unassigned". Read from menus and views, which observe it so a change shows at once.
-final class ShortcutStore: ObservableObject, @unchecked Sendable {
-    static let shared = ShortcutStore()
-    private static let defaultsKey = "shortcutOverrides"
-
-    @Published private(set) var overrides: [String: KeyChord]
-    /// The shortcut waiting for a key press, if any.
-    @Published private(set) var recording: Shortcut?
-    /// Why the last recorded chord was refused.
-    @Published var notice: String?
-    private var monitor: Any?
-
-    private init() {
-        if let d = UserDefaults.standard.data(forKey: Self.defaultsKey),
-           let o = try? JSONDecoder().decode([String: KeyChord].self, from: d) { overrides = o } else { overrides = [:] }
-    }
-
-    func chord(for s: Shortcut) -> KeyChord? {
-        guard let o = overrides[s.rawValue] else { return s.defaultChord }
-        return o.key.isEmpty ? nil : o
-    }
-
-    func isChanged(_ s: Shortcut) -> Bool { overrides[s.rawValue] != nil }
-
-    func set(_ s: Shortcut, _ chord: KeyChord?) {
-        let c = chord ?? KeyChord(key: "", flags: 0)
-        if c == s.defaultChord { overrides[s.rawValue] = nil } else { overrides[s.rawValue] = c }
-        save()
-    }
-
-    /// Snapshot scenes only: set overrides without touching UserDefaults.
-    func previewOverrides(_ o: [String: KeyChord]) { overrides = o }
-
-    func reset(_ s: Shortcut) { overrides[s.rawValue] = nil; save() }
-
-    /// Others that use the same chord, per shortcut id.
-    var conflicts: [String: [String]] {
-        KeyConflicts.find(Shortcut.allCases.map { ($0.rawValue, chord(for: $0)) })
-    }
-
-    private func save() {
-        if let d = try? JSONEncoder().encode(overrides) { UserDefaults.standard.set(d, forKey: Self.defaultsKey) }
-    }
-
-    // Recording: swallow the next chord with ⌘, ⌃ or ⌥ (Esc cancels, ⌫ clears).
-    func startRecording(_ s: Shortcut) {
-        stopRecording()
-        notice = nil
-        recording = s
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self else { return e }
-            if e.keyCode == 53 { self.stopRecording(); return nil }
-            if e.keyCode == 51, e.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-                self.set(s, nil); self.stopRecording(); return nil
-            }
-            var f = 0
-            if e.modifierFlags.contains(.command) { f |= KeyChord.command }
-            if e.modifierFlags.contains(.shift) { f |= KeyChord.shift }
-            if e.modifierFlags.contains(.option) { f |= KeyChord.option }
-            if e.modifierFlags.contains(.control) { f |= KeyChord.control }
-            guard let k = e.charactersIgnoringModifiers, !k.isEmpty else { return nil }
-            let chord = KeyChord(key: String(k.prefix(1)), flags: f)
-            guard chord.isUsableInMenu else { self.notice = "Add ⌘, ⌃ or ⌥ so it doesn't catch typing."; return nil }
-            self.set(s, chord)
-            self.stopRecording()
-            return nil
-        }
-    }
-
-    func stopRecording() {
-        if let m = monitor { NSEvent.removeMonitor(m) }
-        monitor = nil
-        recording = nil
-    }
-}
-
-/// Applies a shortcut and re-applies it when the user rebinds it; nothing when it is unassigned.
-struct ShortcutModifier: ViewModifier {
-    let shortcut: Shortcut
-    @ObservedObject private var store = ShortcutStore.shared
-    func body(content: Content) -> some View {
-        if let c = store.chord(for: shortcut) { content.keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers).id(c) } else { content }
-    }
-}
-
-extension View {
-    func shortcut(_ s: Shortcut) -> some View { modifier(ShortcutModifier(shortcut: s)) }
-}

@@ -335,17 +335,19 @@ struct OverviewView: View {
             }
             return .handled
         }
-        .onKeyPress(.delete) {
-            guard gridKeysActive else { return .ignored }
-            answer(allow: false)
-            return .handled
-        }
-        .onKeyPress(.space) {
-            guard gridKeysActive else { return .ignored }
-            if let a = current { model.focus(a) }
-            return .handled
-        }
-        .onKeyPress("e") {
+        // Space, E and Delete by default; the keys are rebindable in Settings → Shortcuts (`ContextKey.grid*`).
+        .onKeyPress(phases: .down) { press in
+            if ContextKey.gridReject.matches(press) {
+                guard gridKeysActive else { return .ignored }
+                answer(allow: false)
+                return .handled
+            }
+            if ContextKey.gridFocus.matches(press) {
+                guard gridKeysActive else { return .ignored }
+                if let a = current { model.focus(a) }
+                return .handled
+            }
+            guard ContextKey.gridEdit.matches(press) else { return .ignored }
             if model.overviewMode == .board {
                 guard gridKeysActive, let id = model.selectedBoardId, let e = model.store.board.first(where: { $0.id == id }) else { return .ignored }
                 model.store.markBoard(id, unread: false, done: !e.done)

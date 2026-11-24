@@ -30,16 +30,20 @@ final class KeyRouter {
             let mods = e.modifierFlags.intersection([.command, .control, .option])
             let isEscape = e.keyCode == 53
             let handled = MainActor.assumeIsolated {
-                // ⌘[ and ⌘] in a note switch notes instead of stepping cards.
-                if mods == .command, chars == "[" || chars == "]", let h = self.noteStep, h(chars == "]" ? 1 : -1) { return true }
-                // ⌘W archives and ⇧⌘W undoes it. Taken here, ahead of the menu, so the window isn't closed;
+                let chord = ShortcutStore.chord(of: e)
+                // The next/previous card keys (⌘] and ⌘[ by default) in a note switch notes instead of stepping cards.
+                if let chord, let h = self.noteStep {
+                    if chord == Shortcut.nextCard.chord, h(1) { return true }
+                    if chord == Shortcut.previousCard.chord, h(-1) { return true }
+                }
+                // Archive (⌘W) and undo archive (⇧⌘W) are taken here, ahead of the menu, so the window isn't closed;
                 // sheets, Settings and pop-out terminals keep ⌘W as their close.
                 // Menu chords (⌘J, ⌘], ⌘W, …) would change the selection under the panel. Text editing, ⌘K, ⌘Q and ⌘↩ stay.
-                // ⇧⌘P (the palette's own toggle) also stays; a plain ⌘P is the notes finder, which has to wait.
-                let togglesPalette = chars?.lowercased() == "p" && e.modifierFlags.contains(.shift)
+                // The palette's own toggle also stays; a plain ⌘P is the notes finder, which has to wait.
+                let togglesPalette = chord != nil && chord == Shortcut.palette.chord
                 if KeyRouter.modalOpen, mods.contains(.command), e.keyCode != 36, !togglesPalette, !"kvcxazq".contains(chars?.lowercased() ?? "") { return true }
-                if chars?.lowercased() == "w", mods == .command, let h = self.archive, !KeyRouter.keyWindowClosesWithCommandW {
-                    h(e.modifierFlags.contains(.shift))
+                if let chord, chord == Shortcut.archive.chord || chord == Shortcut.undoArchive.chord, let h = self.archive, !KeyRouter.keyWindowClosesWithCommandW {
+                    h(chord == Shortcut.undoArchive.chord)
                     return true
                 }
                 if isEscape { return mods.isEmpty && !KeyRouter.textInputFocused && (self.escape?() ?? false) }
@@ -84,4 +88,6 @@ final class KeyRouter {
 
     func setLetter(_ c: Character, owner: UUID, _ handler: @escaping () -> Void) { letters[c] = (owner, handler) }
     func clearLetter(_ c: Character, owner: UUID) { if letters[c]?.owner == owner { letters[c] = nil } }
+    /// Everything one owner registered, whatever the keys were bound to when it did.
+    func clearLetters(owner: UUID) { letters = letters.filter { $0.value.owner != owner } }
 }
