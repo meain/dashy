@@ -40,6 +40,7 @@ class DashyApp : Application() {
     val notifier by lazy { Notifier(this) }
     val board by lazy { BoardStore(this) }
     val widgets by lazy { WidgetUpdater(this) }
+    val speaker by lazy { Speaker(this) }
 
     /** True while the activity is started; [viewing] is the thread currently on screen. */
     @Volatile var foreground = false

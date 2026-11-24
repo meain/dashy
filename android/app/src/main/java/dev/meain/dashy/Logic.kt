@@ -370,6 +370,12 @@ fun foldSummary(tools: List<Tool>): FoldSummary {
     return FoldSummary((listOf(head) + parts).joinToString(" · "), tools.count { it.status == "failed" })
 }
 
+/** A summary entry collapsed to its first [lines] lines (cut, then "…"), and whether there was more. Like the Mac's. */
+fun summaryPreview(text: String, lines: Int = 8): Pair<String, Boolean> {
+    val all = text.split("\n")
+    return if (all.size > lines) (all.take(lines).joinToString("\n") + "\n…") to true else text to false
+}
+
 /** The short bold name before a tool's argument, or "" when the title says it all (MCP tools, subagents, todo lists). */
 fun toolName(t: Tool): String = when {
     t.subagent != null -> ""

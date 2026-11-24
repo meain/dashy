@@ -73,6 +73,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -353,6 +357,18 @@ fun ThreadScreen(
                     }
                 }
                 item(key = "end") { Spacer(Modifier.height(4.dp)) }
+            }
+            // While a reply is read aloud (long-press, Listen), a small control to stop it.
+            val speaking by dashy.speaker.speaking.collectAsState()
+            DisposableEffect(agentId) { onDispose { dashy.speaker.stop() } }
+            if (speaking) Row(
+                Modifier.align(Alignment.TopEnd).padding(8.dp).clip(RoundedCornerShape(50)).background(DC.card)
+                    .border(1.dp, DC.line, RoundedCornerShape(50)).clickable { dashy.speaker.stop() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, null, tint = DC.accent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Stop", fontSize = 13.sp, color = DC.accent, fontWeight = FontWeight.SemiBold)
             }
             if (pill && shownTab == ThreadTab.Thread) {
                 Row(
@@ -716,6 +732,10 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
                 clip.setText(AnnotatedString(e.text))
                 Toast.makeText(ctx, "Copied", Toast.LENGTH_SHORT).show()
             })
+            if (e.kind == "agent" || e.kind == "summary") DropdownMenuItem(text = { Text("Listen") }, onClick = {
+                open = false
+                (ctx.applicationContext as DashyApp).speaker.speak(e.text)
+            })
             if (actions != null && e.id.isNotBlank()) {
                 DropdownMenuItem(text = { Text("Rewind to here") }, onClick = { open = false; actions.onRewind(e) })
                 DropdownMenuItem(text = { Text("Summarize from here") }, onClick = { open = false; actions.onSummarize(e) })
@@ -740,6 +760,8 @@ private fun EntryView(e: Entry, actions: EntryActions?) {
             Box(Modifier.fillMaxWidth().then(press).padding(horizontal = 4.dp, vertical = 2.dp)) { MarkdownText(e.text) }
         }
         "thought" -> ThoughtRow(e)
+        "compaction" -> CompactionRow(e)
+        "summary" -> EntryMenu(e, actions) { press -> SummaryBlock(e, press) }
         "tool" -> e.tool?.let { ToolRow(it, dense = false) }
         "error" -> Text(
             e.text, color = DC.err, fontSize = 13.sp,
@@ -757,6 +779,47 @@ private fun EntryView(e: Entry, actions: EntryActions?) {
         else -> Text(
             e.text.ifBlank { e.kind }, color = DC.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Where the conversation was compacted (or is being): a quiet purple line, like the Mac's row without its card. */
+@Composable
+private fun CompactionRow(e: Entry) {
+    val busy = e.text.startsWith("Compacting")
+    val restored = e.text.startsWith("Restored")
+    val tone = if (restored) DC.accent else DC.done
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(1.dp).background(tone.copy(alpha = 0.35f)))
+        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(11.dp), color = tone, strokeWidth = 1.5.dp)
+            else Icon(if (restored) Icons.Default.Restore else Icons.Default.Compress, null, tint = tone, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(e.text.ifBlank { "Compacted" }, color = tone, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.weight(1f).height(1.dp).background(tone.copy(alpha = 0.35f)))
+    }
+}
+
+/** A summary that replaced earlier messages: a tinted card, the first lines with "Show all". */
+@Composable
+private fun SummaryBlock(e: Entry, press: Modifier) {
+    var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
+    val (preview, long) = remember(e.text) { dev.meain.dashy.summaryPreview(e.text) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.accent.copy(alpha = 0.07f))
+            .border(1.dp, DC.line, RoundedCornerShape(10.dp)).then(press).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.AutoMirrored.Filled.Notes, null, tint = DC.muted, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Summary of earlier work", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        MarkdownText(if (expanded || !long) e.text else preview)
+        if (long) Text(
+            if (expanded) "Show less" else "Show all", fontSize = 12.sp, color = DC.muted,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { expanded = !expanded }.padding(vertical = 2.dp),
         )
     }
 }
