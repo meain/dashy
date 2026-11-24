@@ -92,7 +92,8 @@ struct PermissionCard: View {
             ForEach(Array(diffs.enumerated()), id: \.offset) { _, d in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Format.relative(d.path, to: agent.record.cwd)).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
-                    DiffHunksView(hunks: d.hunks, maxLines: 30).background(Palette.card)
+                    // Not applied yet, so Review can't show the rest: the card expands in place instead.
+                    DiffHunksView(hunks: d.hunks, maxLines: 30, expandable: true).background(Palette.card)
                 }
             }
         } else if let p = (tool.locations ?? existing?.locations)?.first?.path {
@@ -120,16 +121,10 @@ struct PermissionCard: View {
         return nil
     }
 
-    /// On a plan card Approve sends the auto-accept option (not "clear context" or "bypass"), falling back
-    /// to the first always-option, then to allow-once.
+    /// On a plan card Approve sends `PendingRequest.approveOption`, the same one ↩ on the grid and a
+    /// notification's Allow send. Other permissions show every option, so nothing is singled out.
     private var approve: PermissionOption? {
-        guard request.isPlanApproval else { return nil }
-        let always = ordered.filter { $0.kind == .allowAlways }
-        let plain = always.first { o in
-            let n = o.name.lowercased()
-            return !n.contains("clear context") && !n.contains("bypass")
-        }
-        return plain ?? always.first ?? ordered.first { $0.kind == .allowOnce }
+        request.isPlanApproval ? request.approveOption : nil
     }
 
     /// On a plan card (Overview and chat) only Approve and Reject show; the other allow options sit behind "More".
@@ -278,8 +273,17 @@ struct QuestionCard: View {
     let form: QuestionForm
     let compact: Bool
     let primary: Bool
-    @ViewState private var answers = QuestionAnswers()
-    @ViewState private var index = 0
+    /// Answers, the typed "Other" text and the question shown live in `QuestionDrafts`, not in view state:
+    /// the pane is rebuilt per agent, so view state would be lost on every agent switch.
+    private var drafts: QuestionDrafts { .shared }
+    private var answers: QuestionAnswers {
+        get { drafts.draft(request.id).answers }
+        nonmutating set { drafts.update(request.id, owner: agent.id) { $0.answers = newValue } }
+    }
+    private var index: Int {
+        get { drafts.draft(request.id).index }
+        nonmutating set { drafts.update(request.id, owner: agent.id) { $0.index = newValue } }
+    }
     @ViewState private var focusedOption: String?
     @FocusState private var otherFocused: Bool
     @Environment(AppModel.self) private var model
@@ -301,6 +305,7 @@ struct QuestionCard: View {
                         Button {
                             var a = QuestionAnswers()
                             a.select(q1, o.label)
+                            drafts.clear(request.id)
                             agent.answerQuestion(request.id, form: form, answers: a)
                         } label: {
                             HStack(spacing: 4) {
@@ -368,7 +373,7 @@ struct QuestionCard: View {
                 Text(q.multiSelect ? "1–\(q.options.count) toggle" : "1–\(q.options.count) pick")
                     .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Button { agent.declineElicitation(request.id) } label: {
+                Button { drafts.clear(request.id); agent.declineElicitation(request.id) } label: {
                     HStack(spacing: 4) { Text("Skip"); if primary { Kbd("⌥⌘⌫") } }
                 }
                 .modifier(OptionalShortcut(key: .delete, modifiers: [.command, .option], enabled: primary))
@@ -394,8 +399,10 @@ struct QuestionCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.need, lineWidth: 1.5))
         .onChange(of: index) { _, _ in focusedOption = q.options.first?.label }
-        .onAppear { focusedOption = q.options.first?.label; registerKeys() }
-        .onDisappear { KeyRouter.shared.clearDigits(owner: keyOwner) }
+        .onAppear { drafts.prune(agent); focusedOption = q.options.first?.label; registerKeys() }
+        // Gone because the request was answered or cancelled (any route), or only because another agent
+        // was selected: the draft is dropped in the first case and kept in the second.
+        .onDisappear { KeyRouter.shared.clearDigits(owner: keyOwner); drafts.prune(agent) }
     }
 
     private var hasPreview: Bool { q.options.contains { $0.preview != nil } }
@@ -459,7 +466,9 @@ struct QuestionCard: View {
     }
 
     private func submit() {
-        agent.answerQuestion(request.id, form: form, answers: answers)
+        let a = answers
+        drafts.clear(request.id)
+        agent.answerQuestion(request.id, form: form, answers: a)
     }
 
     /// Pick option `i` of the current question (click or number key).
@@ -481,6 +490,42 @@ struct QuestionCard: View {
     private func registerKeys() {
         guard primary, !compact else { return }
         KeyRouter.shared.setDigits(owner: keyOwner) { n in pick(n - 1) }
+    }
+}
+
+/// Half-filled AskUserQuestion cards, by request id. Kept outside the view so an answer in progress
+/// survives switching to another agent and back. An entry goes when its request is answered or cancelled.
+@MainActor @Observable final class QuestionDrafts {
+    static let shared = QuestionDrafts()
+
+    struct Draft {
+        var answers = QuestionAnswers()
+        var index = 0
+        /// The session the request belongs to, so `prune` can drop its finished ones.
+        var owner: UUID?
+    }
+
+    private var drafts: [PendingRequest.ID: Draft] = [:]
+
+    func draft(_ id: PendingRequest.ID) -> Draft { drafts[id] ?? Draft() }
+
+    func update(_ id: PendingRequest.ID, owner: UUID, _ change: (inout Draft) -> Void) {
+        var d = drafts[id] ?? Draft()
+        d.owner = owner
+        change(&d)
+        drafts[id] = d
+    }
+
+    func clear(_ id: PendingRequest.ID) {
+        if drafts[id] != nil { drafts[id] = nil }
+    }
+
+    /// Drop this session's drafts whose request is no longer pending (answered here, from a notification
+    /// or the CLI, or cancelled with the turn).
+    func prune(_ agent: AgentSession) {
+        let live = Set(agent.pending.map(\.id))
+        let dead = drafts.filter { $0.value.owner == agent.id && !live.contains($0.key) }.map(\.key)
+        for id in dead { drafts[id] = nil }
     }
 }
 

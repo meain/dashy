@@ -665,6 +665,7 @@ struct OutputBlock: View {
 
     var body: some View {
         let shown = Self.tail(text)
+        let lines = Self.lineCount(shown)
         ScrollView {
             Text(shown)
                 .font(Typo.ui(size: 11.5, design: .monospaced))
@@ -672,8 +673,11 @@ struct OutputBlock: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
         }
+        // Start at the end and stay there as a running command's output grows: the tail is what was kept.
+        // Only once it overflows, so short output that doesn't fill the box still sits at its top.
+        .defaultScrollAnchor(lines > Self.maxLines ? .bottom : .top)
         // An explicit height (not fixedSize) — fixedSize on wrapping content loops AppKit's constraint pass.
-        .frame(height: min(240, CGFloat(Self.lineCount(shown)) * 15 + 18))
+        .frame(height: min(240, CGFloat(lines) * 15 + 18))
         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
     }
 
@@ -700,29 +704,68 @@ struct OutputBlock: View {
 struct DiffHunksView: View {
     /// Cut to `maxLines` once here, not on every render.
     private let budget: (hunks: [DiffHunk], hidden: Int)
+    /// Every hunk, kept only when `expandable`.
+    private let all: [DiffHunk]
+    /// A pending edit isn't applied yet, so Review can't show the cut lines: offer "Show all" here
+    /// instead of pointing at Review.
+    private let expandable: Bool
+    @ViewState private var expanded = false
 
-    init(hunks: [DiffHunk], maxLines: Int = .max) {
+    init(hunks: [DiffHunk], maxLines: Int = .max, expandable: Bool = false) {
         budget = Self.budgeted(hunks, maxLines: maxLines)
+        self.expandable = expandable
+        all = expandable ? hunks : []
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(budget.hunks.enumerated()), id: \.offset) { _, h in
-                Text(h.title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10).padding(.vertical, 3)
-                    .background(Palette.hunkBackground)
-                ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in
-                    DiffLineRow(line: l)
+            if expandable, expanded {
+                // The whole diff scrolls in a box of its own: the card it sits in doesn't scroll.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) { rows(all) }
                 }
-            }
-            if budget.hidden > 0 {
-                Text("\(budget.hidden) more lines — open the review (⌘D) to see everything")
-                    .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(6)
+                .frame(height: Self.expandedHeight(all))
+                toggle("Show less")
+            } else {
+                rows(budget.hunks)
+                if budget.hidden > 0 {
+                    if expandable {
+                        toggle("Show all (\(budget.hidden) more line\(budget.hidden == 1 ? "" : "s"))")
+                    } else {
+                        Text("\(budget.hidden) more lines — open the review (⌘D) to see everything")
+                            .font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(6)
+                    }
+                }
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+    }
+
+    @ViewBuilder private func rows(_ hunks: [DiffHunk]) -> some View {
+        ForEach(Array(hunks.enumerated()), id: \.offset) { _, h in
+            Text(h.title).font(Typo.ui(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10).padding(.vertical, 3)
+                .background(Palette.hunkBackground)
+            ForEach(Array(h.lines.enumerated()), id: \.offset) { _, l in
+                DiffLineRow(line: l)
+            }
+        }
+    }
+
+    private func toggle(_ title: String) -> some View {
+        Button { expanded.toggle() } label: {
+            Text(title).font(Typo.ui(size: 11)).padding(6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+    }
+
+    /// An explicit height for the expanded box (a ScrollView has no size of its own), from a per-row estimate.
+    private static func expandedHeight(_ hunks: [DiffHunk]) -> CGFloat {
+        let lines = hunks.reduce(0) { $0 + $1.lines.count }
+        return min(480, CGFloat(lines) * 15 + CGFloat(hunks.count) * 20)
     }
 
     private static func budgeted(_ hunks: [DiffHunk], maxLines: Int) -> (hunks: [DiffHunk], hidden: Int) {

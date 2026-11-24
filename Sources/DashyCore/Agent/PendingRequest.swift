@@ -52,6 +52,22 @@ public struct PendingRequest: Identifiable, Sendable {
         if r.options.contains(where: { $0.optionId.hasPrefix("exit-plan-") }) { return true }
         return r.toolCall.rawInput?["plan"] != nil
     }
+
+    /// The option a plain "approve" sends (the card's Approve button, ↩ on the grid, a notification's
+    /// Allow), so all of them agree. On a plan approval that is the auto-accept option (not "clear
+    /// context" or "bypass"), then any always-option, then allow-once. On any other permission it is
+    /// allow-once, then any allow option. Nil when this isn't a permission or nothing allows.
+    public var approveOption: PermissionOption? {
+        guard case .permission(let r) = kind else { return nil }
+        let once = r.options.first { $0.kind == .allowOnce }
+        guard isPlanApproval else { return once ?? r.options.first { $0.isAllow } }
+        let always = r.options.filter { $0.kind == .allowAlways }
+        let plain = always.first { o in
+            let n = o.name.lowercased()
+            return !n.contains("clear context") && !n.contains("bypass")
+        }
+        return plain ?? always.first ?? once
+    }
 }
 
 enum PendingResolution: Sendable {

@@ -301,6 +301,19 @@ enum SnapshotRunner {
             model.store.selectedId = q.id
         case "plan":
             model.store.selectedId = model.store.agents.first { $0.title.contains("ADX") }?.id
+        case "pendingedit":
+            // A permission card for a 58-line write that isn't applied yet: 30 lines and a "Show all" expander.
+            let r = Fixtures.record("Add a retry helper", project: "api-server", ago: 1, cost: 0.2)
+            let s = AgentSession.fixture(record: r, updates: [], prompts: ["Add a retry helper with backoff."], working: true)
+            let path = "\(r.cwd)/internal/retry/retry.go"
+            s.addFixturePending(.permission(RequestPermissionRequest(
+                sessionId: "s", toolCall: ToolCallFields(toolCallId: "w1", title: "Write retry.go", kind: .edit, content: [
+                    .diff(path: path, oldText: nil, newText: (1...58).map { "// line \($0)" }.joined(separator: "\n")),
+                ]),
+                options: [PermissionOption(optionId: "allow", name: "Allow once", kind: .allowOnce),
+                          PermissionOption(optionId: "reject", name: "Deny", kind: .rejectOnce)])), toolCallId: "w1")
+            model.store.load(fixtures: [s] + model.store.agents)
+            model.store.selectedId = s.id
         case "empty":
             model.store.load(fixtures: [])
             model.store.selectedId = nil
