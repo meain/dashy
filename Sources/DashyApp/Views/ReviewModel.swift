@@ -23,7 +23,7 @@ final class RepoReview: Identifiable {
     var browsable: [Commit] { history + commits }
     /// Repo-relative paths of changed files that are generated (lockfiles, codegen), found as diffs load.
     var generated: Set<String> = []
-    var error: String?
+    var error: ReviewError?
     nonisolated var id: String { root }
     var name: String { (root as NSString).lastPathComponent }
     /// Rebuilt from the agent's tool calls because there's no repository.
@@ -38,6 +38,21 @@ final class RepoReview: Identifiable {
     /// The commit id changes on amend, so a rewritten commit is loaded again.
     func key(_ c: Commit) -> String { c.id + "@" + c.commitId }
     func files(_ c: Commit) -> [FileDiff]? { diffs[key(c)] }
+}
+
+/// A failure to show: one short line (the meaningful line of a command's stderr), with the full text for a tooltip.
+struct ReviewError: Equatable {
+    var text: String
+    var detail: String
+
+    init(_ text: String, detail: String? = nil) {
+        self.text = text
+        self.detail = detail ?? text
+    }
+
+    init(_ error: Error) {
+        self.init(ShellError.brief(error), detail: "\(error)")
+    }
 }
 
 /// One file in one commit: the unit that gets a reviewed mark and comments.
@@ -90,7 +105,8 @@ final class ReviewState {
     var scope: ReviewScope = .all
     var currentFile: FileRef?
     var loading = false
-    var error: String?
+    /// Stays until dismissed, retried or the next reload.
+    var error: ReviewError?
     /// Single-file keyboard mode.
     var stepper = false
     var railCollapsed = false
@@ -368,7 +384,7 @@ final class ReviewState {
             let full = (e.repo.root as NSString).appendingPathComponent(e.file.path)
             text = await Task.detached { FileManager.default.contents(atPath: full).flatMap { String(data: $0, encoding: .utf8) } }.value
         }
-        guard let text else { error = "Couldn't read \(e.file.path) to expand the diff"; return }
+        guard let text else { error = ReviewError("Couldn't read \(e.file.path) to expand the diff"); return }
         fileLines[e.id] = DiffExpansion.splitLines(text)
     }
 
@@ -561,7 +577,7 @@ final class ReviewState {
             let live = Set(r.browsable.map { r.key($0) })
             r.diffs = r.diffs.filter { live.contains($0.key) }
         } catch {
-            r.error = "\(error)"
+            r.error = ReviewError(error)
             r.commits = []
             r.history = []
         }
@@ -604,7 +620,7 @@ final class ReviewState {
             // Ticks made on the working copy belong to the commit it became.
             store.adoptWorkingCopyMarks(agent: agent.id, repoRoot: r.root, commit: c, kind: vcs.kind, files: files)
         } catch {
-            r.error = "\(error)"
+            r.error = ReviewError(error)
         }
     }
 
@@ -938,7 +954,7 @@ final class ReviewState {
                 interdiffs[e.id] = diffs.first { $0.path == e.file.path } ?? FileDiff(path: e.file.path, status: .modified, hunks: [])
                 sinceReview.insert(e.id)
             } catch {
-                self.error = "\(error)"
+                self.error = ReviewError(error)
             }
         }
     }

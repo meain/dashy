@@ -408,3 +408,32 @@ enum Fixtures {
         return m
     }
 }
+
+extension DemoRepo {
+    /// A repo whose working copy adds an empty file, deletes one, renames one, changes a mode and a binary file,
+    /// for the `review-status` scene (status badges and the notes for diffs without lines).
+    static func makeStatus() -> String {
+        let dir = "/tmp/dashy-demo-repo-status"
+        try? FileManager.default.removeItem(atPath: dir)
+        for sub in ["internal/audit", "scripts", "docs"] {
+            try? FileManager.default.createDirectory(atPath: dir + "/" + sub, withIntermediateDirectories: true)
+        }
+        func w(_ p: String, _ s: String) { try? s.write(toFile: dir + "/" + p, atomically: true, encoding: .utf8) }
+        func bytes(_ p: String, _ b: [UInt8]) { FileManager.default.createFile(atPath: dir + "/" + p, contents: Data(b)) }
+        func jj(_ a: [String]) { _ = try? Shell.runSync("jj", a, cwd: dir) }
+        jj(["git", "init"])
+        w("internal/audit/v1_consumer.go", "package audit\n\nfunc consume(msg Message) error {\n\treturn nil\n}\n")
+        w("internal/audit/legacy.go", "package audit\n\n// Deprecated: use AuditV2.\ntype V1 struct{}\n")
+        w("scripts/migrate.sh", "#!/bin/sh\necho migrate\n")
+        bytes("docs/flow.png", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D])
+        jj(["describe", "-m", "base: audit v1"])
+        jj(["bookmark", "create", "main", "-r", "@"])
+        jj(["new", "-m", "Tidy up the audit package"])
+        try? FileManager.default.moveItem(atPath: dir + "/internal/audit/v1_consumer.go", toPath: dir + "/internal/audit/consumer.go")
+        try? FileManager.default.removeItem(atPath: dir + "/internal/audit/legacy.go")
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/scripts/migrate.sh")
+        w("internal/audit/.keep", "")
+        bytes("docs/flow.png", [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 1, 2, 3])
+        return dir
+    }
+}

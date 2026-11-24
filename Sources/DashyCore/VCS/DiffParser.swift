@@ -8,18 +8,49 @@ public struct FileDiff: Identifiable, Sendable, Hashable {
     public var status: Status
     public var hunks: [DiffHunk]
     public var isBinary: Bool
+    /// From `old mode` / `new mode` lines: set only when the permissions changed (e.g. 100644 → 100755).
+    public var oldMode: String?
+    public var newMode: String?
     public var id: String { path }
 
-    public init(path: String, oldPath: String? = nil, status: Status, hunks: [DiffHunk], isBinary: Bool = false) {
+    public init(path: String, oldPath: String? = nil, status: Status, hunks: [DiffHunk], isBinary: Bool = false,
+                oldMode: String? = nil, newMode: String? = nil)
+    {
         self.path = path
         self.oldPath = oldPath
         self.status = status
         self.hunks = hunks
         self.isBinary = isBinary
+        self.oldMode = oldMode
+        self.newMode = newMode
     }
 
     public var added: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .added }.count } }
     public var removed: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == .removed }.count } }
+
+    /// The letter for a status badge (A, D, R); nil for a plain modification, which needs none.
+    public var badge: String? { status == .modified ? nil : status.rawValue }
+
+    /// "100644 → 100755" when the file's mode changed.
+    public var modeChange: String? {
+        guard let o = oldMode, let n = newMode, o != n else { return nil }
+        return "\(o) → \(n)"
+    }
+
+    /// The path it was renamed from, when that differs from `path`.
+    public var renamedFrom: String? { status == .renamed ? oldPath.flatMap { $0 == path ? nil : $0 } : nil }
+
+    /// One line saying why a text diff has no lines to show (a pure rename, a mode change, an empty file); nil
+    /// when it has lines or is binary (binary files say so on their own).
+    public var emptyNote: String? {
+        guard hunks.isEmpty, !isBinary else { return nil }
+        switch status {
+        case .renamed: return "Renamed, contents unchanged" + (modeChange.map { "; mode changed \($0)" } ?? "")
+        case .added: return "New empty file"
+        case .deleted: return "Deleted an empty file"
+        case .modified: return modeChange.map { "Mode changed \($0), contents unchanged" } ?? "No changes to the contents"
+        }
+    }
 
     /// Build from full old/new text (ACP diff content, untracked files).
     public static func fromTexts(path: String, old: String?, new: String?, context: Int = 3) -> FileDiff {
@@ -99,6 +130,10 @@ public enum DiffParser {
                 cur?.oldPath = String(line.dropFirst(12)); cur?.status = .renamed
             } else if line.hasPrefix("rename to ") {
                 cur?.path = String(line.dropFirst(10)); cur?.status = .renamed
+            } else if line.hasPrefix("old mode ") {
+                cur?.oldMode = String(line.dropFirst(9))
+            } else if line.hasPrefix("new mode ") {
+                cur?.newMode = String(line.dropFirst(9))
             } else if line.hasPrefix("Binary files") || line.hasPrefix("GIT binary patch") {
                 cur?.isBinary = true
             }

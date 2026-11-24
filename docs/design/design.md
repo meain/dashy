@@ -89,10 +89,10 @@ The review screen has a **Changes | History** toggle. History shows the commit g
 
 - **Selecting:** click a commit to see its diff, using the same file list, diff view and comment threads as Changes. Shift-click a second commit to see the combined diff of the range.
 - **Turn link:** each commit shows which turn created it. Dashy records the jj op id or git HEAD at every turn boundary, so a commit can be traced to the prompt that produced it, and back.
-- **Review marks:** mark a commit reviewed with `m`. If the agent later amends, squashes or rebases it, the mark changes to *changed since review*. The default view of that commit is then an interdiff of only what changed since you reviewed it, taken from `jj evolog`. "Full commit" switches back to the whole thing. `e` opens the commit's evolution list, so you can compare any two versions.
+- **Review marks:** mark a commit reviewed with `c` (`m` marks the current file and moves to the next unreviewed one, `r` toggles its tick). If the agent later amends, squashes or rebases it, the mark changes to *changed since review*. The default view of that commit is then an interdiff of only what changed since you reviewed it, taken from `jj evolog`. "Full commit" switches back to the whole thing. `e` opens the commit's evolution list, so you can compare any two versions.
 - **Comment anchors:** in jj repos, comments are tied to the change id plus the version of the commit at the time you wrote them, so they follow the change through rewrites. When the agent gets a comment, the prompt names the commit, e.g. `In rmtx "Switch consumers to AuditV2", consumer.go:64 …`, so it knows which commit to amend.
 - **Git repos:** commits are matched across rewrites using `git range-diff` and patch-id. Comments whose commit can't be matched are kept and marked *outdated*.
-- **Navigation:** `j`/`k` move between commits. The review bar shows how many commits are reviewed and how many threads are open across the whole stack.
+- **Navigation:** `j`/`k` move between files, `n` to the next unreviewed commit, `[`/`]` to the previous/next commit. The review bar shows how many commits are reviewed and how many threads are open across the whole stack.
 - **Read-only:** Dashy doesn't rewrite history itself. Squash, reorder and split stay with you or the agent. A comment such as "squash kpwo into yvsn" is the intended way to ask for it.
 
 ### Terminal per session

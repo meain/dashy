@@ -203,7 +203,8 @@ struct ReviewContent: View {
     private var banners: some View {
         VStack(spacing: 0) {
             if let e = state.error {
-                Banner(text: e, icon: "exclamationmark.triangle")
+                Banner(text: e.text, icon: "exclamationmark.triangle", detail: e.detail,
+                       retry: { reloadAll() }, dismiss: { state.error = nil })
             }
             if let n = state.notice {
                 Banner(text: n, icon: "info.circle")
@@ -218,11 +219,16 @@ struct ReviewContent: View {
             Text(model.reviewTab == .files ? "Files" : "Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
-            IconButton("arrow.clockwise", help: "Reload") { Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } } }
+            IconButton("arrow.clockwise", help: "Reload") { reloadAll() }
             IconButton("terminal", help: "Terminal (⌃`)") { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } }
             IconButton("sidebar.right", help: model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)") { model.reviewPaneOpen.toggle() }
         }
         .padding(.horizontal, 18).padding(.vertical, 9)
+    }
+
+    /// The header's reload, also the error banner's Retry: every commit and diff again, and the Files tab's tree.
+    private func reloadAll() {
+        Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } }
     }
 
     // m marks the file reviewed and moves on; c marks the commit; r toggles the file's tick; n/[ move between commits; j/k between files.
@@ -276,9 +282,19 @@ struct ColumnResizeHandle: View {
 private struct Banner: View {
     let text: String
     let icon: String
+    /// The full text (a command's whole stderr), shown on hover.
+    var detail: String?
+    var retry: (() -> Void)?
+    var dismiss: (() -> Void)?
     var body: some View {
-        Label(text, systemImage: icon).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(Palette.subtle.opacity(0.4))
+        HStack(spacing: 8) {
+            Label(text, systemImage: icon).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(detail ?? text)
+            if let retry { Button("Retry", action: retry).buttonStyle(.dashyBorderless).font(Typo.ui(size: 12)) }
+            if let dismiss { IconButton("xmark", help: "Dismiss", size: .small, action: dismiss) }
+        }
+        .padding(10).background(Palette.subtle.opacity(0.4))
     }
 }
 
@@ -314,6 +330,28 @@ struct MarkBox: View {
 }
 
 /// The repo's name as plain text; identity comes from the name, not a colour.
+/// A file's status letter (A added, D deleted, R renamed) in a small tinted box; plain modifications get none.
+struct StatusBadge: View {
+    let letter: String
+    var size: CGFloat = 10
+
+    private var tint: Color {
+        switch letter {
+        case "A": Palette.added
+        case "D": Palette.removed
+        default: Color.accentColor
+        }
+    }
+
+    var body: some View {
+        Text(letter).font(Typo.ui(size: size, weight: .bold, design: .monospaced)).foregroundStyle(tint)
+            .frame(width: size + 6, height: size + 5)
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 3))
+            .fixedSize()
+            .help(letter == "A" ? "Added" : letter == "D" ? "Deleted" : "Renamed")
+    }
+}
+
 struct RepoTag: View {
     @Bindable var state: ReviewState
     let repo: RepoReview
@@ -453,7 +491,16 @@ struct ReviewRail: View {
                     if let r = state.chipRepo {
                         let shown = r.commits.reversed().filter { state.commitFilter.isEmpty || state.matchesCommit($0) }
                         if let e = r.error, !state.railCollapsed {
-                            Text(e).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3).padding(.horizontal, 12)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(e.text).font(Typo.ui(size: 11)).foregroundStyle(.secondary).lineLimit(3)
+                                    .help(e.detail)
+                                HStack(spacing: 10) {
+                                    Button("Retry") { r.error = nil; Task { await state.reload(force: true) } }
+                                    Button("Dismiss") { r.error = nil }
+                                }
+                                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11))
+                            }
+                            .padding(.horizontal, 12).padding(.vertical, 4)
                         }
                         if !state.railCollapsed && r.commits.count > 1 && state.commitFilter.isEmpty { WholeRepoRow(state: state, repo: r) }
                         ForEach(shown) { c in RailCommitRow(state: state, repo: r, commit: c) }
@@ -562,6 +609,8 @@ private struct RailFileRow: View {
         let added = file.entries.reduce(0) { $0 + $1.file.added }, removed = file.entries.reduce(0) { $0 + $1.file.removed }
         HStack(spacing: 6) {
             Button { state.toggleFile(file) } label: { MarkBox(state: state.status(of: file.entries), size: 12) }.buttonStyle(.plain)
+            // The newest commit's status when several touch the file.
+            if let b = file.entries.last?.file.badge { StatusBadge(letter: b, size: 9) }
             HStack(spacing: 0) {
                 if !dir.isEmpty { Text(dir + "/").foregroundStyle(.tertiary).lineLimit(1).truncationMode(.head).layoutPriority(-1) }
                 Text(path.lastPathComponent).lineLimit(1).fixedSize()
@@ -575,7 +624,7 @@ private struct RailFileRow: View {
         .background(selected ? Color.accentColor.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onTapGesture { state.show(file) }
-        .help(file.ref.path)
+        .help(file.entries.last?.file.renamedFrom.map { "\($0) → \(file.ref.path)" } ?? file.ref.path)
     }
 }
 
@@ -655,11 +704,18 @@ struct RailCommitRow: View {
                 return state.turn(for: commit).map { "\(t) · turn \($0)" } ?? t }())
         .contextMenu {
             Button(mark == .reviewed ? "Mark Unreviewed" : "Mark Reviewed") { state.toggleCommit(repo, commit) }
-            Button("Copy Change ID") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(commit.id, forType: .string)
+            // jj copies the change id (the working copy has one too); git's working copy has no sha to copy.
+            if repo.vcs?.kind == .jj {
+                Button("Copy Change ID") { copy(commit.id) }
+            } else if repo.vcs?.kind == .git, !commit.isWorkingCopy {
+                Button("Copy Commit SHA") { copy(commit.commitId) }
             }
         }
+    }
+
+    private func copy(_ s: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
     }
 
     private var title: String {
@@ -882,7 +938,7 @@ struct ScopeHeader: View {
                 Spacer(minLength: 8)
                 Button { reviewed ? state.toggleCommit(state.selectedCommits[0].0, state.selectedCommits[0].1) : state.markScopeAndAdvance() } label: {
                     HStack(spacing: 6) {
-                        Text(reviewed ? "✓ Reviewed" : "Mark \(state.scopeIsRange ? "range" : "commit") reviewed")
+                        Text(reviewed ? "✓ Reviewed" : "Mark \(markNoun) reviewed")
                         Kbd("c")
                     }
                 }
@@ -890,6 +946,12 @@ struct ScopeHeader: View {
                 .controlSize(.small)
             }
         }
+    }
+
+    /// What the review button marks: a range, the working copy (its files, as it isn't a commit yet) or a commit.
+    private var markNoun: String {
+        if state.scopeIsRange { return "range" }
+        return state.selectedCommits.first?.1.isWorkingCopy == true ? "all files" : "commit"
     }
 
     private func unique(_ names: [String]) -> [String] {
@@ -958,8 +1020,11 @@ struct StepperView: View {
                 Pill(text: "file \(files.isEmpty ? 0 : i + 1) of \(files.count)").fixedSize()
                 if let f = state.currentTreeFile, let r = state.repos.first(where: { $0.root == f.ref.repo }) { RepoTag(state: state, repo: r) }
                 Spacer()
-                Text("r reviewed, next unreviewed · j/k file · m mark commit · f back to tree")
-                    .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    Text("m reviewed, next · r tick file · j/k file · c mark commit · f back to tree")
+                    Text("m next · r tick · j/k file · c commit · f tree")
+                }
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             Divider()
@@ -1014,13 +1079,23 @@ struct EntryDiff: View {
                     .rotationEffect(.degrees(folded ? -90 : 0)).frame(width: 10)
                 Button { state.toggleEntry(entry) } label: { MarkBox(state: mark) }.buttonStyle(.plain)
                     .help(mark == .changed ? "Amended since you reviewed it" : mark == .reviewed ? "Mark unreviewed" : "Mark reviewed and fold")
-                Text(entry.file.path).font(Typo.ui(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                if let b = entry.file.badge { StatusBadge(letter: b) }
+                Group {
+                    if let old = entry.file.renamedFrom {
+                        Text("\(old) → \(entry.file.path)")
+                    } else {
+                        Text(entry.file.path)
+                    }
+                }
+                .font(Typo.ui(size: 12.5, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                .help(entry.file.renamedFrom.map { "Renamed from \($0)" } ?? entry.file.path)
                 IconButton("doc.on.doc", help: "Copy file path") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(entry.file.path, forType: .string)
                     state.notice = "Copied \(entry.file.path)"
                 }
                 if generated { Pill(text: "generated").fixedSize() }
+                if let m = entry.file.modeChange { Pill(text: "mode \(m)").fixedSize() }
                 if file.added > 0 { Text("+\(file.added)").foregroundStyle(Palette.added).font(Typo.ui(size: 12, design: .monospaced)) }
                 if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(Palette.removed).font(Typo.ui(size: 12, design: .monospaced)) }
                 Spacer()
@@ -1048,7 +1123,13 @@ struct EntryDiff: View {
             if !folded { Divider() }
             }
             if part != .header {
-            if !folded && file.isBinary { Text("Binary file").foregroundStyle(.secondary).padding() }
+            if !folded && file.isBinary {
+                Text("Binary file").font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 8)
+            }
+            if !folded, !showingSince, let note = file.emptyNote {
+                Text(note).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+            }
             if !folded {
                 if state.wrapCode {
                     rowsView(byLine)
@@ -1126,12 +1207,23 @@ struct EntryDiff: View {
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
             .contentShape(Rectangle())
+            .contextMenu {
+                if selected, let s = state.selection, s.quoted.count > 1 {
+                    Button("Copy \(s.quoted.count) Selected Lines") { Self.copy(s.quoted.joined(separator: "\n")) }
+                }
+                Button("Copy Line") { Self.copy(l.text) }
+            }
             .background(GeometryReader { g in
                 Color.clear.preference(key: LineFramesKey.self, value: [LineFrame(line: l, frame: g.frame(in: .named(Self.rowSpace)))])
             })
     }
 
     private static let rowSpace = "diff-rows"
+
+    private static func copy(_ s: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+    }
 
     /// Press on a line to comment on it, drag across lines to take a range.
     private var dragSelect: some Gesture {
@@ -1271,6 +1363,14 @@ struct CommentComposer: View {
     var inset: CGFloat = 96
     @FocusState private var focused: Bool
     @Environment(AppModel.self) private var model
+    @ViewState private var copied = false
+
+    private func copyLines(_ lines: [String]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n"), forType: .string)
+        copied = true
+        Task { try? await Task.sleep(for: .seconds(1.2)); copied = false }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1280,6 +1380,18 @@ struct CommentComposer: View {
                     Pill(text: s.start == s.end ? "line \(s.start)" : "lines \(s.start)–\(s.end)")
                 }
                 Text("draft").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
+                Spacer(minLength: 4)
+                if let s = state.selection, !s.quoted.isEmpty {
+                    // A drag over the diff selects lines to comment on, so this is how to copy several of them.
+                    Button { copyLines(s.quoted) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            Text(s.quoted.count == 1 ? "Copy line" : "Copy \(s.quoted.count) lines")
+                        }
+                    }
+                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                    .help("Copy the selected lines")
+                }
             }
             TextEditor(text: $state.draftText)
                 .font(Typo.ui(size: 12.5))
@@ -1499,7 +1611,13 @@ struct ReviewBar: View {
                 Pill(text: "\(state.drafts.count) pending", style: .accent).fixedSize()
             }
             Spacer(minLength: 8)
-            Text("click or drag over lines to comment").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            // The hint gives way first, so the buttons never truncate.
+            ViewThatFits(in: .horizontal) {
+                Text("click or drag over lines to comment")
+                Text("drag lines to comment")
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             Button { state.stepper.toggle() } label: { HStack(spacing: 5) { Text(state.stepper ? "Exit stepper" : "Stepper"); Kbd("f") } }
                 .help("Review one file at a time")
             Button { state.previousCommit() } label: { HStack(spacing: 5) { Text("Previous"); Kbd("[") } }
@@ -1511,8 +1629,9 @@ struct ReviewBar: View {
                     Button("Discard", role: .destructive) { state.discardDrafts() }
                 }
             Button { state.sendDrafts() } label: {
-                HStack(spacing: 5) { Text("Send review to agent"); Kbd("⇧⌘↩") }
+                HStack(spacing: 5) { Text("Send review"); Kbd("⇧⌘↩") }
             }
+            .help("Send the pending comments to the agent")
             .buttonStyle(.dashyProminent)
             .keyboardShortcut(.return, modifiers: [.command, .shift])
             .disabled(state.drafts.isEmpty)

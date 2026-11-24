@@ -373,7 +373,8 @@ private enum FileKind {
     var canRender: Bool { self == .markdown || self == .html }
 }
 
-/// Read-only view of the selected file's current contents.
+/// The selected file as it is on disk: an editor for text (Save, Revert, and Reload or Overwrite when the agent
+/// changed it under unsaved edits), a rendered view for markdown and HTML, and a preview for images.
 struct RepoFileViewer: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model

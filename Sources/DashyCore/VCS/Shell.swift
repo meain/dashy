@@ -5,6 +5,21 @@ public struct ShellError: Error, CustomStringConvertible, Sendable {
     public var status: Int32
     public var stderr: String
     public var description: String { "\(command) exited \(status): \(stderr.trimmingCharacters(in: .whitespacesAndNewlines))" }
+
+    /// The line of stderr worth showing: the last `error:`/`fatal:` line, else the last one that isn't a hint,
+    /// else "<tool> exited N".
+    public var summary: String {
+        let lines = stderr.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        func isError(_ s: String) -> Bool { let l = s.lowercased(); return l.hasPrefix("error:") || l.hasPrefix("fatal:") }
+        if let e = lines.last(where: isError) { return e }
+        if let l = lines.last(where: { !$0.lowercased().hasPrefix("hint:") }) { return l }
+        return "\(command.split(separator: " ").first.map(String.init) ?? command) exited \(status)"
+    }
+
+    /// A short message for any error: a `ShellError`'s summary, otherwise its description.
+    public static func brief(_ error: Error) -> String {
+        (error as? ShellError)?.summary ?? "\(error)"
+    }
 }
 
 public enum Shell {
