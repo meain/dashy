@@ -100,6 +100,12 @@ enum SnapshotRunner {
             // Agent whose review rounds were folded into a summary that waits for the next message.
             model.store.load(fixtures: [Fixtures.summarized()] + Fixtures.all())
             model.store.selectedId = model.store.agents.first?.id
+        case "queued", "retry":
+            // queued: a working agent quiet for 6 minutes (card pill and working line) with two dimmed queued
+            // messages. retry: a crash row with the Continue chip and an overloaded error with Retry on the banner.
+            let a = scene == "queued" ? Fixtures.queuedAndQuiet() : Fixtures.retryAndContinue()
+            model.store.load(fixtures: [a] + Fixtures.all())
+            model.store.selectedId = a.id
         case "compaction":
             // Cards for an agent just compacted while idle, one about to be, and one just restored.
             model.store.load(fixtures: Fixtures.compactions() + Fixtures.all())
@@ -121,6 +127,15 @@ enum SnapshotRunner {
             let project = "\(Fixtures.home)/dev/work/api-server"
             var triage = Schedule(name: "morning-triage", prompt: "Summarise the PRs I authored or review that need action today, and list anything failing CI.",
                                   projectPath: project, spec: "weekdays 09:00", model: "sonnet", catchUp: true, now: Date().addingTimeInterval(-9 * 86400))
+            // Older runs that archived themselves: one from before outcomes were recorded (flat half bar), then
+            // done, needed you, error and stopped, each with its own duration and cost.
+            triage.log(.started, at: Date().addingTimeInterval(-8 * 86400), agent: UUID())
+            for (day, outcome, mins, cost) in [(7.0, ScheduleEvent.Outcome.done, 4.0, 0.18), (6, .needsYou, 12, 0.41), (5, .done, 6, 0.22),
+                                               (4.5, .error, 1, 0.05), (4, .stopped, 9, 0.30)] {
+                let when = Date().addingTimeInterval(-day * 86400), id = UUID()
+                triage.log(.started, at: when, agent: id)
+                triage.recordOutcome(agent: id, outcome: outcome, cost: cost, endedAt: when.addingTimeInterval(mins * 60))
+            }
             let runs = Array(model.store.agents.prefix(3))
             for (i, a) in runs.enumerated() {
                 let when = Date().addingTimeInterval(-Double(runs.count - i) * 86400)
@@ -197,6 +212,18 @@ enum SnapshotRunner {
         case "archived-empty":
             // The Archived tab with nothing archived yet.
             model.overviewMode = .archived
+        case "archived":
+            // The Archived tab with a few cards; the second is highlighted (as the arrow keys leave it) and its pane is open.
+            let recs = [("Migrate CI to nix", "pipeline", 2.0), ("Fix flaky cache test", "api-server", 26.0),
+                        ("Bump Go to 1.27", "api-server", 50.0), ("Draft the retry design", "dashy", 75.0)].map { t, p, h in
+                var r = Fixtures.record(t, project: p, ago: h * 3600, cost: h / 20)
+                r.archived = true
+                r.archivedAt = r.lastActivityAt
+                return r
+            }
+            model.store.load(fixtures: model.store.agents, archived: recs)
+            model.overviewMode = .archived
+            model.viewedArchived = recs[1]
         case "plannededit":
             // Two planned agents; the first has its card in edit mode and is the one the pane shows.
             var r1 = Fixtures.record("Fix flaky cache test", project: "dashy", ago: 60, cost: 0)
@@ -225,7 +252,7 @@ enum SnapshotRunner {
             model.expandedId = a.id
             model.reviewOpen = true
             model.reviewTab = .review
-        case "review", "review-multi", "review-fold", "review-find", "files", "files-peek":
+        case "review", "review-multi", "review-fold", "review-find", "review-cursor", "files", "files-peek":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]
             a.record.cwd = repo
@@ -237,6 +264,8 @@ enum SnapshotRunner {
             model.reviewOpen = true
             model.reviewTab = scene == "files" || scene == "files-peek" ? .files : .review
             if scene == "review-find" { ReviewState.initialFind = "audit" }
+            // The keyboard cursor on the first hunk of a commit whose changed lines have word-level marks.
+            if scene == "review-cursor" { ReviewState.initialCursorCommit = "Switch consumers" }
             if scene == "files-peek" { ReviewState.initialFile = ("internal/audit/shim.go", 3, "AuditV2") }
             DemoRepo.seedComments(model.store, agent: a, repo: repo)
         case "terminal":
@@ -308,9 +337,43 @@ enum SnapshotRunner {
             ~~~
             """
             content = AnyView(MarkdownText(text: md).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
+        case "chatcode":
+            // A reply in an agent's thread: a highlighted code block with its language label, a plain one, and
+            // inline-code paths (the real ones, under the repo the snapshot runs in, are links; the made-up one isn't).
+            size = NSSize(width: 520, height: 480)
+            let a = Fixtures.tabs()
+            a.record.cwd = FileManager.default.currentDirectoryPath
+            let md = """
+            The fix is in `Sources/DashyApp/Views/CopyActions.swift:46` and the parser in `Sources/DashyCore/Store/PathRef.swift#L20`; `Sources/Nope.swift:3` doesn't exist and `1.2.3` is a version.
+
+            ```swift
+            struct Point: Equatable {
+                var x = 0, y = 0
+                // Distance from the origin.
+                func length() -> Double { (Double(x * x + y * y)).squareRoot() }
+            }
+            ```
+
+            ```
+            plain output, no language
+            ```
+            """
+            content = AnyView(MarkdownText(text: md).environment(\.viewerAgent, a).environment(model)
+                .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))
+        case "settings-remote":
+            // Settings → Remote with "iroh only" on (remote off, so no live addresses), and Agents → Project roots
+            // with a second root and a missing one.
+            size = NSSize(width: 760, height: 900)
+            model.store.settings.remoteIrohOnly = true
+            model.store.settings.projectRoots = ["~/dev", "~/worksapces", "/Volumes/gone/repos"]
+            let host = RemoteHost(store: model.store, devices: RemoteDevices(url: nil))
+            content = AnyView(VStack(spacing: 0) {
+                RemotePage(host: host)
+                Form { ProjectRootsSection() }.formStyle(.grouped)
+            }.environment(model).dashyControls().background(.background))
         case "question":
             let q = Fixtures.telemetryQuestion()
             model.store.load(fixtures: [q] + model.store.agents)
@@ -357,9 +420,13 @@ enum SnapshotRunner {
                 model.lockSwitcherTarget()
                 model.drafts[a.id] = "Also bump the retry limit to 5"
             }
-        case "palette", "palette-query", "palette-confirm":
+        case "palette", "palette-query", "palette-confirm", "palette-filter":
             model.openPalette()
-            if scene != "palette" { model.paletteQuery = scene == "palette-query" ? "note" : "restart" }
+            if scene == "palette-filter" {
+                // Filter rows for a query: State, Project and Tag, the one in use marked, and Clear filters.
+                model.overviewProject = model.store.agents.first?.record.projectPath
+                model.paletteQuery = "filter"
+            } else if scene != "palette" { model.paletteQuery = scene == "palette-query" ? "note" : "restart" }
             if scene == "palette-confirm" { model.paletteConfirm = "agent-restart" }
         case "quickstart":
             model.openQuickStart()
@@ -401,7 +468,7 @@ enum SnapshotRunner {
         window.orderFrontRegardless()
 
         // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
-        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-status", "files", "files-peek", "terminal"].contains(scene) ? 4 : 1.5)
+        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-cursor", "review-status", "files", "files-peek", "terminal", "chatcode"].contains(scene) ? 4 : 1.5)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
         let view = window.contentView?.superview ?? host

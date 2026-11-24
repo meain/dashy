@@ -43,7 +43,8 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
   - `model`: default, opus, sonnet, haiku, …
   - `effort`.
   - Setting one option rewrites the others in our record, so capture the desired values before applying any (`AgentSession.start`).
-- **Prompt queueing:** prompts queue inside the adapter while a turn runs (`promptQueueing`). The result is `{stopReason}`.
+- **Prompt queueing:** prompts queue inside the adapter while a turn runs (`promptQueueing`). The result is `{stopReason}`. The adapter pushes a queued prompt onto Claude Code's input at once, and Claude Code takes it in at the next tool boundary, not only at the turn's end (checked live, adapter 0.94.0, haiku: a second prompt sent during a `sleep 12` Bash call was answered in the same cycle, and the first prompt then answered `end_turn` with zero usage and no text of its own). Only `session/cancel` withdraws a queued prompt, and it cancels the running one and every queued one too (each answers `cancelled`). `AgentSession.withdrawQueued` (Edit/Remove on a queued bubble) relies on that: it cancels, then resends the remaining queued messages as one prompt in their order; `interrupt` does the same with the new message last. A message Claude already took in can't be withdrawn; the "queued" chip goes when the prompt ahead of it answers, which is when the adapter hands over, so the window where Dashy still offers Remove for a taken-in message is short but not zero.
+- **Prompt errors:** an API error ends the prompt with a JSON-RPC error whose message is the result text ("API Error: 529 … overloaded_error …") and whose `data` may carry `{errorKind}` (`rate_limit`, `server_error`, …). `AgentSession.isTransient` reads both to decide whether the banner offers Retry.
 
 ## Updates (`params.update.sessionUpdate`)
 

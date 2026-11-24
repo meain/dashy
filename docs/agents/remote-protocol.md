@@ -16,6 +16,7 @@ How a phone talks to the running app. The transport is a WebSocket on a TCP port
 - Phone: the app runs `dashy-iroh connect --node <endpoint id>` (packaged as `libdashy_iroh.so`, built by `scripts/build-iroh-android.sh`, which looks for the NDK under `$DASHY_ANDROID_SDK` or `~/Android/sdk-dashy`), which listens on a loopback port and dials the Mac per connection. The WebSocket client connects to `ws://127.0.0.1:<port>/ws`. The client tries the LAN address first (3 s), then iroh, and tries the route that worked last first.
 - Pairing link: `dashy://pair?node=<endpoint id>&code=<code>&lan=<url>&name=<mac>[&debug=1]` (`debug=1` only from a debug instance, whose remote port defaults to 7879 so it can run next to the primary one; the QR in Settings → Remote when iroh is online; `dashy-cli remote pair` prints it as `iroh link`). The older `http://host:port/#pair=<code>` link still works. `remote` status has `iroh: {online, id, error}`.
 - Trust: anyone who knows the endpoint id can reach the `hello`/`pair` gate, the same as anyone on the LAN. Pairing codes are single use with five tries, and every other command needs a token.
+- iroh only (`AppSettings.remoteIrohOnly`, Settings → Remote, default off): the listener binds 127.0.0.1 (`RemoteServer.localEndpoint`, plus a loopback check on accept), so only the sidecar reaches it and LAN and Tailscale access stop. Toggling restarts the listener. `RemoteHost.urls()` is then empty, so the QR, the pairing link (no `lan=`) and `remote` status (`irohOnly: true`, no `link`) advertise no LAN address; pairing waits for iroh to be online.
 
 ## Frames
 
@@ -38,7 +39,7 @@ After either succeeds the server sends an `agents` event.
 - `open {agent, limit?}` → `{agent: AgentCard, entries: [Entry], total, hasMore, meta: Meta}`; subscribes this connection to `thread` events for that agent (one open agent per connection). Default limit 80 newest entries.
 - `history {agent, before, limit?}` → `{entries, hasMore}`: entries with index `i` lower than `before`.
 - `close {}` → stops thread events.
-- `send {agent, text, interrupt?, images?: [{mime, data, name?}]}` → `{agent: AgentCard}`. Attachments are base64, at most 4 and 10 MB each; the Mac saves them and adds "Attached file" lines. With `name` (a picked file, not a photo) the saved file keeps that name after an id prefix. Answering a question or form is also `send` (it declines the question and sends the text).
+- `send {agent, text, interrupt?, images?: [{mime, data, name?}]}` → `{agent: AgentCard}`. Attachments are base64, at most 4 and 10 MB each; the Mac saves them in `/tmp/dashy-remote-uploads/` (`/tmp/dashy-debug-remote-uploads/` for the debug instance; `RemoteUploads`) and adds "Attached file" lines. The folder is created 0700 and files 0600 (never following or replacing an existing path); a folder there that is a symlink, belongs to someone else or is open to group or others fails the send with an error rather than being written into. Builds before this saved to `remote-uploads/` in the app-support folder, which is left as it is. With `name` (a picked file, not a photo) the saved file keeps that name after an id prefix. Answering a question or form is also `send` (it declines the question and sends the text).
 - `stop {agent}`: interrupts the turn.
 - `resume {agent}`: starts a paused agent (`meta.paused`: no live session, e.g. after the Mac app restarted) without sending a message; sending one also resumes it.
 - `approve {agent, request?, option?}` and `deny {agent, request?}`: permissions only. No "always allow" from the phone: `approve` without `option` picks allow-once.
@@ -78,11 +79,11 @@ After either succeeds the server sends an `agents` event.
 
 ### Managing agents and starting them
 
-- `options {}` → `{modes, models, efforts, isolations: [{value, name}], defaults: {mode, model, effort, isolation}}`.
+- `options {}` → `{modes, models, efforts, isolations: [{value, name}], defaults: {mode, model, effort, isolation}}`. Models and efforts come from the shared `AgentOptions` list (so a model the adapter reported shows up), modes are the four phone modes.
 - `start {project, prompt, plan?, planOnly?, isolation?, model?, mode?, effort?, title?, resume?}`: `plan` starts in plan mode, `planOnly` stores the prompt without starting ("Plan for later"), `resume` is a session id from `past-chats`.
 - `past-chats {project}` → `{chats: [{sessionId, title, updated}]}`.
 - `begin {agent, mode?}`: starts a planned agent. `rename {agent, title}`, `tag {agent, tag}`, `unarchive {id}`, `delete {id}` (archived and not bookmarked only).
-- `rewind {agent, entry}` → `{text}` (the user text that was cut) and `summarize {agent, entry}`; `entry` is an Entry `id`. Both change the conversation, so the phone asks first.
+- `rewind {agent, entry}` → `{text}` (the user text that was cut) and `summarize {agent, entry}`; `entry` is an Entry `id`. Both change the conversation, so the phone asks first. `set`, `rename`, `unarchive`, `rewind` and `summarize` check and audit here, then run the control command of the same name (`Control/AgentManageCommands.swift`), the one `dashy-cli` uses.
 - `schedule.add`, `schedule.edit`, `schedule.rm`, `schedule.runs`: the same arguments as `dashy-cli schedule` (name, prompt, when, project, isolation, model, mode, effort, catch-up); `project` must come from `projects`.
 
 ## Events

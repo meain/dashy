@@ -11,7 +11,7 @@ The phone remote talks to a server inside Dashy over a plain WebSocket on a priv
 
 ## How it maps onto Dashy
 
-- Dashy listens on one TCP port (default 7878) on all interfaces. Tailscale's interface is one of them, so no extra setup is needed on the Mac.
+- Dashy listens on one TCP port (default 7878) on all interfaces. Tailscale's interface is one of them, so no extra setup is needed on the Mac. "iroh only" in Settings → Remote binds it to 127.0.0.1 instead, which turns Tailscale (and LAN) access off; leave it off to use Tailscale.
 - The server only accepts peers on private networks: RFC 1918, loopback, link-local, and the Tailscale ranges (`100.64.0.0/10` and Tailscale's `fd7a:115c:a1e0::/48` IPv6 range, which falls inside the ULA range). Tailscale traffic passes that check. Public addresses are always refused.
 - Settings → Remote lists every address the Mac has and puts the Tailscale one first. The pairing QR uses the first address, so when Tailscale is running the QR already points at the `100.x` address.
 - The web client's browser check accepts `*.ts.net` names, so opening `http://macbook.tailnet-name.ts.net:7878` on a phone browser works too.
