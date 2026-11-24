@@ -31,4 +31,4 @@ The machine has **only Apple CommandLineTools** (no Xcode): Swift 6.4, macOS 27 
 
 - **gitconfig:** `~/.gitconfig` sets `diff.mnemonicPrefix` (c/ w/ prefixes), a diff-so-fancy pager and a post-commit hook that prints text. `Git` pins `-c diff.mnemonicPrefix=false -c diff.noprefix=false … --no-ext-diff --src-prefix=a/ --dst-prefix=b/`.
 - **PATH:** `~/.local/bin/jj` and `~/.local/bin/git` are directories on PATH. `ShellEnvironment.which` only accepts regular files.
-- **GUI environment:** GUI launches don't inherit the nix PATH. `ShellEnvironment` resolves it once via `$SHELL -l -c 'printf %s "$PATH"'`.
+- **GUI environment:** GUI launches don't inherit the nix PATH. `ShellEnvironment` resolves it once via `$SHELL -l -c 'printf %s "$PATH"'` (up to 5 s). `Entry.main` starts it on a background thread (`ShellEnvironment.warm()`), and `AgentStore.ensureHost` finds the adapter and spawns it off the main actor, so launch never waits for the shell on the main thread.

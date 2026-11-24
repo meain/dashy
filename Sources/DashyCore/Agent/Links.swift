@@ -143,6 +143,10 @@ public struct LinkItem: Sendable, Hashable, Identifiable {
 }
 
 /// Finds the links in a transcript as it grows, rescanning only entries whose text changed.
+///
+/// With `stableCount`, the caller promises that the first `stableCount` entries only change by being replaced
+/// wholesale (a new `epoch`) or cut off: their running totals are kept, so an update only walks the entries
+/// after them. A cut is noticed by the last kept entry's id no longer being where it was.
 public struct LinkIndex: Sendable {
     private var perEntry: [String: (length: Int, links: [ScannedLink])] = [:]
     /// Every link once, newest mention first.
@@ -153,27 +157,16 @@ public struct LinkIndex: Sendable {
     /// Markdown titles by URL: the latest one given anywhere in the transcript.
     public var titles: [String: String] { items.reduce(into: [:]) { if let t = $1.title { $0[$1.url] = t } } }
 
-    public init() {}
-
-    /// Returns true when the list of links, or any title, changed.
-    @discardableResult
-    public mutating func update(_ entries: [TranscriptEntry]) -> Bool {
+    /// Running totals over a run of entries.
+    private struct Totals: Sendable {
         var found: [String: LinkItem] = [:]
         var lastSeen: [String: Int] = [:]
         var position = 0
         var turn = 0
-        var live = Set<String>()
-        for e in entries {
-            switch e.kind {
-            case .user, .agent: break
-            default: continue
-            }
-            live.insert(e.id)
+
+        mutating func add(_ e: TranscriptEntry, _ links: [ScannedLink]) {
             turn = e.turn
-            if perEntry[e.id]?.length != e.text.utf8.count {
-                perEntry[e.id] = (e.text.utf8.count, LinkScanner.links(in: e.text))
-            }
-            for l in perEntry[e.id]!.links {
+            for l in links {
                 position += 1
                 lastSeen[l.url] = position
                 var item = found[l.url] ?? LinkItem(url: l.url, title: nil, lastDate: e.date, lastTurn: e.turn, count: 0)
@@ -184,8 +177,62 @@ public struct LinkIndex: Sendable {
                 found[l.url] = item
             }
         }
+    }
+
+    /// Totals over the stable prefix, how far it reaches, the id of its last entry and the epoch it is for.
+    private var stable = Totals()
+    private var stableCount = 0
+    private var stableLastId: String?
+    private var stableEpoch = 0
+    /// How many entries the last update walked (tests).
+    public private(set) var lastWalked = 0
+
+    public init() {}
+
+    private static func counts(_ e: TranscriptEntry) -> Bool {
+        switch e.kind {
+        case .user, .agent: return true
+        default: return false
+        }
+    }
+
+    /// Returns true when the list of links, or any title, changed.
+    @discardableResult
+    public mutating func update(_ entries: [TranscriptEntry], stableCount sc: Int = 0, epoch: Int = 0) -> Bool {
+        let sc = max(0, min(sc, entries.count))
+        // Resume from the kept totals when they still describe the start of the transcript.
+        let keep = epoch == stableEpoch && stableCount <= sc && stableCount > 0
+            && entries[stableCount - 1].id == stableLastId
+        if !keep {
+            stable = Totals()
+            stableCount = 0
+            stableLastId = nil
+            stableEpoch = epoch
+        }
+        lastWalked = 0
+        for i in stableCount..<sc {
+            let e = entries[i]
+            lastWalked += 1
+            guard Self.counts(e) else { continue }
+            let cached = perEntry.removeValue(forKey: e.id)
+            stable.add(e, cached?.length == e.text.utf8.count ? cached!.links : LinkScanner.links(in: e.text))
+        }
+        if sc > 0 { stableCount = sc; stableLastId = entries[sc - 1].id }
+        // The rest can still change: cache its scans by length.
+        var totals = stable
+        var live = Set<String>()
+        for e in entries[sc...] {
+            lastWalked += 1
+            guard Self.counts(e) else { continue }
+            live.insert(e.id)
+            if perEntry[e.id]?.length != e.text.utf8.count {
+                perEntry[e.id] = (e.text.utf8.count, LinkScanner.links(in: e.text))
+            }
+            totals.add(e, perEntry[e.id]!.links)
+        }
         if perEntry.count != live.count { perEntry = perEntry.filter { live.contains($0.key) } }
-        let next = found.values.sorted { lastSeen[$0.url]! > lastSeen[$1.url]! }
+        let turn = totals.turn
+        let next = totals.found.values.sorted { totals.lastSeen[$0.url]! > totals.lastSeen[$1.url]! }
         guard next != items || turn != latestTurn else { return false }
         items = next
         latestTurn = turn

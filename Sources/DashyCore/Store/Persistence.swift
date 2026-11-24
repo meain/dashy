@@ -217,8 +217,12 @@ public final class Persistence: @unchecked Sendable {
     private var _loadProblem: String?
     private var _saveBlocked = false
 
-    public init(url: URL = DashyPaths.appSupport.appendingPathComponent("state.json")) {
+    public init(url: URL = DashyPaths.appSupport.appendingPathComponent("state.json"), debounce: TimeInterval = 0.5,
+                maxWait: TimeInterval = 3)
+    {
         self.url = url
+        self.debounce = debounce
+        self.maxWait = maxWait
     }
 
     /// A copy of `state.json` as it was at the last load that read everything.
@@ -312,13 +316,21 @@ public final class Persistence: @unchecked Sendable {
     /// Debounced atomic write. Encoding happens on the persistence queue with the write, so the caller
     /// (the main actor) only copies the state, and a save that gets superseded is never encoded.
     /// `pendingWrite` is only touched on `queue`. Does nothing while `saveBlocked`.
+    /// A save waits this long for the next one before writing (trailing debounce)…
+    public let debounce: TimeInterval
+    /// …but no longer than this after the first save it is holding, so steady saves still reach the disk.
+    public let maxWait: TimeInterval
+    /// When the oldest save not yet written came in. Only touched on `queue`.
+    private var firstPendingAt: DispatchTime?
+
     public func save(_ state: PersistedState, immediately: Bool = false) {
         guard !saveBlocked else { return }
         let url = self.url
         let write: @Sendable () -> Void = {
             let e = JSONEncoder()
             e.dateEncodingStrategy = .iso8601
-            e.outputFormatting = [.prettyPrinted, .sortedKeys]
+            // Not pretty-printed: nothing reads the file by eye, and it is a good part smaller and faster.
+            e.outputFormatting = [.sortedKeys]
             guard let data = try? e.encode(state) else { return }
             try? data.write(to: url, options: .atomic)
         }
@@ -326,19 +338,32 @@ public final class Persistence: @unchecked Sendable {
             queue.sync {
                 pendingWrite?.cancel()
                 pendingWrite = nil
+                firstPendingAt = nil
                 write()
             }
         } else {
+            let (debounce, maxWait) = (self.debounce, self.maxWait)
             queue.async { [self] in
                 pendingWrite?.cancel()
-                let work = DispatchWorkItem(block: write)
+                let now = DispatchTime.now()
+                let first = firstPendingAt ?? now
+                firstPendingAt = first
+                let work = DispatchWorkItem { [self] in
+                    firstPendingAt = nil
+                    write()
+                }
                 pendingWrite = work
-                queue.asyncAfter(deadline: .now() + 0.5, execute: work)
+                let deadline = min(now + debounce, first + maxWait)
+                queue.asyncAfter(deadline: deadline, execute: work)
             }
         }
     }
 
     public func flush() {
-        queue.sync { if let w = pendingWrite, !w.isCancelled { w.perform(); w.cancel() } }
+        queue.sync {
+            if let w = pendingWrite, !w.isCancelled { w.perform(); w.cancel() }
+            pendingWrite = nil
+            firstPendingAt = nil
+        }
     }
 }

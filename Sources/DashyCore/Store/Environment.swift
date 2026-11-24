@@ -8,6 +8,8 @@ public final class ShellEnvironment: @unchecked Sendable {
     private let lock = NSLock()
     private var cachedPath: String?
 
+    /// The login shell's PATH. The first read runs the shell (up to 5 s): call `warm()` at launch so it is
+    /// ready before anything needs it, and avoid the first read on the main thread.
     public var path: String {
         lock.lock()
         defer { lock.unlock() }
@@ -16,6 +18,14 @@ public final class ShellEnvironment: @unchecked Sendable {
         cachedPath = p
         return p
     }
+
+    /// Resolve `path` on a background thread now, so later reads (often on the main thread) find it cached.
+    public func warm() {
+        Thread.detachNewThread { _ = ShellEnvironment.shared.path }
+    }
+
+    /// True once `path` is resolved (tests).
+    public var isResolved: Bool { lock.withLock { cachedPath != nil } }
 
     /// Base environment for child processes: our own environment with the login PATH.
     public var base: [String: String] {
@@ -54,10 +64,11 @@ public final class ShellEnvironment: @unchecked Sendable {
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         p.standardInput = FileHandle.nullDevice
+        // Woken by the exit itself instead of polling, which added up to 20 ms to a ~10 ms probe.
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in exited.signal() }
         do { try p.run() } catch { return nil }
-        let deadline = Date().addingTimeInterval(5)
-        while p.isRunning && Date() < deadline { usleep(20_000) }
-        if p.isRunning { p.terminate(); return nil }
+        if exited.wait(timeout: .now() + 5) == .timedOut { p.terminate(); return nil }
         let s = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? nil : s

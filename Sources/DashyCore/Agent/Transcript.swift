@@ -50,7 +50,9 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
     public var title: String
     public var kind: ToolKind
     public var status: ToolCallStatus
-    public var content: [ToolCallContent]
+    public var content: [ToolCallContent] {
+        didSet { diffCache = DiffCache() }
+    }
     public var locations: [ToolCallLocation]
     public var rawInput: JSONValue?
     public var rawOutput: JSONValue?
@@ -60,9 +62,14 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
     public var startedAt: Date
     public var finishedAt: Date?
     public var turn: Int
-    /// Diffs of `content`, computed once per content change (Myers over full texts is not free).
-    public private(set) var fileDiffs: [FileDiff] = []
-    public private(set) var diffStats: (added: Int, removed: Int) = (0, 0)
+    /// Diffs of `content`, computed on first read after a content change and cached (Myers over full texts
+    /// is not free, and a replay or a log preview shouldn't pay for edits nobody looks at).
+    public var fileDiffs: [FileDiff] { diffCache.value(for: content).diffs }
+    public var diffStats: (added: Int, removed: Int) { diffCache.value(for: content).stats }
+    private var diffCache = DiffCache()
+
+    /// Live terminal output is kept to about this many characters: past it the oldest half is dropped.
+    public static let terminalOutputLimit = 200_000
 
     public static func == (a: ToolCallState, b: ToolCallState) -> Bool {
         a.id == b.id && a.title == b.title && a.status == b.status && a.content == b.content
@@ -89,22 +96,57 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
             status = s
             if s == .completed || s == .failed { finishedAt = finishedAt ?? Date() }
         }
-        if let c = f.content, c != content {
-            content = c
-            fileDiffs = diffs.map { FileDiff.fromTexts(path: $0.path, old: $0.oldText, new: $0.newText, context: 2) }
-            diffStats = fileDiffs.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
-        }
+        if let c = f.content, c != content { content = c }
         if let l = f.locations { locations = l }
         if let r = f.rawInput, !r.isNull { rawInput = r }
         if let r = f.rawOutput, !r.isNull { rawOutput = r }
+        if f.content != nil || f.rawInput != nil { dropDuplicatedEditText() }
         if let meta = f._meta {
             if let n = meta["claudeCode"]?["toolName"]?.stringValue { toolName = n }
-            if let out = meta["terminal_output"]?["data"]?.stringValue { terminalOutput = out }
+            if let out = meta["terminal_output"]?["data"]?.stringValue { terminalOutput = out; capTerminalOutput() }
             if let delta = meta["terminal_output_delta"]?["data"]?.stringValue {
-                terminalOutput = (terminalOutput ?? "") + delta
+                // Appended in place: `handle()` merges into the stored value, so this doesn't copy the whole output.
+                if terminalOutput == nil { terminalOutput = delta } else { terminalOutput!.append(delta) }
+                capTerminalOutput()
             }
             if let exit = meta["terminal_exit"], let code = exit["exit_code"]?.intValue { exitCode = code }
         }
+    }
+
+    static let trimmedOutputMark = "[… earlier output dropped]\n"
+
+    /// Keep live output bounded: once it passes `terminalOutputLimit`, keep the newest half (from a line
+    /// start where there is one). Dropping half at a time keeps the copy rare, and the output shrinking
+    /// tells the terminal drawer to redraw from the start.
+    private mutating func capTerminalOutput() {
+        guard let out = terminalOutput, out.utf8.count > Self.terminalOutputLimit else { return }
+        var tail = out.suffix(Self.terminalOutputLimit / 2)
+        if let nl = tail.firstIndex(of: "\n") { tail = tail[tail.index(after: nl)...] }
+        terminalOutput = Self.trimmedOutputMark + tail
+    }
+
+    /// The edit tools send their text twice: in `rawInput` (`old_string`, `new_string`, `content`) and in the
+    /// diff content. Once the diff has it, the copy in `rawInput` is replaced by a short note.
+    private mutating func dropDuplicatedEditText() {
+        guard kind == .edit, case .object(var o)? = rawInput else { return }
+        var texts: [String] = []
+        for c in content {
+            if case .diff(_, let old, let new) = c {
+                texts.append(new)
+                if let old { texts.append(old) }
+            }
+        }
+        guard !texts.isEmpty else { return }
+        var changed = false
+        for key in ["old_string", "new_string", "content"] {
+            guard let s = o[key]?.stringValue else { continue }
+            let n = s.utf8.count
+            guard n > 200, texts.contains(where: { $0.utf8.count == n && $0 == s }) else { continue }
+            let lines = s.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+            o[key] = .string("(\(lines) line\(lines == 1 ? "" : "s"), shown in the diff)")
+            changed = true
+        }
+        if changed { rawInput = .object(o) }
     }
 
     public var diffs: [(path: String, oldText: String?, newText: String)] {
@@ -151,6 +193,34 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
         var seen = Set<String>()
         return (diffs.map(\.path) + locations.map(\.path)).filter { seen.insert($0).inserted }
     }
+}
+
+/// The lazily computed diffs of a tool call's content. A class so the cache survives copies of the struct;
+/// a content change replaces it.
+final class DiffCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cached: (diffs: [FileDiff], stats: (added: Int, removed: Int))?
+    /// How many times the diffs were computed (tests).
+    private(set) var computed = 0
+
+    func value(for content: [ToolCallContent]) -> (diffs: [FileDiff], stats: (added: Int, removed: Int)) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached { return cached }
+        let diffs: [FileDiff] = content.compactMap {
+            guard case .diff(let p, let o, let n) = $0 else { return nil }
+            return FileDiff.fromTexts(path: p, old: o, new: n, context: 2)
+        }
+        let v = (diffs, diffs.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) })
+        cached = v
+        computed += 1
+        return v
+    }
+}
+
+extension ToolCallState {
+    /// The diffs were computed (tests).
+    var diffsComputed: Int { diffCache.computed }
 }
 
 /// A file the agent changed this session, aggregated from edit tool calls.

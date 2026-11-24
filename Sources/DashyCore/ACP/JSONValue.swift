@@ -29,7 +29,7 @@ public enum JSONValue: Sendable, Hashable {
     public var intValue: Int? {
         switch self {
         case .int(let i): return i
-        case .double(let d) where d.rounded() == d: return Int(d)
+        case .double(let d): return Int(exactly: d)
         default: return nil
         }
     }
@@ -126,8 +126,8 @@ extension JSONValue {
 
     /// Convert any Encodable into a JSONValue.
     public init<T: Encodable>(encoding value: T) throws {
-        let data = try JSONValue.encoder.encode(value)
-        self = try JSONValue.decoder.decode(JSONValue.self, from: data)
+        if let v = value as? JSONValue { self = v; return }
+        self = try JSONValue.parse(try JSONValue.encoder.encode(value))
     }
 
     /// Decode this value into a Decodable type.
@@ -140,8 +140,53 @@ extension JSONValue {
         try JSONValue.encoder.encode(self)
     }
 
+    /// Parse JSON text. Built from `JSONSerialization`, which is several times faster than going through
+    /// `Codable` (one `try?` per type per node). Booleans stay `.bool`, whole numbers written without a
+    /// fraction or exponent are `.int`, everything else numeric is `.double`.
     public static func parse(_ data: Data) throws -> JSONValue {
-        try decoder.decode(JSONValue.self, from: data)
+        let o = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        return JSONValue(foundation: o)
+    }
+
+    /// Convert what `JSONSerialization` returns.
+    init(foundation o: Any) {
+        if let s = o as? NSString {
+            // A bridged NSString is slow for everything Swift does with it later (hashing, comparing, `+=`,
+            // `utf8.count`); one copy into native UTF-8 storage here keeps the rest fast.
+            var str = s as String
+            str.makeContiguousUTF8()
+            self = .string(str)
+        } else if let n = o as? NSNumber {
+            self = JSONValue.number(n)
+        } else if let d = o as? NSDictionary {
+            var out = [String: JSONValue](minimumCapacity: d.count)
+            d.enumerateKeysAndObjects { k, v, _ in
+                if let key = k as? NSString {
+                    var name = key as String
+                    name.makeContiguousUTF8()
+                    out[name] = JSONValue(foundation: v)
+                }
+            }
+            self = .object(out)
+        } else if let a = o as? NSArray {
+            var out: [JSONValue] = []
+            out.reserveCapacity(a.count)
+            for v in a { out.append(JSONValue(foundation: v)) }
+            self = .array(out)
+        } else {
+            self = .null
+        }
+    }
+
+    nonisolated(unsafe) private static let maxInt = NSNumber(value: Int.max)
+    nonisolated(unsafe) private static let minInt = NSNumber(value: Int.min)
+
+    private static func number(_ n: NSNumber) -> JSONValue {
+        if CFGetTypeID(n) == CFBooleanGetTypeID() { return .bool(n.boolValue) }
+        if n is NSDecimalNumber || CFNumberIsFloatType(n) { return .double(n.doubleValue) }
+        // Integers that don't fit in Int come back as a wider type; keep their value as a double.
+        if n.compare(maxInt) == .orderedDescending || n.compare(minInt) == .orderedAscending { return .double(n.doubleValue) }
+        return .int(n.intValue)
     }
 
     /// Compact single-line JSON, mostly for logs and previews.

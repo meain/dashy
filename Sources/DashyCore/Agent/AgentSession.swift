@@ -89,9 +89,12 @@ public final class AgentSession: Identifiable {
     private var transcript: [TranscriptEntry] = []
     public private(set) var entries: [TranscriptEntry] {
         get { transcript }
-        set { transcript = newValue; scheduleCardText() }
+        set { transcript = newValue; entriesEpoch &+= 1; scheduleCardText() }
         _modify { yield &transcript; scheduleCardText() }
     }
+    /// Bumped when `entries` is replaced wholesale (not for appends and in-place edits), so the link index
+    /// knows its kept totals no longer apply.
+    @ObservationIgnored private var entriesEpoch = 0
     /// What compact views (Overview cards) show of the transcript, refreshed at most twice a second.
     /// Cards read this instead of `entries`, so a streaming agent doesn't re-render (and re-parse the
     /// markdown of) its card on every chunk.
@@ -118,7 +121,23 @@ public final class AgentSession: Identifiable {
     public private(set) var lastTurnDuration: TimeInterval?
     public private(set) var lastStopReason: StopReason?
     public var unread = false
-    public private(set) var status: ConnectionStatus = .notStarted
+    public private(set) var status: ConnectionStatus = .notStarted {
+        didSet {
+            guard oldValue == .connecting, status != .connecting, !connectWaiters.isEmpty else { return }
+            let waiters = connectWaiters
+            connectWaiters = []
+            for w in waiters { w.resume() }
+        }
+    }
+    /// Callers of `waitWhileConnecting()`.
+    @ObservationIgnored private var connectWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Return once the agent is no longer connecting (it is up, failed or stopped). Returns at once otherwise.
+    public func waitWhileConnecting() async {
+        guard status == .connecting else { return }
+        await withCheckedContinuation { connectWaiters.append($0) }
+    }
+
     public private(set) var isReplaying = false {
         didSet {
             if oldValue, !isReplaying { replayBackdrop = nil; refreshCardText() }
@@ -359,7 +378,10 @@ public final class AgentSession: Identifiable {
         }
         let next = CardText(user: start(.user), agent: start(.agent), thinking: entries.last?.kind == .thought)
         if next != cardText { cardText = next }
-        if linkIndex.update(entries) {
+        // Only the entry being streamed into, and messages queued behind it, can still change in place:
+        // everything before them is walked once and kept.
+        let stable = max(0, (tailIndex ?? entries.count) - 1)
+        if linkIndex.update(entries, stableCount: stable, epoch: entriesEpoch) {
             links = linkIndex.urls
             linkTitles = linkIndex.titles
             linkItems = linkIndex.items
@@ -407,6 +429,20 @@ public final class AgentSession: Identifiable {
     }
 
     public var cost: Double { usage?.cost?.amount ?? record.cost ?? 0 }
+
+    /// Turn costs reported since the record was loaded; nil until the first `usage_update` with a cost.
+    private var liveTurnCosts: [Int: Double]?
+    /// The cumulative cost when each turn last reported usage (the Session tab's chart). Read this, not
+    /// `record.turnCosts`, which is only brought up to date when the record is saved.
+    public var turnCosts: [Int: Double]? { liveTurnCosts ?? record.turnCosts }
+
+    /// `record` with the values kept outside it while the agent runs (cost, turn costs), for saving and archiving.
+    public var persistedRecord: AgentRecord {
+        var r = record
+        if let c = usage?.cost?.amount { r.cost = c }
+        if let t = liveTurnCosts { r.turnCosts = t }
+        return r
+    }
 
     public var lastTool: ToolCallState? {
         for id in toolOrder.reversed() { if let t = tools[id] { return t } }
@@ -1340,9 +1376,10 @@ public final class AgentSession: Identifiable {
             tools[f.toolCallId] = t
             touch(t)
         case .toolCallUpdate(let f):
-            if var t = tools[f.toolCallId] {
-                t.merge(f)
-                tools[f.toolCallId] = t
+            if tools[f.toolCallId] != nil {
+                // Merged in place, so appending terminal output doesn't copy the whole string each time.
+                tools[f.toolCallId]!.merge(f)
+                let t = tools[f.toolCallId]!
                 touch(t)
                 if !isReplaying { noteWakeupTool(t) }
             } else {
@@ -1372,10 +1409,11 @@ public final class AgentSession: Identifiable {
                 unsolicitedResultSeen = true
                 scheduleUnsolicitedCheck(after: unsolicitedResultGrace)
             }
+            // Cost lives in `usage` and `liveTurnCosts`, not `record`: a write to `record` re-renders every view
+            // that reads any of its fields. Both are folded into the record when it is saved (`persistedRecord`).
             if let c = u.cost?.amount {
-                if record.cost != c { record.cost = c }
-                var costs = record.turnCosts ?? [:]
-                if costs[turn] != c { costs[turn] = c; record.turnCosts = costs }
+                var costs = liveTurnCosts ?? record.turnCosts ?? [:]
+                if costs[turn] != c { costs[turn] = c; liveTurnCosts = costs }
             }
         case .notice(let severity, let title, let description):
             appendEntry(TranscriptEntry(kind: .notice(severity: severity),
@@ -1550,9 +1588,15 @@ public final class AgentSession: Identifiable {
         }
     }
 
-    private func touch(_ t: ToolCallState) {
-        let now = Date()
-        for p in t.paths { touched[p] = now }
+    /// Every pane in the same project reads `touched` (overlap warnings), and tool updates come many times a
+    /// second, so a path's stamp is only moved when it is new or older than this. Overlaps look 30 minutes back.
+    static let touchResolution: TimeInterval = 30
+
+    func touch(_ t: ToolCallState, now: Date = Date()) {
+        for p in t.paths {
+            if let d = touched[p], now.timeIntervalSince(d) < Self.touchResolution { continue }
+            touched[p] = now
+        }
     }
 
     func updateAgentTerminal(_ s: TerminalSnapshot) {

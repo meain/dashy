@@ -47,10 +47,70 @@ public enum SessionLog {
         return nil
     }
 
+    /// The last `maxLines` complete, non-empty lines of a file, oldest first, read backwards from the end in
+    /// chunks so a long log isn't read whole. A line cut by the first chunk read is dropped (a whole line
+    /// is never returned partly). Lines can be huge (base64 images); they are returned as they are.
+    /// `Int.max` reads the whole file. Nil when the file can't be read.
+    public static func tailLines(of url: URL, maxLines: Int, chunkSize: Int = 256 * 1024) -> [Data]? {
+        guard maxLines > 0 else { return [] }
+        if maxLines == .max {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return data.split(separator: 0x0A, omittingEmptySubsequences: true).map { Data($0) }
+        }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return nil }
+        var pos = size
+        var chunks: [Data] = []
+        var newlines = 0
+        // One newline more than lines wanted: everything after the first one we see is whole lines. Empty
+        // lines count as newlines but not as lines, so read on when they left us short.
+        var wanted = maxLines + 1
+        while true {
+            while pos > 0, newlines < wanted {
+                let n = min(UInt64(chunkSize), pos)
+                pos -= n
+                guard (try? handle.seek(toOffset: pos)) != nil, let d = try? handle.read(upToCount: Int(n)), !d.isEmpty else { return nil }
+                newlines += d.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
+                chunks.append(d)
+            }
+            var data = Data(capacity: chunks.reduce(0) { $0 + $1.count })
+            for c in chunks.reversed() { data.append(c) }
+            var start = data.startIndex
+            if pos > 0, let nl = data.firstIndex(of: 0x0A) { start = data.index(after: nl) }
+            let lines = data[start...].split(separator: 0x0A, omittingEmptySubsequences: true)
+            if lines.count >= maxLines || pos == 0 { return lines.suffix(maxLines).map { Data($0) } }
+            wanted = newlines + (maxLines - lines.count)
+        }
+    }
+
+    /// The text of the agent's latest reply in a session log, read from the end of the file (for compact
+    /// lists such as archived cards). Looks at the last 200 lines first, then 2,000. Nil when there is none.
+    public static func lastReplyText(sessionId: String, cwd: String) -> String? {
+        file(sessionId: sessionId, cwd: cwd).flatMap(lastReplyText(in:))
+    }
+
+    /// `lastReplyText(sessionId:cwd:)` for a log file.
+    public static func lastReplyText(in url: URL) -> String? {
+        for n in [200, 2000] {
+            guard let lines = tailLines(of: url, maxLines: n) else { return nil }
+            for raw in lines.reversed() {
+                guard let v = try? JSONValue.parse(raw), v["type"]?.stringValue == "assistant",
+                      v["isSidechain"]?.boolValue != true, v["isMeta"]?.boolValue != true else { continue }
+                let texts = (v["message"]?["content"]?.arrayValue ?? []).compactMap { b -> String? in
+                    guard b["type"]?.stringValue == "text", let t = b["text"]?.stringValue, !t.isEmpty else { return nil }
+                    return t
+                }
+                if let t = texts.last { return t }
+            }
+            if lines.count < n { break }
+        }
+        return nil
+    }
+
     /// Parse the last `maxLines` lines of a session log into transcript updates.
     public static func preview(sessionId: String, cwd: String, maxLines: Int = 1500) -> SessionPreview? {
-        guard let url = file(sessionId: sessionId, cwd: cwd), let data = try? Data(contentsOf: url) else { return nil }
-        let rawLines = data.split(separator: 0x0A, omittingEmptySubsequences: true).suffix(maxLines)
+        guard let url = file(sessionId: sessionId, cwd: cwd), let rawLines = tailLines(of: url, maxLines: maxLines) else { return nil }
         var updates: [SessionUpdate] = []
         var title: String?
         var last: Date?
@@ -59,7 +119,7 @@ public enum SessionLog {
         let iso = ISO8601DateFormatter.acp
 
         for raw in rawLines {
-            guard let v = try? JSONValue.parse(Data(raw)) else { continue }
+            guard let v = try? JSONValue.parse(raw) else { continue }
             let type = v["type"]?.stringValue ?? ""
             if type == "ai-title", let t = v["aiTitle"]?.stringValue { title = t; continue }
             if type == "summary", title == nil, let t = v["summary"]?.stringValue { title = t; continue }

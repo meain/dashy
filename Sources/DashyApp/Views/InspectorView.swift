@@ -199,7 +199,7 @@ struct InspectorView: View {
     /// Cumulative cost differences between the turns that reported usage.
     private var costPerTurn: [Double] {
         var previous = 0.0
-        return (agent.record.turnCosts ?? [:]).sorted { $0.key < $1.key }.map { _, total in
+        return (agent.turnCosts ?? [:]).sorted { $0.key < $1.key }.map { _, total in
             defer { previous = total }
             return max(0, total - previous)
         }

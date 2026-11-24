@@ -27,7 +27,8 @@ These are in `ACPClient.swift` as `ClientCapabilities.all`:
 - `elicitation.form` (**required**: without it the adapter disables AskUserQuestion).
 - `session.notices`, `session.compaction`, `session.configOptions.boolean`, `subagents`.
 - `_meta.jetbrains.air = {version: 1, capabilities: ["asyncTasks"]}`: the adapter then reports background shells, workflows and monitors as tasks (below) and lets us stop them.
-- `_meta.terminal_output: true`. Bash output then arrives on tool calls as `_meta.terminal_output.data` plus `_meta.terminal_exit.exit_code`. The adapter runs Bash itself and never calls `terminal/create`.
+- `_meta.terminal_output: true`. Bash output then arrives on tool calls as `_meta.terminal_output.data` plus `_meta.terminal_exit.exit_code`. The adapter runs Bash itself and never calls `terminal/create`. Live output (`terminal_output_delta`) is appended in place and kept to about 200,000 characters (`ToolCallState.terminalOutputLimit`; past it the oldest half goes, behind a "[… earlier output dropped]" line).
+- **Decoding:** every frame is parsed once with `JSONSerialization` into `JSONValue` (`JSONValue.parse`; booleans stay `.bool`, numbers without a fraction or exponent are `.int`), and `SessionUpdate(json:)` builds the typed values (`ToolCallFields(json:)`, `ContentBlock(json:)`, `UsageInfo(json:)`, …) straight from it, with no encode-and-decode round trip. Edit tools' text that the diff content already holds is replaced in `rawInput` by a short "(N lines, shown in the diff)".
 
 ## Sessions and config
 

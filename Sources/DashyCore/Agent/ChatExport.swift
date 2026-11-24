@@ -76,7 +76,7 @@ public enum ChatExport {
         let blocks = blocks(of: agent)
         let meta = Meta(title: agent.title, cwd: agent.record.cwd, model: agent.record.model,
                         start: agent.record.createdAt, end: agent.record.lastActivityAt,
-                        cost: agent.record.cost, sessionId: agent.sessionId)
+                        cost: agent.persistedRecord.cost, sessionId: agent.sessionId)
         return render(blocks, meta: meta, options: options)
     }
 

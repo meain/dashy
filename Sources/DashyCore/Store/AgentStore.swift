@@ -50,7 +50,9 @@ public final class AgentStore {
     public var selectedId: UUID?
     public var comments: [ReviewComment] = [] { didSet { scheduleSave() } }
     public var reviewMarks: [ReviewMark] = [] { didSet { scheduleSave() } }
-    public var fileMarks: [FileMark] = [] { didSet { scheduleSave() } }
+    public var fileMarks: [FileMark] = [] { didSet { fileMarkIndex = nil; scheduleSave() } }
+    /// `fileMarks` by key, rebuilt on the first lookup after a change (the review asks per file on every render).
+    @ObservationIgnored private var fileMarkIndex: FileMarkIndex?
     public var recentProjects: [String] = []
     public var settings = AppSettings() { didSet { scheduleSave() } }
     public var schedules: [Schedule] = [] { didSet { scheduleSave() } }
@@ -115,15 +117,27 @@ public final class AgentStore {
         board = boardFiles?.loadAll() ?? []
         boardLoading = false
         pruneBoard()
-        archived = s.agents.filter(\.archived)
-        agents = s.agents.filter { !$0.archived }.map { makeSession($0) }
+        // Archives from before snapshots were pruned on archive shrink on the next save.
+        archived = s.agents.filter(\.archived).map { r in
+            var r = r
+            r.pruneTurnSnapshots(keepLast: 0)
+            return r
+        }
+        agents = s.agents.filter { !$0.archived }.map { r in
+            var r = r
+            r.pruneTurnSnapshots()
+            return makeSession(r)
+        }
         restoring = false
         loadPreviews()
     }
 
     /// Fill not-started agents' transcripts from Claude Code's session logs, off the main thread.
-    public func loadPreviews() {
-        for a in agents where a.status == .notStarted {
+    public func loadPreviews() { loadPreviews(for: agents) }
+
+    /// The same for some agents only (an unarchived one).
+    func loadPreviews(for list: [AgentSession]) {
+        for a in list where a.status == .notStarted {
             guard let sid = a.sessionId else { continue }
             let cwd = a.record.cwd
             Task.detached(priority: .utility) {
@@ -136,7 +150,7 @@ public final class AgentStore {
     public func save(immediately: Bool = false) {
         guard let p = persistence, !restoring else { return }
         var s = PersistedState()
-        s.agents = agents.map(\.record) + archived
+        s.agents = agents.map(\.persistedRecord) + archived
         s.comments = comments
         s.reviewMarks = reviewMarks
         s.fileMarks = fileMarks
@@ -382,8 +396,14 @@ public final class AgentStore {
         }
         Task {
             if s.status == .connecting || starting.contains(s.id) {
-                // Already starting: wait for it, then send.
-                while s.status == .connecting || starting.contains(s.id) { try? await Task.sleep(for: .milliseconds(100)) }
+                // Already starting: wait for it (no polling), then send.
+                while s.status == .connecting || starting.contains(s.id) {
+                    if starting.contains(s.id) {
+                        await withCheckedContinuation { startWaiters[s.id, default: []].append($0) }
+                    } else {
+                        await s.waitWhileConnecting()
+                    }
+                }
                 if s.status == .ready { s.send(blocks: blocks, display: display) } else { onSendFailed?(s, display) }
                 return
             }
@@ -392,8 +412,13 @@ public final class AgentStore {
             await start(s, initialPrompt: nil, effort: nil)
             starting.remove(s.id)
             if s.status == .ready { s.send(blocks: blocks, display: display) } else { onSendFailed?(s, display) }
+            // Messages that came in meanwhile go after this one.
+            for w in startWaiters.removeValue(forKey: s.id) ?? [] { w.resume() }
         }
     }
+
+    /// Sends waiting for `starting` to clear, by agent.
+    @ObservationIgnored private var startWaiters: [UUID: [CheckedContinuation<Void, Never>]] = [:]
 
     /// Rewind an agent at a transcript entry (see `AgentSession.rewind`), resuming it first if it isn't
     /// running. Returns the user text that was cut, for the composer.
@@ -497,32 +522,36 @@ public final class AgentStore {
     func ensureHost() async throws -> AgentRuntime {
         if let rt = runtime, rt.isAlive { return rt }
         if let t = hostTask { return try await t.value }
-        let config = try AdapterConfig.discover(cwd: NSHomeDirectory(), logName: "adapter",
-                                                adapterOverride: settings.adapterPath,
-                                                claudeOverride: settings.claudePath)
-        let rt = AgentRuntime(config: config)
-        rt.toolsProvider = { [weak self] id in
-            self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
-        }
-        rt.envEnabled = { [weak self] cwd in self?.settings.direnvEnabled(forCwd: cwd) ?? false }
-        rt.extraEnv = { [weak self] in
-            self?.settings.forceOneHourCache == true ? ["CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"] : [:]
-        }
-        rt.onExit = { [weak self, weak rt] in
-            guard let self, let rt else { return }
-            self.hostExited(rt)
-        }
+        let (adapterOverride, claudeOverride) = (settings.adapterPath, settings.claudePath)
+        // Set before the first await, so a second caller waits for this one instead of starting another adapter.
         let task = Task { () throws -> AgentRuntime in
-            try await rt.launch()
+            // Finding the binaries can wait on the login-shell PATH probe: keep it off the main actor.
+            let config = try await Task.detached(priority: .userInitiated) {
+                try AdapterConfig.discover(cwd: NSHomeDirectory(), logName: "adapter",
+                                           adapterOverride: adapterOverride, claudeOverride: claudeOverride)
+            }.value
+            let rt = AgentRuntime(config: config)
+            rt.toolsProvider = { [weak self] id in
+                self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
+            }
+            rt.envEnabled = { [weak self] cwd in self?.settings.direnvEnabled(forCwd: cwd) ?? false }
+            rt.extraEnv = { [weak self] in
+                self?.settings.forceOneHourCache == true ? ["CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"] : [:]
+            }
+            rt.onExit = { [weak self, weak rt] in
+                guard let self, let rt else { return }
+                self.hostExited(rt)
+            }
+            do { try await rt.launch() } catch {
+                rt.shutdown()
+                throw error
+            }
             self.runtime = rt
             return rt
         }
         hostTask = task
         defer { hostTask = nil }
-        do { return try await task.value } catch {
-            rt.shutdown()
-            throw error
-        }
+        return try await task.value
     }
 
     /// The adapter died. Agents that were working or waiting on you reload right away; the rest
@@ -734,10 +763,12 @@ public final class AgentStore {
 
     public func archive(_ s: AgentSession, removeWorkspace: Bool, waitForRemoval: Bool = true) async {
         s.stop()
-        var r = s.record
+        var r = s.persistedRecord
         r.archived = true
         r.archivedAt = Date()
         r.pinned = nil
+        // Only the first turn's snapshot is read later (where the session started); the rest is dead weight.
+        r.pruneTurnSnapshots(keepLast: 0)
         let index = agents.firstIndex { $0.id == s.id }
         agents.removeAll { $0.id == s.id }
         archived.append(r)
@@ -764,9 +795,10 @@ public final class AgentStore {
         var r = archived.remove(at: i)
         r.archived = false
         r.archivedAt = nil
-        agents.append(makeSession(r))
+        let s = makeSession(r)
+        agents.append(s)
         save()
-        loadPreviews()
+        loadPreviews(for: [s])
     }
 
     /// Forget an archived agent for good, with its review comments and marks. Claude Code's own session log
@@ -837,7 +869,9 @@ public final class AgentStore {
         let cwd = s.record.cwd
         Task {
             guard let vcs = await VCSDetector.detected(cwd), let snap = try? await vcs.snapshot() else { return }
-            s.record.turnSnapshots[turn] = snap
+            var snaps = s.record.turnSnapshots
+            snaps[turn] = snap
+            s.record.turnSnapshots = AgentRecord.pruned(snaps)
             save()
         }
     }
@@ -916,7 +950,9 @@ public final class AgentStore {
     // MARK: File marks
 
     public func fileMark(for agent: UUID, repoRoot: String, change: String, path: String) -> FileMark? {
-        fileMarks.last { $0.agentId == agent && $0.repoRoot == repoRoot && $0.change == change && $0.path == path }
+        let marks = fileMarks   // read first, so callers still observe the marks
+        if fileMarkIndex == nil { fileMarkIndex = FileMarkIndex(marks) }
+        return fileMarkIndex?.mark(agent: agent, repoRoot: repoRoot, change: change, path: path)
     }
 
     /// Mark a file reviewed at `fingerprint` (see `FileMark.fingerprint`), or clear the mark.

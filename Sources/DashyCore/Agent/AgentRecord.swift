@@ -85,6 +85,22 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
         turnSnapshots = [:]
     }
 
+    /// How many recent turns keep their snapshot while the agent is open (`pruneTurnSnapshots`).
+    public static let keptTurnSnapshots = 20
+
+    /// Drop old turn snapshots, which otherwise pile up in `state.json` (for git, one line per untracked file
+    /// per turn). The first turn's is always kept: it marks where the session started (Review's base).
+    public mutating func pruneTurnSnapshots(keepLast n: Int = AgentRecord.keptTurnSnapshots) {
+        turnSnapshots = Self.pruned(turnSnapshots, keepLast: n)
+    }
+
+    /// The first turn's snapshot and those of the last `n` turns.
+    public static func pruned(_ snaps: [Int: String], keepLast n: Int = AgentRecord.keptTurnSnapshots) -> [Int: String] {
+        guard let first = snaps.keys.min(), snaps.count > n + 1 else { return snaps }
+        let keep = Set(snaps.keys.sorted().suffix(n)).union([first])
+        return snaps.filter { keep.contains($0.key) }
+    }
+
     public var isBookmarked: Bool { bookmarked == true }
     public var isPinned: Bool { pinned == true }
     public var isSnoozed: Bool { snoozedUntil != nil || snoozedUntilMessage == true }

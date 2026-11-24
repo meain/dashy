@@ -128,8 +128,31 @@ public struct SessionConfigOption: Codable, Sendable, Hashable, Identifiable {
         category = try c.decodeIfPresent(String.self, forKey: .category)
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? "select"
         currentValue = try c.decodeIfPresent(JSONValue.self, forKey: .currentValue) ?? .null
+        options = Self.flatten(try c.decodeIfPresent([JSONValue].self, forKey: .options) ?? [])
+    }
+
+    /// Straight from parsed JSON. Nil without an `id` and a `name`.
+    init?(json v: JSONValue) {
+        guard let i = v["id"]?.stringValue, let n = v["name"]?.stringValue else { return nil }
+        id = i
+        name = n
+        description = v["description"]?.stringValue
+        category = v["category"]?.stringValue
+        type = v["type"]?.stringValue ?? "select"
+        currentValue = v["currentValue"] ?? .null
+        options = Self.flatten(v["options"]?.arrayValue ?? [])
+    }
+
+    /// Like the Codable decode, one option that can't be read makes the whole list unreadable.
+    static func list(json v: JSONValue?) -> [SessionConfigOption] {
+        guard let a = v?.arrayValue else { return [] }
+        let out = a.compactMap(SessionConfigOption.init(json:))
+        return out.count == a.count ? out : []
+    }
+
+    private static func flatten(_ raws: [JSONValue]) -> [SelectOption] {
         var flat: [SelectOption] = []
-        for raw in try c.decodeIfPresent([JSONValue].self, forKey: .options) ?? [] {
+        for raw in raws {
             if let groupOptions = raw["options"]?.arrayValue {
                 let g = raw["name"]?.stringValue
                 for o in groupOptions {
@@ -143,7 +166,7 @@ public struct SessionConfigOption: Codable, Sendable, Hashable, Identifiable {
                                   description: raw["description"]?.stringValue, group: nil))
             }
         }
-        options = flat
+        return flat
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -274,7 +297,11 @@ public enum ContentBlock: Sendable, Hashable {
 
 extension ContentBlock: Codable {
     public init(from decoder: Decoder) throws {
-        let v = try JSONValue(from: decoder)
+        self.init(json: try JSONValue(from: decoder))
+    }
+
+    /// Straight from parsed JSON (the hot path for `session/update`), without a Codable round trip.
+    public init(json v: JSONValue) {
         switch v["type"]?.stringValue {
         case "text":
             self = .text(v["text"]?.stringValue ?? "")
@@ -327,10 +354,13 @@ public enum ToolCallContent: Sendable, Hashable {
 
 extension ToolCallContent: Codable {
     public init(from decoder: Decoder) throws {
-        let v = try JSONValue(from: decoder)
+        self.init(json: try JSONValue(from: decoder))
+    }
+
+    public init(json v: JSONValue) {
         switch v["type"]?.stringValue {
         case "content":
-            self = .content((try? v["content"]?.decode(ContentBlock.self)) ?? .text(""))
+            self = .content(v["content"].map(ContentBlock.init(json:)) ?? .text(""))
         case "diff":
             self = .diff(path: v["path"]?.stringValue ?? "", oldText: v["oldText"]?.stringValue,
                          newText: v["newText"]?.stringValue ?? "")
@@ -408,6 +438,32 @@ public struct ToolCallFields: Codable, Sendable, Hashable {
         rawOutput = try c.decodeIfPresent(JSONValue.self, forKey: .rawOutput)
         _meta = try c.decodeIfPresent(JSONValue.self, forKey: ._meta)
     }
+
+    /// Straight from parsed JSON. Nil without a `toolCallId`; fields of the wrong type are left out.
+    public init?(json v: JSONValue) {
+        guard let id = v["toolCallId"]?.stringValue else { return nil }
+        func present(_ key: String) -> JSONValue? {
+            guard let x = v[key], !x.isNull else { return nil }
+            return x
+        }
+        toolCallId = id
+        title = v["title"]?.stringValue
+        name = v["name"]?.stringValue
+        kind = v["kind"]?.stringValue.flatMap(ToolKind.init(rawValue:))
+        status = v["status"]?.stringValue.flatMap(ToolCallStatus.init(rawValue:))
+        content = v["content"]?.arrayValue?.map(ToolCallContent.init(json:))
+        locations = v["locations"]?.arrayValue.flatMap { list in
+            var out: [ToolCallLocation] = []
+            for l in list {
+                guard let p = l["path"]?.stringValue else { return nil }
+                out.append(ToolCallLocation(path: p, line: l["line"]?.intValue))
+            }
+            return out
+        }
+        rawInput = present("rawInput")
+        rawOutput = present("rawOutput")
+        _meta = present("_meta")
+    }
 }
 
 // MARK: - Plan, commands, usage
@@ -417,6 +473,20 @@ public struct PlanEntry: Codable, Sendable, Hashable {
     public var content: String
     public var priority: String?
     public var status: Status
+
+    init?(json v: JSONValue) {
+        guard let c = v["content"]?.stringValue, let s = v["status"]?.stringValue.flatMap(Status.init(rawValue:)) else { return nil }
+        content = c
+        priority = v["priority"]?.stringValue
+        status = s
+    }
+
+    /// A plan list; like the Codable decode, one bad entry makes the whole list unreadable.
+    static func list(json v: JSONValue?) -> [PlanEntry] {
+        guard let a = v?.arrayValue else { return [] }
+        let out = a.compactMap(PlanEntry.init(json:))
+        return out.count == a.count ? out : []
+    }
 }
 
 public struct AvailableCommand: Codable, Sendable, Hashable {
@@ -425,6 +495,17 @@ public struct AvailableCommand: Codable, Sendable, Hashable {
     public init(name: String, description: String) {
         self.name = name
         self.description = description
+    }
+
+    static func list(json v: JSONValue?) -> [AvailableCommand] {
+        guard let a = v?.arrayValue else { return [] }
+        var out: [AvailableCommand] = []
+        out.reserveCapacity(a.count)
+        for c in a {
+            guard let n = c["name"]?.stringValue, let d = c["description"]?.stringValue else { return [] }
+            out.append(AvailableCommand(name: n, description: d))
+        }
+        return out
     }
 }
 
@@ -438,6 +519,23 @@ public struct UsageInfo: Codable, Sendable, Hashable {
     public var size: Int
     public var cost: Cost?
     public var fraction: Double { size > 0 ? Double(used) / Double(size) : 0 }
+
+    public init(used: Int, size: Int, cost: Cost? = nil) {
+        self.used = used
+        self.size = size
+        self.cost = cost
+    }
+
+    /// Nil without `used` and `size`, or with a `cost` that can't be read (as the Codable decode).
+    init?(json v: JSONValue) {
+        guard let u = v["used"]?.intValue, let s = v["size"]?.intValue else { return nil }
+        used = u
+        size = s
+        if let c = v["cost"], !c.isNull {
+            guard let a = c["amount"]?.doubleValue, let cur = c["currency"]?.stringValue else { return nil }
+            cost = Cost(amount: a, currency: cur)
+        }
+    }
 }
 
 // MARK: - session/update
@@ -470,28 +568,29 @@ public enum SessionUpdate: Sendable {
 
     public init(json v: JSONValue) {
         let kind = v["sessionUpdate"]?.stringValue ?? ""
-        func block() -> ContentBlock { (try? v["content"]?.decode(ContentBlock.self)) ?? .text("") }
+        // Typed values are built straight from the parsed JSON: no encode-and-decode round trip per update.
+        func block() -> ContentBlock { v["content"].map(ContentBlock.init(json:)) ?? .text("") }
         let messageId = v["messageId"]?.stringValue
         switch kind {
         case "user_message_chunk": self = .userMessageChunk(block(), messageId: messageId)
         case "agent_message_chunk": self = .agentMessageChunk(block(), messageId: messageId)
         case "agent_thought_chunk": self = .agentThoughtChunk(block(), messageId: messageId)
         case "tool_call":
-            if let f = try? v.decode(ToolCallFields.self) { self = .toolCall(f) } else { self = .unknown(kind: kind, v) }
+            if let f = ToolCallFields(json: v) { self = .toolCall(f) } else { self = .unknown(kind: kind, v) }
         case "tool_call_update":
-            if let f = try? v.decode(ToolCallFields.self) { self = .toolCallUpdate(f) } else { self = .unknown(kind: kind, v) }
+            if let f = ToolCallFields(json: v) { self = .toolCallUpdate(f) } else { self = .unknown(kind: kind, v) }
         case "plan":
-            self = .plan((try? v["entries"]?.decode([PlanEntry].self)) ?? [])
+            self = .plan(PlanEntry.list(json: v["entries"]))
         case "available_commands_update":
-            self = .availableCommands((try? v["availableCommands"]?.decode([AvailableCommand].self)) ?? [])
+            self = .availableCommands(AvailableCommand.list(json: v["availableCommands"]))
         case "current_mode_update":
             self = .currentMode(v["currentModeId"]?.stringValue ?? "")
         case "config_option_update":
-            self = .configOptions((try? v["configOptions"]?.decode([SessionConfigOption].self)) ?? [])
+            self = .configOptions(SessionConfigOption.list(json: v["configOptions"]))
         case "session_info_update":
             self = .sessionInfo(title: v["title"]?.stringValue, updatedAt: v["updatedAt"]?.stringValue)
         case "usage_update":
-            if let u = try? v.decode(UsageInfo.self) { self = .usage(u) } else { self = .unknown(kind: kind, v) }
+            if let u = UsageInfo(json: v) { self = .usage(u) } else { self = .unknown(kind: kind, v) }
         case "notice":
             self = .notice(severity: v["severity"]?.stringValue ?? "info", title: v["title"]?.stringValue ?? "",
                            description: v["description"]?.stringValue)

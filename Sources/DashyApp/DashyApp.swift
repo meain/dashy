@@ -16,6 +16,8 @@ enum Entry {
             MainActor.assumeIsolated { BenchRunner.run() }
             return
         }
+        // The login-shell PATH probe runs a shell; start it now so nothing waits for it on the main thread.
+        ShellEnvironment.shared.warm()
         DashyApp.main()
     }
 }

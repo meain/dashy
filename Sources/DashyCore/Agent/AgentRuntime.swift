@@ -82,9 +82,12 @@ final class AgentRuntime {
     var isAlive: Bool { !exited && !stopping && process.isRunning }
 
     func launch() async throws {
-        try process.start { [weak self] _ in
+        // Spawning reads the login PATH (`ShellEnvironment.base`), which may still be resolving: off the main actor.
+        let process = self.process
+        let exited: @Sendable (Int32) -> Void = { [weak self] _ in
             Task { @MainActor in self?.processExited() }
         }
+        try await Task.detached(priority: .userInitiated) { try process.start(onExit: exited) }.value
         await client.start(delegate: bridge)
         initialize = try await client.initialize()
     }

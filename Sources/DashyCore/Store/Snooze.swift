@@ -60,6 +60,8 @@ extension AgentStore {
             selectedId = rest.isEmpty ? nil : rest[min(i, rest.count - 1)].id
         }
         save()
+        // The watcher sleeps until the earliest snooze ends; this one may end sooner.
+        if snoozeTask != nil, case .date = until { startSnoozeWatcher() }
     }
 
     public func unsnooze(_ id: UUID) { wake(id) }
@@ -80,15 +82,27 @@ extension AgentStore {
         return due
     }
 
-    /// Check every 15 seconds, and once right away so snoozes that ran out while Dashy was closed end at launch.
+    /// Check once right away, so snoozes that ran out while Dashy was closed end at launch, then sleep until the
+    /// next snooze runs out (at most `snoozeRecheck`, so a clock change or a missed restart can't strand one).
+    /// `snooze` restarts it, so a new, earlier time is seen.
     public func startSnoozeWatcher() {
         snoozeTask?.cancel()
         wakeDue()
         snoozeTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(15))
+                let wait = self?.nextSnoozeWait() ?? AgentStore.snoozeRecheck
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
                 self?.wakeDue()
             }
         }
+    }
+
+    static let snoozeRecheck: TimeInterval = 5 * 60
+
+    /// Seconds until the next timed snooze runs out, between 1 and `snoozeRecheck`.
+    func nextSnoozeWait(now: Date = Date()) -> TimeInterval {
+        guard let next = agents.compactMap(\.record.snoozedUntil).min() else { return Self.snoozeRecheck }
+        return min(max(1, next.timeIntervalSince(now) + 0.5), Self.snoozeRecheck)
     }
 }
