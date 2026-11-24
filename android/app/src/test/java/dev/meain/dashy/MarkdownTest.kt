@@ -43,6 +43,57 @@ class MarkdownTest {
         assertEquals(listOf(Span.Text("2 * 3 ** 4 `x")), parseInline("2 * 3 ** 4 `x"))
     }
 
+    @Test fun quotesRulesAndTasks() {
+        val b = parseMarkdown("> note: needs **a** restart\n> second line\n\n---\n- [ ] update docs\n- [x] ship\n* * *\n- plain")
+        val q = b[0] as Block.Quote
+        assertEquals(Block.Para(listOf(Span.Text("note: needs "), Span.Bold("a"), Span.Text(" restart\nsecond line"))), q.blocks.single())
+        assertEquals(Block.Rule, b[1])
+        assertEquals(Block.Task(0, false, listOf(Span.Text("update docs"))), b[2])
+        assertEquals(Block.Task(0, true, listOf(Span.Text("ship"))), b[3])
+        assertEquals(Block.Rule, b[4])
+        assertEquals(Block.Bullet(0, "•", listOf(Span.Text("plain"))), b[5])
+    }
+
+    @Test fun quoteHoldsBlocks() {
+        val q = parseMarkdown("> - a\n> - b") .single() as Block.Quote
+        assertEquals(2, q.blocks.filterIsInstance<Block.Bullet>().size)
+    }
+
+    @Test fun strikethrough() {
+        assertEquals(listOf(Span.Text("was "), Span.Strike("wrong"), Span.Text(" ok")), parseInline("was ~~wrong~~ ok"))
+        assertEquals(listOf(Span.Text("a ~~ b")), parseInline("a ~~ b"))
+    }
+
+    @Test fun standaloneImagesOnly() {
+        val b = parseMarkdown("Here is the flow:\n![flow](/tmp/flow.png)\nsee ![x](y.png) inline")
+        assertEquals(Block.Image("flow", "/tmp/flow.png"), b[1])
+        assertTrue(b[2] is Block.Para)
+        assertEquals(Block.Image("", "https://a.b/c.png"), parseMarkdown("  ![](https://a.b/c.png \"title\")  ").single())
+    }
+
+    @Test fun mermaidStaysACodeBlock() {
+        assertEquals(Block.CodeBlock("mermaid", "graph TD\nA-->B"), parseMarkdown("```mermaid\ngraph TD\nA-->B\n```").single())
+    }
+
+    @Test fun imageSources() {
+        assertEquals(ImageSource.Web("https://x.y/a.png"), imageSource("https://x.y/a.png"))
+        assertEquals(ImageSource.MacFile("/tmp/a b.png"), imageSource("file:///tmp/a%20b.png"))
+        assertEquals(ImageSource.MacFile("/Users/me/r/a.png"), imageSource("/Users/me/r/a.png"))
+        assertEquals(ImageSource.MacFile("docs/a.png"), imageSource("docs/a.png"))
+        assertEquals(null, imageSource("~/a.png"))
+        assertEquals(null, imageSource("ftp://x/a.png"))
+    }
+
+    @Test fun repoRelativePaths() {
+        assertEquals("docs/a.png", repoRelative("/Users/me/r/docs/a.png", "/Users/me/r"))
+        assertEquals("docs/a.png", repoRelative("/Users/me/r/docs/a.png", "/Users/me/r/"))
+        assertEquals(null, repoRelative("/tmp/a.png", "/Users/me/r"))
+        assertEquals(null, repoRelative("/Users/me/rx/a.png", "/Users/me/r"))
+        assertEquals(null, repoRelative("/Users/me/r/../x.png", "/Users/me/r"))
+        assertEquals("a.png", repoRelative("./a.png", null))
+        assertEquals(null, repoRelative("../a.png", "/r"))
+    }
+
     @Test fun tables() {
         val b = parseMarkdown("before\n\n| a | b |\n|---|:-:|\n| 1 | `x` |\n| 2 |\n\nafter")
         val t = b.filterIsInstance<Block.Table>().single()

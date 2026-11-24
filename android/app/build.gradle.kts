@@ -34,6 +34,20 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+// mermaid.js (5 MB) is not committed: it is copied from the Mac's own install (`make mermaid` in the repo root,
+// or DASHY_MERMAID_JS) into generated assets. Without it the app shows mermaid blocks as code under "Diagram".
+val mermaidAssets = layout.buildDirectory.dir("generated/mermaid-assets")
+val mermaidJs = File(
+    System.getenv("DASHY_MERMAID_JS") ?: "${System.getProperty("user.home")}/Library/Application Support/dashy/mermaid/mermaid.min.js",
+)
+val copyMermaid by tasks.registering(Copy::class) {
+    onlyIf { mermaidJs.isFile }
+    from(mermaidJs)
+    into(mermaidAssets.map { it.dir("mermaid") })
+}
+android.sourceSets["main"].assets.srcDir(mermaidAssets)
+tasks.named("preBuild") { dependsOn(copyMermaid) }
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

@@ -28,6 +28,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+data class MdImageResult(val bitmap: Bitmap? = null, val error: String? = null)
+
 data class ThreadState(
     val agentId: String? = null,
     val entries: List<Entry> = emptyList(),
@@ -463,6 +465,65 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     // Images
+
+    private val imageCache = object : android.util.LruCache<String, Bitmap>(24 shl 20) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+    private val web by lazy { okhttp3.OkHttpClient.Builder().callTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    /**
+     * A markdown image: an https URL, or a file on the Mac read with `fs.read raw` from [agent]'s repository
+     * (absolute paths must be inside it). Null with [MdImageResult.error] set when it can't be shown.
+     */
+    suspend fun loadImage(agent: String?, src: String): MdImageResult = withContext(Dispatchers.IO) {
+        val key = "${agent.orEmpty()}|$src"
+        imageCache.get(key)?.let { return@withContext MdImageResult(it) }
+        val source = imageSource(src) ?: return@withContext MdImageResult(error = "Unsupported image source")
+        val bytes: ByteArray = try {
+            when (source) {
+                is ImageSource.Web -> web.newCall(okhttp3.Request.Builder().url(source.url).build()).execute().use { r ->
+                    if (!r.isSuccessful) return@withContext MdImageResult(error = "HTTP ${r.code}")
+                    val body = r.body ?: return@withContext MdImageResult(error = "Empty response")
+                    if (body.contentLength() > 10 shl 20) return@withContext MdImageResult(error = "Image over 10 MB")
+                    body.bytes()
+                }
+                is ImageSource.MacFile -> {
+                    if (agent == null) return@withContext MdImageResult(error = "Only web images show here")
+                    if (!connected) return@withContext MdImageResult(error = "Not connected")
+                    val f = readMacFile(agent, source.path) ?: return@withContext MdImageResult(error = "Outside the agent's repository")
+                    if (f.tooLarge) return@withContext MdImageResult(error = "Image too large")
+                    f.data?.let { Base64.decode(it, Base64.DEFAULT) } ?: return@withContext MdImageResult(error = "Not readable")
+                }
+            }
+        } catch (e: Exception) {
+            return@withContext MdImageResult(error = e.message ?: "Could not load")
+        }
+        val bmp = decodeBounded(bytes) ?: return@withContext MdImageResult(error = "Not an image")
+        imageCache.put(key, bmp)
+        MdImageResult(bmp)
+    }
+
+    /** Reads [path] through the agent's own folder first, then through whichever of its repositories holds it. */
+    private suspend fun readMacFile(agent: String, path: String): FsFile? {
+        val cwd = _agents.value.firstOrNull { it.id == agent }?.cwd
+        repoRelative(path, cwd)?.let { rel -> runCatching { return client.fsRead(agent, null, rel, raw = true) } }
+        if (!path.startsWith("/")) return null
+        val repos = runCatching { client.reviewRepos(agent) }.getOrNull().orEmpty()
+        for (r in repos.sortedByDescending { it.root.length }) {
+            val rel = repoRelative(path, r.root) ?: continue
+            return runCatching { client.fsRead(agent, r.root, rel, raw = true) }.getOrNull()
+        }
+        return null
+    }
+
+    private fun decodeBounded(bytes: ByteArray): Bitmap? {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        if (o.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(o.outWidth, o.outHeight) / sample > 2400) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
 
     /** Reads any picked file as an attachment (the Mac accepts up to 10 MB); null, with a toast, if it is too big or unreadable. */
     suspend fun encodeFile(uri: Uri): ImagePayload? = withContext(Dispatchers.IO) {

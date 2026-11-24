@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
@@ -255,7 +256,8 @@ fun ThreadScreen(
     }
 
     val openDiff = remember { { p: String -> diffPath = p } }
-    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub, LocalOpenDiff provides openDiff) {
+    val images: suspend (String) -> dev.meain.dashy.MdImageResult = remember(agentId) { { src -> vm.loadImage(agentId, src) } }
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub, LocalOpenDiff provides openDiff, LocalMdImages provides images) {
     Scaffold(
         containerColor = DC.bg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -905,6 +907,11 @@ private fun OutputBox(text: String) {
 @Composable
 fun MarkdownText(src: String) {
     val blocks = remember(src) { parseMarkdown(src) }
+    MdBlocks(blocks)
+}
+
+@Composable
+private fun MdBlocks(blocks: List<Block>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { b ->
             when (b) {
@@ -917,7 +924,21 @@ fun MarkdownText(src: String) {
                     Text(b.marker, fontSize = 15.sp, modifier = Modifier.width(22.dp), color = DC.muted)
                     Text(toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp)
                 }
-                is Block.CodeBlock -> CodeBox(b.text, maxHeight = 320)
+                is Block.Task -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
+                    Text(if (b.checked) "☑" else "☐", fontSize = 15.sp, modifier = Modifier.width(22.dp), color = if (b.checked) DC.work else DC.muted)
+                    Text(
+                        toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp, color = if (b.checked) DC.muted else DC.text,
+                    )
+                }
+                is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+                    Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(DC.line))
+                    Box(Modifier.padding(start = 10.dp)) {
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides DC.muted) { MdBlocks(b.blocks) }
+                    }
+                }
+                Block.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(DC.line))
+                is Block.Image -> MdImage(b.alt, b.src)
+                is Block.CodeBlock -> if (b.lang.equals("mermaid", ignoreCase = true)) MermaidBlock(b.text) else CodeBox(b.text, maxHeight = 320)
                 is Block.Table -> MdTable(b)
             }
         }
@@ -947,6 +968,7 @@ private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedStri
         // Emphasis can wrap links, so its content is parsed again.
         is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(toAnnotated(parseInline(s.text))) }
         is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(toAnnotated(parseInline(s.text))) }
+        is Span.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(toAnnotated(parseInline(s.text))) }
         is Span.Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
         is Span.Link -> withLink(LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = DC.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
     }

@@ -146,6 +146,9 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 LaunchedEffect(locked) { if (locked) promptUnlock() }
+                // Outside a thread (the board, notes) only web images load; a thread reads Mac files through its agent.
+                val webImages: suspend (String) -> MdImageResult = remember { { src -> vm.loadImage(null, src) } }
+                androidx.compose.runtime.CompositionLocalProvider(dev.meain.dashy.ui.LocalMdImages provides webImages) {
                 Box(Modifier.fillMaxSize()) {
                     NavHost(nav, startDestination = if (vm.prefs.token == null) "pair" else "home") {
                         composable("pair") {
@@ -221,6 +224,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     if (locked) LockScreen { promptUnlock() }
+                }
                 }
             }
         }
