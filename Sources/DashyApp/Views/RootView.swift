@@ -1,42 +1,29 @@
 import DashyCore
 import SwiftUI
 
-/// A quiet label on the debug instance, so it isn't mistaken for the primary one.
-struct DebugPill: View {
-    var body: some View {
-        Text("debug")
-            .font(Typo.mono(size: 9.5))
-            .foregroundStyle(Color.orange.opacity(0.75))
-            .padding(10)
-            .allowsHitTesting(false)
-    }
-}
-
 /// One screen: Overview. Double-clicking a card opens that agent full-window until you go back.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+
+    /// Nothing at all to list in any tab: no agents (live, starting or archived), schedules or board entries.
+    private var nothingYet: Bool {
+        model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty
+            && model.store.schedules.isEmpty && model.store.board.isEmpty
+    }
 
     var body: some View {
         @Bindable var model = model
         Group {
             if let a = model.expanded, model.reviewOpen {
                 ReviewView(agent: a).id("review-\(a.id)")
-            } else if model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty {
+            } else if nothingYet {
                 EmptyStateView()
             } else {
+                // Its tabs say why they are empty, so Schedules, Board and Archived stay reachable with no agents.
                 OverviewView()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .bottomLeading) {
-            // Overview and Review have the debug label in their notes strip.
-            let overviewShown = (model.expanded != nil && model.reviewOpen)
-                || !(model.store.agents.isEmpty && model.store.archived.isEmpty && model.quickStartJobs.isEmpty)
-            HStack(spacing: 0) {
-                if DashyPaths.isDebugInstance && !overviewShown { DebugPill() }
-            }
-            .padding(.bottom, 2)
-        }
         .overlay(alignment: .bottom) {
             // Beside the chat pane, not over it.
             if model.notesOpen {
@@ -127,15 +114,32 @@ struct RootView: View {
     }
 }
 
+/// First launch, or everything deleted: Overview's header (lights, drag region, ⌘N button) over a welcome.
 struct EmptyStateView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "sparkles.rectangle.stack").font(Typo.ui(size: 40)).foregroundStyle(.tertiary)
-            Text("No agent selected").font(Typo.ui(size: 16, weight: .semibold))
-            Text("Start one with ⌘N, or pick one from the sidebar.").foregroundStyle(.secondary)
-            Button("New Agent…") { model.showNewAgent = true }.keyboardShortcut(.defaultAction)
+        VStack(spacing: 0) {
+            OverviewHeader().padding(.trailing, 22)
+            VStack(spacing: 14) {
+                Image(systemName: "sparkles.rectangle.stack").font(Typo.ui(size: 40)).foregroundStyle(.tertiary)
+                Text("No agents yet").font(Typo.ui(size: 16, weight: .semibold))
+                VStack(spacing: 4) {
+                    Text("⌘N starts an agent in a folder you pick.")
+                    Text("⇧⌘N takes a question or a task: it answers, or picks the folder and starts one.")
+                }
+                .font(Typo.ui(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    Button("New Agent…") { model.showNewAgent = true }.buttonStyle(.dashyProminent)
+                    Button("Quick Agent…") { model.openQuickStart() }.buttonStyle(.dashy)
+                }
+                .padding(.top, 4)
+            }
+            .padding(.horizontal, 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            NotesLauncher()
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.5))
     }
 }
 

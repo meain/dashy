@@ -54,6 +54,13 @@ struct MenuBarContent: View {
                     if let id { withAnimation(.none) { proxy.scrollTo(id) } }
                 }
             }
+            // The list stops at `menuLimit`: say so, and how to reach the rest. Under the scroll, so it's always seen.
+            let hidden = model.menuHiddenCount
+            if hidden > 0 {
+                Text("+\(hidden) more — \(model.menuQuery.isEmpty ? "type to find" : "type more to narrow")")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 12).padding(.top, 4)
+            }
             if !agents.isEmpty { Divider().padding(.vertical, 4) }
             menuButton("New agent…", shortcut: "⌘N") { model.closeMenu?(false); activate(); model.showNewAgent = true }
             menuButton("Open Dashy", shortcut: "") { model.closeMenu?(false); activate() }

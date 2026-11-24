@@ -97,6 +97,9 @@ final class AppModel {
     var newAgentPrefillProject: String?
     /// A `dashy://new` link waiting for the New Agent sheet to read it (the sheet clears it).
     var linkPrefill: LinkNew?
+    /// The New Agent sheet's prompt when it closed without starting (Esc, Cancel) or the start failed; the next
+    /// open puts it back, unless a link brings its own prompt. Cleared once an agent or schedule is made from it.
+    var newAgentDraft: String?
     /// The link named a folder that exists, so the sheet opens on the message step with it chosen.
     var linkStartsAtMessage = false
     /// Agents whose composer text came from a `dashy://send` link, so the composer can say so until it's sent or cleared.
@@ -367,7 +370,14 @@ final class AppModel {
     var overviewPaneOpen = true
     /// The same pane beside Review. Separate, so hiding it there doesn't leave Overview without its chat.
     var reviewPaneOpen = true
-    var paneWidth: CGFloat = 520
+    /// Width of the right pane, dragged by its handle (double-click resets it) and kept across launches.
+    static let defaultPaneWidth: CGFloat = 520
+    var paneWidth: CGFloat = {
+        let v = UserDefaults.standard.double(forKey: "paneWidth")
+        return v >= 380 ? CGFloat(min(v, 1000)) : AppModel.defaultPaneWidth
+    }() {
+        didSet { UserDefaults.standard.set(Double(paneWidth), forKey: "paneWidth") }
+    }
     var filter = ""
     /// Overview's State, Project and Tag pills, and whether the Pinned section is folded. Here rather than in the
     /// view so `reveal` can drop the ones hiding an agent.
@@ -605,6 +615,27 @@ final class AppModel {
         if root.record.isPinned, pinnedCollapsed, overviewMode == .agents { pinnedCollapsed = false }
         select(root.id)
         if expandedId != nil { expandedId = root.id }
+    }
+
+    /// The "Clear filters" button of an empty Overview tab: the pills, the ⇧⌘F text and the Board's Unread pill.
+    func clearOverviewFilters() {
+        overviewState = nil
+        overviewProject = nil
+        overviewTag = nil
+        filter = ""
+        boardUnreadOnly = false
+    }
+
+    /// What the ⇧⌘F field searches in the open tab, as its placeholder.
+    var filterPlaceholder: String {
+        switch overviewMode {
+        case .agents: return "Filter agents"
+        case .snoozed: return "Filter snoozed"
+        case .bookmarks: return "Filter bookmarks"
+        case .schedules: return "Filter schedules"
+        case .archived: return "Filter archived"
+        case .board: return "Filter the board"
+        }
     }
 
     private func go(to id: UUID) {
@@ -1095,6 +1126,11 @@ final class AppModel {
     /// Subagents and archived agents are left out.
     var menuAgents: [AgentSession] {
         Array(rankedAgents(matching: menuQuery).prefix(Self.menuLimit))
+    }
+
+    /// How many matching agents the popover leaves out past `menuLimit`, for its "+N more" row.
+    var menuHiddenCount: Int {
+        max(0, rankedAgents(matching: menuQuery).count - Self.menuLimit)
     }
 
     /// Every agent matching `query`, grouped by `MenuSection`. Shared by the menu bar popover and the ⌘K switcher.

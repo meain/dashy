@@ -95,7 +95,8 @@ struct OverviewView: View {
                 }
                 AgentContextMenu(agent: a)
             }
-            .draggable(a.id.uuidString)
+            // Only where a drop can land: under a non-manual sort only pinned cards keep their own order.
+            .modifier(CardDrag(id: a.id, enabled: sort == .manual || a.record.isPinned))
             .dropDestination(for: String.self) { items, _ in
                 guard sort == .manual || a.record.isPinned, let id = items.first.flatMap(UUID.init(uuidString:)),
                       model.store.agent(id)?.record.isPinned == a.record.isPinned else { return false }
@@ -246,15 +247,9 @@ struct OverviewView: View {
                     if empty, model.overviewMode == .snoozed { setMode(.agents) }
                 }
             }
-            .overlay {
-                if model.overviewMode == .agents, agents.isEmpty {
-                    Text(model.store.unsnoozed.isEmpty ? "No agents yet — ⌘N starts one" : "Nothing matches these filters")
-                        .foregroundStyle(.secondary)
-                }
-                if model.overviewMode == .bookmarks, agents.isEmpty, archivedRecords.isEmpty {
-                    Text("No bookmarks yet. Star a chat to keep it findable, even after archiving.").foregroundStyle(.secondary)
-                }
-            }
+            // Full size, so the message centres even when the scroll view has no content (Archived with nothing in it).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { emptyMessage(listedEmpty: listed.pinned.isEmpty && listed.rest.isEmpty) }
         }
         .padding(.horizontal, 22)
         .padding(.top, 4)
@@ -345,6 +340,40 @@ struct OverviewView: View {
     }
 
     private var gridKeysActive: Bool { !KeyRouter.textInputFocused }
+
+    /// What an empty tab says: why it's empty, and a way out when filters are the reason.
+    /// The Board has its own (in `BoardList`).
+    @ViewBuilder private func emptyMessage(listedEmpty: Bool) -> some View {
+        switch model.overviewMode {
+        case .agents where listedEmpty && model.quickStartJobs.isEmpty:
+            if model.store.unsnoozed.isEmpty { emptyText("No agents yet — ⌘N starts one") } else { noMatch }
+        case .snoozed where listedEmpty:
+            noMatch
+        case .bookmarks where listedEmpty && archivedRecords.isEmpty:
+            if model.store.bookmarkCount == 0 {
+                emptyText("No bookmarks yet. Star a chat to keep it findable, even after archiving.")
+            } else { noMatch }
+        case .archived where archivedRecords.isEmpty:
+            if model.store.archived.isEmpty {
+                emptyText("Nothing archived yet. Archived agents (⌘W) land here, and can be restored.")
+            } else { noMatch }
+        case .schedules where schedules.isEmpty && !model.store.schedules.isEmpty:
+            noMatch
+        default:
+            EmptyView()
+        }
+    }
+
+    private func emptyText(_ s: String) -> some View {
+        Text(s).font(Typo.ui(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal, 30)
+    }
+
+    private var noMatch: some View {
+        VStack(spacing: 10) {
+            emptyText("Nothing matches these filters")
+            Button("Clear filters") { model.clearOverviewFilters() }.buttonStyle(.dashy).controlSize(.small)
+        }
+    }
 
     /// Up and down walk the Board's list.
     private func moveBoard(_ key: KeyEquivalent) {
@@ -581,6 +610,15 @@ struct OverviewView: View {
     }
 }
 
+/// Makes a card draggable only when it can be reordered.
+private struct CardDrag: ViewModifier {
+    let id: UUID
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.draggable(id.uuidString) } else { content }
+    }
+}
+
 /// Search agents by title, project or directory (⇧⌘F).
 struct FilterField: View {
     @Environment(AppModel.self) private var model
@@ -592,7 +630,7 @@ struct FilterField: View {
         @Bindable var model = model
         HStack(spacing: 6) {
             Icon("magnifyingglass", size: .small, role: .faint, framed: false)
-            TextField("Filter agents", text: $model.filter).textFieldStyle(.plain)
+            TextField(model.filterPlaceholder, text: $model.filter).textFieldStyle(.plain)
                 .focused($focused)
                 .onSubmit { model.focusFilteredAgent() }
                 .onKeyPress(.escape) {
@@ -623,6 +661,9 @@ struct PaneResizeHandle: View {
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    // Double-click puts the pane back to its default width.
+                    .onTapGesture(count: 2) { model.paneWidth = AppModel.defaultPaneWidth }
+                    .help("Drag to resize · double-click to reset")
                     // Global: the handle moves with the width, so a local translation feeds back and jitters.
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
                         let s = start ?? model.paneWidth
@@ -903,7 +944,8 @@ struct OverviewCard: View {
                 middle.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .frame(height: 210 * max(1, FontSettings.shared.scale))
+            // Top-aligned: content taller than the card is cut at the bottom rather than pushing the title row up.
+            .frame(height: 210 * max(1, FontSettings.shared.scale), alignment: .top)
             .background(Palette.card)
             .overlay(alignment: .bottom) {
                 if showComposer {
@@ -989,8 +1031,8 @@ struct OverviewCard: View {
                 }
                 .controlSize(.small)
             } else if let (owner, req) = agent.firstPending {
+                // No tool tail: the request is what matters, and with it the card has no room for more.
                 exchange(userLines: 1, agentLines: 0)
-                if !req.isPlanApproval { tail(limit: 2) }
                 RequestCard(agent: owner, request: req, compact: true, primary: false)
             } else if agent.state == .unread || agent.state == .idle, lastMessage != nil {
                 exchange(userLines: 2, agentLines: 5)

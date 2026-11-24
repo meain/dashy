@@ -113,7 +113,12 @@ struct NewAgentSheet: View {
             }
         }
         .onAppear {
-            if let l = model.linkPrefill { model.linkPrefill = nil; linkOptions = l; prompt = l.prompt; linkNotes = Self.linkNotes(l, recents: model.store.recentProjects) }
+            if let l = model.linkPrefill {
+                model.linkPrefill = nil; linkOptions = l; prompt = l.prompt; linkNotes = Self.linkNotes(l, recents: model.store.recentProjects)
+            } else if let d = model.newAgentDraft {
+                // What you typed last time and didn't start (a link's prompt wins, and leaves this for later).
+                prompt = d
+            }
             let initial = model.newAgentPrefillProject ?? model.selected?.record.projectPath ?? model.store.recentProjects.first
             model.newAgentPrefillProject = nil
             model.linkStartsAtMessage = false
@@ -124,6 +129,11 @@ struct NewAgentSheet: View {
             if step == .project { DispatchQueue.main.async { queryFocused = true } } else { focusToken += 1 }
         }
         .onDisappear {
+            // Closed without starting: keep the text for the next open. A link's sheet leaves the earlier draft alone.
+            if !starting, linkOptions == nil {
+                let t = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                model.newAgentDraft = t.isEmpty ? nil : prompt
+            }
             listTask?.cancel()
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
             keyMonitor = nil
@@ -717,6 +727,9 @@ struct NewAgentSheet: View {
                          spec: spec, isolation: isolation, model: modelId == "default" ? nil : modelId, mode: mode,
                          effort: effort == "default" ? nil : effort, catchUp: draft.catchUp)
         model.store.schedules.append(s)
+        // Made from it, so the prompt isn't kept as an unsent draft (`starting` stops onDisappear saving it).
+        starting = true
+        if linkOptions == nil { model.newAgentDraft = nil }
         dismiss()
         let when = s.nextRun().map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "never"
         model.showNotice("Scheduled \(name) · next run \(when). Find it under the Schedules filter.")
@@ -782,10 +795,15 @@ struct NewAgentSheet: View {
                                   resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
                                   blocks: msg?.blocks, display: msg?.display)
         let star = starred
+        // The sheet closes before the agent exists, so the text stays as the draft until it does: a failed start
+        // shows its error and the next ⌘N still has the prompt. A link's sheet leaves the earlier draft alone.
+        let keep: String? = linkOptions == nil && !text.isEmpty ? prompt : nil
+        if linkOptions == nil { model.newAgentDraft = keep }
         dismiss()
         // Stay where you are (Review, Board, expanded view...); the new card is highlighted in Overview.
         Task {
             if let a = await model.store.create(req, keepSelection: true) {
+                if keep != nil, model.newAgentDraft == keep { model.newAgentDraft = nil }
                 if star { model.store.setBookmarked(a.id, true) }
                 // Only highlight it where its card is shown; elsewhere the cursor change would pull you to Agents.
                 if model.overviewMode == .agents, !model.reviewOpen, model.expandedId == nil { model.overviewCursor = a.id }

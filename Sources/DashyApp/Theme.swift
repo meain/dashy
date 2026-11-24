@@ -6,16 +6,23 @@ import SwiftUI
 typealias ViewState = SwiftUI.State
 
 enum Palette {
+    /// A colour with a light and a dark variant, picked by the view's appearance.
+    private static func dynamic(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let c = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
     static let need = Color(red: 0.91, green: 0.47, blue: 0.05)
-    static let needBackground = Color(red: 1.0, green: 0.957, blue: 0.91)
+    static let needBackground = dynamic(light: (1.0, 0.957, 0.91), dark: (0.24, 0.16, 0.08))
     static let work = Color(red: 0.12, green: 0.62, blue: 0.33)
     static let done = Color(red: 0.49, green: 0.30, blue: 0.86)
     static let idle = Color(nsColor: .tertiaryLabelColor)
     static let error = Color(red: 0.85, green: 0.19, blue: 0.15)
     static let added = Color(red: 0.12, green: 0.62, blue: 0.33)
     static let removed = Color(red: 0.85, green: 0.19, blue: 0.15)
-    static let addedBackground = Color(red: 0.91, green: 0.97, blue: 0.93)
-    static let removedBackground = Color(red: 0.99, green: 0.93, blue: 0.93)
+    static let addedBackground = dynamic(light: (0.91, 0.97, 0.93), dark: (0.10, 0.20, 0.13))
+    static let removedBackground = dynamic(light: (0.99, 0.93, 0.93), dark: (0.24, 0.11, 0.11))
     static let hunkBackground = Color(nsColor: .quaternaryLabelColor).opacity(0.25)
     /// Find-in-diff hits: every match, and the one the arrows are on.
     static let findHit = Color.yellow.opacity(0.45)
