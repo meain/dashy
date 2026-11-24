@@ -64,6 +64,12 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _quick = MutableStateFlow<List<QuickReply>>(emptyList())
     val quickReplies: StateFlow<List<QuickReply>> = _quick
 
+    /** The message board, polled by [BoardStore] while a screen watches it. */
+    val board: StateFlow<List<BoardLine>> = dashy.board.list
+    val boardUnread: StateFlow<Int> = dashy.board.unread
+    fun watchBoard(): () -> Unit = dashy.board.watch()
+    fun boardChanged() = dashy.board.kick()
+
     private val _thread = MutableStateFlow(ThreadState())
     val thread: StateFlow<ThreadState> = _thread
     private val held = LinkedHashMap<String, Entry>()
@@ -426,6 +432,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         _schedules.value = emptyList()
         _quick.value = emptyList()
         archivedLoaded = false
+        dashy.board.reset()
         closeThread()
     }
 

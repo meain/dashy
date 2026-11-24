@@ -49,6 +49,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.meain.dashy.ui.DC
 import dev.meain.dashy.ui.DashyTheme
+import dev.meain.dashy.ui.BoardEntryScreen
+import dev.meain.dashy.ui.BoardScreen
 import dev.meain.dashy.ui.BrowseScreen
 import dev.meain.dashy.ui.CommentsScreen
 import dev.meain.dashy.ui.MainScreen
@@ -73,6 +75,7 @@ class MainActivity : FragmentActivity() {
     private var backgroundedAt: Long? = null
     private var prompting = false
     private var openAgent by mutableStateOf<String?>(null)
+    private var openBoard by mutableStateOf<String?>(null)
     private var shared by mutableStateOf<Shared?>(null)
     private var shareTick by mutableStateOf(0)
     private var newOpen by mutableStateOf(false)
@@ -88,6 +91,7 @@ class MainActivity : FragmentActivity() {
             private var started = false
             override fun onStart(owner: LifecycleOwner) {
                 dashy.foreground = true
+                dashy.board.kick()
                 if (started) vm.onForeground()
                 started = true
                 if (shouldLock(vm.settings.value.appLock, backgroundedAt, SystemClock.elapsedRealtime())) locked = true
@@ -129,6 +133,12 @@ class MainActivity : FragmentActivity() {
                         if (vm.prefs.token != null) nav.navigate("thread/$id") { launchSingleTop = true }
                     }
                 }
+                LaunchedEffect(openBoard) {
+                    openBoard?.let { id ->
+                        openBoard = null
+                        if (vm.prefs.token != null) nav.navigate("board/${Uri.encode(id)}") { launchSingleTop = true }
+                    }
+                }
                 LaunchedEffect(shareTick) {
                     if (shareTick > 0 && shared != null && vm.prefs.token != null) {
                         nav.navigate("home") { popUpTo("home") { inclusive = false }; launchSingleTop = true }
@@ -147,6 +157,7 @@ class MainActivity : FragmentActivity() {
                                 onAddInstance = { nav.navigate("addinstance") },
                                 onSchedule = { name -> scheduleOpen = name to "" },
                                 onNote = { id -> nav.navigate(if (id == null) "note" else "note?id=${Uri.encode(id)}") },
+                                onBoard = { nav.navigate("board") },
                             )
                             if (newOpen) key(shareTick) {
                                 NewAgentSheet(
@@ -196,6 +207,12 @@ class MainActivity : FragmentActivity() {
                                 onSendToAgent = { text -> shared = Shared(text, null); shareTick++ },
                             )
                         }
+                        composable("board") {
+                            BoardScreen(vm, snackbar, onOpen = { nav.navigate("board/${Uri.encode(it)}") }) { nav.popBackStack() }
+                        }
+                        composable("board/{id}") { e ->
+                            BoardEntryScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
+                        }
                         composable("settings") { SettingsScreen(vm, snackbar, onAddInstance = { nav.navigate("addinstance") }) { nav.popBackStack() } }
                         composable("addinstance") {
                             PairScreen(vm, snackbar, adding = true, onBack = { nav.popBackStack() }) {
@@ -225,6 +242,8 @@ class MainActivity : FragmentActivity() {
             // Only our own notification PendingIntents carry the per-install nonce; anything else just opens home.
             "dev.meain.dashy.OPEN" ->
                 if (i.getStringExtra(EXTRA_NONCE) == vm.prefs.openNonce) openAgent = i.getStringExtra(EXTRA_AGENT)
+            ACTION_OPEN_BOARD ->
+                if (i.getStringExtra(EXTRA_NONCE) == vm.prefs.openNonce) openBoard = i.getStringExtra(EXTRA_BOARD)
             Intent.ACTION_SEND -> {
                 val text = i.getStringExtra(Intent.EXTRA_TEXT)
                 val image = if (i.type?.startsWith("image/") == true) {

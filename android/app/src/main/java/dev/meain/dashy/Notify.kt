@@ -38,11 +38,14 @@ class DashyApp : Application() {
     val prefs by lazy { Prefs(this) }
     val client by lazy { RemoteClient(scope, prefs, tunnel = IrohProcess(this)) }
     val notifier by lazy { Notifier(this) }
+    val board by lazy { BoardStore(this) }
 
     /** True while the activity is started; [viewing] is the thread currently on screen. */
     @Volatile var foreground = false
     @Volatile var viewing: String? = null
     @Volatile var uiAlive = 0
+    /** True while [ConnectionService] holds the socket in the background. */
+    @Volatile var serviceOn = false
 
     /** False in a fresh process; true once the app was unlocked (or lock is off) in this process. */
     @Volatile var unlocked = false
@@ -50,7 +53,21 @@ class DashyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         notifier.start()
+        board.start()
     }
+}
+
+const val ACTION_OPEN_BOARD = "dev.meain.dashy.BOARD"
+const val EXTRA_BOARD = "dev.meain.dashy.board"
+
+private fun boardIntent(ctx: Context, entry: String): PendingIntent {
+    val i = Intent(ctx, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        action = ACTION_OPEN_BOARD
+        putExtra(EXTRA_BOARD, entry)
+        putExtra(EXTRA_NONCE, (ctx.applicationContext as DashyApp).prefs.openNonce)
+    }
+    return PendingIntent.getActivity(ctx, "board:$entry".hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 }
 
 fun notificationsAllowed(ctx: Context): Boolean =
@@ -131,6 +148,29 @@ class Notifier(private val app: DashyApp) {
             nm.notify(a.key, TAG_ALERT_ID, n)
         }
     }
+
+    /** A board decision with buttons arrived while the app was in the background; tap opens the entry. */
+    @SuppressLint("MissingPermission")
+    fun boardDecision(e: BoardEntry) {
+        val s = app.prefs.settings.value
+        if (!s.alerts || !notificationsAllowed(app)) return
+        val quiet = s.quiet.isQuiet(LocalTime.now().let { it.hour * 60 + it.minute })
+        val n = NotificationCompat.Builder(app, CH_AGENTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Decision: " + e.title)
+            .setContentText(e.summary.ifBlank { e.buttons.joinToString(" / ") { it.label } })
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(app, CH_AGENTS).setSmallIcon(R.drawable.ic_stat)
+                    .setContentTitle("Dashy").setContentText("Dashy: a decision on the board").build(),
+            )
+            .setAutoCancel(true)
+            .setSilent(quiet)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(boardIntent(app, e.id))
+            .build()
+        nm.notify("board:${e.id}", TAG_ALERT_ID, n)
+    }
 }
 
 /** Keeps the [RemoteClient] connected while the app is in the background. */
@@ -165,6 +205,7 @@ class ConnectionService : Service() {
             return START_NOT_STICKY
         }
         app.client.start()
+        app.serviceOn = true
         job?.cancel()
         job = app.scope.launch {
             app.client.state.collect { st ->
@@ -178,6 +219,7 @@ class ConnectionService : Service() {
     override fun onDestroy() {
         job?.cancel()
         val app = application as DashyApp
+        app.serviceOn = false
         if (app.uiAlive == 0) app.client.stop()
         super.onDestroy()
     }

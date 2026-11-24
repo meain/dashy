@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -131,7 +132,9 @@ private fun LibraryTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}, onNote: (String?) -> Unit = {}, onAddInstance: () -> Unit = {}) {
+fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String) -> Unit, onNew: () -> Unit, onSettings: () -> Unit, onSchedule: (String?) -> Unit = {}, onNote: (String?) -> Unit = {}, onAddInstance: () -> Unit = {}, onBoard: () -> Unit = {}) {
+    WatchBoard(vm)
+    val boardUnread by vm.boardUnread.collectAsState()
     val agents by vm.agents.collectAsState()
     val conn by vm.connection.collectAsState()
     val host by vm.hostName.collectAsState()
@@ -180,6 +183,10 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
                         }
                     },
                     actions = {
+                        if (tab == Tab.Agents && !searching) IconButton(onBoard) {
+                            if (boardUnread > 0) BadgedBox({ Badge(containerColor = DC.accent) { Text("$boardUnread") } }) { Icon(Icons.Default.Mail, "Board, $boardUnread unread") }
+                            else Icon(Icons.Default.Mail, "Board")
+                        }
                         if (tab == Tab.Agents) IconButton({ searching = !searching; if (!searching) query = "" }) {
                             Icon(if (searching) Icons.Default.Close else Icons.Default.Search, if (searching) "Close search" else "Search")
                         }
