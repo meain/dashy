@@ -309,8 +309,10 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
             if (projects.size > 1 || project != null) TextMenu("Project", project ?: "all", listOf("" to "All projects") + projects.map { it to it }) { project = it.ifBlank { null } }
             TextMenu("Sort", sort.label, AgentSort.entries.map { it.name to it.label }) { sort = AgentSort.of(it); vm.prefs.agentSort = sort }
         }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         // While the Mac is away the list is the last one seen, dimmed (its buttons are disabled anyway).
-        LazyColumn(Modifier.alpha(if (enabled) 1f else 0.55f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The bottom padding leaves room for the quick ask and the New button over the list's end.
+        LazyColumn(Modifier.alpha(if (enabled) 1f else 0.55f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 150.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (agents.isEmpty()) {
                 item {
                     Text(
@@ -333,6 +335,9 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
                     }
                 }
             }
+        }
+        // Above the New button (16 dp margin + 56 dp button).
+        QuickAskDock(vm, enabled, onOpen, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 80.dp))
         }
     }
 }

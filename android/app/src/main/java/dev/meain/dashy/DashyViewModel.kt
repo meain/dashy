@@ -102,6 +102,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
                         "widgets" -> ev.data.decode<WidgetsEvent>().let { w ->
                             if (w.agent == _thread.value.agentId) _thread.update { it.copy(widgets = w.widgets) }
                         }
+                        "quickask" -> onQuickAsk(ev.data.decode())
                     }
                 }
             }
@@ -113,6 +114,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
                     runCatching { _quick.value = client.quickReplies() }
                     if (archivedLoaded) refreshArchived()
                     _thread.value.agentId?.let { openCurrent(it) }
+                    rereadQuickAsk()
                 }
             }
         }
@@ -391,6 +393,88 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Quick ask
+
+    private val _quickAsk = MutableStateFlow<QuickAsk?>(null)
+    /** The one quick ask on the Agents tab; a follow-up replaces it. */
+    val quickAsk: StateFlow<QuickAsk?> = _quickAsk
+    /** The newest event seen, so one that beats the `quickask` reply isn't lost. */
+    private var quickEvent: QuickAsk? = null
+    private var quickHeard = 0L
+    private var quickPoll: kotlinx.coroutines.Job? = null
+
+    private fun onQuickAsk(q: QuickAsk) {
+        quickEvent = q
+        quickHeard = System.currentTimeMillis()
+        _quickAsk.update { mergeQuickAsk(it, q) }
+    }
+
+    /** Takes a reply as the ask on screen, preferring a newer event for the same id, and watches it while busy. */
+    private fun adoptQuickAsk(q: QuickAsk) {
+        val newer = quickEvent?.takeIf { it.id == q.id && q.state == "working" }
+        _quickAsk.update { cur -> if (cur?.id == q.id) mergeQuickAsk(cur, newer ?: q) else newer ?: q }
+        quickHeard = System.currentTimeMillis()
+        watchQuickAsk()
+    }
+
+    /** Events normally carry every change; if they stop while the Mac is busy, `quickask.read` fills in. */
+    private fun watchQuickAsk() {
+        if (quickPoll?.isActive == true) return
+        quickPoll = viewModelScope.launch {
+            while (_quickAsk.value?.busy == true) {
+                kotlinx.coroutines.delay(4_000)
+                val q = _quickAsk.value ?: break
+                if (connected && System.currentTimeMillis() - quickHeard > 4_000) {
+                    runCatching { client.quickAskRead(q.id) }.onSuccess { r -> quickHeard = System.currentTimeMillis(); _quickAsk.update { mergeQuickAsk(it, r) } }
+                        // A dropped call just tries again; only a job the Mac no longer has ends it.
+                        .onFailure { e ->
+                            if (e.message?.contains("No such quick ask") == true && _quickAsk.value?.id == q.id) _quickAsk.value = q.copy(state = "failed", error = e.message)
+                        }
+                }
+            }
+        }
+    }
+
+    private suspend fun rereadQuickAsk() {
+        val q = _quickAsk.value ?: return
+        if (q.state == "started") return
+        runCatching { client.quickAskRead(q.id) }
+            .onSuccess { r -> _quickAsk.update { mergeQuickAsk(it, r) }; watchQuickAsk() }
+            // Jobs are dropped after 30 minutes, or when the Mac restarted.
+            .onFailure { e ->
+                if (e.message?.contains("No such quick ask") != true) return@onFailure watchQuickAsk()
+                if (_quickAsk.value?.id == q.id && q.busy) _quickAsk.value = q.copy(state = "failed", error = "The Mac no longer has this ask")
+            }
+    }
+
+    /** Asks the Mac's helper; [previous] is an answered ask this follows up on. */
+    fun quickAsk(text: String, previous: String? = null, done: (Boolean) -> Unit = {}) =
+        remote({ c -> c.quickAsk(text, previous) }) { q -> if (q != null) adoptQuickAsk(q); done(q != null) }
+
+    /** Turns the ask into an agent (the helper's pick for a task, a fresh pick otherwise). */
+    fun quickAskAgent() {
+        val q = _quickAsk.value ?: return
+        _quickAsk.value = q.copy(state = "starting", error = null)
+        remote({ c -> c.quickAskAgent(q.id) }) { r ->
+            if (r != null) adoptQuickAsk(r) else if (_quickAsk.value?.id == q.id) _quickAsk.value = q
+        }
+    }
+
+    /** Stops the ask on the Mac (unless it already became an agent) and clears the card. */
+    fun dismissQuickAsk() {
+        val q = _quickAsk.value ?: return
+        _quickAsk.value = null
+        quickEvent = null
+        quickPoll?.cancel()
+        if (q.state != "started" && connected) viewModelScope.launch { runCatching { client.quickAskCancel(q.id) } }
+    }
+
+    /** After the started agent was opened: the card has done its job. */
+    fun clearQuickAsk() {
+        _quickAsk.value = null
+        quickEvent = null
+    }
+
     fun toast(msg: String) = say(msg)
 
     /** Runs one remote call, reports a failure in the snackbar and then calls [done] with whether it worked. */
@@ -491,6 +575,7 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         _archived.value = emptyList()
         _schedules.value = emptyList()
         _quick.value = emptyList()
+        clearQuickAsk()
         archivedLoaded = false
         dashy.board.reset()
         closeThread()
