@@ -39,6 +39,7 @@ class DashyApp : Application() {
     val client by lazy { RemoteClient(scope, prefs, tunnel = IrohProcess(this)) }
     val notifier by lazy { Notifier(this) }
     val board by lazy { BoardStore(this) }
+    val widgets by lazy { WidgetUpdater(this) }
 
     /** True while the activity is started; [viewing] is the thread currently on screen. */
     @Volatile var foreground = false
@@ -54,6 +55,7 @@ class DashyApp : Application() {
         super.onCreate()
         notifier.start()
         board.start()
+        widgets.start()
     }
 }
 
@@ -87,6 +89,8 @@ private fun openIntent(ctx: Context, agent: String?, requestCode: Int): PendingI
 }
 
 fun openAgentIntent(ctx: Context, agent: String, requestCode: Int): PendingIntent = openIntent(ctx, agent, requestCode)
+
+fun openAppIntent(ctx: Context): PendingIntent = openIntent(ctx, null, 0)
 
 /** Posts "needs you" and "done" alerts, de-duplicated by [AlertTracker] and cleared when the request goes away. */
 class Notifier(private val app: DashyApp) {

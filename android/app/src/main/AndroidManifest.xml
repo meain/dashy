@@ -49,6 +49,12 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <receiver android:name=".NotifActionReceiver" android:exported="false" />
+        <receiver android:name=".DashyWidget" android:exported="false" android:label="Dashy: needs you">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
         <service
             android:name=".ConnectionService"
             android:exported="false"
