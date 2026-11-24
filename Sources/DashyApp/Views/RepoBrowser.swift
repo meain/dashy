@@ -387,6 +387,7 @@ struct RepoFileViewer: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
+    @ViewState private var allowScripts = false
 
     var body: some View {
         if let path = state.selectedRepoFile {
@@ -408,6 +409,11 @@ struct RepoFileViewer: View {
                     }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
+                        if kind == .html, !showSource {
+                            Button(allowScripts ? "Scripts on" : "Scripts off") { allowScripts.toggle() }
+                                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                                .help("Run JavaScript in this page (off by default; the page can reach the network)")
+                        }
                     }
                     if state.editText != nil, !kind.canRender || showSource {
                         Button { state.beginFileComment() } label: {
@@ -513,7 +519,7 @@ struct RepoFileViewer: View {
                         .padding(18)
                 }
             } else {
-                HTMLFileView(path: full, root: state.repoRoot, text: text)
+                HTMLFileView(path: full, root: state.repoRoot, text: text, scripts: allowScripts)
             }
         } else if state.editText != nil {
             FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "",
@@ -1020,11 +1026,12 @@ private struct ImageFileView: View {
     }
 }
 
-/// An HTML file in a web view with scripts off. Relative images and styles load from the repo; links open in the browser.
+/// An HTML file in a web view, scripts off unless `scripts` (the header toggle). Relative images and styles load from the repo; links open in the browser.
 private struct HTMLFileView: NSViewRepresentable {
     let path: String
     let root: String
     let text: String
+    var scripts = false
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded = ""
@@ -1053,9 +1060,10 @@ private struct HTMLFileView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        let key = path + "\n" + text
+        let key = path + "\n" + (scripts ? "js" : "nojs") + "\n" + text
         guard context.coordinator.loaded != key else { return }
         context.coordinator.loaded = key
+        view.configuration.defaultWebpagePreferences.allowsContentJavaScript = scripts
         // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
         view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))
     }
