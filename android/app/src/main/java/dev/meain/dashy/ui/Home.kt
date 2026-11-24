@@ -81,7 +81,10 @@ import dev.meain.dashy.AgentCard
 import dev.meain.dashy.ConnectionState
 import dev.meain.dashy.DashyViewModel
 import dev.meain.dashy.ValueName
-import dev.meain.dashy.matchesQuery
+import dev.meain.dashy.AgentSort
+import dev.meain.dashy.agentBucket
+import dev.meain.dashy.filterAgents
+import dev.meain.dashy.sectionAgents
 import dev.meain.dashy.startOptions
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,9 +93,6 @@ import androidx.compose.material3.OutlinedButton
 
 private fun needsYou(a: AgentCard) = a.state == "needs-you" || a.state == "error"
 private fun working(a: AgentCard) = a.state in setOf("working", "starting", "background")
-private fun doneState(a: AgentCard) = a.state == "done"
-private fun planned(a: AgentCard) = a.state == "planned"
-private fun idle(a: AgentCard) = !needsYou(a) && !working(a) && !doneState(a) && !planned(a)
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Agents("Agents", Icons.Default.Forum),
@@ -224,7 +224,7 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
         if (switcher) InstanceSwitcherSheet(vm, { switcher = false }, onAddInstance, onSettings)
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", searching, onOpen)
+                Tab.Agents -> AgentsTab(vm, enabled, if (searching) query else "", onOpen)
                 Tab.Schedules -> SchedulesTab(vm, enabled, onSchedule)
                 Tab.Notes -> NotesTab(vm, enabled) { onNote(it) }
                 Tab.Library -> LibraryTab(vm, enabled, onOpen)
@@ -233,38 +233,55 @@ fun MainScreen(vm: DashyViewModel, snackbar: SnackbarHostState, onOpen: (String)
     }
 }
 
+/** A small "Label: value ▾" text that opens a menu of choices. */
 @Composable
-private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, filtersOpen: Boolean, onOpen: (String) -> Unit) {
-    val all by vm.agents.collectAsState()
-    var filter by remember { mutableStateOf("all") }
-    var project by rememberSaveable { mutableStateOf<String?>(null) }
-    val projects = all.map { it.project }.filter { it.isNotBlank() }.distinct().sorted()
-    val agents = all.filter { matchesQuery(it, query) && (project == null || it.project == project) }
+private fun TextMenu(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = DC.faint)) { append("$label: ") }
+                withStyle(SpanStyle(color = DC.text, fontWeight = FontWeight.SemiBold)) { append(value) }
+                withStyle(SpanStyle(color = DC.faint)) { append(" ▾") }
+            },
+            fontSize = 13.sp, maxLines = 1, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { open = true }.padding(vertical = 6.dp, horizontal = 2.dp),
+        )
+        DropdownMenu(open, { open = false }) {
+            options.forEach { (k, name) -> DropdownMenuItem(text = { Text(name) }, onClick = { open = false; onPick(k) }) }
+        }
+    }
+}
 
-    val need = agents.filter(::needsYou)
-    val work = agents.filter(::working)
-    val done = agents.filter(::doneState)
-    val idl = agents.filter(::idle)
-    val plan = agents.filter(::planned)
+@Composable
+private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpen: (String) -> Unit) {
+    val all by vm.agents.collectAsState()
+    // The filters stay visible and keep their value; a chip always shows what is hiding agents.
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var project by rememberSaveable { mutableStateOf<String?>(null) }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    var sort by remember { mutableStateOf(vm.prefs.agentSort) }
+    val projects = all.map { it.project }.filter { it.isNotBlank() }.distinct().sorted()
+    val tags = all.mapNotNull { it.tag?.takeIf { t -> t.isNotBlank() } }.distinct().sorted()
+    // Counts on the state chips follow the other filters, so they add up to what the list shows.
+    val scoped = filterAgents(all, query, "all", project, tag)
+    val agents = filterAgents(all, query, filter, project, tag)
+    val sections = sectionAgents(agents, sort)
+    val count = { k: String -> filterAgents(scoped, "", k).size }
 
     Column(Modifier.fillMaxSize()) {
-        // Filters only show while searching; closing search clears them so a hidden filter can't hide agents.
-        LaunchedEffect(filtersOpen) { if (!filtersOpen) { filter = "all"; project = null } }
-        if (filtersOpen) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                "all" to "All ${agents.size}", "need" to "Needs you ${need.size}", "work" to "Working ${work.size}",
-                "done" to "Done ${done.size}", "idle" to "Idle ${idl.size}",
+                "all" to "All ${scoped.size}", "need" to "Needs you ${count("need")}", "work" to "Working ${count("work")}",
+                "done" to "Done ${count("done")}", "idle" to "Idle ${count("idle")}",
             ).forEach { (k, label) ->
                 FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(label) })
             }
-            if (projects.size > 1) {
-                Box(Modifier.size(1.dp, 32.dp).background(DC.line).align(Alignment.CenterVertically))
-                projects.forEach { p ->
-                    FilterChip(selected = project == p, onClick = { project = if (project == p) null else p }, label = { Text(p) })
-                }
-            }
+            tags.forEach { t -> FilterChip(selected = tag == t, onClick = { tag = if (tag == t) null else t }, label = { Text("#$t") }) }
         }
-        val show = { k: String -> filter == "all" || filter == k }
+        Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (projects.size > 1 || project != null) TextMenu("Project", project ?: "all", listOf("" to "All projects") + projects.map { it to it }) { project = it.ifBlank { null } }
+            TextMenu("Sort", sort.label, AgentSort.entries.map { it.name to it.label }) { sort = AgentSort.of(it); vm.prefs.agentSort = sort }
+        }
         LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (agents.isEmpty()) {
                 item {
@@ -278,25 +295,15 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, filte
                     )
                 }
             }
-            if (show("need") && need.isNotEmpty()) {
-                item { Section("Needs you") }
-                items(need, key = { "n" + it.id }) { NeedsYouCard(it, vm, enabled, onOpen) }
-            }
-            if (show("work") && work.isNotEmpty()) {
-                item { Section("Working") }
-                items(work, key = { "w" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
-            }
-            if (show("done") && done.isNotEmpty()) {
-                item { Section("Done") }
-                items(done, key = { "d" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
-            }
-            if (show("idle") && plan.isNotEmpty()) {
-                item { Section("Planned") }
-                items(plan, key = { "p" + it.id }) { PlannedCard(it, vm, enabled, onOpen) }
-            }
-            if (show("idle") && idl.isNotEmpty()) {
-                item { Section("Idle") }
-                items(idl, key = { "i" + it.id }) { ExchangeCard(it, vm, enabled, onOpen) }
+            sections.forEachIndexed { si, (title, list) ->
+                if (title.isNotBlank()) item(key = "sec-$si-$title") { Section(title) }
+                items(list, key = { "$si-" + it.id }) { a ->
+                    when (agentBucket(a)) {
+                        "need" -> NeedsYouCard(a, vm, enabled, onOpen)
+                        "planned" -> PlannedCard(a, vm, enabled, onOpen)
+                        else -> ExchangeCard(a, vm, enabled, onOpen)
+                    }
+                }
             }
         }
     }

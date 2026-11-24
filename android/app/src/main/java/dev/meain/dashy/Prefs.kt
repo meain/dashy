@@ -81,6 +81,10 @@ class Prefs(ctx: Context) : Credentials {
     var lastProject: String?
         get() = sp.getString("lastProject", null)
         set(v) = sp.edit().putString("lastProject", v).apply()
+    /** How Home orders the agents (an [AgentSort] name). */
+    var agentSort: AgentSort
+        get() = AgentSort.of(sp.getString("agentSort", null))
+        set(v) = sp.edit().putString("agentSort", v.name).apply()
     override var deviceName: String
         get() = sp.getString("device", null) ?: Build.MODEL
         set(v) = sp.edit().putString("device", v).apply()

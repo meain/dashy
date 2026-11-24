@@ -41,6 +41,48 @@ fun matchesQuery(a: AgentCard, q: String): Boolean {
     return listOf(a.title, a.project, a.lastMessage.orEmpty()).any { it.contains(s, ignoreCase = true) }
 }
 
+/** need, work, done, planned or idle: the section an agent sits in when sorted "Needs you first". */
+fun agentBucket(a: AgentCard): String = when {
+    a.state == "needs-you" || a.state == "error" -> "need"
+    a.state in ACTIVE_STATES -> "work"
+    a.state == "done" -> "done"
+    a.state == "planned" -> "planned"
+    else -> "idle"
+}
+
+enum class AgentSort(val label: String) {
+    NEEDS("Needs you first"), RECENT("Recently updated"), PROJECT("Project"), COST("Cost");
+
+    companion object {
+        fun of(name: String?) = entries.firstOrNull { it.name == name } ?: NEEDS
+    }
+}
+
+/** The state chip [state] (all, need, work, done, idle; idle includes planned), a project and a tag, all optional. */
+fun filterAgents(all: List<AgentCard>, query: String, state: String = "all", project: String? = null, tag: String? = null): List<AgentCard> =
+    all.filter { a ->
+        matchesQuery(a, query) && (project == null || a.project == project) && (tag == null || a.tag == tag) &&
+            when (state) {
+                "all" -> true
+                "idle" -> agentBucket(a) == "idle" || agentBucket(a) == "planned"
+                else -> agentBucket(a) == state
+            }
+    }
+
+private val SECTION_ORDER = listOf("need" to "Needs you", "work" to "Working", "done" to "Done", "planned" to "Planned", "idle" to "Idle")
+
+/** The list in sections (a blank title means no header). Needs-you agents stay first within a project. */
+fun sectionAgents(list: List<AgentCard>, sort: AgentSort): List<Pair<String, List<AgentCard>>> {
+    val recent = compareByDescending<AgentCard> { parseIso(it.updated) ?: java.time.Instant.EPOCH }
+    return when (sort) {
+        AgentSort.NEEDS -> SECTION_ORDER.mapNotNull { (k, title) -> list.filter { agentBucket(it) == k }.takeIf { it.isNotEmpty() }?.let { title to it } }
+        AgentSort.RECENT -> listOf("" to list.sortedWith(recent)).filter { it.second.isNotEmpty() }
+        AgentSort.COST -> listOf("" to list.sortedWith(compareByDescending<AgentCard> { it.cost }.then(recent))).filter { it.second.isNotEmpty() }
+        AgentSort.PROJECT -> list.groupBy { it.project.ifBlank { "No project" } }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            .map { (p, l) -> p to l.sortedWith(compareBy<AgentCard> { if (agentBucket(it) == "need") 0 else 1 }.then(recent)) }
+    }
+}
+
 fun formatCost(c: Double) = if (c <= 0) "" else String.format(Locale.US, "$%.2f", c)
 
 fun linkLabel(l: LinkItem): String =
