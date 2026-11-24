@@ -128,9 +128,12 @@ public final class AgentStore {
         agents = s.agents.filter { !$0.archived }.map { r in
             var r = r
             r.pruneTurnSnapshots()
+            // The turns a queued message waited on were cut short by the quit: keep it, but don't send it by itself.
+            if r.afterFree != nil { r.afterFree?.held = true }
             return makeSession(r)
         }
         restoring = false
+        watchQueue()
         loadPreviews()
     }
 
@@ -172,6 +175,7 @@ public final class AgentStore {
         agents = fixtures
         for a in fixtures { wire(a) }
         if let archived { self.archived = archived }
+        watchQueue()
     }
 
     // MARK: Lookup and ordering
@@ -378,6 +382,8 @@ public final class AgentStore {
         let effort = s.record.plannedEffort
         s.record.plannedPrompt = nil
         s.record.plannedEffort = nil
+        // Started by hand while it was queued: it leaves the queue.
+        s.record.afterFree = nil
         Task { await start(s, initialPrompt: prompt, effort: effort) }
     }
 
@@ -415,7 +421,13 @@ public final class AgentStore {
     @ObservationIgnored public var notes: NoteStore?
     /// An agent asked the Review to show one commit: the repo root and the commit's change id (a sha for git).
     @ObservationIgnored public var onShowCommit: ((AgentSession, String, String) -> Void)?
-    @ObservationIgnored private var starting: Set<UUID> = []
+    @ObservationIgnored var starting: Set<UUID> = []
+    /// Project queue (ProjectQueue.swift): the message each queued agent sends, with its attachments, while Dashy runs.
+    @ObservationIgnored var afterFreeBlocks: [UUID: [ContentBlock]] = [:]
+    /// Per checkout root, the agent just released and when, until its turn starts (it isn't Working before then).
+    @ObservationIgnored var queueReleased: [String: (id: UUID, at: Date)] = [:]
+    @ObservationIgnored var queueWatchArmed = false
+    @ObservationIgnored var checkoutRoots: [String: String] = [:]
 
     /// Send a message, starting (resuming) the agent first if it isn't running yet.
     public func send(_ text: String, to s: AgentSession, interrupt: Bool = false) {
@@ -764,7 +776,10 @@ public final class AgentStore {
             self?.refreshCacheClock(session)
             self?.onTurnEnd?(session, stop)
         }
-        s.onTurnStart = { [weak self] session, turn in self?.recordSnapshot(session, turn: turn) }
+        s.onTurnStart = { [weak self] session, turn in
+            self?.recordSnapshot(session, turn: turn)
+            self?.queueTurnStarted(session)
+        }
         s.onSilentTurnEnd = { [weak self] session, _ in
             self?.save()
             self?.refreshCacheClock(session)

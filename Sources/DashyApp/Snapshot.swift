@@ -112,6 +112,21 @@ enum SnapshotRunner {
             let a = scene == "queued" ? Fixtures.queuedAndQuiet() : Fixtures.retryAndContinue()
             model.store.load(fixtures: [a] + Fixtures.all())
             model.store.selectedId = a.id
+        case "afterfree":
+            // The project queue: a message held (⌥↩) behind a working agent in the same folder, shown on its card
+            // and above its composer, and a planned agent queued second.
+            let all = Fixtures.all()
+            let busy = all.first { $0.state == .working && $0.record.isolation == .sameDirectory } ?? all[0]
+            let cwd = busy.record.cwd
+            var r = AgentRecord(title: "Add queue tests", cwd: cwd, projectPath: busy.record.projectPath)
+            r.afterFree = AfterFree(queuedAt: Date(timeIntervalSinceNow: -120), text: "Now add tests for the release order")
+            let held = AgentSession.fixture(record: r, updates: [], prompts: ["Write the queue"])
+            var p = AgentRecord(title: "Docs pass", cwd: cwd, projectPath: busy.record.projectPath)
+            p.plannedPrompt = "Update the docs for the queue"
+            p.afterFree = AfterFree(queuedAt: Date(timeIntervalSinceNow: -60), text: nil)
+            let planned = AgentSession(record: p)
+            model.store.load(fixtures: [held, planned] + all)
+            model.store.selectedId = held.id
         case "compaction":
             // Cards for an agent just compacted while idle, one about to be, and one just restored.
             model.store.load(fixtures: Fixtures.compactions() + Fixtures.all())

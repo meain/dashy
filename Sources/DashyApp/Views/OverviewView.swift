@@ -879,7 +879,13 @@ struct QuickReply: View {
                                  return true
                              },
                              onFocusChange: { focused = $0 },
-                             fontSize: 12.5)
+                             fontSize: 12.5,
+                             onOptionReturn: {
+                                 let t = (model.drafts[agent.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                 guard !t.isEmpty else { return }
+                                 model.store.sendWhenFree(blocks: [.text(t)], display: t, to: agent)
+                                 model.drafts[agent.id] = nil
+                             })
                 .frame(height: min(4 * 17 * FontSettings.shared.scale, max(18 * FontSettings.shared.scale, textHeight)))
             if !(model.drafts[agent.id] ?? "").isEmpty {
                 IconButton("arrow.up.circle.fill", help: agent.isWorking ? "Queue for after the current turn (⌘↩ interrupts)" : "Send", role: .active) { send(interrupt: false) }
@@ -1018,6 +1024,7 @@ struct OverviewCard: View {
                         Text(snoozeLabel).font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 7).background(Palette.accentSoft, in: Capsule()).lineLimit(1)
                     }
+                    QueuedPill(agent: agent)
                     Text(whereLine).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                     ScheduleChip(agent: agent)
                     AgoLabel(date: agent.record.lastActivityAt)

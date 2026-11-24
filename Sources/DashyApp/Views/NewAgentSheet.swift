@@ -253,7 +253,8 @@ struct NewAgentSheet: View {
                                  },
                                  onEscape: { false },
                                  autofocus: true, fontSize: 15, returnInsertsNewline: true,
-                                 onCommandShiftReturn: repeating ? nil : { if canPlan { start(planOnly: true) } })
+                                 onCommandShiftReturn: repeating ? nil : { if canPlan { start(planOnly: true) } },
+                                 onOptionReturn: repeating ? nil : { if canPlan { start(planOnly: true, whenFree: true) } })
                     .frame(height: min(160 * FontSettings.shared.scale, max(80 * FontSettings.shared.scale, promptHeight)))
                 HStack(spacing: 8) {
                     IconButton("paperclip", help: "Attach images or files (⌥A, or paste / drop them)") { pickFiles() }
@@ -286,6 +287,10 @@ struct NewAgentSheet: View {
                     Spacer()
                     Button { dismiss() } label: { keyed("Cancel", "esc") }.keyboardShortcut(.cancelAction)
                     if !repeating {
+                        Button { start(planOnly: true, whenFree: true) } label: { Text("Queue").lineLimit(1).fixedSize() }
+                            .buttonStyle(.dashy)
+                            .disabled(!canPlan)
+                            .help("Start once no other agent in this repo is busy, one at a time, first in first out (⌥↩)")
                         Button { start(planOnly: true) } label: { keyed("Plan for later", "⌘⇧↩") }
                             .buttonStyle(.dashy)
                             .keyboardShortcut(.return, modifiers: [.command, .shift])
@@ -791,7 +796,8 @@ struct NewAgentSheet: View {
         }
     }
 
-    private func start(planOnly: Bool = false) {
+    /// `whenFree`: created planned and queued, so it starts once no other agent in its repo is busy.
+    private func start(planOnly: Bool = false, whenFree: Bool = false) {
         guard let project else { return }
         starting = true
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -813,6 +819,7 @@ struct NewAgentSheet: View {
             if let a = await model.store.create(req, keepSelection: true) {
                 if keep != nil, model.newAgentDraft == keep { model.newAgentDraft = nil }
                 if star { model.store.setBookmarked(a.id, true) }
+                if whenFree { model.store.startWhenFree(a) }
                 // Only highlight it where its card is shown; elsewhere the cursor change would pull you to Agents.
                 if model.overviewMode == .agents, !model.reviewOpen, model.expandedId == nil { model.overviewCursor = a.id }
             }

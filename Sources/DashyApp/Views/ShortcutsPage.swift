@@ -13,10 +13,15 @@ struct ShortcutsPage: View {
             ("1–9", "Answer a question"),
             ("Esc", "Back to Overview"),
         ]),
+        ("Message box", [
+            ("↩  ⌘↩", "Send (queued until the agent's next step while it works), interrupt"),
+            ("⌥↩", "Send when no other agent in the repo is busy (one at a time, first in first out)"),
+            ("⇧↩", "New line"),
+        ]),
         ("New agent sheet", [
             ("↑ ↓  ↩", "Project step: move and pick (⌘1–9 jumps, ⌘O browses)"),
             ("⌘[  Esc", "Message step: back to the project list"),
-            ("⌘↩  ⇧⌘↩", "Start (or create the schedule), plan for later"),
+            ("⌘↩  ⇧⌘↩  ⌥↩", "Start (or create the schedule), plan for later, queue: start when no other agent in the repo is busy"),
             ("⌥1–4", "Pick the schedule repeat"),
         ]),
         ("Notes", [

@@ -15,6 +15,25 @@ public enum Isolation: String, Codable, Sendable, CaseIterable, Identifiable {
     }
 }
 
+/// "Send when project is free": what an agent waits to send until its checkout's other agents have stopped.
+public struct AfterFree: Codable, Sendable, Hashable {
+    /// Order in the project's queue (first in, first out).
+    public var queuedAt: Date
+    /// The message as shown in the chat; nil for a planned agent, which starts with its `plannedPrompt`.
+    public var text: String?
+    /// Kept across a quit but not released by itself: the turns it waited on were cut short, so it waits for
+    /// Send now or Cancel.
+    public var held: Bool?
+
+    public init(queuedAt: Date = Date(), text: String?, held: Bool? = nil) {
+        self.queuedAt = queuedAt
+        self.text = text
+        self.held = held
+    }
+
+    public var isHeld: Bool { held == true }
+}
+
 /// What dashy persists about an agent. Transcripts stay in ~/.claude.
 public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID
@@ -69,6 +88,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     /// Hidden from Agents until this time (or, with `snoozedUntilMessage`, until the agent next needs you or finishes a turn).
     public var snoozedUntil: Date?
     public var snoozedUntilMessage: Bool?
+    /// A message (or a planned agent's start) waiting until no other agent in the same checkout is busy. See ProjectQueue.swift.
+    public var afterFree: AfterFree?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

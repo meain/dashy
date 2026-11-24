@@ -52,8 +52,13 @@ struct PlannedBanner: View {
                     .onTapGesture { editing = true }
                     .help("Click to edit the prompt")
             }
+            QueuedBanner(agent: agent)
             HStack(spacing: 8) {
                 Spacer()
+                if agent.record.afterFree == nil {
+                    Button("When free") { model.store.startWhenFree(agent) }
+                        .help("Start once no other agent in this repo is busy (one at a time, first in first out)")
+                }
                 Button("Plan") { model.store.startPlanned(agent, mode: "plan") }
                     .help("Start in plan mode, whatever the agent's mode")
                 Button("Start") { model.startPlanned(agent) }
@@ -323,6 +328,93 @@ struct QuietPill: View {
             .help(agent.runningTool != nil
                   ? "Still working, but nothing new for \(m) minutes. The running tool may just be slow (a build, a test run)."
                   : "Still working, but nothing new from the agent for \(m) minutes.")
+        }
+    }
+}
+
+/// Words for a queued agent (ProjectQueue.swift): "queued · 2nd" and what it waits on.
+@MainActor
+enum QueuedText {
+    static func pill(_ agent: AgentSession, _ store: AgentStore) -> String? {
+        guard let q = agent.record.afterFree else { return nil }
+        if q.isHeld { return "queued · held" }
+        return store.queuePlace(agent).map { "queued · \(AgentStore.ordinal($0.place))" } ?? "queued"
+    }
+
+    static func detail(_ agent: AgentSession, _ store: AgentStore) -> String {
+        guard let q = agent.record.afterFree else { return "" }
+        let repo = URL(fileURLWithPath: store.checkoutRoot(agent)).lastPathComponent
+        let what = q.text == nil ? "Starts" : "Sends"
+        if q.isHeld { return "Held after Dashy restarted: the turns it waited on were cut short. Send now or cancel." }
+        guard let place = store.queuePlace(agent) else { return "\(what) once \(repo) is free" }
+        let waits = place.waitingOn.map(\.title)
+        if waits.isEmpty { return place.place == 1 ? "\(what) now" : "\(what) after the \(place.place - 1) ahead of it in \(repo)" }
+        let ahead = place.place > 1 ? ", then the \(place.place - 1) ahead of it" : ""
+        return "\(what) once \(repo) is free: after \(waits.joined(separator: ", "))\(ahead)"
+    }
+}
+
+extension AppModel {
+    /// Take an agent out of its project queue; a held message goes back into the draft.
+    func cancelQueued(_ agent: AgentSession) {
+        guard let t = store.cancelQueued(agent) else { return }
+        let d = drafts[agent.id] ?? ""
+        drafts[agent.id] = d.isEmpty ? t : d + "\n\n" + t
+    }
+}
+
+/// "queued · 1st" on a card: a menu with Send now and Cancel.
+struct QueuedPill: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let label = QueuedText.pill(agent, model.store) {
+            Menu {
+                Button(agent.record.afterFree?.text == nil ? "Start now" : "Send now") { model.store.releaseQueued(agent) }
+                Button("Cancel") { model.cancelQueued(agent) }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "hourglass").font(Typo.ui(size: 9.5))
+                    Text(label)
+                }
+                .font(Typo.ui(size: 10.5, weight: .semibold)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 7).padding(.vertical, 1)
+                .foregroundStyle(Color.accentColor)
+                .background(Palette.accentSoft, in: Capsule())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(QueuedText.detail(agent, model.store))
+        }
+    }
+}
+
+/// Above the composer (and in a planned agent's banner): the held message and what it waits on.
+struct QueuedBanner: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if let q = agent.record.afterFree {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: "hourglass").foregroundStyle(Color.accentColor)
+                    Text(QueuedText.detail(agent, model.store)).font(Typo.ui(size: 11.5, weight: .medium)).lineLimit(2)
+                    Spacer()
+                    Button(q.text == nil ? "Start now" : "Send now") { model.store.releaseQueued(agent) }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                    Button("Cancel") { model.cancelQueued(agent) }
+                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                }
+                if let t = q.text {
+                    Text(t).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 8))
         }
     }
 }

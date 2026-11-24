@@ -71,6 +71,9 @@ struct ComposerView: View {
                 .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
                 .padding(.bottom, 6)
             }
+            if agent.record.afterFree != nil {
+                QueuedBanner(agent: agent).padding(.bottom, 6)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 if !attached.isEmpty {
                     AttachmentStrip(attachments: attached) { a in
@@ -97,11 +100,13 @@ struct ComposerView: View {
                                      guard agent.isWorking else { return false }
                                      agent.cancel()
                                      return true
-                                 })
+                                 },
+                                 onOptionReturn: { submitWhenFree() })
                     .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
                     IconButton("paperclip", help: "Attach images or files (or paste / drop them)") { pickFiles() }
-                    Text("↩ send · ⇧↩ newline · ⌘↩ interrupt").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                    Text("↩ send · ⇧↩ newline · ⌘↩ interrupt · ⌥↩ queue").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        .lineLimit(1)
                     Spacer()
                     if agent.isWorking {
                         Button("Cancel turn") { agent.cancel() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
@@ -161,6 +166,17 @@ struct ComposerView: View {
         let msg = Attachment.compose(t, attached)
         // Starts (resumes) the agent first when it isn't running.
         model.store.send(blocks: msg.blocks, display: msg.display, to: agent, interrupt: interrupt)
+        text = ""
+        recall.reset()
+        model.attachments[agent.id] = nil
+    }
+
+    /// ⌥↩: hold the message until no other agent in this repo is busy (ProjectQueue.swift).
+    private func submitWhenFree() {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty || !attached.isEmpty, Self.btwQuestion(t) == nil else { return }
+        let msg = Attachment.compose(t, attached)
+        model.store.sendWhenFree(blocks: msg.blocks, display: msg.display, to: agent)
         text = ""
         recall.reset()
         model.attachments[agent.id] = nil
@@ -252,7 +268,7 @@ struct SlashMenu: View {
     }
 }
 
-/// NSTextView wrapper: ↩ submits, ⇧↩ inserts a newline, ⌘↩ submits as interrupt, esc cancels.
+/// NSTextView wrapper: ↩ submits, ⇧↩ inserts a newline, ⌘↩ submits as interrupt, ⌥↩ (when set) queues, esc cancels.
 struct ComposerTextView: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
@@ -277,6 +293,8 @@ struct ComposerTextView: NSViewRepresentable {
     var returnInsertsNewline = false
     /// ⌘⇧↩. Nil leaves it as a newline like any ⇧↩.
     var onCommandShiftReturn: (() -> Void)?
+    /// ⌥↩ (send when the project is free). Nil leaves it as a newline.
+    var onOptionReturn: (() -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -455,6 +473,8 @@ final class SubmitTextView: NSTextView {
         if isReturn {
             if mods.contains(.command), mods.contains(.shift), let plan = coordinator?.parent.onCommandShiftReturn {
                 plan()
+            } else if mods.contains(.option), !mods.contains(.command), !mods.contains(.shift), let free = coordinator?.parent.onOptionReturn {
+                free()
             } else if mods.contains(.shift) || mods.contains(.option) || (coordinator?.parent.returnInsertsNewline == true && !mods.contains(.command)) {
                 insertNewline(nil)
             } else {

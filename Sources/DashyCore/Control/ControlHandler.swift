@@ -233,6 +233,12 @@ public final class ControlHandler {
         if let e = s.lastError { o["error"] = .string(e) }
         if let sid = s.record.scheduleId, let name = store.schedules.first(where: { $0.id == sid })?.name { o["schedule"] = .string(name) }
         if let p = s.record.plannedPrompt { o["plannedPrompt"] = .string(p) }
+        if let q = s.record.afterFree, let place = store.queuePlace(s) {
+            var qo: [String: JSONValue] = ["place": .int(place.place), "waitingOn": .array(place.waitingOn.map { .string($0.title) }),
+                                           "held": .bool(q.isHeld)]
+            if let t = q.text { qo["text"] = .string(t) }
+            o["queued"] = .object(qo)
+        }
         return .object(o)
     }
 
@@ -329,7 +335,9 @@ public final class ControlHandler {
     // MARK: Commands
 
     private func start(_ args: JSONValue) async throws -> JSONValue {
-        let plan = args["plan"]?.boolValue ?? false
+        // `afterFree`: created planned, and started once no other agent in its checkout is busy.
+        let afterFree = args["afterFree"]?.boolValue ?? false
+        let plan = (args["plan"]?.boolValue ?? false) || afterFree
         let prompt = try withAttachments(args["prompt"]?.stringValue ?? "", args)
         // `resume`: a Claude Code session id to continue (the phone's past chats); the prompt is optional then.
         let resume = args["resume"]?.stringValue.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
@@ -374,6 +382,10 @@ public final class ControlHandler {
                 store.send(prompt, to: s)
                 try await waitForTurn(s, after: before)
             }
+        } else if afterFree {
+            store.startWhenFree(s)
+            // Free already: it starts now, so a following `wait` sees its turn.
+            if s.record.afterFree == nil { try await waitForTurn(s, after: 0) }
         } else if !plan {
             try await waitForTurn(s, after: 0)
         }
@@ -414,7 +426,12 @@ public final class ControlHandler {
         let text = try withAttachments(args["text"]?.stringValue ?? "", args)
         guard !text.isEmpty else { throw ControlError("Missing text") }
         let before = s.turn
-        store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
+        if args["afterFree"]?.boolValue ?? false {
+            store.sendWhenFree(blocks: [.text(text)], display: text, to: s)
+            if s.record.afterFree != nil { return summary(s) }
+        } else {
+            store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
+        }
         try await waitForTurn(s, after: before)
         return summary(s)
     }

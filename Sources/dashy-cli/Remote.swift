@@ -21,6 +21,13 @@ func printJSON(_ v: JSONValue) {
 
 func short(_ id: String?) -> String { String((id ?? "").prefix(8)) }
 
+/// "queued (2nd, after X, Y) for" when the reply says the message or start is waiting in its repo's queue.
+func queuedLine(_ r: JSONValue) -> String? {
+    guard let q = r["queued"], let place = q["place"]?.intValue else { return nil }
+    let after = (q["waitingOn"]?.arrayValue ?? []).compactMap(\.stringValue)
+    return "queued (\(AgentStore.ordinal(place))\(after.isEmpty ? "" : ", after " + after.joined(separator: ", "))) for"
+}
+
 func oneLine(_ s: String?, _ n: Int) -> String {
     let t = (s ?? "").replacingOccurrences(of: "\n", with: " ")
     return t.count > n ? String(t.prefix(n - 1)) + "…" : t
@@ -166,18 +173,19 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if let resume, resume.isEmpty || a.has("plan") { return usage(newUsage) }
             var args: JSONValue = ["prompt": .string(a.positional.first.map(readText) ?? ""), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
-                                   "plan": .bool(a.has("plan"))]
+                                   "plan": .bool(a.has("plan")), "afterFree": .bool(a.has("after-free"))]
             for k in ["isolation", "model", "mode", "effort", "title", "resume"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             let r = try await ControlClient.call("start", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
-            if !json { out("started \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+            if !json { out("\(queuedLine(r) ?? "started") \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
             if a.has("wait"), let id = r["id"]?.stringValue { return try await waitFor(id, a, json: json) }
         case "send":
             guard a.positional.count == 2 else { return usage("send AGENT \"text\" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]") }
             let r = try await ControlClient.call("send", ["agent": .string(a.positional[0]), "text": .string(readText(a.positional[1])),
-                                                          "attachments": a.attachmentPaths, "interrupt": .bool(a.has("interrupt"))])
+                                                          "attachments": a.attachmentPaths, "interrupt": .bool(a.has("interrupt")),
+                                                          "afterFree": .bool(a.has("after-free"))])
             if !a.has("wait") {
-                if json { printJSON(r) } else { out("sent to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+                if json { printJSON(r) } else { out("\(queuedLine(r) ?? "sent to") \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
                 return 0
             }
             // The id send resolved, not the typed reference: a retitle mid-turn could make that miss.

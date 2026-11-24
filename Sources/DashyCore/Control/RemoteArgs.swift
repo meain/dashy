@@ -19,7 +19,7 @@ public struct RemoteArgs: Equatable, Sendable {
     ]
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
-    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help", "archived", "active"]
+    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help", "archived", "active", "after-free"]
 
     /// The flags a remote command reads, besides `--json`. `link`, `board`, `note` and `schedule` depend on their first word.
     public static func allowedFlags(_ cmd: String, _ positional: [String]) -> Set<String> {
@@ -27,7 +27,7 @@ public struct RemoteArgs: Equatable, Sendable {
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume", "after-free"]
         case "set": return ["model", "mode", "effort"]
         case "rewind", "summarize": return ["entry", "turn"]
         case "unarchive", "rename": return []
@@ -39,7 +39,7 @@ public struct RemoteArgs: Equatable, Sendable {
             case "pin", "archive": return ["off"]
             default: return []
             }
-        case "send": return ["attach", "interrupt", "wait", "timeout"]
+        case "send": return ["attach", "interrupt", "wait", "timeout", "after-free"]
         case "wait": return ["timeout"]
         case "approve": return ["always", "request", "option"]
         case "deny": return ["request"]
@@ -154,6 +154,10 @@ public struct RemoteArgs: Equatable, Sendable {
         if flag("timeout") != nil, cmd != "wait", !has("wait") {
             return "dashy-cli \(cmd): --timeout only applies with --wait"
         }
+        // A queued message may not go out for hours: waiting on it would only time out.
+        if has("after-free"), let other = ["wait", "interrupt", "plan", "resume"].first(where: { given.contains($0) }) {
+            return "dashy-cli \(cmd): --after-free can't be combined with --\(other) (run `dashy-cli wait` once it has started)"
+        }
         if let t = flag("turn"), Int(t) == nil {
             return "dashy-cli \(cmd): --turn takes a turn number, got \"\(t)\""
         }
@@ -169,11 +173,12 @@ dashy-cli — control the running Dashy app
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
-      [--effort E] [--title T] [--attach PATH]... [--plan] [--wait [--timeout SECONDS]]
-                                          start an agent (--plan creates it without starting; --attach adds a file path to the message, repeatable)
+      [--effort E] [--title T] [--attach PATH]... [--plan | --after-free] [--wait [--timeout SECONDS]]
+                                          start an agent (--plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --attach adds a file path to the message, repeatable)
                                           model: \(AgentOptions.shared.values(.model).joined(separator: " ")); mode: \(AgentOptions.shared.values(.mode).joined(separator: " ")); effort: \(AgentOptions.shared.values(.effort).joined(separator: " "))
   new --resume SESSION_ID ["prompt"] [--project DIR] [...]   continue a Claude Code session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
   send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed; an archived one needs unarchive first)
+  send AGENT "text" --after-free          queue it until no other agent in the same repo is busy (one at a time, first in first out)
   wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out (default 600 s, 0 waits forever)
                                           --wait on new, send and fork does the same wait, with the same --timeout and exit codes
   approve AGENT [--always] [--request ID] [--option ID]   allow a pending permission
