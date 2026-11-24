@@ -85,6 +85,25 @@ struct WidgetWindow: View {
     }
 }
 
+/// A widget shown in the chat (`widget_show`): the same blocks as the Widgets tab, always open, never stored or updated.
+struct InlineWidgetView: View {
+    let agent: AgentSession
+    let widget: AgentWidget
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let t = widget.title, !t.isEmpty { Text(t).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(2) }
+            ForEach(Array(widget.blocks.enumerated()), id: \.offset) { i, b in
+                WidgetBlockView(agent: agent, widgetId: widget.id, index: i, block: b, readOnly: true)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+    }
+}
+
 struct WidgetCard: View {
     let agent: AgentSession
     let widget: AgentWidget
@@ -156,15 +175,17 @@ struct WidgetBlockView: View {
     let widgetId: String
     let index: Int
     let block: WidgetBlock
+    /// Inline widgets in the chat are not stored, so their ticks do nothing.
+    var readOnly = false
 
     var body: some View {
         switch block.type {
-        case "markdown": WidgetMarkdownView(agent: agent, widgetId: widgetId, index: index, text: block.text ?? "")
+        case "markdown": WidgetMarkdownView(agent: agent, widgetId: widgetId, index: index, text: block.text ?? "", readOnly: readOnly)
         case "progress": progress
         case "metric": WidgetMetric(block: block)
         case "stats": stats
         case "steps": steps
-        case "checklist": WidgetChecklist(agent: agent, widgetId: widgetId, index: index, block: block)
+        case "checklist": WidgetChecklist(agent: agent, widgetId: widgetId, index: index, block: block, readOnly: readOnly)
         case "table", "compare": WidgetTable(block: block, compare: block.type == "compare")
         case "kv": kv
         case "chips": chips
@@ -411,6 +432,7 @@ struct WidgetChecklist: View {
     let widgetId: String
     let index: Int
     let block: WidgetBlock
+    var readOnly = false
     @Environment(AppModel.self) private var model
     @ViewState private var showDone = false
 
@@ -438,7 +460,7 @@ struct WidgetChecklist: View {
                 .font(Typo.ui(size: 12)).foregroundStyle(i.done == true ? Palette.work.opacity(0.7) : .secondary)
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    guard let r = model.store.toggleWidgetItem(agent, widget: widgetId, block: index, item: n), r.notify else { return }
+                    guard !readOnly, let r = model.store.toggleWidgetItem(agent, widget: widgetId, block: index, item: n), r.notify else { return }
                     let title = agent.record.widgets?.first { $0.id == widgetId }?.title ?? widgetId
                     model.store.send("\(r.done ? "Ticked" : "Unticked") “\(r.text)” in widget “\(title)”", to: agent)
                 }
@@ -461,10 +483,12 @@ struct WidgetMarkdownView: View {
     let widgetId: String
     let index: Int
     let text: String
+    var readOnly = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         CheckableMarkdown(text: text) { line in
+            guard !readOnly else { return }
             model.store.toggleWidgetLine(agent, widget: widgetId, block: index, line: line)
         }
     }

@@ -76,6 +76,8 @@ public final class MCPServer: @unchecked Sendable {
                           "pin": ["type": "boolean", "description": "Keep it first and open."],
                           "ttl_minutes": ["type": "integer", "description": "Hide and drop the widget after this long."],
                           "blocks": ["type": "array", "items": blockSchema]], required: ["id", "blocks"]),
+        Tool(name: "widget_show", description: "Show a widget inline in the chat, at this point in the conversation, when markdown isn't enough: a table with states, a metric row, steps, a callout, buttons. It is shown once and never updated or stored (no id, nothing in the Widgets tab); use widget_set for state you will change or the user will come back to. Same blocks as widget_set; keep it to about 4 blocks and don't repeat its content in your reply. Checklists are read-only here. Buttons work. The reply lists warnings when something will read badly.",
+             properties: ["title": ["type": "string"], "blocks": ["type": "array", "items": blockSchema]], required: ["blocks"]),
         Tool(name: "widget_patch", description: "Change part of a widget without resending it. Each edit addresses a block by id (set on the block) or index and does one thing: block replaces it (an index equal to the block count appends); block + insert puts a block before it; remove deletes it; add_rows appends rows to a table or compare; update_row {match, row} replaces the row whose first cell is match (or adds it); add_lines appends lines to a log. Also retitle, set summary (empty text clears), pin or ttl_minutes (0 clears). Edits apply in order, and if one fails nothing changes.",
              properties: ["id": ["type": "string"], "title": ["type": "string"],
                           "summary": ["description": "Text, or {text, tone}. Empty text clears it."],
@@ -205,6 +207,7 @@ public final class MCPServer: @unchecked Sendable {
         case "open": return ("open", with([("target", a["target"])]))
         case "widget_set": return ("widget.set", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"]), ("summary", a["summary"]),
                                                        ("pin", a["pin"]), ("ttl_minutes", a["ttl_minutes"])]))
+        case "widget_show": return ("widget.show", with([("title", a["title"]), ("blocks", a["blocks"])]))
         case "widget_patch": return ("widget.patch", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"]), ("summary", a["summary"]),
                                                            ("pin", a["pin"]), ("ttl_minutes", a["ttl_minutes"])]))
         case "widget_remove": return ("widget.rm", with([("id", a["id"])]))

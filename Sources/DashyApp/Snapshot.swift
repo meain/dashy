@@ -381,6 +381,31 @@ enum SnapshotRunner {
             """
             content = AnyView(MarkdownText(text: md).environment(\.viewerAgent, a).environment(model)
                 .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
+        case "inline-widget":
+            // A `widget_show` call in the thread, drawn from its input; a failed parse falls back to the plain tool row.
+            size = NSSize(width: 420, height: 560)
+            let a = Fixtures.tabs()
+            let blocks: JSONValue = [
+                ["type": "stats", "items": [["text": "passed", "value": "41", "tone": "ok"], ["text": "failed", "value": "2", "tone": "error"], ["text": "skipped", "value": "3"]]],
+                ["type": "steps", "items": [["text": "build", "state": "done"], ["text": "unit", "state": "failed", "note": "2 failures"], ["text": "e2e", "state": "todo"]]],
+                ["type": "table", "columns": ["test", "result"], "rows": [["TestRefresh", "fail"], ["TestExpiry", "fail"]]],
+                ["type": "checklist", "items": [["text": "read-only here", "done": false], ["text": "ticks do nothing", "done": true]]],
+                ["type": "callout", "text": "Two tests need a look", "tone": "warn", "buttons": [["label": "Fix them", "action": "fix the failing tests", "primary": true]]],
+            ]
+            func call(_ id: String, _ input: JSONValue) -> ToolCallState {
+                var f = ToolCallFields(toolCallId: id, rawInput: input)
+                f._meta = ["claudeCode": ["toolName": "mcp__dashy__widget_show"]]
+                var t = ToolCallState(id: id, title: "widget_show", status: .completed)
+                t.merge(f)
+                return t
+            }
+            let shown = call("w1", ["title": "Test run", "blocks": blocks])
+            let broken = call("w2", ["blocks": [["type": "nope"]]])
+            content = AnyView(VStack(alignment: .leading, spacing: 10) {
+                ToolCallView(agent: a, tool: shown)
+                ToolCallView(agent: a, tool: broken)
+            }
+            .environment(model).padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))

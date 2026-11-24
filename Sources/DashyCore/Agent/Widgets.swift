@@ -305,6 +305,15 @@ public extension WidgetSummary {
     }
 }
 
+public extension ToolCallState {
+    /// The widget an agent put inline in the chat with `widget_show`, read back from the call's own input
+    /// (so it also shows after a resume). Nil for other tools, and for input that doesn't validate or is still arriving.
+    var inlineWidget: AgentWidget? {
+        guard let name = toolName, name.hasSuffix("dashy__widget_show"), let raw = rawInput else { return nil }
+        return try? AgentWidget.parse(id: "inline", title: raw["title"]?.stringValue, blocks: raw["blocks"])
+    }
+}
+
 public extension AgentWidget {
     static func parse(id: String, title: String?, blocks: JSONValue?, summary: JSONValue? = nil, pin: Bool? = nil, ttlMinutes: Int? = nil) throws -> AgentWidget {
         let id = id.trimmingCharacters(in: .whitespacesAndNewlines)

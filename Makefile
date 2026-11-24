@@ -2,7 +2,7 @@
 # The default swiftbuild backend fails with only CommandLineTools installed, so everything uses native.
 
 SWIFT_BUILD := swift build --build-system native
-SCENES := overview widgets widgets-open widgets-gallery notes notes-strip notes-search notes-go notes-preview narrow bookmarks board schedules newschedule scheduleedit focus summary queued afterfree retry compaction question plan newagent newagent-message newlink review review-multi review-fold review-find review-cursor filesfiles-peek terminal menubar menubar-compose menubar-search menubar-more empty nomatch archived-empty archived palette-filter pendingedit longcommand urlrequest review-status icons chatcode settings-remote settings-shortcuts
+SCENES := overview widgets widgets-open widgets-gallery notes notes-strip notes-search notes-go notes-preview narrow bookmarks board schedules newschedule scheduleedit focus summary queued afterfree retry compaction question plan newagent newagent-message newlink review review-multi review-fold review-find review-cursor filesfiles-peek terminal menubar menubar-compose menubar-search menubar-more empty nomatch archived-empty archived palette-filter pendingedit longcommand urlrequest review-status icons chatcode inline-widget settings-remote settings-shortcuts
 SHOTS := build/shots
 
 .PHONY: iroh help build cli app debug-app debug-open dev link open test snapshot snapshots e2e adapter mermaid clean

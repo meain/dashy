@@ -74,7 +74,11 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
     public static func == (a: ToolCallState, b: ToolCallState) -> Bool {
         a.id == b.id && a.title == b.title && a.status == b.status && a.content == b.content
             && a.terminalOutput == b.terminalOutput && a.exitCode == b.exitCode && a.locations == b.locations
+            && (a.toolName == b.toolName && a.rawInput == b.rawInput || !a.isInlineWidgetCall && !b.isInlineWidgetCall)
     }
+
+    /// A `widget_show` call is drawn from its input, so a change to the input has to redraw it.
+    private var isInlineWidgetCall: Bool { toolName?.hasSuffix("dashy__widget_show") == true }
 
     public func hash(into h: inout Hasher) { h.combine(id) }
 

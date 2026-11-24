@@ -710,6 +710,14 @@ struct ToolCallView: View {
     }
 
     var body: some View {
+        if let w = tool.inlineWidget {
+            InlineWidgetView(agent: agent, widget: w)
+        } else {
+            toolCard
+        }
+    }
+
+    private var toolCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
                 if let c = linkedSubagent {

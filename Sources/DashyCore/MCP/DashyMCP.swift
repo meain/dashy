@@ -49,7 +49,8 @@ public enum DashyMCP {
     Use `set_status` for a short live line on your card while a long task runs (for example "Running tests 3/12") and \
     `notify` only when a person should look now. Use `widget_set` to show structured results (steps, stats, \
     tables, checklists, callouts, buttons) in your Widgets tab. The pane is narrow, so keep a widget to about 4 \
-    blocks, give it a short `summary`, and update it with `widget_patch` instead of resending it. Use `show_file` \
+    blocks, give it a short `summary`, and update it with `widget_patch` instead of resending it. Use `widget_show` for a one-off result inside the chat itself when markdown isn't enough \
+    (it can't be updated). Use `show_file` \
     to display a report or image you wrote. \
     When you do background or scheduled work that someone will read later, put the result on the message board with `board_post` (a one-sentence summary and a body that stands alone) instead of leaving it only in this chat; \
     `archive_when_done` is a separate call, so you decide whether to go away afterwards. A user reply to a board entry wakes you with a message naming the entry id: answer with `board_reply`; to change your own entry (new status, a fix) use `board_update`, which keeps its id and thread.\

@@ -103,6 +103,29 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         _ = try await h.handle("widget.set", me.setting("id", "w0").setting("blocks", [["type": "markdown", "text": "again"]]))
     }
 
+    @Test func inlineWidgetIsValidatedAndNotStored() async throws {
+        let (store, sessions) = makeStore(["One"])
+        let h = ControlHandler(store: store)
+        let me: JSONValue = ["agent": .string(sessions[0].id.uuidString)]
+        let blocks: JSONValue = [["type": "stats", "items": [["text": "ok", "value": "3"]]], ["type": "markdown", "text": "hi"]]
+        let r = try await h.handle("widget.show", me.setting("title", "Run").setting("blocks", blocks))
+        #expect(r["shown"]?.intValue == 2)
+        #expect(sessions[0].record.widgets == nil)
+        await #expect(throws: ControlError.self) {
+            _ = try await h.handle("widget.show", me.setting("blocks", [["type": "script", "text": "x"]]))
+        }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("widget.show", me.setting("blocks", [])) }
+        // The transcript redraws it from the tool call's own input.
+        var t = ToolCallState(id: "x", title: "widget_show")
+        let before = t
+        t.toolName = "mcp__dashy__widget_show"
+        t.rawInput = ["title": "Run", "blocks": blocks]
+        #expect(t.inlineWidget?.blocks.count == 2)
+        #expect(t != before)
+        t.toolName = "mcp__dashy__widget_set"
+        #expect(t.inlineWidget == nil)
+    }
+
     @Test func showFileAddsAFileWidget() async throws {
         let (store, sessions) = makeStore(["One"])
         let h = ControlHandler(store: store)

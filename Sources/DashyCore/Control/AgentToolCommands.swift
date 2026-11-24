@@ -82,6 +82,14 @@ extension ControlHandler {
                                           summary: args["summary"], pin: args["pin"]?.boolValue, ttlMinutes: args["ttl_minutes"]?.intValue)
             try store.setWidget(s, w)
             return widgetResult(w)
+        case "widget.show":
+            // Inline widgets are not stored: the transcript draws the tool call's own input. Validate it the same way and warn.
+            _ = try resolve(args)
+            let w = try AgentWidget.parse(id: "inline", title: args["title"]?.stringValue, blocks: args["blocks"])
+            var o: JSONValue = ["shown": .int(w.blocks.count)]
+            let lint = w.lint
+            if !lint.isEmpty { o = o.setting("warnings", .array(lint.map { .string($0) })) }
+            return o
         case "widget.patch":
             let s = try resolve(args)
             guard let id = args["id"]?.stringValue else { throw ControlError("Missing widget id") }
