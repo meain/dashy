@@ -221,6 +221,27 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         #expect(try #require(await s.handle(["jsonrpc": "2.0", "id": 3, "method": "nope"]))["error"]?["code"]?.intValue == -32601)
     }
 
+    @Test func mcpSendAgentMessageNamesTheSenderAndRefusesSelf() async throws {
+        let log = LockedLog()
+        let s = server(log)
+        func call(_ name: String, _ args: JSONValue) async throws -> JSONValue {
+            try #require(await s.handle(["jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": ["name": .string(name), "arguments": args]]))
+        }
+        let r = try await call("send_agent_message", ["agent": "other", "text": "please rebase"])
+        #expect(r["result"]?["isError"]?.boolValue == false)
+        let (cmd, args) = try #require(log.last)
+        #expect(cmd == "send" && args["agent"]?.stringValue == "other")
+        let text = try #require(args["text"]?.stringValue)
+        #expect(text.contains("AGENT-1") && text.hasSuffix("please rebase"))
+        // The target is the `agent` argument; it never leaks in as the caller.
+        #expect(args["interrupt"] == nil)
+
+        // Messaging yourself, by id or id prefix, or sending nothing, is an error.
+        for bad: JSONValue in [["agent": "AGENT-1", "text": "x"], ["agent": "agent", "text": "x"], ["agent": "other", "text": "  "], ["text": "x"]] {
+            #expect(try await call("send_agent_message", bad)["result"]?["isError"]?.boolValue == true)
+        }
+    }
+
     @Test func mcpToolCallsAreScopedToTheAgent() async throws {
         let log = LockedLog()
         let s = server(log)

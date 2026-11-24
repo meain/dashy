@@ -449,6 +449,10 @@ struct EntryView: View, Equatable {
                         }
                         .opacity(queued ? 0.55 : 1)
                     }
+                    if queued {
+                        Text("queued").font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
+                            .help("Sent while the agent works. Claude takes it in at its next step or when the turn ends.")
+                    }
                     HStack(spacing: 10) {
                         if queued { queuedActions }
                         copyButton
@@ -531,7 +535,7 @@ struct EntryView: View, Equatable {
             .allowsHitTesting(hovering)
     }
 
-    /// The "queued" chip, always shown, and on hover Edit and Remove. The adapter can only drop a queued
+    /// On hover, Edit and Remove for a queued message. The adapter can only drop a queued
     /// message by cancelling, which stops the running turn too, so both ask for a second click.
     @ViewBuilder private var queuedActions: some View {
         if canWithdraw {
@@ -552,10 +556,6 @@ struct EntryView: View, Equatable {
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
         }
-        Text("queued").font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
-            .padding(.horizontal, 7).padding(.vertical, 1)
-            .background(Palette.subtle, in: Capsule())
-            .help("Sent while the agent works. Claude takes it in at its next step or when the turn ends.")
     }
 
     private func withdraw(_ a: WithdrawAction) {

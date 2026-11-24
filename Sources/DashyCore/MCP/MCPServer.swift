@@ -54,6 +54,10 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title."],
                           "tail": ["type": "integer", "description": "How many recent messages (default 4, max 20)."]],
              required: ["agent"], readOnly: true),
+        Tool(name: "send_agent_message", description: "Send a message to another agent, as if the user had typed it into that agent's composer. It starts the agent if it is stopped and unarchives it. If it is busy, the message goes out after its current turn. The recipient sees who it is from and can answer you with this tool. Returns once the message has gone out, not when the agent has answered; read its reply with show_agent. Use it for real hand-offs, not to poll or nag. You can't message yourself.",
+             properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title (list_agents shows them)."],
+                          "text": ["type": "string", "description": "The message."]],
+             required: ["agent", "text"]),
         Tool(name: "set_status", description: "Set the one live status line on your card, for example \"Running tests 3/12\". It shows while you work and clears when the turn ends unless keep is true. Empty text clears it.",
              properties: ["text": ["type": "string", "description": "Up to 120 characters."],
                           "progress": ["type": "number", "description": "Optional 0 to 1."],
@@ -187,6 +191,14 @@ public final class MCPServer: @unchecked Sendable {
         case "show_agent":
             guard let ref = a["agent"]?.stringValue else { throw ControlError("Missing agent") }
             return ("show", ["agent": .string(ref), "tail": .int(min(20, max(1, a["tail"]?.intValue ?? 4)))])
+        case "send_agent_message":
+            guard let ref = a["agent"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing agent") }
+            guard let text = a["text"]?.stringValue, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ControlError("Missing text") }
+            if agentId.lowercased().hasPrefix(ref.lowercased()), ref.count >= 4 || ref.lowercased() == agentId.lowercased() {
+                throw ControlError("You can't message yourself")
+            }
+            let header = "[Message from another Dashy agent, id \(agentId.prefix(8)). Answer with send_agent_message to \(agentId.prefix(8)) if a reply is needed.]"
+            return ("send", ["agent": .string(ref), "text": .string("\(header)\n\n\(text)"), "afterFree": .bool(false)])
         case "set_status": return ("status", with([("text", a["text"]), ("progress", a["progress"]), ("keep", a["keep"])]))
         case "set_tag": return ("tag", with([("tag", a["tag"])]))
         case "notify": return ("notify", with([("body", a["body"]), ("title", a["title"]), ("level", a["level"])]))
