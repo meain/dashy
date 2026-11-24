@@ -592,7 +592,8 @@ public final class AgentStore {
         if let t = hostTask { return try await t.value }
         let (adapterOverride, claudeOverride) = (settings.adapterPath, settings.claudePath)
         // Set before the first await, so a second caller waits for this one instead of starting another adapter.
-        let task = Task { () throws -> AgentRuntime in
+        let task = Task { [weak self] () throws -> AgentRuntime in
+            guard let self else { throw CancellationError() }
             // Finding the binaries can wait on the login-shell PATH probe: keep it off the main actor.
             let config = try await Task.detached(priority: .userInitiated) {
                 try AdapterConfig.discover(cwd: NSHomeDirectory(), logName: "adapter",

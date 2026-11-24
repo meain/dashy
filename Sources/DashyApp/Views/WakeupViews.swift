@@ -17,8 +17,8 @@ enum WakeupFormat {
 
     /// Made once: a row asked for a new formatter on every tick.
     /// Set up once and only read after that; DateFormatter is safe to format with from any thread.
-    nonisolated(unsafe) private static let todayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
-    nonisolated(unsafe) private static let dayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE HH:mm"; return f }()
+    private static let todayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+    private static let dayFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE HH:mm"; return f }()
 
     /// "Wakes in ~4m" for the card; hours when far off.
     static func short(_ w: Wakeup, now: Date) -> String {

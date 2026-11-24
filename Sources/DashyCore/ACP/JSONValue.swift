@@ -178,8 +178,8 @@ extension JSONValue {
         }
     }
 
-    nonisolated(unsafe) private static let maxInt = NSNumber(value: Int.max)
-    nonisolated(unsafe) private static let minInt = NSNumber(value: Int.min)
+    private static let maxInt = NSNumber(value: Int.max)
+    private static let minInt = NSNumber(value: Int.min)
 
     private static func number(_ n: NSNumber) -> JSONValue {
         if CFGetTypeID(n) == CFBooleanGetTypeID() { return .bool(n.boolValue) }
