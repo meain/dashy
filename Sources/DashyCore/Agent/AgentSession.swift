@@ -132,6 +132,8 @@ public final class AgentSession: Identifiable {
     public var shownTools: [String: ToolCallState] { isReplaying ? (replayBackdrop?.tools ?? [:]) : tools }
     /// Error from the last prompt (cleared on the next send).
     public private(set) var lastError: String?
+    /// The ✕ on the error banner.
+    public func dismissError() { lastError = nil }
     /// Last time each path was read or edited, for overlap warnings.
     public private(set) var touched: [String: Date] = [:]
     /// Output of agent-requested terminals (ACP terminal/*).

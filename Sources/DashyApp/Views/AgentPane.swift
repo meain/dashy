@@ -32,12 +32,12 @@ struct AgentPane: View {
             header
             stats
             Divider()
-            StatusBanner(agent: agent)
+            StatusBanner(agent: agent, compact: true)
             AgentTabBar(agent: agent)
             AgentTabContent(agent: agent, compact: true)
-            PendingStack(agent: agent)
+            PendingStack(agent: agent, compact: true)
             ListenPill(agent: agent)
-            ComposerView(agent: agent)
+            ComposerView(agent: agent, compact: true)
             if showsTerminal && model.terminalOpen.contains(agent.id) && !model.poppedOut.contains(agent.id) {
                 TerminalDrawer(agent: agent)
                     .frame(height: model.terminalHeight)
@@ -96,8 +96,7 @@ struct AgentPane: View {
                 Text("· loading session…")
             }
             if !agent.isReplaying, !agent.plan.isEmpty {
-                let done = agent.plan.filter { $0.status == .completed }.count
-                Text("· plan \(done)/\(agent.plan.count)")
+                PlanButton(plan: agent.plan)
             }
             if let u = agent.usage {
                 Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)
@@ -106,10 +105,42 @@ struct AgentPane: View {
             let overlaps = model.store.overlaps(for: agent)
             if !overlaps.isEmpty {
                 Label("\(overlaps.count) overlap", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Color(red: 0.7, green: 0.45, blue: 0.05))
+                    .foregroundStyle(Palette.need)
                     .help(overlaps.prefix(4).map { "“\($0.otherTitle)” touched \($0.path)" }.joined(separator: "\n"))
             }
             Spacer(minLength: 0)
+        }
+    }
+}
+
+/// "· plan 2/4" in the pane's stats line; click for the steps and their states.
+private struct PlanButton: View {
+    let plan: [PlanEntry]
+    @ViewState private var open = false
+
+    var body: some View {
+        let done = plan.filter { $0.status == .completed }.count
+        Button { open.toggle() } label: {
+            HStack(spacing: 3) {
+                Text("· plan \(done)/\(plan.count)")
+                Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Show the plan")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader("Plan", trailing: "\(done)/\(plan.count)")
+                // A ScrollView has no height of its own, so it only wraps a list too long for the popover.
+                if plan.count > 12 {
+                    ScrollView { PlanSteps(plan: plan) }.frame(height: 360)
+                } else {
+                    PlanSteps(plan: plan)
+                }
+            }
+            .padding(12)
+            .frame(width: 320)
         }
     }
 }

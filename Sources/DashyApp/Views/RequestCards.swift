@@ -19,7 +19,7 @@ struct RequestCard: View {
             case .form(let f):
                 FormCard(agent: agent, request: request, form: f, compact: compact)
             case .url(let message, let url):
-                URLCard(agent: agent, request: request, message: message, url: url)
+                URLCard(agent: agent, request: request, message: message, url: url, compact: compact)
             }
         }
     }
@@ -81,13 +81,16 @@ struct PermissionCard: View {
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
             }
         } else if let command {
-            Text(command)
-                .font(Typo.ui(size: 12, design: .monospaced))
-                .lineLimit(compact ? 2 : 8)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(compact ? 0 : 8)
-                .background(compact ? Color.clear : Palette.card, in: RoundedRectangle(cornerRadius: 6))
+            if compact {
+                Text(command)
+                    .font(Typo.ui(size: 12, design: .monospaced))
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                // Highlighted, with "Show full command", so a long command can be read in full before approving.
+                CommandBlock(command: command, clampLines: 8, background: Palette.card)
+            }
         } else if !compact, let diffs = cachedDiffs, !diffs.isEmpty {
             ForEach(Array(diffs.enumerated()), id: \.offset) { _, d in
                 VStack(alignment: .leading, spacing: 4) {
@@ -146,25 +149,48 @@ struct PermissionCard: View {
         isApprove(o) ? .allowOnce : o.kind
     }
 
+    /// The adapter's full option names when they fit; in a narrow pane short labels (Allow / Always / Deny),
+    /// then without the "Next waiting agent" hint, rather than truncated "Allow…" / "Alway…".
     private var buttons: some View {
+        ViewThatFits(in: .horizontal) {
+            buttonRow(short: false, nextHint: true)
+            buttonRow(short: true, nextHint: true)
+            buttonRow(short: true, nextHint: false)
+        }
+    }
+
+    private func buttonRow(short: Bool, nextHint: Bool) -> some View {
         HStack(spacing: 8) {
             ForEach(visible) { o in
+                let text = short ? shortLabel(o) : label(o)
                 Button { choose(o) } label: {
                     HStack(spacing: 5) {
-                        Text(label(o))
+                        Text(text)
                         if primary && !compact, let k = keyHint(o) { Kbd(k) }
                     }
                 }
                 .modifier(PermissionShortcut(kind: shortcutKind(o), enabled: primary && !compact && hasShortcut(o)))
                 .buttonStyle(DashyButtonStyle(isApprove(o) ? .prominent : .standard))
                 .controlSize(compact ? .small : .regular)
+                .help(o.name)
             }
             if !folded.isEmpty || openablePlan != nil { moreButton }
-            Spacer()
-            if !compact {
+            Spacer(minLength: 0)
+            if !compact && nextHint {
                 Text("Next waiting agent").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
                 Kbd("⌘J")
             }
+        }
+    }
+
+    /// The narrow-pane label: plan cards keep Approve / Reject, other permissions use the kind's short word.
+    private func shortLabel(_ o: PermissionOption) -> String {
+        if request.isPlanApproval { return label(o) }
+        switch o.kind {
+        case .allowOnce: return "Allow"
+        case .allowAlways: return "Always"
+        case .rejectOnce: return "Deny"
+        case .rejectAlways: return "Never"
         }
     }
 
@@ -692,17 +718,49 @@ struct URLCard: View {
     let request: PendingRequest
     let message: String
     let url: String
+    var compact = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            StateDot(state: .needsYou)
-            Text(message).font(Typo.ui(size: 13, weight: .semibold))
-            Spacer()
-            Button("Open") { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
-            Button("Done") { agent.answerForm(request.id, content: [:]) }.buttonStyle(.dashyProminent)
-            Button("Cancel") { agent.cancelElicitation(request.id) }
+        Group {
+            if compact {
+                // The Overview card is narrow: buttons go under the text.
+                VStack(alignment: .leading, spacing: 6) {
+                    text
+                    HStack(spacing: 8) { buttons }.controlSize(.small)
+                }
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    StateDot(state: .needsYou).padding(.top, 4)
+                    text
+                    Spacer(minLength: 8)
+                    buttons
+                }
+            }
         }
-        .padding(13)
-        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
+        .padding(compact ? 9 : 13)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(compact ? .clear : Palette.need, lineWidth: 1.5))
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(message.isEmpty ? "Open a link to continue" : message)
+                .font(Typo.ui(size: compact ? 12 : 13, weight: .semibold))
+            // The link is shown, so you know where Open goes before clicking it.
+            Text(url)
+                .font(Typo.ui(size: 11.5, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(compact ? 1 : 2)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(url)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Open") { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
+            .help(URL(string: url)?.host.map { "Open \($0) in the browser" } ?? url)
+        Button("Done") { agent.answerForm(request.id, content: [:]) }.buttonStyle(.dashyProminent)
+        Button("Cancel") { agent.cancelElicitation(request.id) }
     }
 }

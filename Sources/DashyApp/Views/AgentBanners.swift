@@ -30,6 +30,7 @@ struct OptionMenu: View {
 /// effort pills next to it. The card has its own in-place edit (Edit or E).
 struct PlannedBanner: View {
     let agent: AgentSession
+    var compact = false
     @Environment(AppModel.self) private var model
     @ViewState private var editing = false
 
@@ -58,7 +59,7 @@ struct PlannedBanner: View {
                 Button("Start") { model.startPlanned(agent) }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, compact ? 14 : 20)
         .padding(.vertical, 8)
         .background(Color.secondary.opacity(0.08))
     }
@@ -161,12 +162,14 @@ struct PlannedOptions: View {
 
 struct StatusBanner: View {
     let agent: AgentSession
+    /// Overview's pane: the same 14pt inset as its header and thread.
+    var compact = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         switch agent.status {
         case .failed(let msg):
-            banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: msg) {
+            banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: msg, selectable: true) {
                 Button("Restart") { model.store.restart(agent) }
                 Button("Open Log") { model.openLog(agent) }
             }
@@ -182,7 +185,7 @@ struct StatusBanner: View {
                 }
             }
         case .notStarted where agent.record.plannedPrompt != nil, .stopped where agent.record.plannedPrompt != nil:
-            PlannedBanner(agent: agent)
+            PlannedBanner(agent: agent, compact: compact)
         case .notStarted, .stopped:
             banner(icon: agent.isPreview ? "doc.text" : "pause.circle", color: .secondary,
                    text: "Session is currently paused") {
@@ -200,7 +203,7 @@ struct StatusBanner: View {
                     Button("Skip for project") { model.store.disableDirenv(agent) }
                 }
             case .failed(_, let message):
-                banner(icon: "exclamationmark.triangle.fill", color: Palette.need, text: "direnv failed, so the agent runs without it: \(message)") {
+                banner(icon: "exclamationmark.triangle.fill", color: Palette.need, text: "direnv failed, so the agent runs without it: \(message)", selectable: true) {
                     Button("Retry") { model.store.reloadEnv(agent) }
                     Button("Skip for project") { model.store.disableDirenv(agent) }
                 }
@@ -211,19 +214,30 @@ struct StatusBanner: View {
             default: EmptyView()
             }
             if let e = agent.lastError {
-                banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: e) { EmptyView() }
+                banner(icon: "exclamationmark.triangle.fill", color: Palette.error, text: e, selectable: true) {
+                    IconButton("xmark", help: "Dismiss", size: .small) { agent.dismissError() }
+                }
             }
         }
     }
 
-    private func banner<A: View>(icon: String, color: Color, text: String, @ViewBuilder actions: () -> A) -> some View {
+    /// `selectable` for error text: it can be long, so it's selectable and in full in the tooltip.
+    @ViewBuilder
+    private func banner<A: View>(icon: String, color: Color, text: String, selectable: Bool = false,
+                                 @ViewBuilder actions: () -> A) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon).foregroundStyle(color)
-            Text(text).font(Typo.ui(size: 12.5)).lineLimit(2)
+            if selectable {
+                Text(text).font(Typo.ui(size: 12.5)).lineLimit(2)
+                    .textSelection(.enabled)
+                    .help(text)
+            } else {
+                Text(text).font(Typo.ui(size: 12.5)).lineLimit(2)
+            }
             Spacer()
             actions()
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, compact ? 14 : 20)
         .padding(.vertical, 8)
         .background(color.opacity(0.08))
     }
@@ -232,6 +246,7 @@ struct StatusBanner: View {
 /// Requests the agent is blocked on, pinned above the composer.
 struct PendingStack: View {
     let agent: AgentSession
+    var compact = false
 
     var body: some View {
         let items = agent.allPending
@@ -246,7 +261,7 @@ struct PendingStack: View {
                         .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, compact ? 14 : 20)
             .padding(.bottom, 10)
             // Requests get their full height first; the transcript above shrinks and scrolls instead.
             .layoutPriority(1)

@@ -11,7 +11,7 @@ struct TranscriptView: View {
     @ViewState private var matchIndex = 0
     @FocusState private var findFocused: Bool
     /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
-    @ViewState private var windowSize = TranscriptView.initialWindow
+    @ViewState private var windowSize: Int
     private static let initialWindow = 30
     private static let pageSize = 120
     private static let scrollPage = 20
@@ -19,12 +19,65 @@ struct TranscriptView: View {
     /// A bottom anchor keeps the distance to the bottom edge when content grows, which drags a reader who
     /// scrolled up along with every new message. So it only applies while at the bottom; otherwise the
     /// top edge stays put.
-    @ViewState private var atBottom = true
+    @ViewState private var atBottom: Bool
     @ViewState private var position = ScrollPosition()
     /// You scrolled while a message was being read, so the chat stops following the voice.
     @ViewState private var followPaused = false
     /// Content height when an auto-load started; non-nil until the added rows have been measured.
     @ViewState private var heightBeforeLoad: CGFloat?
+    /// The offset to go back to, from `TranscriptMemory`, applied once the restored rows have been laid out.
+    @ViewState private var pendingRestore: CGFloat?
+    /// Entries in the chat when you scrolled up; more than that puts a dot on "↓ Latest".
+    @ViewState private var countWhenLeft: Int?
+
+    init(agent: AgentSession, compact: Bool = false) {
+        self.agent = agent
+        self.compact = compact
+        // The pane is rebuilt for every agent: start from where this chat was left.
+        if let s = TranscriptMemory.shared.scroll(agent.id) {
+            let count = agent.shownEntries.count + (agent.subagentPrompt == nil ? 0 : 1)
+            // Scrolled up: load enough that the same rows are at the top as when you left.
+            _windowSize = ViewState(initialValue: s.atBottom ? s.windowSize : max(Self.initialWindow, count - s.hidden))
+            _atBottom = ViewState(initialValue: s.atBottom)
+            _pendingRestore = ViewState(initialValue: s.atBottom ? nil : s.offset)
+            _countWhenLeft = ViewState(initialValue: s.atBottom ? nil : s.countWhenLeft)
+        } else {
+            _windowSize = ViewState(initialValue: Self.initialWindow)
+            _atBottom = ViewState(initialValue: true)
+        }
+    }
+
+    /// " · 14:32 · 3m 10s" for each turn-end divider: when the turn ended and how long it ran, from the user
+    /// message with the same turn number (or the wakeup that started a self-woken turn). Turn-end rows only exist
+    /// for turns that ran live, so their dates are real; a replayed history has none, so no stamp is invented.
+    static func turnStamps(_ entries: [TranscriptEntry]) -> [String: String] {
+        var out: [String: String] = [:]
+        var userAt: [Int: Date] = [:]
+        var wakeupAt: Date?
+        for e in entries {
+            switch e.kind {
+            case .user where e.id != "subagent-prompt":
+                if userAt[e.turn] == nil { userAt[e.turn] = e.date }
+            case .notice(let severity) where severity == "wakeup":
+                if wakeupAt == nil { wakeupAt = e.date }
+            case .turnEnd:
+                var s = " · " + Self.clock(e.date)
+                if let start = wakeupAt ?? userAt[e.turn], e.date.timeIntervalSince(start) >= 1 {
+                    s += " · " + Format.duration(e.date.timeIntervalSince(start))
+                }
+                out[e.id] = s
+                wakeupAt = nil
+            default: break
+            }
+        }
+        return out
+    }
+
+    private static let clockFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
+    private static let dayClockFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE HH:mm"; return f }()
+    private static func clock(_ d: Date) -> String {
+        (Calendar.current.isDateInToday(d) ? clockFormat : dayClockFormat).string(from: d)
+    }
 
     /// Messages containing the query, in order.
     private var matches: [String] {
@@ -89,6 +142,7 @@ struct TranscriptView: View {
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
             let summarizable = agent.summarizableEntryIds()
+            let stamps = Self.turnStamps(all)
             ScrollViewReader { proxy in
             ScrollView {
                 // Not lazy: exact heights let the bottom anchor land on the last message straight away
@@ -105,7 +159,7 @@ struct TranscriptView: View {
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
                         EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { agent.shownTools[$0] },
-                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id))
+                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id])
                             .equatable()
                             .id(e.id)
                             .background {
@@ -138,7 +192,22 @@ struct TranscriptView: View {
                 ScrollMetrics(offset: $0.contentOffset.y, height: $0.contentSize.height,
                               atBottom: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height < 40)
             } action: { _, m in
-                if atBottom != m.atBottom, heightBeforeLoad == nil { atBottom = m.atBottom }
+                // Back to where this chat was left, once its rows have been measured.
+                if let y = pendingRestore {
+                    guard m.height > 0 else { return }
+                    pendingRestore = nil
+                    position.scrollTo(y: y)
+                    return
+                }
+                var bottom = atBottom
+                if atBottom != m.atBottom, heightBeforeLoad == nil {
+                    bottom = m.atBottom
+                    atBottom = m.atBottom
+                    countWhenLeft = m.atBottom ? nil : all.count
+                }
+                TranscriptMemory.shared.setScroll(agent.id, .init(
+                    windowSize: windowSize, atBottom: bottom, offset: m.offset, hidden: hidden,
+                    countWhenLeft: bottom ? nil : (countWhenLeft ?? all.count)))
                 if let before = heightBeforeLoad {
                     guard m.height != before else { return }
                     heightBeforeLoad = nil
@@ -146,6 +215,23 @@ struct TranscriptView: View {
                 } else if m.offset < 600, hidden > 0 {
                     heightBeforeLoad = m.height
                     windowSize += Self.scrollPage
+                }
+            }
+            .onAppear {
+                // The geometry callback may not fire until something changes; restore after the first layout too.
+                guard pendingRestore != nil else { return }
+                DispatchQueue.main.async {
+                    guard let y = pendingRestore else { return }
+                    pendingRestore = nil
+                    position.scrollTo(y: y)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !atBottom, pendingRestore == nil {
+                    LatestPill(hasNew: all.count > (countWhenLeft ?? all.count)) {
+                        withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
+                    }
+                    .padding(.trailing, compact ? 14 : 20).padding(.bottom, 10)
                 }
             }
             .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
@@ -173,6 +259,28 @@ struct TranscriptView: View {
             }
             }
         }
+    }
+}
+
+/// "↓ Latest", floating over a chat scrolled up from the bottom. The dot means entries arrived since.
+struct LatestPill: View {
+    let hasNew: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if hasNew { Circle().fill(Color.accentColor).frame(width: 6, height: 6) }
+                Image(systemName: "arrow.down").font(Typo.ui(size: 10, weight: .semibold))
+                Text("Latest").font(Typo.ui(size: 11.5, weight: .medium))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.separator))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(hasNew ? "New messages below. Scroll to the latest" : "Scroll to the latest")
     }
 }
 
@@ -237,10 +345,12 @@ struct EntryView: View, Equatable {
     /// From the transcript, computed once per render (see `summarizableEntryIds`).
     var canRewind = false
     var canSummarize = false
+    /// On a turn-end divider: " · 14:32 · 3m 10s" (see `TranscriptView.turnStamps`).
+    var turnStamp: String?
 
     nonisolated static func == (a: EntryView, b: EntryView) -> Bool {
         a.agent === b.agent && a.entry == b.entry && a.tool == b.tool
-            && a.canRewind == b.canRewind && a.canSummarize == b.canSummarize
+            && a.canRewind == b.canRewind && a.canSummarize == b.canSummarize && a.turnStamp == b.turnStamp
     }
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
@@ -321,7 +431,8 @@ struct EntryView: View, Equatable {
         case .turnEnd(let stop):
             HStack(spacing: 8) {
                 Rectangle().fill(Palette.line).frame(height: 1)
-                Text(turnEndLabel(stop)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).fixedSize()
+                Text(turnEndLabel(stop) + (turnStamp ?? "")).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
+                    .monospacedDigit().fixedSize()
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
         }
@@ -457,9 +568,10 @@ struct SummaryBlock: View {
 struct ToolCallView: View {
     let agent: AgentSession
     let tool: ToolCallState
-    @ViewState private var expanded: Bool?
     @Environment(AppModel.self) private var model
 
+    /// Opened or closed by hand; kept per agent in `TranscriptMemory`, so it survives switching agents.
+    private var expanded: Bool? { TranscriptMemory.shared.expanded(agent.id, tool.id) }
     private var isOpen: Bool { expanded ?? defaultOpen }
 
     /// The subagent this row announces (the synthetic `subagent-<sid>` row `AgentSession` adds).
@@ -482,7 +594,7 @@ struct ToolCallView: View {
                     model.openSubagent[agent.id] = c.id
                     model.agentTabs[agent.id] = .subagents
                 } else {
-                    expanded = !isOpen
+                    TranscriptMemory.shared.setExpanded(agent.id, tool.id, !isOpen)
                 }
             } label: { header }
                 .buttonStyle(.plain)
@@ -598,11 +710,13 @@ struct ToolCallView: View {
 /// A Bash command, highlighted. Three lines by default; "Show full command" unfolds it one statement per line.
 struct CommandBlock: View {
     let command: String
+    /// Lines shown until "Show full command". A permission card shows more, so most commands read in full.
+    var clampLines = 3
+    var background: Color = Palette.subtle.opacity(0.5)
     @ViewState private var full = false
     /// Highlighted spans for `colored`'s text; until they arrive the plain text shows, so the block is never empty.
     @ViewState private var highlighted: [CodeSpan] = []
     @ViewState private var colored = ""
-    private static let clampLines = 3
 
     private var statements: [String] { ShellCommand.statements(command) }
     private var isLong: Bool { command.count > 160 || statements.count > 1 }
@@ -613,7 +727,7 @@ struct CommandBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             (Text("$ ").foregroundColor(.secondary) + codeText(highlighted.isEmpty || colored != shown ? [CodeSpan(text: shown, rgb: nil)] : highlighted))
-                .lineLimit(full ? nil : Self.clampLines)
+                .lineLimit(full ? nil : clampLines)
                 .font(Typo.ui(size: 11.5, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -625,7 +739,7 @@ struct CommandBlock: View {
             }
         }
         .padding(8)
-        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .background(background, in: RoundedRectangle(cornerRadius: 6))
         .task(id: shown) {
             let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let lines = await CodeHighlighter.shared.lines(shown, path: "command.sh", dark: dark)

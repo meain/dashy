@@ -123,29 +123,14 @@ struct InspectorView: View {
     private var plan: some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionHeader("Plan", trailing: "\(agent.plan.filter { $0.status == .completed }.count)/\(agent.plan.count)")
-            ForEach(Array(agent.plan.enumerated()), id: \.offset) { _, e in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Group {
-                        switch e.status {
-                        case .completed: Text("✓").foregroundStyle(Palette.work)
-                        case .inProgress: Text("◐").foregroundStyle(.primary)
-                        case .pending: Text("○").foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 14)
-                    Text(e.content)
-                        .font(Typo.ui(size: 12.5, weight: e.status == .inProgress ? .semibold : .regular))
-                        .foregroundStyle(e.status == .pending ? .secondary : .primary)
-                }
-                .font(Typo.ui(size: 11))
-            }
+            PlanSteps(plan: agent.plan)
         }
     }
 
     private func overlapBox(_ overlaps: [Overlap]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Overlap", systemImage: "exclamationmark.triangle.fill").font(Typo.ui(size: 12, weight: .semibold))
-                .foregroundStyle(Color(red: 0.7, green: 0.45, blue: 0.05))
+                .foregroundStyle(Palette.need)
             ForEach(overlaps.prefix(4)) { o in
                 (Text("“\(o.otherTitle)” touched ") + Text(o.path).font(Typo.ui(size: 11.5, design: .monospaced))
                     + Text(Format.ago(o.date) == "now" ? " just now" : " \(Format.ago(o.date)) ago"))
@@ -154,8 +139,8 @@ struct InspectorView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 1, green: 0.973, blue: 0.9), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.95, green: 0.86, blue: 0.6)))
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.need.opacity(0.4)))
     }
 
     // MARK: Sections
@@ -461,5 +446,32 @@ struct SubagentSheet: View {
             }
         }
         .frame(minWidth: 640, idealWidth: 760, minHeight: 480, idealHeight: 640)
+    }
+}
+
+/// The agent's plan steps with their states. Used in the Session tab and the pane header's plan popover.
+struct PlanSteps: View {
+    let plan: [PlanEntry]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(plan.enumerated()), id: \.offset) { _, e in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Group {
+                        switch e.status {
+                        case .completed: Text("✓").foregroundStyle(Palette.work)
+                        case .inProgress: Text("◐").foregroundStyle(.primary)
+                        case .pending: Text("○").foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 14)
+                    Text(e.content)
+                        .font(Typo.ui(size: 12.5, weight: e.status == .inProgress ? .semibold : .regular))
+                        .foregroundStyle(e.status == .pending ? .secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(Typo.ui(size: 11))
+            }
+        }
     }
 }

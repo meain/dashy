@@ -4,6 +4,8 @@ import SwiftUI
 
 struct ComposerView: View {
     let agent: AgentSession
+    /// Overview's pane: the same 14pt inset as its header and thread.
+    var compact = false
     @Environment(AppModel.self) private var model
     @ViewState private var text = ""
     @ViewState private var height: CGFloat = 22
@@ -89,7 +91,7 @@ struct ComposerView: View {
             .overlay(RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(isDropTargeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isDropTargeted ? 2 : 1))
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, compact ? 14 : 20)
         .padding(.bottom, 14)
         .padding(.top, 4)
         .onAppear { text = model.drafts[agent.id] ?? "" }
