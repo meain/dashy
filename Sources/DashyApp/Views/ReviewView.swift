@@ -1,6 +1,8 @@
 import DashyCore
 import SwiftUI
 
+private typealias K = ReviewKeymap
+
 struct ReviewView: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
@@ -166,9 +168,25 @@ struct ReviewContent: View {
         .onChange(of: state.agent.inFlightPrompts) { _, n in
             guard n == 0 else { return }
             Task {
-                await state.reload()
+                await state.reload(quiet: true)
                 if model.reviewTab == .files || state.selectedRepoFile != nil { await state.loadFiles() }
             }
+        }
+        // During a long turn the diff would be stale until it ends: read it again every few seconds, once the agent
+        // has finished a tool call that could have changed files. Only while this review is on screen (the task
+        // ends with the view) and on its Review tab.
+        .task(id: state.agent.inFlightPrompts > 0 && model.reviewTab == .review) {
+            guard state.agent.inFlightPrompts > 0, model.reviewTab == .review else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(ReviewRefresh.turnInterval))
+                if Task.isCancelled { return }
+                await state.autoReload(minInterval: ReviewRefresh.turnInterval - 1, needsToolCall: true)
+            }
+        }
+        // Back to Dashy: the agent (or an editor) may have changed files meanwhile.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard model.reviewTab == .review, model.isShowing(state.agent) else { return }
+            Task { await state.autoReload(minInterval: ReviewRefresh.activateInterval, needsToolCall: false) }
         }
         .onChange(of: state.notice) { _, n in
             guard n != nil else { return }
@@ -222,6 +240,19 @@ struct ReviewContent: View {
             Text(model.reviewTab == .files ? "Files" : "Review").foregroundStyle(.secondary)
             if state.loading { ProgressView().controlSize(.small) }
             Spacer()
+            if model.reviewTab == .review {
+                if let at = state.lastReloadAt { UpdatedAgo(date: at) }
+                Button { state.setIgnoreWhitespace(!state.ignoreWhitespace) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: state.ignoreWhitespace ? "checkmark.square.fill" : "square")
+                        Text("Ignore whitespace")
+                    }
+                }
+                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                .help(state.ignoreWhitespace
+                      ? "Whitespace-only changes are hidden; click to show them. Reviewed ticks are the same either way."
+                      : "Hide changes that are only whitespace (re-diffs with --ignore-all-space)")
+            }
             IconButton("arrow.clockwise", help: "Reload") { reloadAll() }
             IconButton("terminal", help: "Terminal (⌃`)") { withAnimation(.easeOut(duration: 0.15)) { model.toggleTerminal(state.agent) } }
             IconButton("sidebar.right", help: model.reviewPaneOpen ? "Hide chat (⌥⌘I)" : "Show chat (⌥⌘I)") { model.reviewPaneOpen.toggle() }
@@ -234,26 +265,93 @@ struct ReviewContent: View {
         Task { await state.reload(force: true); if model.reviewTab == .files { await state.loadFiles() } }
     }
 
-    // m marks the file reviewed and moves on; c marks the commit; r toggles the file's tick; n/[ move between commits; j/k between files.
-    // / opens the find field (⌥⌘F too, when a field has focus); ⌘G and ⇧⌘G step through the matches.
-    private static let keys: [Character] = ["m", "c", "r", "n", "[", "]", "j", "k", "f", "a", "/"]
+    // The keys and what they do are in `ReviewKeymap`. ⌥⌘F also opens find (when a field has focus); ⌘G and ⇧⌘G
+    // step through the matches.
+    private static var keys: [Character] { ReviewKeymap.all }
 
     private func registerKeys() {
         let s = state
         for c in Self.keys { KeyRouter.shared.clearLetter(c, owner: s.agent.id) }
         guard model.reviewTab == .review else { return }
         let r = KeyRouter.shared, id = s.agent.id
-        r.setLetter("m", owner: id) { s.markAndStep() }
-        r.setLetter("c", owner: id) { s.markScopeAndAdvance() }
-        r.setLetter("r", owner: id) { s.toggleCurrentFile() }
-        r.setLetter("n", owner: id) { s.nextCommit() }
-        r.setLetter("]", owner: id) { s.nextCommit(pendingOnly: false) }
-        r.setLetter("[", owner: id) { s.previousCommit() }
-        r.setLetter("j", owner: id) { s.moveFile(1) }
-        r.setLetter("k", owner: id) { s.moveFile(-1) }
-        r.setLetter("f", owner: id) { s.stepper.toggle() }
-        r.setLetter("a", owner: id) { s.jumpToChanged() }
-        r.setLetter("/", owner: id) { s.openFind() }
+        r.setLetter(K.markAndNext, owner: id) { s.markAndStep() }
+        r.setLetter(K.markCommit, owner: id) { s.markScopeAndAdvance() }
+        r.setLetter(K.tickFile, owner: id) { s.toggleCurrentFile() }
+        r.setLetter(K.nextUnreviewedCommit, owner: id) { s.nextCommit() }
+        r.setLetter(K.nextCommit, owner: id) { s.nextCommit(pendingOnly: false) }
+        r.setLetter(K.previousCommit, owner: id) { s.previousCommit() }
+        r.setLetter(K.nextFile, owner: id) { s.moveFile(1) }
+        r.setLetter(K.previousFile, owner: id) { s.moveFile(-1) }
+        r.setLetter(K.stepper, owner: id) { s.stepper.toggle() }
+        r.setLetter(K.amended, owner: id) { s.jumpToChanged() }
+        r.setLetter(K.find, owner: id) { s.openFind() }
+        r.setLetter(K.nextHunk, owner: id) { s.stepHunk(1) }
+        r.setLetter(K.previousHunk, owner: id) { s.stepHunk(-1) }
+        r.setLetter(K.lineDown, owner: id) { s.moveCursorLine(1) }
+        r.setLetter(K.lineUp, owner: id) { s.moveCursorLine(-1) }
+        r.setLetter(K.range, owner: id) { s.toggleRange() }
+        r.setLetter(K.comment, owner: id) { s.commentAtCursor() }
+        r.setLetter(K.fold, owner: id) { s.toggleCurrentFold() }
+        r.setLetter(K.nextThread, owner: id) { s.stepComment(1) }
+        r.setLetter(K.previousThread, owner: id) { s.stepComment(-1) }
+    }
+}
+
+/// Review's bare keys in one table, so changing one is a one-line edit: `registerKeys` binds them and the hints
+/// (stepper, review bar) and notices read their labels from here. Shifted keys arrive as their shifted character
+/// (`J`, `{`, `)`), see `KeyRouter`.
+enum ReviewKeymap {
+    // Files and commits
+    static let nextFile: Character = "j"
+    static let previousFile: Character = "k"
+    static let markAndNext: Character = "m"
+    static let tickFile: Character = "r"
+    static let markCommit: Character = "c"
+    static let nextUnreviewedCommit: Character = "n"
+    static let previousCommit: Character = "["
+    static let nextCommit: Character = "]"
+    static let stepper: Character = "f"
+    static let amended: Character = "a"
+    static let find: Character = "/"
+    // Hunks, lines and comments
+    static let nextHunk: Character = "}"
+    static let previousHunk: Character = "{"
+    static let lineDown: Character = "J"
+    static let lineUp: Character = "K"
+    static let range: Character = "v"
+    static let comment: Character = "i"
+    static let fold: Character = "z"
+    static let nextThread: Character = ")"
+    static let previousThread: Character = "("
+
+    static let all: [Character] = [nextFile, previousFile, markAndNext, tickFile, markCommit, nextUnreviewedCommit, previousCommit,
+                                   nextCommit, stepper, amended, find, nextHunk, previousHunk, lineDown, lineUp, range, comment,
+                                   fold, nextThread, previousThread]
+
+    static func label(_ c: Character) -> String { String(c) }
+    /// "a/b" for a pair of keys.
+    static func pair(_ a: Character, _ b: Character) -> String { "\(a)/\(b)" }
+}
+
+/// How often Review reads the diff again without being asked.
+enum ReviewRefresh {
+    /// While a turn runs (and only after a tool call that could change files).
+    static let turnInterval: Double = 12
+    /// At least this long since the last read when Dashy comes to the front.
+    static let activateInterval: Double = 5
+}
+
+/// "updated 12s ago" in the Review header: quiet, ticking on its own so the rest of the header doesn't re-render.
+struct UpdatedAgo: View {
+    let date: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { ctx in
+            let s = max(0, Int(ctx.date.timeIntervalSince(date)))
+            Text(s < 5 ? "updated just now" : s < 60 ? "updated \(s / 5 * 5)s ago" : s < 3600 ? "updated \(s / 60)m ago" : "updated \(s / 3600)h ago")
+                .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).monospacedDigit()
+                .help("When the diff was last read: on reload, at the end of a turn, every \(Int(ReviewRefresh.turnInterval))s during a turn once files may have changed, and when Dashy comes to the front")
+        }
     }
 }
 
@@ -784,12 +882,16 @@ struct ReviewFileList: View {
                 }
                 // j/k and auto-advance change the current file; bring it into view.
                 .onChange(of: state.currentFile) { _, f in
+                    // The cursor moved into the file: it scrolls to its own line.
+                    if state.skipFileScroll { state.skipFileScroll = false; return }
                     guard let f, let e = entries.first(where: { $0.repo.root == f.repo && $0.file.path == f.path }) else { return }
                     // The first file sits under the commit's details, so go to the top rather than hide them.
                     withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(e.id == entries.first?.id ? "scope-header" : e.id, anchor: .top) }
                 }
                 // Entries coming and going (reload, scope change) change what matches.
                 .onChange(of: entries.map(\.id)) { _, _ in state.refreshFind() }
+                // In a view of its own, so a cursor step re-renders only it, not this list.
+                .background(CursorScroller(state: state, proxy: proxy))
                 // A find hit: the file comes into view first (the lazy stack has to build it), then the line, retried.
                 .onChange(of: state.findScroll?.token) { _, _ in
                     guard let hit = state.findScroll?.hit else { return }
@@ -840,6 +942,44 @@ struct ReviewFileList: View {
                 .disabled(entries.isEmpty)
         }
         .padding(.horizontal, 18).padding(.vertical, 6)
+    }
+}
+
+/// Brings the keyboard cursor's line into view. A step into another file brings the file in first (the lazy list
+/// may not have built its lines yet), then the line, retried; a step within a file scrolls only as far as needed.
+private struct CursorScroller: View {
+    @Bindable var state: ReviewState
+    let proxy: ScrollViewProxy
+    /// The stepper's list is rebuilt for each file, after the step that moved into it: scroll once it is there.
+    /// (Not the full list, which comes back to its remembered offset instead.)
+    var scrollOnAppear = false
+
+    var body: some View {
+        Color.clear
+            .onChange(of: state.cursorScroll?.token) { _, _ in scroll(hop: false) }
+            .onAppear {
+                guard scrollOnAppear else { return }
+                state.skipFileScroll = false   // only the full list reads it
+                if state.cursorScroll != nil { scroll(hop: true) }
+            }
+    }
+
+    private func scroll(hop forced: Bool) {
+                guard let s = state.cursorScroll else { return }
+                let anchor: UnitPoint? = s.center ? .center : nil
+                Task { @MainActor in
+                    if s.hop || forced || s.target == s.entry {
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(s.entry, anchor: .top) }
+                        if s.target == s.entry { return }
+                        for delay in [120, 300] as [UInt64] {
+                            try? await Task.sleep(nanoseconds: delay * 1_000_000)
+                            guard state.cursorScroll?.token == s.token else { return }
+                            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(s.target, anchor: anchor ?? .center) }
+                        }
+                    } else {
+                        withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(s.target, anchor: anchor) }
+                    }
+                }
     }
 }
 
@@ -985,6 +1125,7 @@ struct EntryList: View {
 
     var body: some View {
         if let file = state.currentTreeFile {
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16, pinnedViews: .sectionHeaders) {
                     if file.entries.contains(where: { $0.repo.isPartial }) {
@@ -996,10 +1137,12 @@ struct EntryList: View {
                             .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 18)
                     }
                     ForEach(file.entries) { e in
-                        Section { EntryDiff(state: state, entry: e, part: .body) } header: { EntryDiff(state: state, entry: e, part: .header) }
+                        Section { EntryDiff(state: state, entry: e, part: .body) } header: { EntryDiff(state: state, entry: e, part: .header).id(e.id) }
                     }
                 }
                 .padding(.bottom, 24)
+            }
+            .background(CursorScroller(state: state, proxy: proxy, scrollOnAppear: true))
             }
             // A different file starts at the top, not wherever the last one was scrolled to.
             .id(file.ref)
@@ -1025,8 +1168,9 @@ struct StepperView: View {
                 if let f = state.currentTreeFile, let r = state.repos.first(where: { $0.root == f.ref.repo }) { RepoTag(state: state, repo: r) }
                 Spacer()
                 ViewThatFits(in: .horizontal) {
-                    Text("m reviewed, next · r tick file · j/k file · c mark commit · f back to tree")
-                    Text("m next · r tick · j/k file · c commit · f tree")
+                    Text("\(K.label(K.markAndNext)) reviewed, next · \(K.label(K.tickFile)) tick file · \(K.pair(K.nextFile, K.previousFile)) file · \(K.pair(K.nextHunk, K.previousHunk)) hunk · \(K.label(K.comment)) comment · \(K.label(K.markCommit)) mark commit · \(K.label(K.stepper)) back to tree")
+                    Text("\(K.label(K.markAndNext)) next · \(K.label(K.tickFile)) tick · \(K.pair(K.nextFile, K.previousFile)) file · \(K.pair(K.nextHunk, K.previousHunk)) hunk · \(K.label(K.comment)) comment · \(K.label(K.stepper)) tree")
+                    Text("\(K.label(K.markAndNext)) next · \(K.pair(K.nextFile, K.previousFile)) file · \(K.pair(K.nextHunk, K.previousHunk)) hunk · \(K.label(K.stepper)) tree")
                 }
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -1064,7 +1208,9 @@ struct EntryDiff: View {
     private var dark: Bool { scheme == .dark }
     /// The colours depend on the diff's content, the colour scheme and whether the "since review" diff is shown.
     /// A "since review" diff starts as the full one and is swapped for the interdiff once that loads, so whether it has arrived is part of the key.
-    private var highlightKey: String { "\(entry.id)|\(entry.fingerprint)|\(dark)|\(showingSince)|\(state.interdiffs[entry.id] != nil)" }
+    private var highlightKey: String { "\(entry.id)|\(entry.fingerprint)|\(dark)|\(showingSince)|\(state.interdiffs[entry.id] != nil)|\(entry.ignoresWhitespace)" }
+    /// The word marks don't depend on the scheme.
+    private var wordKey: String { "\(entry.id)|\(entry.fingerprint)|\(showingSince)|\(state.interdiffs[entry.id] != nil)|\(entry.ignoresWhitespace)" }
     private var showingSince: Bool { state.sinceReview.contains(entry.id) }
     private var file: FileDiff { showingSince ? (state.interdiffs[entry.id] ?? entry.file) : entry.file }
     private var folded: Bool { state.isFolded(entry) }
@@ -1133,7 +1279,7 @@ struct EntryDiff: View {
             if !folded && file.isBinary {
                 Text("Binary file").font(Typo.ui(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 18).padding(.vertical, 8)
             }
-            if !folded, !showingSince, let note = file.emptyNote {
+            if !folded, !showingSince, let note = entry.whitespaceOnly ? "Only whitespace changed (hidden by Ignore whitespace)" : file.emptyNote {
                 Text(note).font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     .padding(.horizontal, 18).padding(.vertical, 8)
             }
@@ -1167,6 +1313,8 @@ struct EntryDiff: View {
         // Folded is part of the id: a file that started folded (generated, reviewed) is coloured when it is opened.
         .task(id: "\(highlightKey)|\(folded)") {
             guard !folded, part != .header else { return }
+            // Word marks first: they are quick and off the main thread; the highlighter queues behind other files.
+            await state.computeWordMarks(key: wordKey, hunks: file.hunks)
             await state.highlightHunks(key: highlightKey, path: entry.file.path, hunks: file.hunks, dark: dark)
         }
     }
@@ -1190,13 +1338,14 @@ struct EntryDiff: View {
     /// Changes whenever the rows would draw differently (lines expanded, colours arrived, another scheme), so the
     /// line views can skip re-rendering when it is the same.
     private func rowsToken(_ rows: [Row]) -> String {
-        "\(highlightKey)|\(state.hunkSpans[highlightKey] != nil)|\(state.fileSpans["\(entry.id)|\(dark)"] != nil)|\(rows.count)|\(rows.first?.id ?? "")|\(rows.last?.id ?? "")"
+        "\(highlightKey)|\(state.hunkSpans[highlightKey] != nil)|\(state.wordMarks[wordKey] != nil)|\(state.fileSpans["\(entry.id)|\(dark)"] != nil)|\(rows.count)|\(rows.first?.id ?? "")|\(rows.last?.id ?? "")"
     }
 
     static func lineNo(_ l: DiffLine) -> Int? { l.newLine ?? l.oldLine }
 
     struct Row {
-        enum Kind { case hunk(String), line(DiffLine, [CodeSpan]?), gap(DiffGap, hidden: Int?) }
+        /// A line carries its syntax colours and its word-level changes (`IntralineDiff`), when worked out.
+        enum Kind { case hunk(String), line(DiffLine, [CodeSpan]?, [Range<Int>]?), gap(DiffGap, hidden: Int?) }
         /// Stable across re-renders: expanding a gap adds rows without renaming the ones below, so their views
         /// (and the state of the threads under them) are kept.
         var id: String
@@ -1204,8 +1353,8 @@ struct EntryDiff: View {
 
         static func hunk(_ index: Int, _ title: String) -> Row { Row(id: "h\(index)", kind: .hunk(title)) }
         /// A line is its number and side: new-side numbers for added and context lines, old-side for removed ones.
-        static func line(_ l: DiffLine, _ spans: [CodeSpan]?) -> Row {
-            Row(id: l.newLine.map { "n\($0)" } ?? "o\(l.oldLine ?? -1)", kind: .line(l, spans))
+        static func line(_ l: DiffLine, _ spans: [CodeSpan]?, _ changes: [Range<Int>]? = nil) -> Row {
+            Row(id: l.newLine.map { "n\($0)" } ?? "o\(l.oldLine ?? -1)", kind: .line(l, spans, changes))
         }
         static func gap(_ g: DiffGap, hidden: Int?) -> Row { Row(id: "g\(g.index)", kind: .gap(g, hidden: hidden)) }
     }
@@ -1220,6 +1369,7 @@ struct EntryDiff: View {
         let lines = state.fileLines[entry.id]
         let fileColors = state.fileSpans["\(entry.id)|\(dark)"]
         let colors = state.hunkSpans[highlightKey]
+        let words = state.wordMarks[wordKey]
         func addGap(_ g: DiffGap) {
             guard expandable else { return }
             let v = DiffExpansion.visible(g, file: lines, reveal: state.gapReveal["\(entry.id)#\(g.index)"] ?? GapReveal())
@@ -1234,24 +1384,10 @@ struct EntryDiff: View {
         for (i, h) in file.hunks.enumerated() {
             addGap(gaps[i])
             out.append(.hunk(i, h.title))
-            // Removed lines take the old side's colours, the others the new side's; each side counts its own lines.
-            var oldIdx = 0, newIdx = 0
-            let hc = colors.flatMap { i < $0.count ? $0[i] : nil }
-            for l in h.lines {
-                var spans: [CodeSpan]?
-                switch l.kind {
-                case .removed:
-                    if let hc, oldIdx < hc.old.count { spans = hc.old[oldIdx] }
-                    oldIdx += 1
-                case .added:
-                    if let hc, newIdx < hc.new.count { spans = hc.new[newIdx] }
-                    newIdx += 1
-                case .context:
-                    if let hc, newIdx < hc.new.count { spans = hc.new[newIdx] }
-                    oldIdx += 1; newIdx += 1
-                }
-                out.append(.line(l, spans))
-            }
+            // Removed lines take the old side's colours, the others the new side's.
+            let spans = DiffColoring.lineSpans(h, colors.flatMap { i < $0.count ? $0[i] : nil })
+            let marks = words.flatMap { i < $0.count ? $0[i] : nil }
+            for (k, l) in h.lines.enumerated() { out.append(.line(l, spans[k], marks?[k])) }
         }
         if let last = gaps.last { addGap(last) }
         return out
@@ -1271,7 +1407,7 @@ struct EntryDiff: View {
         var present = Set<String>()
         for h in entry.file.hunks { for l in h.lines { present.insert(Self.key(l)) } }
         // Context lines expanded into view show their own threads.
-        for r in rows { if case .line(let l, _) = r.kind { present.insert(Self.key(l)) } }
+        for r in rows { if case .line(let l, _, _) = r.kind { present.insert(Self.key(l)) } }
         return byLine.filter { !present.contains($0.key) }.flatMap(\.value).sorted { $0.createdAt < $1.createdAt }
     }
 }
@@ -1294,9 +1430,10 @@ private struct EntryDiffRowsGate: View {
         let q = state.findApplied
         let i = state.findCurrent
         let hit = i >= 0 && i < state.findHits.count ? state.findHits[i] : nil
+        let cursor = state.cursor.flatMap { $0.entry == entry.id ? EntryDiff.key($0.line) : nil }
         EntryDiffRows(state: state, entry: entry, rows: rows, rowsToken: rowsToken, byLine: byLine, viewport: viewport, wrap: wrap,
                       selection: sel, selecting: sel != nil && state.selecting, find: q,
-                      currentHit: hit?.entry == entry.id ? hit?.line : nil)
+                      currentHit: hit?.entry == entry.id ? hit?.line : nil, cursor: cursor)
             .equatable()
     }
 }
@@ -1317,6 +1454,8 @@ private struct EntryDiffRows: View, Equatable {
     let find: String
     /// `EntryDiff.key` of the current find hit, when it is in this file.
     let currentHit: String?
+    /// `EntryDiff.key` of the keyboard cursor's line, when it is in this file.
+    let cursor: String?
     @Environment(\.colorScheme) private var scheme
     @ViewState private var lineFrames = LineFrames()
     @ViewState private var dragAnchor: DiffLine?
@@ -1326,7 +1465,7 @@ private struct EntryDiffRows: View, Equatable {
         MainActor.assumeIsolated {
             a.entry.id == b.entry.id && a.rowsToken == b.rowsToken && a.rows.count == b.rows.count && a.byLine == b.byLine
                 && a.viewport == b.viewport && a.wrap == b.wrap && a.selection == b.selection && a.selecting == b.selecting
-                && a.find == b.find && a.currentHit == b.currentHit && a.state === b.state
+                && a.find == b.find && a.currentHit == b.currentHit && a.cursor == b.cursor && a.state === b.state
         }
     }
 
@@ -1342,12 +1481,12 @@ private struct EntryDiffRows: View, Equatable {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 4)
                         .background(Palette.hunkBackground)
-                case .line(let l, let spans):
+                case .line(let l, let spans, let changes):
                     let key = EntryDiff.key(l)
                     VStack(alignment: .leading, spacing: 0) {
                         // Only lines with a match get the query, so the others stay as they were while you type.
                         let matches = !find.isEmpty && l.text.range(of: find, options: opts) != nil
-                        lineRow(l, spans, find: matches ? find : "", current: currentHit == key)
+                        lineRow(l, spans, changes, find: matches ? find : "", current: currentHit == key, cursor: cursor == key)
                             .id("find|\(entry.id)|\(key)")
                         // Without wrapping the rows are as wide as the longest line; threads stay the width of the pane.
                         threads(after: l, comments: byLine[key] ?? []).frame(width: wrap ? nil : viewport)
@@ -1367,12 +1506,14 @@ private struct EntryDiffRows: View, Equatable {
         return (l.newLine == nil) == s.oldSide && n >= s.start && n <= s.end
     }
 
-    private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?, find: String, current: Bool) -> some View {
+    private func lineRow(_ l: DiffLine, _ spans: [CodeSpan]?, _ changes: [Range<Int>]?, find: String, current: Bool, cursor: Bool) -> some View {
         let selected = isSelected(l)
         let quoted = selected ? (selection?.quoted ?? []) : []
-        return DiffLineRow(line: l, spans: spans, wrap: wrap, find: find, findCurrent: current)
+        return DiffLineRow(line: l, spans: spans, wrap: wrap, find: find, findCurrent: current, changes: changes)
             .overlay(alignment: .leading) { if selected { Rectangle().fill(Color.accentColor).frame(width: 3) } }
             .background(selected ? Color.accentColor.opacity(0.08) : .clear)
+            // The keyboard cursor: an outline, so it reads apart from the selection's bar and tint.
+            .overlay { if cursor { RoundedRectangle(cornerRadius: 2).strokeBorder(Color.accentColor.opacity(0.85), lineWidth: 1.5).allowsHitTesting(false) } }
             .contentShape(Rectangle())
             .contextMenu {
                 if quoted.count > 1 {
@@ -1556,6 +1697,11 @@ struct CommentThread: View {
         .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 4)
         .id(comment.id)
         .onChange(of: state.flashComment) { _, f in if f == comment.id { expanded = true } }
+        // A refresh waits while a reply or an edit is being written.
+        .onChange(of: editing || replying) { _, open in
+            if open { state.openEditors.insert(comment.id) } else { state.openEditors.remove(comment.id) }
+        }
+        .onDisappear { state.openEditors.remove(comment.id) }
     }
 
     private var full: some View {
@@ -1699,7 +1845,8 @@ struct ReviewBar: View {
             Spacer(minLength: 8)
             // The hint gives way first, so the buttons never truncate.
             ViewThatFits(in: .horizontal) {
-                Text("click or drag over lines to comment")
+                Text("click or drag over lines to comment · \(K.pair(K.nextHunk, K.previousHunk)) hunk, \(K.pair(K.lineDown, K.lineUp)) line, \(K.label(K.range)) range, \(K.label(K.comment)) comment, \(K.pair(K.nextThread, K.previousThread)) thread, \(K.label(K.fold)) fold")
+                Text("drag lines or \(K.label(K.comment)) to comment · \(K.pair(K.nextHunk, K.previousHunk)) hunk · \(K.pair(K.nextThread, K.previousThread)) thread")
                 Text("drag lines to comment")
                 Color.clear.frame(width: 0, height: 0)
             }

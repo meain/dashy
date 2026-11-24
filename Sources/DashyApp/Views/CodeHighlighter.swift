@@ -91,6 +91,25 @@ actor CodeHighlighter {
         return runs
     }
 
+    /// `text` with syntax colours as an `AttributedString` (no fonts, so the view's font applies and the layout
+    /// matches the plain text), for chat code blocks. Nil when there is nothing to colour.
+    func attributed(_ text: String, path: String, dark: Bool) -> AttributedString? {
+        let runs = colors(text, path: path, dark: dark)
+        guard !runs.isEmpty else { return nil }
+        let ns = text as NSString
+        var out = AttributedString()
+        var pos = 0
+        for r in runs where r.range.location >= pos && r.range.length > 0 && r.rgb.count == 3 {
+            if r.range.location > pos { out += AttributedString(ns.substring(with: NSRange(location: pos, length: r.range.location - pos))) }
+            var piece = AttributedString(ns.substring(with: r.range))
+            piece.foregroundColor = Color(red: r.rgb[0], green: r.rgb[1], blue: r.rgb[2])
+            out += piece
+            pos = r.range.location + r.range.length
+        }
+        if pos < ns.length { out += AttributedString(ns.substring(from: pos)) }
+        return out
+    }
+
     nonisolated static func plain(_ text: String) -> [[CodeSpan]] {
         text.components(separatedBy: "\n").map { $0.isEmpty ? [] : [CodeSpan(text: untab($0), rgb: nil)] }
     }
@@ -157,6 +176,50 @@ actor CodeHighlighter {
     }
 }
 
+/// Coloured chat code blocks by language, theme and code, so a block scrolled back into view or drawn again
+/// never highlights twice. Two generations like `MarkdownCache.Memo`, bounded by count and code size.
+@MainActor
+enum ChatCodeColors {
+    struct Key: Hashable {
+        var path: String
+        var dark: Bool
+        var code: String
+    }
+
+    /// Larger blocks stay plain: highlighting them would hold the highlighter for a noticeable time.
+    static let sizeLimit = 60_000
+
+    /// nil value: highlighted and found nothing to colour.
+    private static var current: [Key: AttributedString?] = [:]
+    private static var previous: [Key: AttributedString?] = [:]
+    private static var bytes = 0
+
+    /// What is known without highlighting: `.some(nil)` means "stays plain".
+    static func cached(_ k: Key) -> AttributedString?? {
+        if let v = current[k] { return .some(v) }
+        if let v = previous.removeValue(forKey: k) { store(k, v); return .some(v) }
+        return nil
+    }
+
+    static func colored(_ k: Key) async -> AttributedString? {
+        if let v = cached(k) { return v }
+        guard k.code.utf8.count <= sizeLimit else { return nil }
+        let v = await CodeHighlighter.shared.attributed(k.code, path: k.path, dark: k.dark)
+        store(k, v)
+        return v
+    }
+
+    private static func store(_ k: Key, _ v: AttributedString?) {
+        if current.count >= 400 || bytes >= 4 << 20 {
+            previous = current
+            current = [:]
+            bytes = 0
+        }
+        current[k] = .some(v)
+        bytes += k.code.utf8.count
+    }
+}
+
 /// One line as `Text`, coloured per span.
 ///
 /// `Text + Text` nests one level per span, and SwiftUI resolves it recursively, so a huge
@@ -181,7 +244,7 @@ func codeText(_ spans: [CodeSpan], defaultColor: Color? = nil) -> Text {
     return merged.reduce(Text("")) { acc, s in
         if s.mark > 0 {
             var a = AttributedString(s.text)
-            a.backgroundColor = s.mark == 2 ? Palette.findCurrent : Palette.findHit
+            a.backgroundColor = CodeSpan.background(forMark: s.mark)
             if let c = s.rgb, c.count == 3 { a.foregroundColor = Color(red: c[0], green: c[1], blue: c[2]) }
             return acc + Text(a)
         }

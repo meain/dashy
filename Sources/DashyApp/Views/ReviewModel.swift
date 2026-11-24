@@ -22,6 +22,33 @@ final class RepoReview: Identifiable {
     }
     /// The files' fingerprints, worked out once when a diff is stored (reads happen on every render).
     @ObservationIgnored private(set) var fingerprints = DiffFingerprints()
+    /// The same diffs with whitespace-only changes left out, by `key(_:)`; loaded only while Review ignores
+    /// whitespace. Marks and fingerprints always come from `diffs`.
+    var wsDiffs: [String: [FileDiff]] = [:] { didSet { version += 1 } }
+    /// `wsDiffs` lined up with `diffs` (one entry per file of the full diff), kept until either changes.
+    @ObservationIgnored private var wsAligned: [String: (full: [FileDiff], ws: [FileDiff], files: [FileDiff?])] = [:]
+
+    /// For each file of `files` (the full diff stored under `key`), its whitespace-ignoring version: nil when that
+    /// isn't loaded yet; a copy with no hunks when only whitespace changed (git leaves such a file out, jj keeps
+    /// it with no hunks).
+    func wsFiles(_ key: String, full files: [FileDiff]) -> [FileDiff]? {
+        guard let ws = wsDiffs[key] else { return nil }
+        if let a = wsAligned[key], a.full == files, a.ws == ws { return a.files.map { $0! } }
+        var byPath: [String: FileDiff] = [:]
+        for f in ws where byPath[f.path] == nil { byPath[f.path] = f }
+        let aligned: [FileDiff?] = files.map { f in
+            if var w = byPath[f.path] {
+                // The full diff's status and modes stay (a rename, a mode change), only the lines differ.
+                w.status = f.status; w.oldPath = f.oldPath; w.oldMode = f.oldMode; w.newMode = f.newMode; w.isBinary = f.isBinary
+                return w
+            }
+            var w = f
+            w.hunks = []
+            return w
+        }
+        wsAligned[key] = (files, ws, aligned)
+        return aligned.map { $0! }
+    }
     /// Recent commits at and behind the workspace base (oldest first), shown dimmed under the session's commits so the
     /// rail is never empty. Browsable like any commit but left out of the review counters.
     var history: [Commit] = [] { didSet { version += 1 } }
@@ -38,7 +65,7 @@ final class RepoReview: Identifiable {
 
     /// Reads what the file tree is built from (so a view computing the tree observes it) and returns its version.
     func treeVersion() -> Int {
-        _ = commits; _ = history; _ = diffs; _ = generated
+        _ = commits; _ = history; _ = diffs; _ = generated; _ = wsDiffs
         return version
     }
     var error: ReviewError?
@@ -77,8 +104,14 @@ struct ReviewError: Equatable {
 struct ReviewEntry: Identifiable {
     let repo: RepoReview
     let commit: Commit
+    /// The diff as shown: with whitespace-only changes left out while Review ignores whitespace.
     let file: FileDiff
+    /// Always of the full diff, whitespace included, so a mark means the same in both modes.
     let fingerprint: String
+    /// `file` is the whitespace-ignoring version (the toggle is on and that diff has loaded).
+    var ignoresWhitespace = false
+    /// Whitespace is ignored and it was the only change in this file.
+    var whitespaceOnly = false
     var id: String { "\(repo.root)|\(commit.id)|\(file.path)" }
     let kind: VCSKind?
     /// The `change` of a mark or a comment on this entry. jj's working copy has its change id, so both stay with
@@ -154,6 +187,81 @@ final class ReviewState {
     var wrapCode: Bool = UserDefaults.standard.object(forKey: "reviewWrapCode") as? Bool ?? true {
         didSet { UserDefaults.standard.set(wrapCode, forKey: "reviewWrapCode") }
     }
+
+    /// Diffs leave out whitespace-only changes (jj and git `--ignore-all-space`); remembered like the wrap.
+    /// Only what is drawn changes: marks and fingerprints always come from the full diff.
+    private(set) var ignoreWhitespace: Bool = UserDefaults.standard.bool(forKey: "reviewIgnoreWhitespace")
+
+    func setIgnoreWhitespace(_ on: Bool) {
+        guard on != ignoreWhitespace else { return }
+        ignoreWhitespace = on
+        UserDefaults.standard.set(on, forKey: "reviewIgnoreWhitespace")
+        // Gaps, "since review" diffs and the cursor's line belong to the other mode's hunks.
+        gapReveal = [:]
+        interdiffs = [:]
+        sinceReview = []
+        cursorAnchor = nil
+        if !on { for r in repos { r.wsDiffs = [:] } }
+        Task { await ensureScopeLoaded() }
+    }
+
+    /// The working diff comes from this (whitespace ignored or not), jj without a snapshot unless `snapshot`.
+    private func differ(_ vcs: any VCS, snapshot: Bool = false) -> any VCS {
+        DiffOptions.ignoringWhitespace(snapshot ? vcs : Self.withoutSnapshot(vcs), ignoreWhitespace)
+    }
+
+    // MARK: Refresh during a turn
+
+    /// When the diffs were last read (any reload), for the header's "updated Ns ago".
+    var lastReloadAt: Date?
+    /// `fileToolMark()` as of the last reload: a periodic refresh runs only once it moved.
+    @ObservationIgnored private var reloadToolMark = -1
+    /// Threads with a reply or an edit box open (by comment id); a refresh waits while there are any.
+    @ObservationIgnored var openEditors = Set<UUID>()
+
+    /// The composer or a thread's reply or edit box is open: a refresh would only get in the way.
+    var isTyping: Bool { selection != nil || !openEditors.isEmpty }
+
+    /// How many of the agent's tool calls that could change files have finished (edits, deletes, moves, shell
+    /// commands, subagents and other tools; not reads, searches or fetches).
+    func fileToolMark() -> Int {
+        var n = 0
+        for id in agent.toolOrder {
+            guard let t = agent.tools[id], t.finishedAt != nil else { continue }
+            switch t.kind {
+            case .read, .search, .fetch, .switchMode: continue
+            default: n += 1
+            }
+        }
+        return n
+    }
+
+    /// A refresh nobody asked for: when Dashy comes to the front, and every few seconds during a long turn.
+    /// Skipped while a comment is being written, while a reload runs, within `minInterval` of the last one, and
+    /// (with `needsToolCall`) when the agent has finished no tool call that could change files since.
+    func autoReload(minInterval: TimeInterval, needsToolCall: Bool) async {
+        guard !loading, !isTyping else { return }
+        if let t = lastReloadAt, Date().timeIntervalSince(t) < minInterval { return }
+        if needsToolCall, fileToolMark() == reloadToolMark { return }
+        await reload(quiet: true)
+    }
+
+    // MARK: Keyboard cursor
+
+    /// A line of one file's diff, moved with the keyboard (hunk and line steps) and set by a click.
+    struct DiffCursor: Equatable {
+        var entry: String
+        var line: DiffLine
+    }
+
+    var cursor: DiffCursor?
+    /// The other end of a `v` range; the range itself is drawn as the selection.
+    var cursorAnchor: DiffCursor?
+    /// The diff scrolls to `target` (a line's row id, or the file's header when it is the entry id); `center` for
+    /// jumps, as little as needed for line steps; `hop` when it moved into another file. The token tells repeats apart.
+    var cursorScroll: (target: String, entry: String, center: Bool, hop: Bool, token: Int)?
+    /// The current file moved with the cursor: the list shouldn't jump to the file's top.
+    @ObservationIgnored var skipFileScroll = false
 
     private static func savedWidth(_ key: String, _ fallback: CGFloat) -> CGFloat {
         let v = UserDefaults.standard.double(forKey: key)
@@ -297,10 +405,26 @@ final class ReviewState {
             Self.initialFind = nil
             Task { @MainActor in try? await Task.sleep(nanoseconds: 2_000_000_000); self.setFind(q); self.stepFind(1) }
         }
+        if let s = Self.initialCursorCommit {   // snapshot scenes
+            Self.initialCursorCommit = nil
+            Task { @MainActor in await self.applyInitialCursor(s) }
+        }
     }
 
     /// A snapshot scene's Review tab searches the diff for this.
     nonisolated(unsafe) static var initialFind: String?
+    /// A snapshot scene's Review tab opens the commit with this subject and puts the keyboard cursor on its first hunk.
+    nonisolated(unsafe) static var initialCursorCommit: String?
+
+    private func applyInitialCursor(_ subject: String) async {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        guard let r = repos.first(where: { r in r.browsable.contains { $0.subject.hasPrefix(subject) } }),
+              let c = r.browsable.first(where: { $0.subject.hasPrefix(subject) }) else { return }
+        selectCommit(r, c)
+        await ensureScopeLoaded()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        stepHunk(1)
+    }
 
     // MARK: Directories
 
@@ -361,14 +485,22 @@ final class ReviewState {
 
     // MARK: Syntax colours
 
-    /// A hunk's colours: its old side (context and removed lines) and new side (context and added lines), one entry per line.
-    struct HunkSpans: Sendable {
-        var old: [[CodeSpan]]
-        var new: [[CodeSpan]]
-    }
+    typealias HunkSpans = DiffHunkSpans
 
     /// By `highlightKey`: the entry, the colour scheme and whether the "since review" diff is shown.
     var hunkSpans: [String: [HunkSpans]] = [:]
+    /// Word-level changes per hunk, by `EntryDiff.wordKey` (like `highlightKey` without the scheme).
+    var wordMarks: [String: [IntralineDiff.Marks]] = [:]
+    @ObservationIgnored private var wordMarksPending = Set<String>()
+
+    /// Works out a diff's word-level marks once, off the main thread.
+    func computeWordMarks(key: String, hunks: [DiffHunk]) async {
+        guard wordMarks[key] == nil, !wordMarksPending.contains(key), hunks.contains(where: { h in h.lines.contains { $0.kind == .removed } }) else { return }
+        wordMarksPending.insert(key)
+        let marks = await DiffColoring.wordMarks(hunks)
+        wordMarksPending.remove(key)
+        wordMarks[key] = marks
+    }
     /// A whole file's colours, for the lines you expand into view; keyed by entry id and colour scheme.
     var fileSpans: [String: [[CodeSpan]]] = [:]
 
@@ -384,12 +516,16 @@ final class ReviewState {
                 }
             }
         }
-        // Keys are "<entry id>|<fingerprint>|<dark>|<since>|<interdiff>" (see `EntryDiff.highlightKey`).
+        // Keys are "<entry id>|<fingerprint>|<dark>|<since>|<interdiff>|<ws>" (see `EntryDiff.highlightKey`), and
+        // the same without `<dark>` for word marks.
         func entryPart(_ key: String, dropping n: Int) -> String {
             key.split(separator: "|", omittingEmptySubsequences: false).dropLast(n).joined(separator: "|")
         }
-        if hunkSpans.keys.contains(where: { !livePrints.contains(entryPart($0, dropping: 3)) }) {
-            hunkSpans = hunkSpans.filter { livePrints.contains(entryPart($0.key, dropping: 3)) }
+        if hunkSpans.keys.contains(where: { !livePrints.contains(entryPart($0, dropping: 4)) }) {
+            hunkSpans = hunkSpans.filter { livePrints.contains(entryPart($0.key, dropping: 4)) }
+        }
+        if wordMarks.keys.contains(where: { !livePrints.contains(entryPart($0, dropping: 3)) }) {
+            wordMarks = wordMarks.filter { livePrints.contains(entryPart($0.key, dropping: 3)) }
         }
         if fileSpans.keys.contains(where: { !liveEntries.contains(entryPart($0, dropping: 1)) }) {
             fileSpans = fileSpans.filter { liveEntries.contains(entryPart($0.key, dropping: 1)) }
@@ -401,14 +537,7 @@ final class ReviewState {
 
     /// Colour each hunk's two sides on their own, so removed code isn't read as a continuation of the added code.
     func highlightHunks(key: String, path: String, hunks: [DiffHunk], dark: Bool) async {
-        guard hunkSpans[key] == nil, CodeHighlighter.language(for: path) != nil else { return }
-        var out: [HunkSpans] = []
-        for h in hunks {
-            let old = h.lines.filter { $0.kind != .added }.map(\.text).joined(separator: "\n")
-            let new = h.lines.filter { $0.kind != .removed }.map(\.text).joined(separator: "\n")
-            out.append(HunkSpans(old: await CodeHighlighter.shared.lines(old, path: path, dark: dark),
-                                 new: await CodeHighlighter.shared.lines(new, path: path, dark: dark)))
-        }
+        guard hunkSpans[key] == nil, let out = await DiffColoring.hunkSpans(hunks, path: path, dark: dark) else { return }
         hunkSpans[key] = out
     }
 
@@ -579,11 +708,15 @@ final class ReviewState {
 
     /// Re-detect the directories and re-read each one's commits. Loaded diffs are kept unless the commit was rewritten.
     /// `force` (the refresh button) also drops every loaded diff, so the files inside commits are read again, not just the commit list.
-    func reload(force: Bool = false) async {
+    /// `quiet` (a refresh nobody asked for) shows no spinner and leaves an error banner alone.
+    func reload(force: Bool = false, quiet: Bool = false) async {
         generation += 1
         let gen = generation
-        loading = true
-        error = nil
+        let toolMark = fileToolMark()
+        if !quiet {
+            loading = true
+            error = nil
+        }
         var next: [RepoReview] = []
         for d in directories() {
             let start = sessionStart(for: d.root)
@@ -600,10 +733,11 @@ final class ReviewState {
         guard gen == generation else { return }
         repos = next
         if force {
-            for r in repos { r.diffs = [:] }
+            for r in repos { r.diffs = [:]; r.wsDiffs = [:] }
             fileLines = [:]
             fileSpans = [:]
             hunkSpans = [:]
+            wordMarks = [:]
             gapReveal = [:]
         }
         if let primary = repos.first(where: { $0.root == primaryRoot }) ?? repos.first { primaryRoot = primary.root }
@@ -628,6 +762,8 @@ final class ReviewState {
         await ensureScopeLoaded()
         guard gen == generation else { return }
         loading = false
+        lastReloadAt = Date()
+        reloadToolMark = toolMark
         prefetchAll()
     }
 
@@ -692,11 +828,15 @@ final class ReviewState {
             // The working copy changes without its id changing (git's has a fixed one), so its diff is always read again.
             // The old diff stays on screen until the new one is read, so the page doesn't blank (a comment landing
             // from the agent ends its turn, which reloads).
-            var fresh: [(Commit, [FileDiff])] = []
+            var fresh: [(Commit, [FileDiff], [FileDiff]?)] = []
+            let ws = ignoreWhitespace
             for c in r.commits where c.isWorkingCopy {
-                if let files = try? await quiet.diff(.commit(c.id)) { fresh.append((c, files)) }
+                if let files = try? await quiet.diff(.commit(c.id)) {
+                    fresh.append((c, files, ws ? try? await DiffOptions.ignoringWhitespace(quiet, true).diff(.commit(c.id)) : nil))
+                }
             }
-            for (c, files) in fresh {
+            for (c, files, wsFiles) in fresh {
+                if let wsFiles, r.wsDiffs[r.key(c)] != wsFiles { r.wsDiffs[r.key(c)] = wsFiles }
                 if let old = r.diffs[r.key(c)], old == files { continue }
                 r.diffs[r.key(c)] = files
                 store.adoptWorkingCopyMarks(agent: agent.id, repoRoot: r.root, commit: c, kind: vcs.kind, files: files)
@@ -712,6 +852,7 @@ final class ReviewState {
             // Forget diffs of commits that no longer exist in this form.
             let live = Set(r.browsable.map { r.key($0) })
             if r.diffs.keys.contains(where: { !live.contains($0) }) { r.diffs = r.diffs.filter { live.contains($0.key) } }
+            if r.wsDiffs.keys.contains(where: { !live.contains($0) }) { r.wsDiffs = r.wsDiffs.filter { live.contains($0.key) } }
         } catch {
             r.error = ReviewError(error)
             r.commits = []
@@ -778,8 +919,21 @@ final class ReviewState {
         }
     }
 
+    /// The whitespace-ignoring diff of a commit, while Review ignores whitespace.
+    func loadWS(_ r: RepoReview, _ c: Commit) async {
+        guard ignoreWhitespace, let vcs = r.vcs, r.wsDiffs[r.key(c)] == nil else { return }
+        do {
+            let files = try await differ(vcs, snapshot: false).diff(.commit(c.id))
+            guard ignoreWhitespace else { return }
+            r.wsDiffs[r.key(c)] = files
+        } catch {
+            r.error = ReviewError(error)
+        }
+    }
+
     func ensureScopeLoaded() async {
         for (r, c) in selectedCommits where r.files(c) == nil { await load(r, c) }
+        if ignoreWhitespace { for (r, c) in selectedCommits where r.wsDiffs[r.key(c)] == nil { await loadWS(r, c) } }
         if treeFile(currentFile) == nil { currentFile = tree.first?.files.first?.ref }
     }
 
@@ -813,6 +967,13 @@ final class ReviewState {
         let kind = r.vcs?.kind
         guard let files = r.files(c) else { return [] }
         let prints = r.fingerprints.prints(r.key(c)).flatMap { $0.count == files.count ? $0 : nil } ?? files.map(FileMark.fingerprint)
+        // Ignoring whitespace changes what is shown, never the fingerprint (see `ignoreWhitespace`).
+        if ignoreWhitespace, let ws = r.wsFiles(r.key(c), full: files) {
+            return files.indices.map {
+                ReviewEntry(repo: r, commit: c, file: ws[$0], fingerprint: prints[$0], ignoresWhitespace: true,
+                            whitespaceOnly: ws[$0].hunks.isEmpty && !files[$0].hunks.isEmpty, kind: kind)
+            }
+        }
         return files.indices.map { ReviewEntry(repo: r, commit: c, file: files[$0], fingerprint: prints[$0], kind: kind) }
     }
 
@@ -835,6 +996,7 @@ final class ReviewState {
         var scope: ReviewScope
         var repos: [ObjectIdentifier]
         var versions: [Int]
+        var ignoreWhitespace: Bool
     }
 
     /// The tree and the lists derived from it, kept until what they're built from changes. The rail, the diff list
@@ -854,7 +1016,8 @@ final class ReviewState {
     /// The memo for the current state, rebuilt when it is stale. Reading the inputs here keeps a view that asks
     /// for the tree observing them, even when the memo answers.
     private var memo: TreeMemo {
-        let key = TreeKey(scope: scope, repos: repos.map(ObjectIdentifier.init), versions: repos.map { $0.treeVersion() })
+        let key = TreeKey(scope: scope, repos: repos.map(ObjectIdentifier.init), versions: repos.map { $0.treeVersion() },
+                          ignoreWhitespace: ignoreWhitespace)
         let filter = treeFilter
         if var m = treeMemo, m.key == key {
             if m.filter != filter {
@@ -1136,6 +1299,148 @@ final class ReviewState {
         notice = "Nothing was amended since you reviewed it"
     }
 
+    // MARK: Keyboard: hunks, lines and threads
+
+    /// What a file's diff shows: the "since review" diff where that is on, else the entry's own.
+    func displayFile(_ e: ReviewEntry) -> FileDiff { sinceReview.contains(e.id) ? (interdiffs[e.id] ?? e.file) : e.file }
+
+    /// Hunk steps skip files folded for being generated or reviewed (unless folded or unfolded by hand); any
+    /// other folded file opens when a step lands in it.
+    private func stepsInto(_ e: ReviewEntry) -> Bool {
+        guard foldOverride[e.id] == nil else { return true }
+        return !e.repo.generated.contains(e.file.path) && status(of: [e]) != .reviewed
+    }
+
+    private func entry(_ id: String, in entries: [ReviewEntry]) -> ReviewEntry? { entries.first { $0.id == id } }
+
+    private func currentEntryIndex(_ entries: [ReviewEntry]) -> Int? {
+        guard let f = currentFile else { return nil }
+        return entries.firstIndex { $0.repo.root == f.repo && $0.file.path == f.path }
+    }
+
+    /// Where the keys start from: the cursor, else just before the current file.
+    private func cursorPosition(_ entries: [ReviewEntry]) -> DiffNavigation.Position? {
+        if let c = cursor, let i = entries.firstIndex(where: { $0.id == c.entry }) {
+            return .init(file: i, offset: DiffNavigation.offset(of: c.line, in: displayFile(entries[i]).hunks) ?? -1)
+        }
+        return currentEntryIndex(entries).map { .init(file: $0, offset: -1) }
+    }
+
+    /// The next (1) or previous (-1) hunk, across files; the cursor lands on its first changed line.
+    func stepHunk(_ dir: Int) {
+        let entries = scopeEntries
+        var stops: [DiffNavigation.Position] = []
+        for (i, e) in entries.enumerated() where stepsInto(e) && !e.file.isBinary {
+            for o in DiffNavigation.hunkStops(displayFile(e).hunks) { stops.append(.init(file: i, offset: o)) }
+        }
+        guard let t = DiffNavigation.step(stops, from: cursorPosition(entries), dir: dir).map({ stops[$0] }),
+              let line = DiffNavigation.line(at: t.offset, in: displayFile(entries[t.file]).hunks)
+        else {
+            notice = stops.isEmpty ? "No hunks to step through" : dir > 0 ? "No more hunks below" : "No more hunks above"
+            return
+        }
+        moveCursor(to: entries[t.file], line: line, center: true)
+    }
+
+    /// The cursor one line down (1) or up (-1) within its file; with a `v` range open the range follows.
+    func moveCursorLine(_ delta: Int) {
+        guard let c = cursor, let e = entry(c.entry, in: scopeEntries) else { stepHunk(delta); return }
+        guard let line = DiffNavigation.move(c.line, by: delta, in: displayFile(e).hunks) else { return }
+        moveCursor(to: e, line: line, center: false)
+    }
+
+    private func moveCursor(to e: ReviewEntry, line: DiffLine, center: Bool) {
+        let hop = cursor?.entry != e.id
+        // A range stays within one file.
+        if hop, cursorAnchor != nil { cancelRange() }
+        if isFolded(e) { setFolded(e, false) }
+        cursor = DiffCursor(entry: e.id, line: line)
+        let ref = FileRef(repo: e.repo.root, path: e.file.path)
+        if currentFile != ref {
+            treeFolds.unfold(ref.repo)
+            skipFileScroll = true
+            currentFile = ref
+        }
+        if let a = cursorAnchor, a.entry == e.id {
+            select(line: a.line, entry: e)
+            select(line: line, entry: e, extend: true)
+        }
+        scrollToCursor(target: "find|\(e.id)|\(EntryDiff.key(line))", entry: e.id, center: center, hop: hop)
+    }
+
+    private func scrollToCursor(target: String, entry: String, center: Bool, hop: Bool) {
+        cursorScroll = (target, entry, center, hop, (cursorScroll?.token ?? 0) + 1)
+    }
+
+    private func cancelRange() {
+        cursorAnchor = nil
+        selecting = false
+        selection = nil
+    }
+
+    /// `v`: start a range at the cursor (the cursor's moves then grow it), or drop the one that is open.
+    func toggleRange() {
+        if cursorAnchor != nil { cancelRange(); return }
+        guard let c = cursor, let e = entry(c.entry, in: scopeEntries) else {
+            notice = "Move to a line first (\(ReviewKeymap.label(ReviewKeymap.nextHunk)) steps to the next hunk)"
+            return
+        }
+        cursorAnchor = c
+        selecting = true   // keeps the composer closed while the range grows
+        select(line: c.line, entry: e)
+    }
+
+    /// Opens the comment composer on the cursor's line, or on the `v` range. Without a cursor it starts at the
+    /// current file's first hunk.
+    func commentAtCursor() {
+        if cursor == nil { stepHunk(1) }
+        guard let c = cursor, let e = entry(c.entry, in: scopeEntries) else { return }
+        if cursorAnchor == nil || selection == nil { select(line: c.line, entry: e) }
+        cursorAnchor = nil
+        selecting = false
+    }
+
+    /// Folds or unfolds the cursor's file (the current file when there is no cursor).
+    func toggleCurrentFold() {
+        let entries = scopeEntries
+        guard let e = cursor.flatMap({ entry($0.entry, in: entries) }) ?? currentEntryIndex(entries).map({ entries[$0] }) else { return }
+        let fold = !isFolded(e)
+        if fold, cursorAnchor != nil { cancelRange() }
+        setFolded(e, fold)
+        // Folding a long file from its middle would leave the list somewhere further down: back to its header.
+        if fold { scrollToCursor(target: e.id, entry: e.id, center: false, hop: false) }
+    }
+
+    /// The next (1) or previous (-1) comment thread in the scope, in list order and then by line; the diff opens
+    /// at it and the cursor moves to its line.
+    func stepComment(_ dir: Int) {
+        let entries = scopeEntries
+        var stops: [(pos: DiffNavigation.Position, comment: ReviewComment)] = []
+        var seen = Set<UUID>()
+        for (i, e) in entries.enumerated() {
+            let hunks = displayFile(e).hunks
+            for c in comments(on: e) where seen.insert(c.id).inserted {
+                let o = DiffNavigation.offset(number: c.anchor.endLine, oldSide: c.anchor.onOldSide, in: hunks) ?? DiffNavigation.endOfFile
+                stops.append((.init(file: i, offset: o), c))
+            }
+        }
+        stops.sort { ($0.pos, $0.comment.createdAt) < ($1.pos, $1.comment.createdAt) }
+        let from = cursorPosition(entries)
+        // On a thread already (the last one stepped to or picked in the rail, with the cursor still there): its
+        // neighbour, so threads on the same line are each visited.
+        let current = focusedComment.flatMap { id in stops.firstIndex { $0.comment.id == id } }
+            .flatMap { i in cursor == nil || from == stops[i].pos ? i : nil }
+        guard let t = DiffNavigation.step(stops.map(\.pos), current: current, from: from, dir: dir) else {
+            notice = stops.isEmpty ? "No comments in this scope" : dir > 0 ? "No more comments below" : "No more comments above"
+            return
+        }
+        let s = stops[t]
+        let e = entries[s.pos.file]
+        if cursorAnchor != nil { cancelRange() }
+        cursor = DiffNavigation.line(at: s.pos.offset, in: displayFile(e).hunks).map { DiffCursor(entry: e.id, line: $0) }
+        revealComment(s.comment)
+    }
+
     /// The turn that produced a commit: the last prompt sent before the commit's timestamp.
     /// Worked out when the repo's commits load, so rail rows don't read the transcript (which changes on every
     /// streamed chunk) in their body.
@@ -1160,7 +1465,7 @@ final class ReviewState {
         guard let vcs = e.repo.vcs, let was = store.fileMark(for: agent.id, repoRoot: e.repo.root, change: e.change, path: e.file.path)?.commitId else { return }
         Task {
             do {
-                let diffs = try await vcs.interdiff(from: was, to: e.commit.id)
+                let diffs = try await differ(vcs).interdiff(from: was, to: e.commit.id)
                 interdiffs[e.id] = diffs.first { $0.path == e.file.path } ?? FileDiff(path: e.file.path, status: .modified, hunks: [])
                 sinceReview.insert(e.id)
             } catch {
@@ -1571,6 +1876,9 @@ final class ReviewState {
                                       commitId: e.commit.isWorkingCopy ? nil : e.commit.commitId,
                                       subject: e.commit.subject, start: n, end: n, oldSide: old, quoted: [line.text])
             draftText = ""
+            // A click moves the keyboard cursor too, so the keys carry on from there.
+            let c = DiffCursor(entry: e.id, line: line)
+            if cursor != c, cursorAnchor == nil { cursor = c }
         }
     }
 

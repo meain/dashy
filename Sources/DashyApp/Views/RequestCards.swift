@@ -96,7 +96,7 @@ struct PermissionCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Format.relative(d.path, to: agent.record.cwd)).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
                     // Not applied yet, so Review can't show the rest: the card expands in place instead.
-                    DiffHunksView(hunks: d.hunks, maxLines: 30, expandable: true).background(Palette.card)
+                    DiffHunksView(hunks: d.hunks, path: d.path, maxLines: 30, expandable: true).background(Palette.card)
                 }
             }
         } else if let p = (tool.locations ?? existing?.locations)?.first?.path {

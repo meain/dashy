@@ -46,6 +46,20 @@ public enum DiffBase: Sendable, Hashable {
     case range(from: String, to: String)
 }
 
+/// How diffs are asked for, the same way for jj and git.
+public enum DiffOptions {
+    /// Leaves out lines whose only change is whitespace. jj (`diff`, `interdiff`) and git (`diff`, `show`) both
+    /// spell it `--ignore-all-space` (`-w`). jj then keeps a whitespace-only file with no hunks; git drops it.
+    public static func whitespaceFlags(_ ignore: Bool) -> [String] { ignore ? ["--ignore-all-space"] : [] }
+
+    /// `vcs` with whitespace-only changes left out of its diffs (or kept, when `ignore` is false).
+    public static func ignoringWhitespace(_ vcs: any VCS, _ ignore: Bool) -> any VCS {
+        if let j = vcs as? JJ { return j.ignoringWhitespace(ignore) }
+        if let g = vcs as? Git { return g.ignoringWhitespace(ignore) }
+        return vcs
+    }
+}
+
 public protocol VCS: Sendable {
     var kind: VCSKind { get }
     var root: String { get }
@@ -130,6 +144,21 @@ public struct JJ: VCS {
         return j
     }
 
+    /// Diffs and interdiffs leave out changes that are only whitespace (`--ignore-all-space`).
+    public private(set) var ignoresWhitespace = false
+
+    /// The same repo, with whitespace-only changes left out of diffs (`on`) or kept.
+    public func ignoringWhitespace(_ on: Bool = true) -> JJ {
+        var j = self
+        j.ignoresWhitespace = on
+        return j
+    }
+
+    /// `jj diff` / `jj interdiff` arguments: the subcommand, `--git`, the whitespace flag, then `rest`.
+    static func diffArgs(_ sub: String, ignoreWhitespace: Bool, _ rest: [String]) -> [String] {
+        [sub, "--git"] + DiffOptions.whitespaceFlags(ignoreWhitespace) + rest
+    }
+
     /// Resolved bases per repo root. Resolving runs up to four `jj` processes, and it happens on every turn
     /// start (snapshots); a repo's trunk rarely changes, so keep the answer for a while.
     private static let baseCache = BaseCache()
@@ -198,15 +227,15 @@ public struct JJ: VCS {
     }
 
     public func diff(_ base: DiffBase) async throws -> [FileDiff] {
-        let args: [String]
+        let rest: [String]
         switch base {
-        case .workspaceBase: args = ["diff", "--git", "--from", self.base, "--to", "@"]
-        case .lastTurn(let snap): args = ["diff", "--git", "--from", snap, "--to", "@"]
-        case .uncommitted: args = ["diff", "--git", "-r", "@"]
-        case .commit(let c): args = ["diff", "--git", "-r", c]
-        case .range(let from, let to): args = ["diff", "--git", "--from", "\(from)-", "--to", to]
+        case .workspaceBase: rest = ["--from", self.base, "--to", "@"]
+        case .lastTurn(let snap): rest = ["--from", snap, "--to", "@"]
+        case .uncommitted: rest = ["-r", "@"]
+        case .commit(let c): rest = ["-r", c]
+        case .range(let from, let to): rest = ["--from", "\(from)-", "--to", to]
         }
-        return DiffParser.parse(try await jj(args))
+        return DiffParser.parse(try await jj(JJ.diffArgs("diff", ignoreWhitespace: ignoresWhitespace, rest)))
     }
 
     /// The working-copy commit id; jj snapshots the working copy when the command runs.
@@ -230,7 +259,7 @@ public struct JJ: VCS {
 
     public func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff] {
         // jj reports a re-described commit as a change to a pseudo-file; it isn't code.
-        DiffParser.parse(try await jj(["interdiff", "--git", "--from", oldCommit, "--to", change]))
+        DiffParser.parse(try await jj(JJ.diffArgs("interdiff", ignoreWhitespace: ignoresWhitespace, ["--from", oldCommit, "--to", change])))
             .filter { $0.path != "JJ-COMMIT-DESCRIPTION" }
     }
 
@@ -264,6 +293,26 @@ public struct Git: VCS {
     public init(root: String, sessionStart: String? = nil) {
         self.root = root
         self.sessionStart = sessionStart
+    }
+
+    /// Diffs and interdiffs leave out changes that are only whitespace (`--ignore-all-space`). Untracked files
+    /// are new, so they show whole either way.
+    public private(set) var ignoresWhitespace = false
+
+    /// The same repo, with whitespace-only changes left out of diffs (`on`) or kept.
+    public func ignoringWhitespace(_ on: Bool = true) -> Git {
+        var g = self
+        g.ignoresWhitespace = on
+        return g
+    }
+
+    /// `git diff` / `git show` arguments: the subcommand, the whitespace flag, then `rest`.
+    static func diffArgs(_ sub: String, ignoreWhitespace: Bool, _ rest: [String]) -> [String] {
+        [sub] + DiffOptions.whitespaceFlags(ignoreWhitespace) + rest
+    }
+
+    private func diffText(_ rest: [String], show: Bool = false) async throws -> String {
+        try await git(Git.diffArgs(show ? "show" : "diff", ignoreWhitespace: ignoresWhitespace, rest))
     }
 
     /// The commit part of a `snapshot()` value.
@@ -380,25 +429,25 @@ public struct Git: VCS {
     public func diff(_ base: DiffBase) async throws -> [FileDiff] {
         switch base {
         case .workspaceBase:
-            return try await DiffParser.parse(git(["diff", try await self.base()])) + untracked()
+            return try await DiffParser.parse(diffText([try await self.base()])) + untracked()
         case .lastTurn(let snap):
             // Snapshot = "<commit>\n<untracked signatures…>"; untracked files unchanged since then aren't this turn's work.
             let lines = snap.split(separator: "\n").map(String.init)
             let commit = lines.first ?? snap
             let before = Set(lines.dropFirst())
-            return try await DiffParser.parse(git(["diff", commit])) + untracked(excluding: before)
+            return try await DiffParser.parse(diffText([commit])) + untracked(excluding: before)
         case .uncommitted, .commit("WORKTREE"):
-            return try await DiffParser.parse(git(["diff", "HEAD"])) + untracked()
+            return try await DiffParser.parse(diffText(["HEAD"])) + untracked()
         case .commit(let c):
             // A merge's default patch is a combined diff (`diff --cc`), which the parser doesn't read: show what the
             // merge brought into its first parent instead. Ordinary commits are unaffected.
-            return DiffParser.parse(try await git(["show", "--format=", "--patch", "--diff-merges=first-parent", c]))
+            return DiffParser.parse(try await diffText(["--format=", "--patch", "--diff-merges=first-parent", c], show: true))
         case .range(let from, let to):
             let toRef = to == "WORKTREE" ? nil : to
             // A root commit has no parent; diff from the empty tree instead.
             let hasParent = try await resolve("\(from)^") != nil
             let start = hasParent ? "\(from)^" : Git.emptyTree
-            return DiffParser.parse(try await git(["diff", start] + (toRef.map { [$0] } ?? [])))
+            return DiffParser.parse(try await diffText([start] + (toRef.map { [$0] } ?? [])))
         }
     }
 
@@ -449,7 +498,7 @@ public struct Git: VCS {
     public func evolution(of change: String) async throws -> [String] { [change] }
 
     public func interdiff(from oldCommit: String, to change: String) async throws -> [FileDiff] {
-        DiffParser.parse(try await git(["diff", oldCommit, change]))
+        DiffParser.parse(try await diffText([oldCommit, change]))
     }
 
     public func resolve(_ change: String) async throws -> String? {

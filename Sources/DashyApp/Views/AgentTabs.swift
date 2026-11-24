@@ -577,7 +577,7 @@ struct FilesTab: View {
             Divider()
             ScrollView {
                 if let diff = agent.changedFileDiff(path: f.path), !diff.hunks.isEmpty {
-                    DiffHunksView(hunks: diff.hunks, maxLines: 400)
+                    DiffHunksView(hunks: diff.hunks, path: f.path, maxLines: 400)
                         .padding(10)
                         .id(f.id)
                 } else {
