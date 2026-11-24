@@ -191,6 +191,12 @@ enum SnapshotRunner {
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks
+        case "nomatch":
+            // A filter that hides every card: the empty message with Clear filters.
+            model.filter = "zzz"
+        case "archived-empty":
+            // The Archived tab with nothing archived yet.
+            model.overviewMode = .archived
         case "plannededit":
             // Two planned agents; the first has its card in edit mode and is the one the pane shows.
             var r1 = Fixtures.record("Fix flaky cache test", project: "dashy", ago: 60, cost: 0)
@@ -209,6 +215,16 @@ enum SnapshotRunner {
             // Too narrow for one row of filter pills: they wrap, and separators never start or end a row.
             size = NSSize(width: 1000, height: 640)
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
+        case "review-status":
+            // Added, deleted, renamed, mode-only and binary files in the working copy.
+            let repo = DemoRepo.makeStatus()
+            let a = model.store.agents[0]
+            a.record.cwd = repo
+            a.record.projectPath = repo
+            ReviewState.initialFolds = ([], [])
+            model.expandedId = a.id
+            model.reviewOpen = true
+            model.reviewTab = .review
         case "review", "review-multi", "review-fold", "review-find", "files", "files-peek":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]
@@ -314,6 +330,23 @@ enum SnapshotRunner {
                           PermissionOption(optionId: "reject", name: "Deny", kind: .rejectOnce)])), toolCallId: "w1")
             model.store.load(fixtures: [s] + model.store.agents)
             model.store.selectedId = s.id
+        case "longcommand", "urlrequest":
+            // longcommand: a permission for a long multi-statement command (8 lines, then "Show full command").
+            // urlrequest: an MCP URL request, with its link shown, above the same permission.
+            let r = Fixtures.record("Rebuild the search index", project: "api-server", ago: 1, cost: 0.3)
+            let s = AgentSession.fixture(record: r, updates: [], prompts: ["Rebuild the search index and check it."], working: true)
+            if scene == "urlrequest" {
+                s.addFixturePending(.url(message: "Sign in to Linear to continue", url: "https://linear.app/oauth/authorize?client_id=dashy&scope=read,write&state=8f2c1a"))
+            }
+            let cmd = (1...14).map { "echo step \($0) && ./scripts/reindex.sh --shard \($0) --verbose" }.joined(separator: " && ")
+            s.addFixturePending(.permission(RequestPermissionRequest(
+                sessionId: "s", toolCall: ToolCallFields(toolCallId: "c1", title: "Run reindex", kind: .execute,
+                                                         rawInput: ["command": .string(cmd)]),
+                options: [PermissionOption(optionId: "allow", name: "Yes", kind: .allowOnce),
+                          PermissionOption(optionId: "always", name: "Yes, and don't ask again for ./scripts/reindex.sh commands in api-server", kind: .allowAlways),
+                          PermissionOption(optionId: "reject", name: "No, and tell Claude what to do differently", kind: .rejectOnce)])), toolCallId: "c1")
+            model.store.load(fixtures: [s] + model.store.agents)
+            model.store.selectedId = s.id
         case "empty":
             model.store.load(fixtures: [])
             model.store.selectedId = nil
@@ -342,8 +375,13 @@ enum SnapshotRunner {
         case "icons":
             size = NSSize(width: 800, height: 420)
             content = AnyView(IconGallery())
-        case "menubar", "menubar-compose", "menubar-search":
+        case "menubar", "menubar-compose", "menubar-search", "menubar-more":
             size = NSSize(width: 380, height: 680)
+            if scene == "menubar-more" {
+                // More agents than the popover lists: the "+N more" row at the end.
+                let extra = (1...8).map { AgentSession(record: Fixtures.record("Quiet agent \($0)", project: "dashy", ago: Double(3600 * $0), cost: 0.1)) }
+                model.store.load(fixtures: model.store.agents + extra)
+            }
             if scene == "menubar-compose", let a = model.menuAgents.first {
                 model.menuComposeTarget = a.id
                 model.drafts[a.id] = "Also bump the retry limit to 5"
@@ -363,7 +401,7 @@ enum SnapshotRunner {
         window.orderFrontRegardless()
 
         // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
-        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "files", "files-peek", "terminal"].contains(scene) ? 4 : 1.5)
+        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-status", "files", "files-peek", "terminal"].contains(scene) ? 4 : 1.5)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
         let view = window.contentView?.superview ?? host
