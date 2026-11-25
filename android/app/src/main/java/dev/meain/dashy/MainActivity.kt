@@ -243,7 +243,6 @@ class MainActivity : FragmentActivity() {
                                             onOpenSub = { nav.navigate("thread/$it?ro=true") }, onBack = { paneAgent = null },
                                             onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
                                             onBrowse = { nav.navigate("browse/$id") },
-                                            onOpenFile = { nav.navigate("browse/$id?open=${Uri.encode(it)}") },
                                         )
                                     }
                                 }
@@ -276,7 +275,6 @@ class MainActivity : FragmentActivity() {
                                 onOpenSub = { nav.navigate("thread/$it?ro=true") }, onBack = { nav.popBackStack() },
                                 onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
                                 onBrowse = { nav.navigate("browse/$id") },
-                                onOpenFile = { nav.navigate("browse/$id?open=${Uri.encode(it)}") },
                             )
                         }
                         composable("review/{id}") { e ->
@@ -289,11 +287,8 @@ class MainActivity : FragmentActivity() {
                         composable("comments/{id}") { e ->
                             CommentsScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
                         }
-                        composable(
-                            "browse/{id}?open={open}",
-                            arguments = listOf(navArgument("open") { type = NavType.StringType; nullable = true; defaultValue = null }),
-                        ) { e ->
-                            BrowseScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar, e.arguments?.getString("open")) { nav.popBackStack() }
+                        composable("browse/{id}") { e ->
+                            BrowseScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
                         }
                         composable(
                             "note?id={id}",

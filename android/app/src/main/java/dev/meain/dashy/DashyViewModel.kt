@@ -648,16 +648,21 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Reads [path] through the agent's own folder first, then through whichever of its repositories holds it. */
-    private suspend fun readMacFile(agent: String, path: String): FsFile? {
+    private suspend fun readMacFile(agent: String, path: String, raw: Boolean = true): FsFile? {
         val cwd = _agents.value.firstOrNull { it.id == agent }?.cwd
-        repoRelative(path, cwd)?.let { rel -> runCatching { return client.fsRead(agent, null, rel, raw = true) } }
+        repoRelative(path, cwd)?.let { rel -> runCatching { return client.fsRead(agent, null, rel, raw = raw) } }
         if (!path.startsWith("/")) return null
         val repos = runCatching { client.reviewRepos(agent) }.getOrNull().orEmpty()
         for (r in repos.sortedByDescending { it.root.length }) {
             val rel = repoRelative(path, r.root) ?: continue
-            return runCatching { client.fsRead(agent, r.root, rel, raw = true) }.getOrNull()
+            return runCatching { client.fsRead(agent, r.root, rel, raw = raw) }.getOrNull()
         }
         return null
+    }
+
+    /** One file by its path on the Mac (no folder listing): text as text, images as bytes. Null when it can't be read. */
+    suspend fun loadFile(agent: String, path: String): FsFile? = withContext(Dispatchers.IO) {
+        readMacFile(agent, path, raw = path.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp"))
     }
 
     private fun decodeBounded(bytes: ByteArray): Bitmap? {

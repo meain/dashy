@@ -76,7 +76,7 @@ import dev.meain.dashy.textLines
 private object SaveConfirmed { var done = false }
 
 @Composable
-fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, openAbsolute: String? = null, onBack: () -> Unit) {
+fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, onBack: () -> Unit) {
     val rv: ReviewViewModel = viewModel()
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
@@ -88,15 +88,6 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
         }
     }
     LaunchedEffect(rv.comments) { if (rv.commentsLoaded) vm.setDrafts(draftCount(rv.comments)) }
-    // Arrived from a file row (Files tab): open that file once the repo root is known.
-    var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(openAbsolute, rv.treeRoot, rv.treeLoaded) {
-        val root = rv.treeRoot
-        if (opened || openAbsolute == null || !rv.treeLoaded || root == null) return@LaunchedEffect
-        opened = true
-        val rel = if (openAbsolute.startsWith("$root/")) openAbsolute.removePrefix("$root/") else openAbsolute.removePrefix("/")
-        rv.openBrowserFile(rel)
-    }
 
     var askDiscard by rememberSaveable { mutableStateOf(false) }
     var showSource by rememberSaveable { mutableStateOf(false) }
@@ -110,7 +101,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     val back: () -> Unit = {
         when {
             editing -> if (dirty) askDiscard = true else rv.editing = false
-            path != null -> { leaveFile(); if (openAbsolute != null) onBack() }
+            path != null -> leaveFile()
             else -> onBack()
         }
     }
