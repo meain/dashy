@@ -10,6 +10,8 @@ struct TranscriptView: View {
     @ViewState private var query = ""
     @ViewState private var matchIndex = 0
     @FocusState private var findFocused: Bool
+    /// Focus mode: the ids of the step rows opened to show their tool calls.
+    @ViewState private var expandedRuns: Set<String> = []
     /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
     @ViewState private var windowSize: Int
     private static let initialWindow = 30
@@ -82,6 +84,54 @@ struct TranscriptView: View {
         return out
     }
 
+    static let focusSteps = "focus-steps"
+
+    /// Focus mode: each run of tool calls and thoughts becomes one `focus-steps` row ("Worked 14s · 4 steps ·
+    /// 1 file edited"), and the plain end-of-turn dividers go. A run in `expanded` (by its row's id) keeps its
+    /// entries under the row. Messages, notices, errors, summaries and cancelled-turn dividers stay.
+    static func focusFold(_ entries: [TranscriptEntry], tools: [String: ToolCallState], expanded: Set<String>) -> [TranscriptEntry] {
+        var out: [TranscriptEntry] = []
+        var run: [TranscriptEntry] = []
+        func flush(next: TranscriptEntry?) {
+            defer { run = [] }
+            guard let first = run.first else { return }
+            let calls = run.compactMap { $0.toolCallId.flatMap { tools[$0] } }
+            guard !calls.isEmpty else { return } // thoughts alone aren't worth a row
+            var parts: [String] = []
+            var end = next?.date
+            if let last = run.last, case .turnEnd = last.kind { end = last.date }
+            let live = end == nil
+            if let end, end.timeIntervalSince(first.date) >= 1 {
+                parts.append("Worked " + Format.duration(end.timeIntervalSince(first.date)))
+            } else {
+                parts.append(live ? "Working" : "Worked")
+            }
+            parts.append("\(calls.count) step" + (calls.count == 1 ? "" : "s"))
+            let edits = calls.filter { $0.kind == .edit }
+            if !edits.isEmpty {
+                let files = Set(edits.flatMap { $0.locations.map(\.path) }).count
+                let n = files > 0 ? files : edits.count
+                parts.append("\(n) file" + (n == 1 ? "" : "s") + " edited")
+            }
+            if calls.contains(where: { $0.status == .failed }) { parts.append("some failed") }
+            let id = "focus-" + first.id
+            out.append(TranscriptEntry(id: id, kind: .notice(severity: focusSteps), text: parts.joined(separator: " · "),
+                                       date: first.date, turn: first.turn))
+            if expanded.contains(id) { out += run.filter { if case .turnEnd = $0.kind { return false } else { return true } } }
+        }
+        for e in entries {
+            switch e.kind {
+            case .tool, .thought: run.append(e)
+            case .turnEnd(let stop) where stop == .endTurn: run.append(e) // dropped with its run, never shown
+            default:
+                flush(next: e)
+                out.append(e)
+            }
+        }
+        flush(next: nil)
+        return out
+    }
+
     private static let clockFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
     private static let dayClockFormat: DateFormatter = { let f = DateFormatter(); f.dateFormat = "EEE HH:mm"; return f }()
     private static func clock(_ d: Date) -> String {
@@ -149,8 +199,9 @@ struct TranscriptView: View {
             // Through the feed, so a streaming agent redraws the chat at most ten times a second.
             let feed = TranscriptFeed.feed(for: agent)
             let tools = feed.tools
-            let all = agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] + feed.entries }
+            let full = agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] + feed.entries }
                 ?? feed.entries
+            let all = agent.record.isFocus ? Self.focusFold(full, tools: tools, expanded: expandedRuns) : full
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
@@ -175,6 +226,12 @@ struct TranscriptView: View {
                         .frame(maxWidth: .infinity)
                     }
                     ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
+                        if case .notice(let sev) = e.kind, sev == Self.focusSteps {
+                            FocusStepsRow(text: e.text, open: expandedRuns.contains(e.id)) {
+                                if !expandedRuns.insert(e.id).inserted { expandedRuns.remove(e.id) }
+                            }
+                            .id(e.id)
+                        } else {
                         EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
                                   canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
                                   queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
@@ -186,6 +243,7 @@ struct TranscriptView: View {
                                         .padding(.horizontal, -6).padding(.vertical, -3)
                                 }
                             }
+                        }
                     }
                     if agent.isWorking && agent.pending.isEmpty {
                         WorkingIndicator(agent: agent)
@@ -1093,3 +1151,23 @@ struct ReadPreview: View {
     }
 }
 
+
+/// Focus mode's quiet line for a run of tool calls: "Worked 14s · 4 steps · 1 file edited ▸". Click to show or hide them.
+struct FocusStepsRow: View {
+    let text: String
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 5) {
+                Text(text).font(Typo.ui(size: 11.5))
+                Image(systemName: open ? "chevron.down" : "chevron.right").font(Typo.ui(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(.tertiary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(open ? "Hide the steps" : "Show the steps")
+    }
+}

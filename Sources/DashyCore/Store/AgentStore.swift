@@ -1108,6 +1108,13 @@ extension AgentStore {
         save()
     }
 
+    /// Turn focus mode (conversation only, tool calls folded) on or off for an agent.
+    public func setFocus(_ id: UUID, _ on: Bool) {
+        guard let s = agents.first(where: { $0.id == id }), s.record.isFocus != on else { return }
+        s.record.focus = on ? true : nil
+        save()
+    }
+
     /// Tag an agent, active or archived. Empty text removes the tag.
     public func setTag(_ id: UUID, _ text: String?) {
         let t = text?.trimmingCharacters(in: .whitespacesAndNewlines)

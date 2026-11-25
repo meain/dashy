@@ -69,6 +69,8 @@ struct AgentPane: View {
             if context != .review {
                 IconButton("plusminus", help: "Review changes (⌘D)") { model.toggleReview() }
             }
+            IconButton("text.bubble", help: agent.record.isFocus ? "Leave focus mode" : "Focus mode: conversation only",
+                       role: agent.record.isFocus ? .active : .muted) { model.store.setFocus(agent.id, !agent.record.isFocus) }
             IconButton("terminal", help: "Terminal (⌃`)") { model.toggleTerminal(agent) }
             if let onTop {
                 IconButton(onTop.wrappedValue ? "pin.fill" : "pin", help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }

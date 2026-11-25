@@ -228,6 +228,8 @@ extension AppModel {
             if canUndoArchive { add("undo-archive", "Undo archive", g, "⇧⌘W", keywords: "restore") { [self] in undoLastArchive() } }
             let pinned = a.record.isPinned
             add("agent-pin", pinned ? "Unpin agent" : "Pin agent", g, keywords: "keep top") { [self] in store.setPinned(a.id, !pinned) }
+            let focus = a.record.isFocus
+            add("agent-focus", focus ? "Leave focus mode" : "Focus mode (conversation only)", g, keywords: "quiet tools hide chat") { [self] in store.setFocus(a.id, !focus) }
             let marked = a.record.isBookmarked
             add("agent-bookmark", marked ? "Remove bookmark" : "Bookmark agent", g, "⇧⌘B", keywords: "star save") { [self] in store.setBookmarked(a.id, !marked) }
             if a.record.isSnoozed {

@@ -71,6 +71,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var bookmarked: Bool?
     /// Shown in the Pinned section above the rest of Overview. Archiving clears it.
     public var pinned: Bool?
+    /// Focus mode: the chat shows only the conversation, with each turn's tool calls and thoughts folded into one summary line.
+    public var focus: Bool?
     /// A free-form label shown on the card; its colour comes from a hash of the text.
     public var tag: String?
     /// A summary from "Summarize from here" that the agent hasn't seen yet. It goes in front of the next prompt.
@@ -128,6 +130,7 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
 
     public var isBookmarked: Bool { bookmarked == true }
     public var isPinned: Bool { pinned == true }
+    public var isFocus: Bool { focus == true }
     public var isSnoozed: Bool { snoozedUntil != nil || snoozedUntilMessage == true }
     public var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
     public var directoryName: String { URL(fileURLWithPath: cwd).lastPathComponent }
