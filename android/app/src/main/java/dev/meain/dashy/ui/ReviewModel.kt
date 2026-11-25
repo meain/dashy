@@ -313,6 +313,26 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Opens a file by its absolute path on the Mac without listing the folder (a big project's tree takes long).
+     * The repository is the deepest one that holds the path; editing, saving and comments then work as in Browse.
+     */
+    fun openAbsoluteFile(abs: String) {
+        val id = agent ?: return
+        fileLoading = true
+        viewModelScope.launch {
+            val found = runCatching { client.reviewRepos(id) }.getOrNull().orEmpty()
+                .filter { abs.startsWith(it.root.trimEnd('/') + "/") }.maxByOrNull { it.root.length }
+            if (found == null) {
+                fileLoading = false
+                say("The file is outside the agent's repositories")
+                return@launch
+            }
+            treeRoot = found.root
+            openBrowserFile(abs.removePrefix(found.root.trimEnd('/') + "/"))
+        }
+    }
+
     fun openBrowserFile(path: String) {
         val id = agent ?: return
         openPath = path

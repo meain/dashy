@@ -76,14 +76,18 @@ import dev.meain.dashy.textLines
 private object SaveConfirmed { var done = false }
 
 @Composable
-fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, onBack: () -> Unit) {
+fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, openAbsolute: String? = null, onBack: () -> Unit) {
     val rv: ReviewViewModel = viewModel()
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
+    // Arrived from a file in the thread's Files tab: open just that file, and skip the folder listing (slow in big projects).
+    var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(agentId, enabled) {
         rv.attach(agentId)
         if (enabled) {
-            if (!rv.treeLoaded) rv.loadTree()
+            if (openAbsolute != null) {
+                if (!opened) { opened = true; rv.closeBrowserFile(); rv.openAbsoluteFile(openAbsolute) }
+            } else if (!rv.treeLoaded) rv.loadTree()
             if (rv.repos.isEmpty()) rv.loadRepos()
         }
     }
@@ -101,7 +105,8 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     val back: () -> Unit = {
         when {
             editing -> if (dirty) askDiscard = true else rv.editing = false
-            path != null -> leaveFile()
+            // Opened from the thread: back goes to the thread, not to a tree that was never loaded.
+            path != null -> { leaveFile(); if (openAbsolute != null) onBack() }
             else -> onBack()
         }
     }

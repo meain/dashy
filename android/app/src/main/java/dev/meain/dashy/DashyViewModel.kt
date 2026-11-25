@@ -659,12 +659,6 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         return null
     }
-
-    /** One file by its path on the Mac (no folder listing): text as text, images as bytes. Null when it can't be read. */
-    suspend fun loadFile(agent: String, path: String): FsFile? = withContext(Dispatchers.IO) {
-        readMacFile(agent, path, raw = path.substringAfterLast('.', "").lowercase() in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp"))
-    }
-
     private fun decodeBounded(bytes: ByteArray): Bitmap? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)

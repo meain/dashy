@@ -45,8 +45,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -193,7 +191,7 @@ private fun buildItems(entries: List<Entry>): List<Item> {
 fun ThreadScreen(
     vm: DashyViewModel, agentId: String, readOnly: Boolean, snackbar: SnackbarHostState,
     onOpenSub: (String) -> Unit, onBack: () -> Unit,
-    onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {},
+    onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {}, onOpenFile: (String) -> Unit = {},
 ) {
     val thread by vm.thread.collectAsState()
     val agents by vm.agents.collectAsState()
@@ -229,7 +227,6 @@ fun ThreadScreen(
     var detail by rememberSaveable { mutableStateOf<ThreadTab?>(null) }
     val shownTab = ThreadTab.Thread
     var diffPath by remember { mutableStateOf<String?>(null) }
-    var filePath by remember { mutableStateOf<String?>(null) }
     val items = remember(thread.entries) { buildItems(thread.entries) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -394,12 +391,11 @@ fun ThreadScreen(
             send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
         )
         DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, thread.widgets, widgetActions, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
-            onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() }, onOpenFile = { filePath = it },
+            onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() }, onOpenFile = { detail = null; onOpenFile(it) },
             onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
             onCancelWakeup = { vm.cancelWakeup(agentId, it) }) { diffPath = it }
     }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
-    filePath?.let { p -> FileSheet(vm, agentId, p) { filePath = null } }
     if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
         renaming = false
         vm.rename(agentId, it)
@@ -676,51 +672,6 @@ private fun DiffSheet(vm: DashyViewModel, agent: String, path: String, onClose: 
                 d != null -> DiffLines(d.lines, Modifier.weight(1f, fill = false))
                 failed -> Text("Could not load the diff.", color = DC.err)
                 else -> Text("Loading…", color = DC.muted)
-            }
-        }
-    }
-}
-
-/** One file the agent touched, read straight from the Mac (no folder listing): markdown and HTML render, images show, the rest is text. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FileSheet(vm: DashyViewModel, agent: String, path: String, onClose: () -> Unit) {
-    var file by remember(path) { mutableStateOf<dev.meain.dashy.FsFile?>(null) }
-    var failed by remember(path) { mutableStateOf(false) }
-    var source by remember(path) { mutableStateOf(false) }
-    LaunchedEffect(path) {
-        file = vm.loadFile(agent, path)
-        failed = file == null
-    }
-    // A full-screen page, not a sheet: a sheet's drag-to-dismiss fights with scrolling the document.
-    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(DC.bg).statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClose) { Text("Close", fontSize = 13.sp) }
-                Text(path.substringAfterLast('/'), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (canRenderPath(path) && file?.text != null) TextButton({ source = !source }) { Text(if (source) "Rendered" else "Source", fontSize = 12.sp) }
-            }
-            val f = file
-            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
-                when {
-                    f == null -> Text(if (failed) "Could not open the file." else "Loading…", color = if (failed) DC.err else DC.muted, modifier = Modifier.padding(8.dp))
-                    isImagePath(path) && f.data != null -> ImageFileView(f)
-                    f.binary -> Text("Binary file (${dev.meain.dashy.humanSize(f.size)}), not shown.", color = DC.muted, modifier = Modifier.padding(8.dp))
-                    f.tooLarge || f.text == null -> Text("Too large to open here (${dev.meain.dashy.humanSize(f.size)}).", color = DC.muted, modifier = Modifier.padding(8.dp))
-                    isHtmlPath(path) && !source -> HtmlFileView(f.text)
-                    isMarkdownPath(path) && !source ->
-                        androidx.compose.runtime.CompositionLocalProvider(LocalMdImages provides { src: String -> vm.loadImage(agent, src) }) {
-                            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(4.dp)) { MarkdownText(f.text) }
-                        }
-                    else -> {
-                        val lines = remember(f.text) { f.text.lines() }
-                        LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(DC.codeBg).horizontalScroll(rememberScrollState())) {
-                            items(lines.size) { i ->
-                                Text(lines[i].ifEmpty { " " }, color = DC.codeFg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp))
-                            }
-                        }
-                    }
-                }
             }
         }
     }
