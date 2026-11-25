@@ -124,5 +124,6 @@ struct AttachmentStrip: View {
                 }
             }
         }
+        .wheelScrollsHorizontally()
     }
 }

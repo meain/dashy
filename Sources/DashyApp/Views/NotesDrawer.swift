@@ -638,6 +638,7 @@ struct NotesLauncher: View {
                     IconButton("plus", help: "New note", size: .small) { model.newNote(open: true) }
                 }
             }
+            .wheelScrollsHorizontally()
             Spacer(minLength: 0)
             if !model.notes.notes.isEmpty {
                 Text("\(model.notes.notes.count) note\(model.notes.notes.count == 1 ? "" : "s")").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)

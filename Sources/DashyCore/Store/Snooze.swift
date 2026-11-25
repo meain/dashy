@@ -4,6 +4,8 @@ import Foundation
 public enum SnoozeUntil: Equatable, Sendable {
     /// Until the agent next needs you or finishes a turn.
     case nextMessage
+    /// Until the agent finishes its turn; permission requests don't wake it.
+    case done
     case date(Date)
 
     /// 9:00 tomorrow.
@@ -51,8 +53,9 @@ extension AgentStore {
         guard let i = agents.firstIndex(where: { $0.id == id }), !agents[i].isSubagent else { return }
         let s = agents[i]
         switch until {
-        case .nextMessage: s.record.snoozedUntil = nil; s.record.snoozedUntilMessage = true
-        case .date(let d): s.record.snoozedUntil = d; s.record.snoozedUntilMessage = nil
+        case .nextMessage: s.record.snoozedUntil = nil; s.record.snoozedUntilMessage = true; s.record.snoozedUntilDone = nil
+        case .done: s.record.snoozedUntil = nil; s.record.snoozedUntilMessage = nil; s.record.snoozedUntilDone = true
+        case .date(let d): s.record.snoozedUntil = d; s.record.snoozedUntilMessage = nil; s.record.snoozedUntilDone = nil
         }
         // The card that takes its place, as archiving does.
         if selectedId == id {
@@ -66,11 +69,15 @@ extension AgentStore {
 
     public func unsnooze(_ id: UUID) { wake(id) }
 
-    func wake(_ id: UUID, onlyIfUntilMessage: Bool = false) {
+    /// `onlyIfUntilMessage`: a turn ended, so wake the message and done snoozes, not timed ones.
+    /// `forRequest`: a permission request or question, which a done snooze ignores.
+    func wake(_ id: UUID, onlyIfUntilMessage: Bool = false, forRequest: Bool = false) {
         guard let s = agents.first(where: { $0.id == id }), s.record.isSnoozed else { return }
-        if onlyIfUntilMessage && s.record.snoozedUntilMessage != true { return }
+        if onlyIfUntilMessage && s.record.snoozedUntilMessage != true && s.record.snoozedUntilDone != true { return }
+        if forRequest && s.record.snoozedUntilDone == true { return }
         s.record.snoozedUntil = nil
         s.record.snoozedUntilMessage = nil
+        s.record.snoozedUntilDone = nil
         save()
     }
 

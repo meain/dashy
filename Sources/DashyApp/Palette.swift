@@ -236,6 +236,7 @@ extension AppModel {
                 add("agent-wake", "Wake agent", g, keywords: "unsnooze") { [self] in store.unsnooze(a.id) }
             } else {
                 add("snooze-message", "Snooze until next message", g, keywords: "hide later") { [self] in store.snooze(a.id, until: .nextMessage) }
+                add("snooze-done", "Snooze until done", g, keywords: "hide later finish") { [self] in store.snooze(a.id, until: .done) }
                 add("snooze-tomorrow", "Snooze until tomorrow", g, keywords: "hide later") { [self] in store.snooze(a.id, until: .date(SnoozeUntil.tomorrow())) }
                 add("snooze-monday", "Snooze until Monday", g, keywords: "hide later week") { [self] in store.snooze(a.id, until: .date(SnoozeUntil.nextMonday())) }
                 add("snooze-custom", "Snooze until…", g, keywords: "hide later pick time") { [self] in snoozingId = a.id }

@@ -90,6 +90,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     /// Hidden from Agents until this time (or, with `snoozedUntilMessage`, until the agent next needs you or finishes a turn).
     public var snoozedUntil: Date?
     public var snoozedUntilMessage: Bool?
+    /// Snoozed until the agent finishes its turn; a permission request or question does not wake it.
+    public var snoozedUntilDone: Bool?
     /// A message (or a planned agent's start) waiting until no other agent in the same checkout is busy. See ProjectQueue.swift.
     public var afterFree: AfterFree?
 
@@ -131,7 +133,7 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var isBookmarked: Bool { bookmarked == true }
     public var isPinned: Bool { pinned == true }
     public var isFocus: Bool { focus == true }
-    public var isSnoozed: Bool { snoozedUntil != nil || snoozedUntilMessage == true }
+    public var isSnoozed: Bool { snoozedUntil != nil || snoozedUntilMessage == true || snoozedUntilDone == true }
     public var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent }
     public var directoryName: String { URL(fileURLWithPath: cwd).lastPathComponent }
 }

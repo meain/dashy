@@ -326,6 +326,7 @@ struct ImageViewerView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black.opacity(0.35))
+            .wheelScrollsHorizontally()
             .onChange(of: state.index) { _, i in
                 if state.items.indices.contains(i) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(state.items[i].id) } }
             }

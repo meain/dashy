@@ -1178,6 +1178,7 @@ struct OverviewCard: View {
             Menu {
                 Section("Snooze until") {
                     Button { model.store.snooze(agent.id, until: .nextMessage) } label: { Text("Next message") }
+                    Button { model.store.snooze(agent.id, until: .done) } label: { Text("Until done") }
                     Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3600))) } label: { Text("1 hour") }
                     Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3 * 3600))) } label: { Text("3 hours") }
                     Button { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) } label: {
@@ -1198,7 +1199,7 @@ struct OverviewCard: View {
     }
 
     private var snoozeLabel: String {
-        guard let d = agent.record.snoozedUntil else { return "until next message" }
+        guard let d = agent.record.snoozedUntil else { return agent.record.snoozedUntilDone == true ? "until done" : "until next message" }
         return "wakes " + (Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
     }
 

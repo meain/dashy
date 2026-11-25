@@ -65,6 +65,15 @@ import Testing
         #expect(s.snoozed.map(\.record.title) == ["a"])
     }
 
+    @Test func untilDoneIgnoresRequestsButWakesOnTurnEnd() {
+        let (s, l) = store()
+        s.snooze(l[0].id, until: .done)
+        s.wake(l[0].id, forRequest: true)
+        #expect(s.snoozed.count == 1)
+        s.wake(l[0].id, onlyIfUntilMessage: true)
+        #expect(s.snoozed.isEmpty)
+    }
+
     @Test func snoozingTheSelectedCardSelectsTheNext() {
         let (s, l) = store()
         s.selectedId = l[1].id

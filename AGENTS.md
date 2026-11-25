@@ -28,6 +28,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - **Never use `@State`; use `@ViewState`.** The SDK's `@State` macro needs Xcode, and only CommandLineTools is installed. Always build with `--build-system native`.
 - **Never use `.font(.system…)` or native button, segmented or checkbox styles.** Use `Typo.ui/mono` and the Dashy styles in `Theme.swift`, so the user's font settings apply.
 - **Never put `.fixedSize(horizontal:false, vertical:true)` on wrapping text, or a vertical `Divider` in a card.** Both cause an AppKit constraint-loop crash or a stretched layout.
+- **Design for the mouse as well as the trackpad.** A wheel mouse sends only vertical scroll deltas (no horizontal, no pinch), so anything that only works with a two-finger gesture is dead for it. Every horizontal-only `ScrollView` (tab bars, chip strips, thumbnails) gets `.wheelScrollsHorizontally()` (in `AgentTabs.swift`); give hover, drag and zoom a click, button or key route too.
 - **Bare-key shortcuts go through `KeyRouter`**, never a modifier-less `.keyboardShortcut`.
 - **Images go to the Media issue, not the repo.** Upload screenshots and other media with `gh image --repo meain/dashy <file>` (needs `dangerouslyDisableSandbox: true`), add them to the Media issue (meain/dashy#1), and put only the `user-attachments` URL in the README, release notes or docs. Never commit new image files.
 - **Naming:** the product is "Dashy" (capital D). Paths and identifiers stay lowercase.

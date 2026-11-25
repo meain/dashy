@@ -767,7 +767,7 @@ public final class AgentStore {
         s.aiSummariesEnabled = { [weak self] in self?.settings.aiSummariesEnabled ?? false }
         s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
         s.onPending = { [weak self] session, p in
-            self?.wake(Self.top(of: session).id); self?.noteScheduleAskedYou(Self.top(of: session)); self?.onPending?(session, p)
+            self?.wake(Self.top(of: session).id, forRequest: true); self?.noteScheduleAskedYou(Self.top(of: session)); self?.onPending?(session, p)
         }
         s.onTurnEnd = { [weak self] session, stop in
             self?.wake(Self.top(of: session).id, onlyIfUntilMessage: true)
