@@ -521,5 +521,19 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await c.call("fs.read", with(["repo": .string(root), "path": "pipe"])) }
         try FileManager.default.createSymbolicLink(atPath: dir + "/link", withDestinationPath: "/etc/hosts")
         await #expect(throws: ControlError.self) { _ = try await c.call("fs.read", with(["repo": .string(root), "path": "link"])) }
+
+        // fs.image serves images from outside the repository, and nothing else.
+        let outside = NSTemporaryDirectory() + "dashy-img-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: outside + "/.hidden", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: outside) }
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0])
+        try png.write(to: URL(fileURLWithPath: outside + "/shot.png"))
+        try png.write(to: URL(fileURLWithPath: outside + "/.hidden/shot.png"))
+        try Data("secret".utf8).write(to: URL(fileURLWithPath: outside + "/notes.png"))
+        let img = try await c.call("fs.image", ["path": .string(outside + "/shot.png")])
+        #expect(img["data"]?.stringValue == png.base64EncodedString())
+        for bad in [outside + "/notes.png", outside + "/.hidden/shot.png", outside + "/../shot.png", "shot.png", "/etc/hosts"] {
+            await #expect(throws: ControlError.self) { _ = try await c.call("fs.image", ["path": .string(bad)]) }
+        }
     }
 }

@@ -334,6 +334,28 @@ final class RemoteReview {
                 "text": .string(String(decoding: data, as: UTF8.self)), "etag": .string(Self.etag(data))]
     }
 
+    /// True when [head] starts like a PNG, JPEG, GIF, WebP or BMP: the only files `image` serves.
+    static func looksLikeImage(_ head: Data) -> Bool {
+        let b = [UInt8](head.prefix(12))
+        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) || b.starts(with: [0xFF, 0xD8, 0xFF]) || b.starts(with: Array("GIF8".utf8)) || b.starts(with: Array("BM".utf8)) { return true }
+        return b.count >= 12 && b.starts(with: Array("RIFF".utf8)) && Array(b[8..<12]) == Array("WEBP".utf8)
+    }
+
+    /// An image anywhere on the Mac (a screenshot in `~/Documents`, a file in `/tmp`), for markdown images shown on the
+    /// phone. Not tied to a repository, so it is narrow: an absolute or `~/` path, symlinks resolved, nothing inside a
+    /// hidden folder, a regular file of at most `rawLimit`, and the bytes must be an image.
+    func image(_ args: JSONValue) throws -> JSONValue {
+        var path = args["path"]?.stringValue ?? ""
+        if path.hasPrefix("~/") { path = NSHomeDirectory() + String(path.dropFirst(1)) }
+        guard path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { throw ControlError("Bad path") }
+        let full = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        guard !full.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { throw ControlError("Not inside a hidden folder") }
+        let attrs = try Self.regularFile(full)
+        guard attrs.size <= Self.rawLimit else { return ["path": .string(path), "size": .int(attrs.size), "binary": true, "tooLarge": true] }
+        guard let data = FileManager.default.contents(atPath: full), Self.looksLikeImage(data) else { throw ControlError("Not an image") }
+        return ["path": .string(path), "size": .int(data.count), "binary": true, "data": .string(data.base64EncodedString())]
+    }
+
     func write(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
         let (_, real) = try await realRoot(s, args["repo"]?.stringValue)
         let full = try safePath(real, args["path"]?.stringValue ?? "", forWrite: true)

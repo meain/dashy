@@ -392,6 +392,7 @@ final class RemoteSession {
         // Repo browser and editor.
         case "fs.list": return try await host.review.list(try host.handler.resolve(args), args)
         case "fs.read": return try await host.review.read(try host.handler.resolve(args), args)
+        case "fs.image": return try host.review.image(args)
         case "fs.write":
             let s = try host.handler.resolve(args)
             host.audit(who, "edit \(args["path"]?.stringValue ?? "") in \(name(s))")

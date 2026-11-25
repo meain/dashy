@@ -80,7 +80,8 @@ class MarkdownTest {
         assertEquals(ImageSource.MacFile("/tmp/a b.png"), imageSource("file:///tmp/a%20b.png"))
         assertEquals(ImageSource.MacFile("/Users/me/r/a.png"), imageSource("/Users/me/r/a.png"))
         assertEquals(ImageSource.MacFile("docs/a.png"), imageSource("docs/a.png"))
-        assertEquals(null, imageSource("~/a.png"))
+        assertEquals(ImageSource.MacFile("~/a.png"), imageSource("~/a.png"))
+        assertEquals(null, imageSource("~user/a.png"))
         assertEquals(null, imageSource("ftp://x/a.png"))
     }
 

@@ -173,6 +173,10 @@ suspend fun RemoteClient.fsList(agent: String, repo: String? = null): FsList =
 suspend fun RemoteClient.fsRead(agent: String, repo: String?, path: String, raw: Boolean = false): FsFile =
     call("fs.read", buildJsonObject { put("agent", agent); repo?.let { put("repo", it) }; put("path", path); if (raw) put("raw", true) }, if (raw) 120_000 else 30_000).decode()
 
+/** An image file anywhere on the Mac (absolute or `~/` path), for markdown images outside the agent's repositories. */
+suspend fun RemoteClient.fsImage(path: String): FsFile =
+    call("fs.image", buildJsonObject { put("path", path) }, 120_000).decode()
+
 suspend fun RemoteClient.fsWrite(agent: String, repo: String?, path: String, text: String, etag: String?): String =
     call("fs.write", buildJsonObject {
         put("agent", agent); repo?.let { put("repo", it) }

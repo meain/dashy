@@ -48,6 +48,7 @@ fun imageSource(src: String): ImageSource? {
         s.startsWith("https://", true) || s.startsWith("http://", true) -> ImageSource.Web(s)
         s.startsWith("file://", true) -> s.substring(7).removePrefix("localhost").takeIf { it.startsWith("/") }
             ?.let { ImageSource.MacFile(java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8")) }
+        s.startsWith("~/") -> ImageSource.MacFile(s)
         s.startsWith("~") || s.contains("://") || s.startsWith("data:") -> null
         s.isNotEmpty() -> ImageSource.MacFile(s)
         else -> null

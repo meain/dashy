@@ -75,6 +75,7 @@ After either succeeds the server sends an `agents` event.
 
 - `fs.list {agent, repo?}` → `{repo, files: [path], truncated}` (the folder as it is on disk: ignored and untracked files included, only `.git`, `.jj` and `node_modules` left out; capped at 20000).
 - `fs.read {agent, repo?, path, raw?}` → `{path, size, binary, tooLarge?, text?, etag?, data?}` (text files up to 1 MB). With `raw`, any file up to 8 MB comes back as base64 in `data` (images, "open in another app").
+- `fs.image {path}` → `{path, size, binary, data?, tooLarge?}`: an image anywhere on the Mac, for markdown images on the phone that live outside the agent's repositories (a screenshot, `/tmp`). Not tied to an agent. The path must be absolute or start with `~/`, no `..`; symlinks are resolved, nothing inside a hidden folder, a regular file of at most 8 MB, and the bytes must be a PNG, JPEG, GIF, WebP or BMP. The phone tries `fs.read` through the agent's repos first and falls back to this, so Board, Notes and quick ask (which have no agent) show absolute-path images too.
 - `fs.write {agent, repo?, path, text, etag?}` → `{etag}`. Paths are confined to the agent's repositories: no `..`, no symlink out, nothing in `.git` or `.jj`. With `etag`, the write is refused if the file changed since it was read.
 
 ### Widgets (what agents publish with `widget_set` / `widget_patch`)

@@ -632,9 +632,15 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
                     body.bytes()
                 }
                 is ImageSource.MacFile -> {
-                    if (agent == null) return@withContext MdImageResult(error = "Only web images show here")
                     if (!connected) return@withContext MdImageResult(error = "Not connected")
-                    val f = readMacFile(agent, source.path) ?: return@withContext MdImageResult(error = "Outside the agent's repository")
+                    // The agent's repositories first; any other image on the Mac (a screenshot, /tmp) through fs.image.
+                    val inRepo = agent?.let { readMacFile(it, source.path) }
+                    val absolute = source.path.startsWith("/") || source.path.startsWith("~/")
+                    val f = inRepo ?: when {
+                        absolute -> try { client.fsImage(source.path) } catch (e: Exception) { return@withContext MdImageResult(error = e.message ?: "Could not load") }
+                        agent == null -> return@withContext MdImageResult(error = "Relative images need an agent")
+                        else -> return@withContext MdImageResult(error = "Not found in the agent's repository")
+                    }
                     if (f.tooLarge) return@withContext MdImageResult(error = "Image too large")
                     f.data?.let { Base64.decode(it, Base64.DEFAULT) } ?: return@withContext MdImageResult(error = "Not readable")
                 }
