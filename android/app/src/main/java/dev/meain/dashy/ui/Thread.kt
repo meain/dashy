@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -690,14 +692,16 @@ private fun FileSheet(vm: DashyViewModel, agent: String, path: String, onClose: 
         file = vm.loadFile(agent, path)
         failed = file == null
     }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    // A full-screen page, not a sheet: a sheet's drag-to-dismiss fights with scrolling the document.
+    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(DC.bg).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClose) { Text("Close", fontSize = 13.sp) }
                 Text(path.substringAfterLast('/'), fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (canRenderPath(path) && file?.text != null) TextButton({ source = !source }) { Text(if (source) "Rendered" else "Source", fontSize = 12.sp) }
             }
             val f = file
-            Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp)) {
+            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp)) {
                 when {
                     f == null -> Text(if (failed) "Could not open the file." else "Loading…", color = if (failed) DC.err else DC.muted, modifier = Modifier.padding(8.dp))
                     isImagePath(path) && f.data != null -> ImageFileView(f)
@@ -706,11 +710,11 @@ private fun FileSheet(vm: DashyViewModel, agent: String, path: String, onClose: 
                     isHtmlPath(path) && !source -> HtmlFileView(f.text)
                     isMarkdownPath(path) && !source ->
                         androidx.compose.runtime.CompositionLocalProvider(LocalMdImages provides { src: String -> vm.loadImage(agent, src) }) {
-                            Box(Modifier.verticalScroll(rememberScrollState()).padding(4.dp)) { MarkdownText(f.text) }
+                            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(4.dp)) { MarkdownText(f.text) }
                         }
                     else -> {
                         val lines = remember(f.text) { f.text.lines() }
-                        LazyColumn(Modifier.clip(RoundedCornerShape(8.dp)).background(DC.codeBg).horizontalScroll(rememberScrollState())) {
+                        LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(DC.codeBg).horizontalScroll(rememberScrollState())) {
                             items(lines.size) { i ->
                                 Text(lines[i].ifEmpty { " " }, color = DC.codeFg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp))
                             }
