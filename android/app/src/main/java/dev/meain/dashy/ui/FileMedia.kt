@@ -36,6 +36,9 @@ private val htmlExts = setOf("html", "htm")
 fun ext(path: String) = path.substringAfterLast('.', "").lowercase()
 fun isImagePath(path: String) = ext(path) in imageExts
 fun isHtmlPath(path: String) = ext(path) in htmlExts
+fun isMarkdownPath(path: String) = ext(path) in setOf("md", "markdown", "mdx")
+/** Files with a rendered form, so the top bar offers a Rendered/Source toggle. */
+fun canRenderPath(path: String) = isHtmlPath(path) || isMarkdownPath(path)
 fun mimeFor(path: String): String =
     MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext(path)) ?: if (isHtmlPath(path)) "text/html" else "*/*"
 

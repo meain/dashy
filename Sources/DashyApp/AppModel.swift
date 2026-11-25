@@ -756,6 +756,15 @@ final class AppModel {
         filePopupState = state
     }
 
+    /// Opens a file by absolute path in the popup (markdown and HTML render there). A file outside any
+    /// repository falls back to the editor.
+    func openFilePopup(agent: AgentSession, absolutePath: String) {
+        let dir = (absolutePath as NSString).deletingLastPathComponent
+        let root = VCSDetector.root(of: dir)?.root ?? agent.record.cwd
+        guard absolutePath.hasPrefix(root + "/") else { openInEditor(absolutePath); return }
+        openFilePopup(reviewState(for: agent.parent ?? agent), repo: root, path: String(absolutePath.dropFirst(root.count + 1)))
+    }
+
     /// The popup's "Open in Files tab": the same file, in the agent's Review.
     func openFilePopupInFiles() {
         guard let s = filePopupState else { return }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -75,7 +76,7 @@ import dev.meain.dashy.textLines
 private object SaveConfirmed { var done = false }
 
 @Composable
-fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, onBack: () -> Unit) {
+fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, openAbsolute: String? = null, onBack: () -> Unit) {
     val rv: ReviewViewModel = viewModel()
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
@@ -87,6 +88,15 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
         }
     }
     LaunchedEffect(rv.comments) { if (rv.commentsLoaded) vm.setDrafts(draftCount(rv.comments)) }
+    // Arrived from a file row (Files tab): open that file once the repo root is known.
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(openAbsolute, rv.treeRoot, rv.treeLoaded) {
+        val root = rv.treeRoot
+        if (opened || openAbsolute == null || !rv.treeLoaded || root == null) return@LaunchedEffect
+        opened = true
+        val rel = if (openAbsolute.startsWith("$root/")) openAbsolute.removePrefix("$root/") else openAbsolute.removePrefix("/")
+        rv.openBrowserFile(rel)
+    }
 
     var askDiscard by rememberSaveable { mutableStateOf(false) }
     var showSource by rememberSaveable { mutableStateOf(false) }
@@ -100,7 +110,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     val back: () -> Unit = {
         when {
             editing -> if (dirty) askDiscard = true else rv.editing = false
-            path != null -> leaveFile()
+            path != null -> { leaveFile(); if (openAbsolute != null) onBack() }
             else -> onBack()
         }
     }
@@ -113,7 +123,7 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
             if (path != null && !editing) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 IconButton({ rv.fetchRaw(path) { openInOtherApp(ctx, path, it) } }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in another app") }
-                if (isHtmlPath(path) && file?.text != null) IconButton({ showSource = !showSource }) {
+                if (canRenderPath(path) && file?.text != null) IconButton({ showSource = !showSource }) {
                     Icon(if (showSource) Icons.Default.Language else Icons.Default.Code, if (showSource) "Show rendered" else "Show source")
                 }
             }
@@ -122,12 +132,15 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
             }
         },
     ) { pad ->
+        val images: suspend (String) -> dev.meain.dashy.MdImageResult = remember(agentId) { { src -> vm.loadImage(agentId, src) } }
+        androidx.compose.runtime.CompositionLocalProvider(LocalMdImages provides images) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
                 path == null -> TreeView(rv, enabled)
                 editing -> EditView(rv, file, draft, { rv.draft = it }, dirty, enabled, onDiscard = { if (dirty) askDiscard = true else rv.editing = false }) { rv.editing = false }
                 else -> FileView(rv, path, file, showSource)
             }
+        }
         }
     }
 
@@ -195,6 +208,8 @@ private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSourc
         file == null -> Text(if (rv.fileLoading) "Loading…" else "Could not open the file.", color = DC.muted, modifier = Modifier.padding(24.dp))
         isImagePath(path) && file.data != null -> ImageFileView(file)
         isHtmlPath(path) && !showSource && file.text != null -> HtmlFileView(file.text)
+        isMarkdownPath(path) && !showSource && file.text != null ->
+            Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { MarkdownText(file.text) }
         file.binary -> Text("Binary file (${humanSize(file.size)}), not shown.", color = DC.muted, modifier = Modifier.padding(24.dp))
         file.tooLarge || file.text == null -> Text("Too large to open here (${humanSize(file.size)}, the limit is 1 MB).", color = DC.muted, modifier = Modifier.padding(24.dp))
         else -> {

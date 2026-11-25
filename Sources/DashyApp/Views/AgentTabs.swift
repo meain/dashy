@@ -550,7 +550,7 @@ struct FilesTab: View {
         .onKeyPress(.downArrow) { move(files, from: current?.id, by: 1); return .handled }
         .onKeyPress(.upArrow) { move(files, from: current?.id, by: -1); return .handled }
         .onKeyPress(.return) {
-            if let current { model.openInEditor(current.path) }
+            if let current { model.openFilePopup(agent: agent, absolutePath: current.path) }
             return .handled
         }
     }
@@ -572,7 +572,7 @@ struct FilesTab: View {
         .padding(.vertical, 6).padding(.horizontal, 14)
         .background(isSelected ? Palette.accentSoft : .clear)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { model.openInEditor(f.path) }
+        .onTapGesture(count: 2) { model.openFilePopup(agent: agent, absolutePath: f.path) }
         .onTapGesture { selected = f.id }
     }
 

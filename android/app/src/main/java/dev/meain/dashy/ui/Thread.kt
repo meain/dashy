@@ -191,7 +191,7 @@ private fun buildItems(entries: List<Entry>): List<Item> {
 fun ThreadScreen(
     vm: DashyViewModel, agentId: String, readOnly: Boolean, snackbar: SnackbarHostState,
     onOpenSub: (String) -> Unit, onBack: () -> Unit,
-    onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {},
+    onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {}, onOpenFile: (String) -> Unit = {},
 ) {
     val thread by vm.thread.collectAsState()
     val agents by vm.agents.collectAsState()
@@ -391,7 +391,7 @@ fun ThreadScreen(
             send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
         )
         DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, thread.widgets, widgetActions, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
-            onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() },
+            onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() }, onOpenFile = { detail = null; onOpenFile(it) },
             onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
             onCancelWakeup = { vm.cancelWakeup(agentId, it) }) { diffPath = it }
     }
@@ -459,7 +459,7 @@ private fun DetailChips(meta: Meta, files: Int, widgets: Int, hasLeading: Boolea
 private fun DetailSheet(
     current: ThreadTab, meta: Meta, files: List<FileChange>, widgets: List<dev.meain.dashy.AgentWidget>, widgetActions: WidgetActions,
     card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
-    onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit,
+    onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit, onOpenFile: (String) -> Unit,
     onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onCancelWakeup: (String) -> Unit, onDiff: (String) -> Unit,
 ) {
     val available = buildList {
@@ -478,7 +478,7 @@ private fun DetailSheet(
             Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 520.dp)) {
                 when (shown) {
                     ThreadTab.Widgets -> WidgetsTab(widgets, widgetActions)
-                    ThreadTab.Files -> FilesTab(files, readOnly, drafts, onReview, onBrowse, onDiff)
+                    ThreadTab.Files -> FilesTab(files, readOnly, drafts, onReview, onBrowse, onOpenFile, onDiff)
                     ThreadTab.Links -> LinksTab(meta.links)
                     ThreadTab.Background -> BackgroundTab(meta.background, enabled, onStop)
                     ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
@@ -522,7 +522,7 @@ private fun TabList(gap: androidx.compose.ui.unit.Dp = 8.dp, content: LazyListSc
 
 @Composable
 private fun FilesTab(
-    files: List<FileChange>, readOnly: Boolean, drafts: Int, onReview: () -> Unit, onBrowse: () -> Unit, onOpen: (String) -> Unit,
+    files: List<FileChange>, readOnly: Boolean, drafts: Int, onReview: () -> Unit, onBrowse: () -> Unit, onOpenFile: (String) -> Unit, onOpen: (String) -> Unit,
 ) = TabList(gap = 0.dp) {
     if (!readOnly) item(key = "review-buttons") {
         Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,7 +533,7 @@ private fun FilesTab(
         }
     }
     items(files, key = { it.path }) { f ->
-        Row(Modifier.fillMaxWidth().clickable { onOpen(f.path) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable { onOpenFile(f.path) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(f.path.substringAfterLast('/'), fontFamily = Mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Show the end of the folder, where the useful part is, not the start.
@@ -545,6 +545,7 @@ private fun FilesTab(
             if (f.isNew) Text("new  ", fontSize = 11.sp, color = DC.accent)
             Text("+${f.added}", fontFamily = Mono, fontSize = 12.sp, color = DC.work)
             Text("  -${f.removed}", fontFamily = Mono, fontSize = 12.sp, color = DC.err)
+            TextButton(onClick = { onOpen(f.path) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Diff", fontSize = 12.sp) }
         }
     }
 }
