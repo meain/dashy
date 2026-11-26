@@ -119,11 +119,19 @@ public enum ChatExport {
     }
 
     static func toolBlock(_ t: ToolCallState) -> ToolBlock {
-        let diffs = t.fileDiffs.map { fd in
-            DiffBlock(path: fd.path,
-                      lines: fd.hunks.flatMap { $0.lines }.map { l in
-                          (l.kind == .added ? "+" : l.kind == .removed ? "-" : " ") + l.text
-                      }, added: fd.added, removed: fd.removed)
+        func prefixed(_ l: DiffLine) -> String {
+            let mark: String
+            switch l.kind {
+            case .added: mark = "+"
+            case .removed: mark = "-"
+            default: mark = " "
+            }
+            return mark + l.text
+        }
+        var diffs: [DiffBlock] = []
+        for fd in t.fileDiffs {
+            let lines: [String] = fd.hunks.flatMap { $0.lines }.map(prefixed)
+            diffs.append(DiffBlock(path: fd.path, lines: lines, added: fd.added, removed: fd.removed))
         }
         let output: String
         if let o = t.terminalOutput, !o.isEmpty { output = o }
