@@ -246,10 +246,10 @@ public extension WidgetBlock {
         guard let l = s("label") else { throw ControlError("A button needs a label") }
         let (action, open, copy) = (s("action"), s("open"), s("copy"))
         guard [action, open, copy].compactMap({ $0 }).count == 1 else {
-            throw ControlError("A button needs exactly one of action (the message it sends), open (an http link) or copy (text for the clipboard)")
+            throw ControlError("A button needs exactly one of action (the message it sends), open (a link of any scheme) or copy (text for the clipboard)")
         }
         if let open {
-            guard let u = URL(string: open), ["http", "https"].contains(u.scheme?.lowercased()) else { throw ControlError("open must be an http or https link") }
+            guard let u = URL(string: open), u.scheme != nil else { throw ControlError("open must be a link with a scheme (https://, msteams://, file://, ...)") }
         }
         if let copy { guard copy.count <= 4000 else { throw ControlError("copy is too long (limit 4000 characters)") } }
         return WidgetButton(label: String(l.prefix(40)), action: action, open: open, copy: copy,

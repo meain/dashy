@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The widgets an agent put up through the `dashy` MCP tools: pinned first, then in the order they were put up.
 /// Each card folds to one line (title and summary); the newest and pinned ones start open. Native blocks only:
-/// nothing here runs script, and a button sends its text to the agent, opens an http link or copies text.
+/// nothing here runs script, and a button sends its text to the agent, opens a link or copies text.
 struct WidgetsTab: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
@@ -550,7 +550,7 @@ struct WidgetCode: View {
     }
 }
 
-/// Buttons in a block or a callout. Each does one thing: send its text to the agent, open an http link or copy text.
+/// Buttons in a block or a callout. Each does one thing: send its text to the agent, open a link or copy text.
 struct WidgetButtons: View {
     let agent: AgentSession
     let buttons: [WidgetButton]
@@ -600,7 +600,7 @@ struct WidgetButtonView: View {
         armed = false
         if let a = button.action {
             model.store.send(a, to: agent)
-        } else if let o = button.open, let url = URL(string: o), ["http", "https"].contains(url.scheme?.lowercased()) {
+        } else if let o = button.open, let url = URL(string: o), url.scheme != nil {
             NSWorkspace.shared.open(url)
         } else if let c = button.copy {
             NSPasteboard.general.clearContents()
