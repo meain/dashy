@@ -13,6 +13,11 @@ import Testing
         #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/pages/123/Some+Page") == .confluence(id: "123"))
         #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/folder/456") == .confluence(id: "456"))
         #expect(LinkLookup.kind(of: "https://acme.atlassian.net/wiki/spaces/DP/overview") == .web)
+        let teams = "https://teams.microsoft.com/l/message/19:abc@thread.tacv2/1795694939603?tenantId=t&channelName=project.EARN"
+        #expect(LinkLookup.kind(of: teams) == .teams)
+        #expect(LinkLookup.openTarget(teams) == teams.replacingOccurrences(of: "https://", with: "msteams://"))
+        #expect(LinkLookup.openTarget("https://github.com/a/b") == "https://github.com/a/b")
+        #expect(LinkClassifier.label(teams) == "Teams: project.EARN")
     }
 
     @Test func onlyTitlelessWebLinksNeedAFetch() {

@@ -43,6 +43,7 @@ public enum LinkLookup {
         case githubPull, githubIssue
         case jira(key: String)
         case confluence(id: String)
+        case teams
         case web
     }
 
@@ -61,12 +62,26 @@ public enum LinkLookup {
             return .jira(key: parts[1])
         }
         // https://acme.atlassian.net/wiki/spaces/DP/pages/123/Title (or .../folder/123)
+        if isTeams(url) { return .teams }
         if host.hasSuffix(".atlassian.net"), parts.count >= 5, parts[0] == "wiki", parts[1] == "spaces",
            ["pages", "folder"].contains(parts[3]), Int(parts[4]) != nil
         {
             return .confluence(id: parts[4])
         }
         return .web
+    }
+
+    /// A Teams deep link (`https://teams.microsoft.com/l/message/...`, `/l/channel/`, `/l/chat/`, `/l/meetup-join/`).
+    public static func isTeams(_ url: String) -> Bool {
+        guard let u = URL(string: url), let host = u.host?.lowercased(),
+              host == "teams.microsoft.com" || host == "teams.live.com" else { return false }
+        return u.path.hasPrefix("/l/")
+    }
+
+    /// What to hand to the system when a link is clicked: Teams links become `msteams://` so the app opens, not a browser tab.
+    public static func openTarget(_ url: String) -> String {
+        guard isTeams(url), let r = url.range(of: "https://") , r.lowerBound == url.startIndex else { return url }
+        return "msteams://" + url[r.upperBound...]
     }
 
     /// A transcript title that says little: the link's own label, a bare number or key, or a word like "here".
@@ -83,6 +98,7 @@ public enum LinkLookup {
         case .githubPull, .githubIssue: return config.ghPath != nil
         case .jira: return config.jiraPath != nil
         case .confluence: return config.confluencePath != nil
+        case .teams: return false
         case .web: return config.web && !hasTitle
         }
     }
@@ -106,6 +122,8 @@ public enum LinkLookup {
                   let out = try? await Shell.run(confluence, ["--json", "info", id], cwd: NSTemporaryDirectory()),
                   let meta = parseConfluence(out) else { return LinkMeta(title: nil, source: "confluence", failed: true) }
             return meta
+        case .teams:
+            return failure
         case .web:
             guard config.web, let title = await webTitle(url) else { return failure }
             return LinkMeta(title: title, source: "web")

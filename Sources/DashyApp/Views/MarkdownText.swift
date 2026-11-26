@@ -230,7 +230,7 @@ struct MarkdownText: View {
     static func launch(_ url: URL) -> Bool {
         if let scheme = url.scheme?.lowercased() {
             guard ["http", "https", "mailto", "file"].contains(scheme) else { return false }
-            NSWorkspace.shared.open(url)
+            NSWorkspace.shared.open(URL(string: LinkLookup.openTarget(url.absoluteString)) ?? url)
             return true
         }
         guard url.path.hasPrefix("/") else { return false }

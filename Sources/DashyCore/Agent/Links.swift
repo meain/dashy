@@ -31,6 +31,8 @@ public struct LinkRule: Codable, Sendable, Hashable, Identifiable {
                  pattern: #"^https?://(gist\.)?github\.com/"#),
         LinkRule(id: UUID(uuidString: "00000000-0000-0000-0000-00000000A006")!, name: "incident.io",
                  pattern: #"^https?://app\.incident\.io/"#),
+        LinkRule(id: UUID(uuidString: "00000000-0000-0000-0000-00000000A007")!, name: "Teams",
+                 pattern: #"^https?://teams\.(microsoft|live)\.com/l/"#),
     ]
 }
 
@@ -69,6 +71,11 @@ public enum LinkClassifier {
         if let key = parts.last(where: { $0.range(of: #"^[A-Z][A-Z0-9]+-\d+$"#, options: .regularExpression) != nil }) { return key }
         if u.host == "github.com", parts.count >= 4, ["pull", "issues"].contains(parts[2]) { return "\(parts[1])#\(parts[3])" }
         if u.host == "github.com", parts.count >= 2, parts.count < 3 { return "\(parts[0])/\(parts[1])" }
+        if LinkLookup.isTeams(url) {
+            let q = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if let ch = q.first(where: { $0.name == "channelName" })?.value, !ch.isEmpty { return "Teams: \(ch)" }
+            return "Teams \(parts.count > 1 ? parts[1] : "link")"
+        }
         let tail = parts.last ?? u.host ?? url
         return (tail.removingPercentEncoding ?? tail).replacingOccurrences(of: "+", with: " ")
     }

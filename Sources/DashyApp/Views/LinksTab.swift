@@ -186,11 +186,11 @@ struct LinksTab: View {
             if inside { hovered = url } else if hovered == url { hovered = nil }
         }
         .onTapGesture {
-            if NSEvent.modifierFlags.contains(.command) { copy(url) } else if let u = URL(string: url) { NSWorkspace.shared.open(u) }
+            if NSEvent.modifierFlags.contains(.command) { copy(url) } else if let u = URL(string: LinkLookup.openTarget(url)) { NSWorkspace.shared.open(u) }
         }
         .help(url)
         .contextMenu {
-            Button("Open") { if let u = URL(string: url) { NSWorkspace.shared.open(u) } }
+            Button("Open") { if let u = URL(string: LinkLookup.openTarget(url)) { NSWorkspace.shared.open(u) } }
             Button("Copy link") { copy(url) }
             Button("Copy as markdown") { copy(markdown(item)) }
             Divider()
@@ -222,7 +222,7 @@ struct LinksTab: View {
             case "to do", "backlog", "open", "new": return ("circle.dashed", Color.secondary, help)
             default: return ("circle.lefthalf.filled", Palette.need, help)
             }
-        case .confluence, .web:
+        case .confluence, .teams, .web:
             return plain
         }
     }
