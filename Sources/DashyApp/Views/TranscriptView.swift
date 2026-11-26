@@ -313,6 +313,13 @@ struct TranscriptView: View {
                     .padding(.trailing, compact ? 14 : 20).padding(.bottom, 10)
                 }
             }
+            // Sending a message jumps to the very bottom, even from far up the chat.
+            .onChange(of: agent.turn) { old, new in
+                guard new > old, !agent.isReplaying else { return }
+                atBottom = true
+                countWhenLeft = nil
+                DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
+            }
             .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
             .overlay(alignment: .top) {
                 if agent.isReplaying {
