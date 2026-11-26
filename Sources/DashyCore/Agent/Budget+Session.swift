@@ -14,6 +14,9 @@ extension AgentSession {
         record.budget?.reading(spent: cost, workSeconds: workSeconds)
     }
 
+    /// At 80% of a cap or past it.
+    public var isNearBudget: Bool { (budgetReading?.level ?? .ok) >= .warn }
+
     /// Add the finished turn's time to the record. Call before `turnStartedAt` is cleared.
     func foldWorkTime() {
         guard let start = turnStartedAt else { return }

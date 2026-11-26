@@ -569,6 +569,12 @@ struct OverviewView: View {
                               on: stateFilter != nil, chevron: true)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                // Only while some agent has a budget, so the strip is unchanged for everyone else.
+                if model.overviewNearBudget || model.store.agents.contains(where: { $0.record.budget != nil }) {
+                    Button { model.overviewNearBudget.toggle() } label: {
+                        pillLabel("Near budget", icon: "gauge.with.dots.needle.67percent", on: model.overviewNearBudget)
+                    }.buttonStyle(.plain)
+                }
             }
             if mode != .board {
                 Menu {

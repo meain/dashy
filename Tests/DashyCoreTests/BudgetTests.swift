@@ -181,3 +181,20 @@ import Testing
         #expect(store.schedules[0].failStreak == nil && store.schedules[0].enabled)
     }
 }
+
+@Suite(.serialized) @MainActor struct BudgetFilterTests {
+    @Test func nearBudgetKeepsAgentsAtEightyPercentOrMore() {
+        func agent(_ cost: Double, _ b: AgentBudget?) -> AgentSession {
+            var r = AgentRecord(title: "t", cwd: "/tmp", projectPath: "/tmp")
+            r.budget = b
+            r.cost = cost
+            return AgentSession(record: r)
+        }
+        let ok = agent(1, AgentBudget(usd: 10)), warn = agent(8.5, AgentBudget(usd: 10)), none = agent(50, nil)
+        let f = OverviewFilters(nearBudget: true)
+        #expect(!f.shows(ok) && f.shows(warn) && !f.shows(none))
+        var g = f
+        g.clear(hiding: ok)
+        #expect(!g.nearBudget)
+    }
+}
