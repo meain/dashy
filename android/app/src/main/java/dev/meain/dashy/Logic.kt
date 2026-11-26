@@ -335,7 +335,8 @@ fun shortDate(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String =
 
 // Thread tool runs
 
-private fun isRunEntry(e: Entry) = e.kind == "tool" || e.kind == "thought"
+// An inline widget is a result, never folded into a run (as on the Mac).
+private fun isRunEntry(e: Entry) = (e.kind == "tool" && e.tool?.widget == null) || e.kind == "thought"
 
 /**
  * Index ranges of tool runs to fold: consecutive tool and thought entries with at least two tool calls that

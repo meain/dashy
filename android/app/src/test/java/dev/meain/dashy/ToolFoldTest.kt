@@ -14,6 +14,12 @@ class ToolFoldTest {
         assertEquals(listOf(1..3), foldedRuns(es))
     }
 
+    @Test fun inlineWidgetBreaksTheRun() {
+        val w = Entry(kind = "tool", tool = Tool(kind = "other", widget = AgentWidget(id = "inline")))
+        val es = listOf(tool("read"), tool("read"), w, tool("edit"), tool("edit"), e("agent"))
+        assertEquals(listOf(0..1, 3..4), foldedRuns(es))
+    }
+
     @Test fun lastRunStaysOpen() {
         assertEquals(emptyList<IntRange>(), foldedRuns(listOf(e("user"), tool("read"), tool("edit"))))
     }

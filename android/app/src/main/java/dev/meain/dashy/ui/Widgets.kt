@@ -116,11 +116,13 @@ class WidgetActions(
     val enabled: Boolean,
     val check: (widget: String, block: Int, index: Int, on: Boolean) -> Unit,
     val send: (String) -> Unit,
+    /** Whether rows can be ticked; off for an inline widget, which isn't stored. */
+    val ticks: Boolean = enabled,
 )
 
-/** The Widgets tab of the thread's detail sheet: every live widget, pinned first. */
+/** Runs a widget button (send, open, copy) and asks first when it needs confirming; [content] gets the press handler. */
 @Composable
-internal fun WidgetsTab(widgets: List<AgentWidget>, actions: WidgetActions) {
+private fun WidgetButtonHost(actions: WidgetActions, content: @Composable ((WidgetButton) -> Unit) -> Unit) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var asking by remember { mutableStateOf<WidgetButton?>(null) }
@@ -132,11 +134,7 @@ internal fun WidgetsTab(widgets: List<AgentWidget>, actions: WidgetActions) {
             ButtonRoute.None -> Unit
         }
     }
-    val press: (WidgetButton) -> Unit = { b -> pressButton(b, { asking = it }, run) }
-    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
-        if (widgets.isEmpty()) item { Text("No widgets.", color = DC.muted, fontSize = 14.sp) }
-        items(orderedWidgets(widgets), key = { it.id }) { w -> WidgetCard(w, actions, press) }
-    }
+    content { b -> pressButton(b, { asking = it }, run) }
     asking?.let { b ->
         val r = buttonRoute(b)
         AlertDialog(
@@ -156,6 +154,30 @@ internal fun WidgetsTab(widgets: List<AgentWidget>, actions: WidgetActions) {
             dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
             containerColor = DC.card,
         )
+    }
+}
+
+/** The Widgets tab of the thread's detail sheet: every live widget, pinned first. */
+@Composable
+internal fun WidgetsTab(widgets: List<AgentWidget>, actions: WidgetActions) {
+    WidgetButtonHost(actions) { press ->
+        LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+            if (widgets.isEmpty()) item { Text("No widgets.", color = DC.muted, fontSize = 14.sp) }
+            items(orderedWidgets(widgets), key = { it.id }) { w -> WidgetCard(w, actions, press) }
+        }
+    }
+}
+
+/** A `widget_show` widget in the thread: always open, never stored; ticks are read-only, buttons work. */
+@Composable
+internal fun InlineWidget(w: AgentWidget, actions: WidgetActions) {
+    // Ticks need a stored widget, so they are off here whatever the connection says.
+    val inline = remember(actions) { WidgetActions(actions.enabled, actions.check, actions.send, ticks = false) }
+    WidgetButtonHost(actions) { press ->
+        Column(Modifier.fillMaxWidth().card().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            w.title?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            w.blocks.forEach { b -> BlockView(w.id, b, inline, press) }
+        }
     }
 }
 
@@ -195,7 +217,7 @@ private fun BlockView(widget: String, b: WidgetBlock, actions: WidgetActions, pr
             markdownParts(b.text.orEmpty()).forEach { p ->
                 when (p) {
                     is MdPart.Text -> MarkdownText(p.text)
-                    is MdPart.Task -> CheckRow(p.text, p.done, null, actions.enabled) { actions.check(widget, b.index, p.line, it) }
+                    is MdPart.Task -> CheckRow(p.text, p.done, null, actions.ticks) { actions.check(widget, b.index, p.line, it) }
                 }
             }
         }
@@ -218,7 +240,7 @@ private fun BlockView(widget: String, b: WidgetBlock, actions: WidgetActions, pr
             if (b.trend.size > 1) Sparkline(b.trend, tone ?: DC.accent)
         }
         "checklist" -> Column {
-            b.items.forEachIndexed { i, it -> CheckRow(it.text, it.done == true, it.note, actions.enabled) { on -> actions.check(widget, b.index, i, on) } }
+            b.items.forEachIndexed { i, it -> CheckRow(it.text, it.done == true, it.note, actions.ticks) { on -> actions.check(widget, b.index, i, on) } }
         }
         "steps" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             b.items.forEach { it ->

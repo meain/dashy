@@ -122,7 +122,11 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         t.rawInput = ["title": "Run", "blocks": blocks]
         #expect(t.inlineWidget?.blocks.count == 2)
         #expect(t != before)
+        // The phone gets the widget with the tool row.
+        let wire = RemoteJSON.tool(t)
+        #expect(wire["widget"]?["blocks"]?.arrayValue?.count == 2)
         t.toolName = "mcp__dashy__widget_set"
+        #expect(RemoteJSON.tool(t)["widget"] == nil)
         #expect(t.inlineWidget == nil)
     }
 

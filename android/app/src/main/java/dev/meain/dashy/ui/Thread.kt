@@ -208,6 +208,11 @@ fun ThreadScreen(
     var tagging by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Pair<Boolean, Entry>?>(null) } // true = rewind, false = summarize
     var inject by remember { mutableStateOf<String?>(null) }
+    val widgetActions = WidgetActions(
+        enabled && !readOnly,
+        check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
+        send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
+    )
     val entryActions = if (readOnly) null else remember { EntryActions({ confirm = true to it }, { confirm = false to it }) }
 
     LaunchedEffect(agentId) { vm.openThread(agentId) }
@@ -351,7 +356,7 @@ fun ThreadScreen(
                 }
                 items(items.size, key = { items[it].key }) { idx ->
                     when (val it = items[idx]) {
-                        is Item.E -> EntryView(it.e, entryActions)
+                        is Item.E -> EntryView(it.e, entryActions, widgetActions)
                         is Item.Divider -> TurnDivider(it.label)
                         is Item.Run -> FoldedRun(it)
                     }
@@ -385,11 +390,6 @@ fun ThreadScreen(
     }
     }
     detail?.let { d ->
-        val widgetActions = WidgetActions(
-            enabled && !readOnly,
-            check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
-            send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
-        )
         DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, thread.widgets, widgetActions, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
             onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() }, onOpenFile = { detail = null; onOpenFile(it) },
             onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
@@ -755,7 +755,7 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
 }
 
 @Composable
-private fun EntryView(e: Entry, actions: EntryActions?) {
+private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetActions) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
             EntryMenu(e, actions) { press ->
@@ -772,7 +772,7 @@ private fun EntryView(e: Entry, actions: EntryActions?) {
         "thought" -> ThoughtRow(e)
         "compaction" -> CompactionRow(e)
         "summary" -> EntryMenu(e, actions) { press -> SummaryBlock(e, press) }
-        "tool" -> e.tool?.let { ToolRow(it, dense = false) }
+        "tool" -> e.tool?.let { t -> t.widget?.let { InlineWidget(it, widgetActions) } ?: ToolRow(t, dense = false) }
         "error" -> Text(
             e.text, color = DC.err, fontSize = 13.sp,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp),

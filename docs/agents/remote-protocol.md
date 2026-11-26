@@ -152,6 +152,7 @@ id, title, kind (read, edit, execute, search, ...), status (pending, in_progress
 command?, description?, paths: [string], exitCode?, output? (last 4000 chars),
 diffs: [{path, added, removed, lines: [{t: "+" | "-" | " ", text}]}]  (lines capped at 80 per file)
 subagent?: id from meta.subagents (on the thread's row for a subagent)
+widget?: Widget (a `widget_show` call, read from the call's input; the phone draws it in the thread instead of a tool row, and never folds it into a run)
 ```
 
 Meta

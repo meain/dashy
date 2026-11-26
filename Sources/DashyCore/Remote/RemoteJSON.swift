@@ -199,6 +199,8 @@ enum RemoteJSON {
         if let c = t.command { o["command"] = .string(c) }
         if let d = t.commandDescription { o["description"] = .string(d) }
         if let x = t.exitCode { o["exitCode"] = .int(x) }
+        // A `widget_show` call: the phone draws the widget instead of a tool row.
+        if let w = t.inlineWidget { o["widget"] = widget(w, open: true) }
         let out = t.terminalOutput ?? t.textContent
         if !out.isEmpty { o["output"] = .string(String(out.suffix(4000))) }
         o["diffs"] = .array(t.fileDiffs.prefix(6).map { d in

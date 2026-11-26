@@ -125,6 +125,8 @@ data class Tool(
     val output: String? = null,
     val diffs: List<Diff> = emptyList(),
     val subagent: String? = null,
+    /** The widget an agent put inline with `widget_show`. */
+    val widget: AgentWidget? = null,
 )
 
 @Serializable
