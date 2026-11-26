@@ -382,6 +382,8 @@ final class AppModel {
     /// The "Near budget" pill: only agents close to or past a budget cap.
     var overviewNearBudget = false
     var pinnedCollapsed = false
+    /// Folded sections of a grouped sort (`AgentStore.SortSection.id`). Not persisted.
+    var collapsedSections: Set<String> = []
     /// The pills and the ⇧⌘F text as one value.
     var overviewFilters: OverviewFilters {
         OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter, nearBudget: overviewNearBudget)
@@ -643,6 +645,10 @@ final class AppModel {
         if overviewNearBudget != f.nearBudget { overviewNearBudget = f.nearBudget }
         if filter != f.text { filter = f.text }
         if root.record.isPinned, pinnedCollapsed, overviewMode == .agents { pinnedCollapsed = false }
+        if overviewMode == .agents, !collapsedSections.isEmpty {
+            collapsedSections.remove("project:\(root.record.projectPath)")
+            collapsedSections.remove("status:\(AgentStore.group(for: root.state).rawValue)")
+        }
         select(root.id)
         if expandedId != nil { expandedId = root.id }
     }

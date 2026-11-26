@@ -227,6 +227,12 @@ enum SnapshotRunner {
         case "bookmarks":
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
             model.overviewMode = .bookmarks
+        case "grouped-project", "grouped-status", "grouped-folded":
+            // A grouped sort: a header per project or state; grouped-folded has the first section folded.
+            model.overviewSort = scene == "grouped-status" ? .status : .project
+            if scene == "grouped-folded", let first = model.store.sections(model.store.unsnoozed, by: .project).first {
+                model.collapsedSections.insert(first.id)
+            }
         case "nomatch":
             // A filter that hides every card: the empty message with Clear filters.
             model.filter = "zzz"

@@ -55,26 +55,33 @@ struct OverviewView: View {
 
     /// What the grid lists. Runs started by a schedule are ordinary agents, so they show here like any other;
     /// the Schedules view lists only the schedules (a schedule's runs are in its pane).
-    private var agents: [AgentSession] {
-        let l = listing
-        return (pinnedCollapsed ? [] : l.pinned) + l.rest
+    private var agents: [AgentSession] { navigable(listing).flatMap { $0 } }
+
+    /// The grids as the arrow keys see them, one list each: Pinned (unless folded), then either the whole rest or,
+    /// under a grouped sort, each section that isn't folded. Rows are counted inside each grid.
+    private func navigable(_ l: Listing) -> [[AgentSession]] {
+        [pinnedCollapsed ? [] : l.pinned]
+            + (l.sections.isEmpty ? [l.rest] : l.sections.filter { !model.collapsedSections.contains($0.id) }.map(\.agents))
     }
 
+    typealias Listing = (pinned: [AgentSession], rest: [AgentSession], sections: [AgentStore.SortSection])
+
     /// Pinned agents (agents mode only) keep the manual order whatever the sort; the rest follow the sort.
-    private var listing: (pinned: [AgentSession], rest: [AgentSession]) {
+    private var listing: Listing {
         // The same rules `AppModel.reveal` clears by. Only the Agents tab has a State pill.
         let filters = model.overviewFilters
         switch model.overviewMode {
-        case .archived, .schedules, .board: return ([], [])
+        case .archived, .schedules, .board: return ([], [], [])
         case .snoozed:
-            return ([], model.store.snoozed.filter { filters.shows($0, stateApplies: false) })
+            return ([], model.store.snoozed.filter { filters.shows($0, stateApplies: false) }, [])
         case .bookmarks:
-            return ([], model.store.bookmarkedActive.filter { filters.shows($0, stateApplies: false) })
+            return ([], model.store.bookmarkedActive.filter { filters.shows($0, stateApplies: false) }, [])
         case .agents:
             func shown(_ a: AgentSession) -> Bool { filters.shows(a) }
             let all = model.store.unsnoozed
-            return (all.filter { $0.record.isPinned && shown($0) },
-                    model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown))
+            let rest = model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown)
+            return (all.filter { $0.record.isPinned && shown($0) }, rest,
+                    AgentStore.groups(sort) ? model.store.sections(rest, by: sort) : [])
         }
     }
 
@@ -143,6 +150,44 @@ struct OverviewView: View {
         .padding(.bottom, 16)
     }
 
+    /// A section of a grouped sort: a header with a fold chevron, then its cards, or when folded one line with a dot
+    /// per agent so a group that needs you is still visible.
+    private func sectionGrid(_ sec: AgentStore.SortSection, current: AgentSession?) -> some View {
+        let folded = model.collapsedSections.contains(sec.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                if folded { model.collapsedSections.remove(sec.id) } else { model.collapsedSections.insert(sec.id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: folded ? "chevron.right" : "chevron.down").font(Typo.ui(size: 9, weight: .semibold))
+                    SectionHeader(sec.title, trailing: "\(sec.agents.count)")
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(folded ? "Show \(sec.title)" : "Fold \(sec.title)")
+            if folded {
+                HStack(spacing: 8) {
+                    ForEach(sec.agents) { a in
+                        Button { model.collapsedSections.remove(sec.id); cursor = a.id; paneAgent = true } label: {
+                            HStack(spacing: 5) {
+                                StateDot(state: a.state, context: nil)
+                                Text(a.title).font(Typo.ui(size: 11.5)).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                    ForEach(sec.agents) { a in card(a, current: current) }
+                }
+            }
+        }
+        .padding(.bottom, 16)
+    }
+
     private var schedules: [Schedule] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
         return model.store.schedules.filter { project == nil || $0.projectPath == project }.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
@@ -171,7 +216,7 @@ struct OverviewView: View {
         // Filter and sort once per render: reading the properties per card made every selection
         // re-sort the whole list once for each card.
         let listed = self.listing
-        let agents = (pinnedCollapsed ? [] : listed.pinned) + listed.rest
+        let agents = navigable(listed).flatMap { $0 }
         let current = bookmarkArchivedFocused ? nil : Self.current(in: agents, cursor: cursor)
         // Filtered and sorted once: the section, its count and the empty message each asked for it.
         let archived = model.overviewMode == .archived || model.overviewMode == .bookmarks ? archivedRecords : []
@@ -189,8 +234,9 @@ struct OverviewView: View {
                     if model.overviewMode != .archived, model.overviewMode != .board {
                     if !listed.pinned.isEmpty {
                         pinnedSection(pinned: listed.pinned, current: current)
-                        SectionHeader("Agents", trailing: "\(listed.rest.count)").padding(.bottom, 8)
+                        if listed.sections.isEmpty { SectionHeader("Agents", trailing: "\(listed.rest.count)").padding(.bottom, 8) }
                     }
+                    if listed.sections.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
                         if model.overviewMode == .agents { ForEach(model.quickStartJobs) { QuickStartCard(job: $0) } }
                         ForEach(listed.rest) { a in card(a, current: current) }
@@ -199,6 +245,19 @@ struct OverviewView: View {
                     .background(GeometryReader { g in
                         Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
                     })
+                    } else {
+                        // A grouped sort: one grid per section under its header.
+                        if !model.quickStartJobs.isEmpty {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                                ForEach(model.quickStartJobs) { QuickStartCard(job: $0) }
+                            }
+                            .padding(.bottom, 14)
+                        }
+                        ForEach(listed.sections) { sec in sectionGrid(sec, current: current) }
+                            .background(GeometryReader { g in
+                                Color.clear.onAppear { gridWidth = g.size.width }.onChange(of: g.size.width) { _, w in gridWidth = w }
+                            })
+                    }
                     }
                     if !archived.isEmpty {
                         HStack {
@@ -660,9 +719,10 @@ struct OverviewView: View {
 
     private func move(_ m: CardMove) {
         let l = listing
-        let all = (pinnedCollapsed ? [] : l.pinned) + l.rest
-        // Pinned and the rest are separate grids, so rows are counted inside each one.
-        let sections = [pinnedCollapsed ? 0 : l.pinned.count, l.rest.count]
+        let grids = navigable(l)
+        let all = grids.flatMap { $0 }
+        // Pinned and each section are separate grids, so rows are counted inside each one.
+        let sections = grids.map(\.count)
         guard let j = target(all.firstIndex { $0.id == cursor }, m, sections: sections) else { return }
         cursor = all[j].id
     }

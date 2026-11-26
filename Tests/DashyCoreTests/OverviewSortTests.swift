@@ -19,6 +19,23 @@ import Testing
         #expect(titles(.name) == ["a", "b", "c"])
     }
 
+    @Test func groupsByProjectAndStatus() {
+        let store = AgentStore(persistence: nil)
+        func make(_ title: String, _ project: String) -> AgentSession {
+            AgentSession(record: AgentRecord(title: title, cwd: project, projectPath: project))
+        }
+        let list = [make("a", "/x/alpha"), make("b", "/x/zeta"), make("c", "/x/alpha"), make("d", "/y/alpha")]
+        let byProject = store.sections(list, by: .project)
+        #expect(byProject.map(\.agents.count) == [2, 1, 1])
+        #expect(byProject.map(\.title) == ["alpha (x)", "zeta", "alpha (y)"])
+        #expect(byProject[0].agents.map(\.record.title) == ["a", "c"])
+        #expect(Set(byProject.map(\.id)).count == 3)
+        // Fresh agents are idle: one Idle section, the others are empty and left out.
+        #expect(store.sections(list, by: .status).map(\.title) == ["Idle"])
+        #expect(store.sections(list, by: .name).isEmpty)
+        #expect(AgentStore.groups(.project) && AgentStore.groups(.status) && !AgentStore.groups(.manual))
+    }
+
     @Test func archivingSelectsTheNextCard() async {
         let store = AgentStore(persistence: nil)
         let list = ["a", "b", "c"].map { AgentSession(record: AgentRecord(title: $0, cwd: "/x", projectPath: "/x")) }

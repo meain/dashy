@@ -239,6 +239,49 @@ public final class AgentStore {
         return ordered.map(\.element)
     }
 
+    /// One titled run of cards in a grouped sort.
+    public struct SortSection: Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let agents: [AgentSession]
+    }
+
+    /// Whether `sort` lays Overview out in titled sections.
+    public static func groups(_ sort: Sort) -> Bool { sort == .project || sort == .status }
+
+    /// `list` (already in `sort` order) cut into the sections of a grouped sort: Project by project, Status by
+    /// `Group`. Empty for any other sort. Each section keeps the order it had in `list`.
+    public func sections(_ list: [AgentSession], by sort: Sort) -> [SortSection] {
+        switch sort {
+        case .status:
+            return Group.allCases.compactMap { g in
+                let items = list.filter { AgentStore.group(for: $0.state) == g }
+                return items.isEmpty ? nil : SortSection(id: "status:\(g.rawValue)", title: g.rawValue, agents: items)
+            }
+        case .project:
+            var order: [String] = []
+            var byPath: [String: [AgentSession]] = [:]
+            for a in list {
+                let key = a.record.projectPath
+                if byPath[key] == nil { order.append(key) }
+                byPath[key, default: []].append(a)
+            }
+            // Two repos with the same folder name get their parent folder too, so the headers differ.
+            var names: [String: Int] = [:]
+            for k in order { names[byPath[k]![0].record.projectName, default: 0] += 1 }
+            return order.map { k in
+                let first = byPath[k]![0].record
+                var title = first.projectName
+                if names[title, default: 0] > 1 {
+                    title += " (\(((k as NSString).deletingLastPathComponent as NSString).lastPathComponent))"
+                }
+                return SortSection(id: "project:\(k)", title: title, agents: byPath[k]!)
+            }
+        default:
+            return []
+        }
+    }
+
     public enum Group: String, CaseIterable, Identifiable, Sendable {
         case needsYou = "Needs you", working = "Working", idle = "Idle"
         public var id: String { rawValue }
