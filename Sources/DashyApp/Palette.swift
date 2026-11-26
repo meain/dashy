@@ -221,6 +221,9 @@ extension AppModel {
                                    destructive: destructive, run: run))
         }
 
+        let allFocus = store.settings.focusAll == true
+        add("focus-all", allFocus ? "Leave focus mode for all agents" : "Focus mode for all agents", "Agents", keywords: "quiet tools hide chat global everything") { [self] in store.setFocusAll(!allFocus) }
+
         let a = activeAgent
         if let a {
             let g = "Agent “\(a.title.count > 28 ? String(a.title.prefix(27)) + "…" : a.title)”"

@@ -34,6 +34,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var keepAwakeWhileWorking: Bool?
     /// With keep-awake on, also hold the display on, which keeps the screensaver off (nil = on).
     public var keepScreenOnWhileWorking: Bool?
+    /// Global focus mode: every agent, including ones started later, is in focus mode (nil = off). Per-agent toggles still override it until it changes.
+    public var focusAll: Bool?
     /// Vim keys in the notes editor (nil = on).
     public var vimNotes: Bool?
     /// Give agents the `dashy` MCP tools (status, widgets, notifications) when they start or resume (nil = on).

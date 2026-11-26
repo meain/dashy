@@ -353,6 +353,7 @@ public final class AgentStore {
             record.plannedEffort = req.effort
             if req.title == nil { record.title = String(req.prompt.split(separator: "\n").first?.prefix(60) ?? "Planned agent") }
         }
+        if settings.focusAll == true { record.focus = true }
         let s = makeSession(record)
         agents.append(s)
         onCreated?(s)
@@ -946,6 +947,7 @@ public final class AgentStore {
                                  isolation: .sameDirectory, workspaceName: nil, model: s.record.model, mode: s.record.mode)
         record.effort = s.record.effort
         record.sessionId = r.sessionId
+        record.focus = s.record.focus
         let f = makeSession(record)
         let at = agents.firstIndex { $0.id == s.id }.map { $0 + 1 } ?? agents.count
         agents.insert(f, at: at)
@@ -1121,6 +1123,15 @@ extension AgentStore {
     public func setFocus(_ id: UUID, _ on: Bool) {
         guard let s = agents.first(where: { $0.id == id }), s.record.isFocus != on else { return }
         s.record.focus = on ? true : nil
+        save()
+    }
+
+    /// Global focus mode: set every agent (open and archived) to `on` and remember it for agents started later.
+    /// Per-agent toggles still override it until this is changed again.
+    public func setFocusAll(_ on: Bool) {
+        settings.focusAll = on ? true : nil
+        for s in agents { s.record.focus = on ? true : nil }
+        for i in archived.indices { archived[i].focus = on ? true : nil }
         save()
     }
 

@@ -1334,6 +1334,9 @@ struct OverviewHeader: View {
                 .help("Jump to the finished agent you haven't looked at yet")
             }
             AwakePill()
+            let allFocus = model.store.settings.focusAll == true
+            IconButton("text.bubble", help: allFocus ? "Leave focus mode for all agents" : "Focus mode for all agents",
+                       role: allFocus ? .active : .muted) { model.store.setFocusAll(!allFocus) }
             HeaderCapsule()
         }
         // The lights sit where the system ones would, and the height lines up with the chat pane's header.
