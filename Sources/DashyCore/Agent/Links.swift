@@ -33,6 +33,10 @@ public struct LinkRule: Codable, Sendable, Hashable, Identifiable {
                  pattern: #"^https?://app\.incident\.io/"#),
         LinkRule(id: UUID(uuidString: "00000000-0000-0000-0000-00000000A007")!, name: "Teams",
                  pattern: #"^https?://teams\.(microsoft|live)\.com/l/"#),
+        LinkRule(id: UUID(uuidString: "00000000-0000-0000-0000-00000000A008")!, name: "Zoom",
+                 pattern: #"^https?://([^/]+\.)?zoom\.us/j/"#),
+        LinkRule(id: UUID(uuidString: "00000000-0000-0000-0000-00000000A009")!, name: "Slack",
+                 pattern: #"^https?://([^/]+\.)?slack\.com/"#),
     ]
 }
 

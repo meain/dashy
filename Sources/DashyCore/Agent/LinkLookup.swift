@@ -78,10 +78,30 @@ public enum LinkLookup {
         return u.path.hasPrefix("/l/")
     }
 
-    /// What to hand to the system when a link is clicked: Teams links become `msteams://` so the app opens, not a browser tab.
+    /// What to hand to the system when a link is clicked: Teams, Zoom (`/j/<id>`) and Slack client links open their app, not a browser tab.
     public static func openTarget(_ url: String) -> String {
-        guard isTeams(url), let r = url.range(of: "https://") , r.lowerBound == url.startIndex else { return url }
-        return "msteams://" + url[r.upperBound...]
+        if isTeams(url), let r = url.range(of: "https://"), r.lowerBound == url.startIndex {
+            return "msteams://" + url[r.upperBound...]
+        }
+        guard let u = URL(string: url), let host = u.host?.lowercased() else { return url }
+        let parts = u.pathComponents.filter { $0 != "/" }
+        // https://acme.zoom.us/j/123456789?pwd=x → zoommtg://acme.zoom.us/join?confno=123456789&pwd=x
+        if host == "zoom.us" || host.hasSuffix(".zoom.us"), parts.count == 2, parts[0] == "j",
+           parts[1].allSatisfy(\.isNumber)
+        {
+            var c = URLComponents()
+            c.scheme = "zoommtg"
+            c.host = host
+            c.path = "/join"
+            let pwd = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "pwd" }?.value
+            c.queryItems = [URLQueryItem(name: "confno", value: parts[1])] + (pwd.map { [URLQueryItem(name: "pwd", value: $0)] } ?? [])
+            return c.string ?? url
+        }
+        // https://app.slack.com/client/T123/C456 → slack://channel?team=T123&id=C456
+        if host == "app.slack.com", parts.count >= 3, parts[0] == "client" {
+            return "slack://channel?team=\(parts[1])&id=\(parts[2])"
+        }
+        return url
     }
 
     /// A transcript title that says little: the link's own label, a bare number or key, or a word like "here".

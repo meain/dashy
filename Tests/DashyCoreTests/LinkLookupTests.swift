@@ -16,6 +16,10 @@ import Testing
         let teams = "https://teams.microsoft.com/l/message/19:abc@thread.tacv2/1795694939603?tenantId=t&channelName=project.EARN"
         #expect(LinkLookup.kind(of: teams) == .teams)
         #expect(LinkLookup.openTarget(teams) == teams.replacingOccurrences(of: "https://", with: "msteams://"))
+        #expect(LinkLookup.openTarget("https://acme.zoom.us/j/123456789?pwd=abc") == "zoommtg://acme.zoom.us/join?confno=123456789&pwd=abc")
+        #expect(LinkLookup.openTarget("https://zoom.us/j/42") == "zoommtg://zoom.us/join?confno=42")
+        #expect(LinkLookup.openTarget("https://app.slack.com/client/T1/C2") == "slack://channel?team=T1&id=C2")
+        #expect(LinkLookup.openTarget("https://acme.slack.com/archives/C2/p1") == "https://acme.slack.com/archives/C2/p1")
         #expect(LinkLookup.openTarget("https://github.com/a/b") == "https://github.com/a/b")
         #expect(LinkClassifier.label(teams) == "Teams: project.EARN")
     }
