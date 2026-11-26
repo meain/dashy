@@ -225,6 +225,7 @@ public final class ControlHandler {
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let t = s.record.tag { o["tag"] = .string(t) }
+        if let b = s.record.budget { o["budget"] = Self.budgetJSON(b, spent: s.cost, workSeconds: s.workSeconds) }
         if let m = s.record.model { o["model"] = .string(m) }
         if let m = s.record.mode { o["mode"] = .string(m) }
         o["env"] = .string(s.envState.label)
@@ -368,9 +369,11 @@ public final class ControlHandler {
         case let other: throw ControlError("Unknown isolation \"\(other)\" (same, jj or git)")
         }
         // A resumed session loads first and then gets the prompt, so the turn count to wait past is known.
+        let budget = try Self.budget(args, usd: "budget", minutes: "budgetMinutes")
         let req = NewAgentRequest(prompt: resume == nil ? prompt : "", projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
                                   mode: mode, model: model,
-                                  effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan)
+                                  effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan,
+                                  budget: budget)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)
@@ -539,10 +542,37 @@ public final class ControlHandler {
         if let m = s.model { o["model"] = .string(m) }
         if let m = s.mode { o["mode"] = .string(m) }
         if let e = s.effort { o["effort"] = .string(e) }
+        if let u = s.runBudgetUSD { o["runBudgetUSD"] = .double(u) }
+        if let m = s.runBudgetMinutes { o["runBudgetMinutes"] = .int(m) }
         if let n = s.nextRun() { o["next"] = .string(Self.iso.string(from: n)) }
         if let l = s.lastRunAt { o["lastRun"] = .string(Self.iso.string(from: l)) }
         if let r = s.lastResult { o["lastResult"] = .string(r) }
         if let a = s.lastAgentId { o["lastAgent"] = .string(a.uuidString) }
+        return .object(o)
+    }
+
+    /// A number passed as a JSON number or a string, nil when absent. Negative or non-numeric is an error.
+    static func number(_ args: JSONValue, _ key: String) throws -> Double? {
+        guard let v = args[key], v != .null else { return nil }
+        let n = v.doubleValue ?? v.stringValue.flatMap { Double($0.replacingOccurrences(of: "$", with: "")) }
+        guard let n, n >= 0 else { throw ControlError("\(key) must be a number of zero or more") }
+        return n
+    }
+
+    /// The caps in `args` as a budget; nil when neither is given (or both are zero).
+    static func budget(_ args: JSONValue, usd: String, minutes: String) throws -> AgentBudget? {
+        let u = try number(args, usd)
+        let m = try number(args, minutes)
+        let b = AgentBudget(usd: u, minutes: m.map { Int($0) })
+        return b.isEmpty ? nil : b
+    }
+
+    static func budgetJSON(_ b: AgentBudget, spent: Double, workSeconds: Double) -> JSONValue {
+        var o: [String: JSONValue] = ["spent": .double(spent), "workSeconds": .double(workSeconds)]
+        if let u = b.usd { o["usd"] = .double(u) }
+        if let m = b.minutes { o["minutes"] = .int(m) }
+        if let h = b.hit { o["hit"] = .string(h) }
+        if let r = b.reading(spent: spent, workSeconds: workSeconds) { o["level"] = .string(r.level == .ok ? "ok" : r.level == .warn ? "warn" : "tripped") }
         return .object(o)
     }
 
@@ -585,8 +615,11 @@ public final class ControlHandler {
                 throw ControlError("A schedule named \"\(name)\" already exists")
             }
             let iso = try Self.isolation(args["isolation"]?.stringValue ?? "same")
-            let sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
+            var sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
                                model: model, mode: mode, effort: effort, catchUp: args["catchUp"]?.boolValue ?? false)
+            let rb = try Self.budget(args, usd: "runBudget", minutes: "runBudgetMinutes")
+            sch.runBudgetUSD = rb?.usd
+            sch.runBudgetMinutes = rb?.minutes
             store.schedules.append(sch)
             return scheduleJSON(sch)
         case "schedule.edit":
@@ -619,6 +652,9 @@ public final class ControlHandler {
             if let v = try opt("mode") { s.mode = v }
             if let v = try opt("effort") { s.effort = v }
             if let c = args["catchUp"]?.boolValue { s.catchUp = c }
+            // Zero clears a cap, so a budget can be taken off with --run-budget 0.
+            if let u = try Self.number(args, "runBudget") { s.runBudgetUSD = u > 0 ? u : nil }
+            if let m = try Self.number(args, "runBudgetMinutes") { s.runBudgetMinutes = m > 0 ? Int(m) : nil }
             if let spec = args["when"]?.stringValue, spec != s.spec {
                 do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }
                 s.spec = spec

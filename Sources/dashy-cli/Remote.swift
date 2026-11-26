@@ -175,6 +175,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan")), "afterFree": .bool(a.has("after-free"))]
             for k in ["isolation", "model", "mode", "effort", "title", "resume"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            if let v = a.flag("budget") { args = args.setting("budget", .string(v)) }
+            if let v = a.flag("budget-minutes") { args = args.setting("budgetMinutes", .string(v)) }
             let r = try await ControlClient.call("start", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
             if !json { out("\(queuedLine(r) ?? "started") \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
@@ -319,6 +321,22 @@ func runRemote(_ argv: [String]) async -> Int32? {
             guard a.positional.count == 2 else { return usage("rename AGENT \"title\"") }
             let r = try await ControlClient.call("rename", ["agent": .string(a.positional[0]), "title": .string(readText(a.positional[1]))])
             if json { printJSON(r) } else { out("renamed \(short(r["id"]?.stringValue)) to \(r["title"]?.stringValue ?? "")") }
+        case "budget":
+            let budgetUsage = "budget AGENT [--usd N] [--minutes N] [--clear]   (0 removes one limit; no flags shows the budget)"
+            guard a.positional.count == 1 else { return usage(budgetUsage) }
+            var args: JSONValue = ["agent": .string(a.positional[0]), "clear": .bool(a.has("clear"))]
+            if let v = a.flag("usd") { args = args.setting("usd", .string(v)) }
+            if let v = a.flag("minutes") { args = args.setting("minutes", .string(v)) }
+            let r = try await ControlClient.call("budget", args)
+            if json { printJSON(r); return 0 }
+            if let b = r["budget"] {
+                var parts: [String] = []
+                if let u = b["usd"]?.doubleValue { parts.append(String(format: "$%.2f of $%.2f", b["spent"]?.doubleValue ?? 0, u)) }
+                if let m = b["minutes"]?.doubleValue { parts.append(String(format: "%.0f of %.0f min of work", (b["workSeconds"]?.doubleValue ?? 0) / 60, m)) }
+                out("\(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? ""): \(parts.joined(separator: ", ")) (\(b["level"]?.stringValue ?? "ok"))")
+            } else {
+                out("\(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? ""): no budget")
+            }
         case "set":
             let setUsage = "set AGENT [--model M] [--mode MODE] [--effort E]"
             guard a.positional.count == 1 else { return usage(setUsage) }
@@ -452,6 +470,8 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "catchUp": .bool(a.has("catch-up"))]
             for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            if let v = a.flag("run-budget") { args = args.setting("runBudget", .string(v)) }
+            if let v = a.flag("run-budget-minutes") { args = args.setting("runBudgetMinutes", .string(v)) }
             let r = try await ControlClient.call("schedule.add", args)
             if json { printJSON(r) } else { out("scheduled \(r["name"]?.stringValue ?? ""): \(r["spec"]?.stringValue ?? ""), next \(r["next"]?.stringValue ?? "-")") }
         case "edit":
@@ -462,6 +482,8 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             if let n = a.flag("name") { args = args.setting("newName", .string(n)) }
             if let p = a.flag("project") { args = args.setting("project", .string((p as NSString).expandingTildeInPath)) }
             for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            if let v = a.flag("run-budget") { args = args.setting("runBudget", .string(v)) }
+            if let v = a.flag("run-budget-minutes") { args = args.setting("runBudgetMinutes", .string(v)) }
             if a.has("catch-up") { args = args.setting("catchUp", .bool(true)) }
             if a.has("no-catch-up") { args = args.setting("catchUp", .bool(false)) }
             guard args.objectValue?.count ?? 0 > 1 else { errOut("error: nothing to change"); return 2 }

@@ -35,6 +35,8 @@ struct ScheduleSettings: View {
     @ViewState private var mode = "default"
     @ViewState private var modelId = "default"
     @ViewState private var effort = "default"
+    @ViewState private var runUSD = ""
+    @ViewState private var runMinutes = ""
     @ViewState private var vcs: VCSKind?
     @ViewState private var height: CGFloat = 22
     @ViewState private var loaded = false
@@ -135,6 +137,16 @@ struct ScheduleSettings: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).fixedSize()
             }
+            label("Budget per run")
+            HStack(spacing: 8) {
+                Text("Stop at $").font(Typo.ui(size: 12))
+                FieldBox(prompt: "none", text: $runUSD, mono: true, width: 70)
+                Text("or after").font(Typo.ui(size: 12))
+                FieldBox(prompt: "none", text: $runMinutes, mono: true, width: 60)
+                Text("min of work").font(Typo.ui(size: 12))
+            }
+            Text("Each run starts with these caps and stops when it reaches either. A stopped run is not a failure.")
+                .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             if undo != nil {
                 HStack(spacing: 8) {
                     Text("Saved").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
@@ -147,6 +159,8 @@ struct ScheduleSettings: View {
         .onChange(of: name) { typed() }
         .onChange(of: prompt) { typed() }
         .onChange(of: draft) { typed() }
+        .onChange(of: runUSD) { typed() }
+        .onChange(of: runMinutes) { typed() }
         .onChange(of: projectPath) {
             vcs = VCSDetector.kind(projectPath)
             if !available(isolation) { isolation = .sameDirectory }
@@ -170,6 +184,8 @@ struct ScheduleSettings: View {
         mode = s.mode ?? "default"
         modelId = s.model ?? "default"
         effort = s.effort ?? "default"
+        runUSD = s.runBudgetUSD.map { $0 == $0.rounded() ? String(Int($0)) : String(format: "%.2f", $0) } ?? ""
+        runMinutes = s.runBudgetMinutes.map(String.init) ?? ""
         vcs = VCSDetector.kind(s.projectPath)
         loaded = true
     }
@@ -190,6 +206,9 @@ struct ScheduleSettings: View {
         var edit = ScheduleEdit(name: name, prompt: prompt, projectPath: projectPath, isolation: isolation,
                                 model: modelId, mode: mode, effort: effort, catchUp: draft.catchUp)
         if draft.problem == nil { edit.spec = draft.spec }
+        // Blank clears a cap (0); something that isn't a positive number keeps what is saved.
+        edit.runBudgetUSD = runUSD.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Double(runUSD.trimmingCharacters(in: .whitespaces))
+        edit.runBudgetMinutes = runMinutes.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : Int(runMinutes.trimmingCharacters(in: .whitespaces))
         model.store.updateSchedule(scheduleId, edit)
         guard let after = schedule, after != before else { return }
         undo = before
@@ -204,7 +223,8 @@ struct ScheduleSettings: View {
         guard let u = undo else { return }
         model.store.updateSchedule(scheduleId, ScheduleEdit(
             name: u.name, prompt: u.prompt, spec: u.spec, projectPath: u.projectPath, isolation: u.isolation,
-            model: u.model ?? "default", mode: u.mode ?? "default", effort: u.effort ?? "default", catchUp: u.catchUp))
+            model: u.model ?? "default", mode: u.mode ?? "default", effort: u.effort ?? "default", catchUp: u.catchUp,
+            runBudgetUSD: u.runBudgetUSD ?? 0, runBudgetMinutes: u.runBudgetMinutes ?? 0))
         undo = nil
         undoTask?.cancel()
         load()

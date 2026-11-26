@@ -31,6 +31,20 @@ extension ControlHandler {
             store.renameArchived(r.id, title)
             return ["id": .string(r.id.uuidString), "title": .string(title), "state": "archived"]
         case "set": return try await setOptions(args)
+        case "budget":
+            let s = try resolve(args)
+            if args["clear"]?.boolValue == true {
+                s.setBudget(nil)
+            } else if args["usd"] != nil || args["minutes"] != nil {
+                // Passing one limit leaves the other as it was; zero removes a limit.
+                var usd = s.record.budget?.usd
+                var minutes = s.record.budget?.minutes
+                if let u = try Self.number(args, "usd") { usd = u > 0 ? u : nil }
+                if let m = try Self.number(args, "minutes") { minutes = m > 0 ? Int(m) : nil }
+                s.setBudget(AgentBudget(usd: usd, minutes: minutes))
+            }
+            store.save()
+            return summary(s)
         case "rewind":
             let s = try resolveLive(args)
             let entry = try rewindTarget(s, args)

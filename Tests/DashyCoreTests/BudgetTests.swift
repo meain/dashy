@@ -120,3 +120,64 @@ import Testing
         #expect(trips == 0)
     }
 }
+
+@Suite(.serialized) @MainActor struct BudgetControlTests {
+    func makeStore() -> (AgentStore, AgentSession) {
+        let store = AgentStore(persistence: nil)
+        let s = AgentSession(record: AgentRecord(title: "Fix login", cwd: "/tmp/x", projectPath: "/tmp/x"))
+        store.load(fixtures: [s])
+        return (store, s)
+    }
+
+    @Test func budgetCommandSetsKeepsAndClears() async throws {
+        let (store, s) = makeStore()
+        let h = ControlHandler(store: store)
+        var r = try await h.handle("budget", ["agent": "login", "usd": "5", "minutes": "30"])
+        #expect(r["budget"]?["usd"]?.doubleValue == 5 && r["budget"]?["minutes"]?.doubleValue == 30)
+        // One limit changes, the other stays.
+        r = try await h.handle("budget", ["agent": "login", "usd": "8"])
+        #expect(s.record.budget?.usd == 8 && s.record.budget?.minutes == 30)
+        // Zero removes one limit.
+        r = try await h.handle("budget", ["agent": "login", "minutes": "0"])
+        #expect(s.record.budget?.minutes == nil && s.record.budget?.usd == 8)
+        // No flags only reads.
+        r = try await h.handle("budget", ["agent": "login"])
+        #expect(r["budget"]?["usd"]?.doubleValue == 8)
+        r = try await h.handle("budget", ["agent": "login", "clear": true])
+        #expect(s.record.budget == nil && r["budget"] == nil)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("budget", ["agent": "login", "usd": "-3"]) }
+    }
+
+    @Test func scheduleRunBudgetIsEditedAndReported() async throws {
+        let (store, _) = makeStore()
+        let h = ControlHandler(store: store)
+        _ = try await h.handle("schedule.add", ["name": "nightly", "prompt": "p", "project": "/tmp", "when": "hourly",
+                                                "runBudget": "3", "runBudgetMinutes": "20"])
+        var sch = try #require(store.schedules.first)
+        #expect(sch.runBudgetUSD == 3 && sch.runBudgetMinutes == 20)
+        #expect(sch.runBudget?.usd == 3 && sch.runBudget?.minutes == 20)
+        _ = try await h.handle("schedule.edit", ["name": "nightly", "runBudget": "0"])
+        sch = try #require(store.schedules.first)
+        #expect(sch.runBudgetUSD == nil && sch.runBudgetMinutes == 20)
+        // The editor's route clears with zero too.
+        store.updateSchedule(sch.id, ScheduleEdit(runBudgetUSD: 7, runBudgetMinutes: 0))
+        #expect(store.schedules[0].runBudgetUSD == 7 && store.schedules[0].runBudgetMinutes == nil)
+    }
+
+    @Test func tripStopsAScheduledRunAsBudgetNotFailure() {
+        let start = Date().addingTimeInterval(-600)
+        let store = AgentStore(persistence: nil)
+        var sch = Schedule(name: "nightly", prompt: "p", projectPath: "/tmp", spec: "hourly", now: start)
+        var r = AgentRecord(title: "run", cwd: "/tmp", projectPath: "/tmp", createdAt: start)
+        r.scheduleId = sch.id
+        r.budget = AgentBudget(usd: 3)
+        sch.log(.started, at: start, agent: r.id)
+        store.schedules = [sch]
+        let s = AgentSession.fixture(record: r, updates: [], working: true)
+        store.load(fixtures: [s])
+        s.handle(.usage(UsageInfo(used: 1, size: 10, cost: Cost(amount: 3.5, currency: "USD"))))
+        store.recordScheduleOutcome(s, stop: .cancelled)
+        #expect(store.schedules[0].events[0].outcome == .budget)
+        #expect(store.schedules[0].failStreak == nil && store.schedules[0].enabled)
+    }
+}

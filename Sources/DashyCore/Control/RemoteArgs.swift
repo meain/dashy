@@ -15,11 +15,11 @@ public struct RemoteArgs: Equatable, Sendable {
     public static let commands: Set<String> = [
         "agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw",
         "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board",
-        "unarchive", "rename", "set", "rewind", "summarize", "note",
+        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget",
     ]
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
-    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "unread", "undo", "redo", "list", "help", "archived", "active", "after-free"]
+    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "clear", "unread", "undo", "redo", "list", "help", "archived", "active", "after-free"]
 
     /// The flags a remote command reads, besides `--json`. `link`, `board`, `note` and `schedule` depend on their first word.
     public static func allowedFlags(_ cmd: String, _ positional: [String]) -> Set<String> {
@@ -27,7 +27,8 @@ public struct RemoteArgs: Equatable, Sendable {
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume", "after-free"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume", "after-free", "budget", "budget-minutes"]
+        case "budget": return ["usd", "minutes", "clear"]
         case "set": return ["model", "mode", "effort"]
         case "rewind", "summarize": return ["entry", "turn"]
         case "unarchive", "rename": return []
@@ -62,7 +63,7 @@ public struct RemoteArgs: Equatable, Sendable {
             default: return ["unread", "all", "limit"]
             }
         case "schedule":
-            let common: Set<String> = ["when", "every", "cron", "project", "isolation", "model", "mode", "effort", "catch-up"]
+            let common: Set<String> = ["when", "every", "cron", "project", "isolation", "model", "mode", "effort", "catch-up", "run-budget", "run-budget-minutes"]
             switch sub {
             case "add": return common
             case "edit": return common.union(["name", "prompt", "no-catch-up"])
@@ -173,8 +174,8 @@ dashy-cli — control the running Dashy app
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
-      [--effort E] [--title T] [--attach PATH]... [--plan | --after-free] [--wait [--timeout SECONDS]]
-                                          start an agent (--plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --attach adds a file path to the message, repeatable)
+      [--effort E] [--title T] [--attach PATH]... [--plan | --after-free] [--budget USD] [--budget-minutes N] [--wait [--timeout SECONDS]]
+                                          start an agent (--budget and --budget-minutes cap its spend and minutes of work; --plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --attach adds a file path to the message, repeatable)
                                           model: \(AgentOptions.shared.values(.model).joined(separator: " ")); mode: \(AgentOptions.shared.values(.mode).joined(separator: " ")); effort: \(AgentOptions.shared.values(.effort).joined(separator: " "))
   new --resume SESSION_ID ["prompt"] [--project DIR] [...]   continue a Claude Code session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
   send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed; an archived one needs unarchive first)
@@ -204,6 +205,7 @@ dashy-cli — control the running Dashy app
   board done ID [--off]  |  board unread ID  |  board rm ID  |  board fork ID ["text"]
                                           mark done (--off reopens), mark unread, delete, or start a new agent from the entry
   bookmark AGENT [--off]                  keep a chat findable: a bookmark survives archiving
+  budget AGENT [--usd N] [--minutes N] [--clear]   cap an agent's spend and minutes of work (no flags shows it); the run stops softly when either is reached
   pin AGENT [--off]                       show it in the Pinned section at the top of Overview
   env AGENT [--allow|--reload|--skip]   direnv environment: state, run direnv allow, reload it, or skip direnv for the project
   tag AGENT ["text"]                    label shown on the card, coloured by its hash; no text removes it
@@ -213,9 +215,9 @@ dashy-cli — control the running Dashy app
   compact AGENT [--undo|--redo|--list]   compact the conversation now (starts the agent if needed); --undo brings the full history back in a new session, --redo goes back to the compacted one, --list shows the compactions
   btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
-      [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up]   run a prompt on a timer, as a new agent each time
+      [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up] [--run-budget USD] [--run-budget-minutes N]   run a prompt on a timer, as a new agent each time
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
-      [--effort ..] [--catch-up|--no-catch-up]   change only what you pass; "default" clears model, mode or effort
+      [--effort ..] [--catch-up|--no-catch-up] [--run-budget USD] [--run-budget-minutes N]   change only what you pass; "default" clears model, mode or effort; 0 clears a budget
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
   ping                                   is Dashy up?
   mcp                                    MCP server on stdio for one agent (needs DASHY_AGENT_ID; Dashy starts it for its agents)

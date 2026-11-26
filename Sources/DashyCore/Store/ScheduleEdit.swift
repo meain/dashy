@@ -13,11 +13,15 @@ public struct ScheduleEdit: Sendable {
     public var effort: String?
     public var catchUp: Bool?
     public var enabled: Bool?
+    /// Per-run caps. Zero (or less) clears the limit; nil leaves it as it is.
+    public var runBudgetUSD: Double?
+    public var runBudgetMinutes: Int?
 
     public init(name: String? = nil, prompt: String? = nil, spec: String? = nil, projectPath: String? = nil,
                 isolation: Isolation? = nil, model: String? = nil, mode: String? = nil, effort: String? = nil,
-                catchUp: Bool? = nil, enabled: Bool? = nil)
+                catchUp: Bool? = nil, enabled: Bool? = nil, runBudgetUSD: Double? = nil, runBudgetMinutes: Int? = nil)
     {
+        self.runBudgetUSD = runBudgetUSD; self.runBudgetMinutes = runBudgetMinutes
         self.name = name; self.prompt = prompt; self.spec = spec; self.projectPath = projectPath
         self.isolation = isolation; self.model = model; self.mode = mode; self.effort = effort
         self.catchUp = catchUp; self.enabled = enabled
@@ -62,6 +66,8 @@ extension AgentStore {
         if let m = edit.mode { schedules[i].mode = m == "default" ? nil : m }
         if let e = edit.effort { schedules[i].effort = e == "default" ? nil : e }
         if let c = edit.catchUp { schedules[i].catchUp = c }
+        if let u = edit.runBudgetUSD { schedules[i].runBudgetUSD = u > 0 ? u : nil }
+        if let m = edit.runBudgetMinutes { schedules[i].runBudgetMinutes = m > 0 ? m : nil }
         if let on = edit.enabled {
             if on, !schedules[i].enabled { schedules[i].cursor = now }
             schedules[i].enabled = on
