@@ -12,7 +12,7 @@ struct AgentContextMenu: View {
         Button("Reveal in Finder") { model.revealInFinder(agent.record.cwd) }
         Button(model.logTitle(agent)) { model.openLog(agent) }
         Divider()
-        if agent.isWorking { Button("Cancel Turn") { agent.cancel() } }
+        if agent.isWorking { Button("Cancel Turn") { agent.stopTurn() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
         if !agent.isSubagent && agent.record.plannedPrompt == nil && agent.record.sessionId != nil {
             Button("Compact Now") { model.compact(agent) }.disabled(!agent.canCompactNow && agent.status == .ready)

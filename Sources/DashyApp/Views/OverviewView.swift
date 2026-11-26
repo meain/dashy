@@ -869,7 +869,7 @@ struct QuickReply: View {
                              onEscape: {
                                  let draftEmpty = (model.drafts[agent.id] ?? "").isEmpty
                                  if agent.isWorking && draftEmpty {
-                                     agent.cancel()
+                                     agent.stopTurn()
                                  } else {
                                      // Leave the field and give the arrow/↩/⌫ shortcuts back to the grid.
                                      NSApp.keyWindow?.makeFirstResponder(nil)
@@ -959,7 +959,7 @@ struct CardComposer: View {
         let settings = model.store.settings
         switch agent.state {
         case .working:
-            return [Reply(label: "Stop", destructive: true) { agent.cancel() }] + settings.quickReplyChips(for: .working).map(say)
+            return [Reply(label: "Stop", destructive: true) { agent.stopTurn() }] + settings.quickReplyChips(for: .working).map(say)
         case .unread, .background, .idle:
             let chips = settings.quickReplyChips(for: .idle)
             // Suggestions from the on-device model take the first two slots; Commit stays.

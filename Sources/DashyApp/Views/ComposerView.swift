@@ -98,7 +98,7 @@ struct ComposerView: View {
                                  },
                                  onEscape: {
                                      guard agent.isWorking else { return false }
-                                     agent.cancel()
+                                     agent.stopTurn()
                                      return true
                                  },
                                  onOptionReturn: { submitWhenFree() })
@@ -109,7 +109,7 @@ struct ComposerView: View {
                         .lineLimit(1)
                     Spacer()
                     if agent.isWorking {
-                        Button("Cancel turn") { agent.cancel() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                        Button("Cancel turn") { agent.stopTurn() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
                         Kbd("esc")
                     }
                 }

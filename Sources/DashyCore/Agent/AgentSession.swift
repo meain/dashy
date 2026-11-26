@@ -883,6 +883,23 @@ public final class AgentSession: Identifiable {
         return Task { await rt.client.cancel(sessionId: sid) }
     }
 
+    /// Stop the running turn from the UI (Escape, Stop). The adapter drops queued prompts on cancel, which
+    /// would leave them in the chat unsent, so they go out again, in order and as one prompt, once the
+    /// cancel is through: the turn stops first and the queued messages run after it.
+    public func stopTurn() {
+        guard let rt = runtime, let sid = record.sessionId else { return }
+        flushChunks()
+        let rest = withdrawAllQueued()
+        let c = cancel()
+        guard !rest.isEmpty else { return }
+        let summary = record.pendingSummary
+        let prompt = takePromptBlocks(rest.flatMap(\.blocks))
+        queue.append(QueuedPrompt(parts: rest, summary: summary))
+        inFlightPrompts += 1
+        runPrompt(rt, sid, prompt, parts: rest, summary: summary, turn: turn, silent: false, after: c)
+        onRecordChange?(self)
+    }
+
     // MARK: Unsolicited turns
 
     /// True while the agent runs a turn nobody here prompted: a wakeup or cron firing, or a task notification
