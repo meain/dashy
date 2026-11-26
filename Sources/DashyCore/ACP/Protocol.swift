@@ -11,6 +11,8 @@ public enum ACPMethod {
     public static let sessionLoad = "session/load"
     public static let sessionResume = "session/resume"
     public static let sessionFork = "session/fork"
+    /// claude-agent-acp extension: names a session so no generated title replaces it.
+    public static let sessionRename = "_session/rename"
     public static let sessionList = "session/list"
     public static let sessionClose = "session/close"
     public static let sessionPrompt = "session/prompt"

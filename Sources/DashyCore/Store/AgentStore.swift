@@ -930,10 +930,11 @@ public final class AgentStore {
             throw ControlError("Couldn't start \(s.title) to fork it")
         }
         let rt = try await ensureHost()
-        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil)
+        let forkTitle = title ?? "Fork of \(s.title)"
+        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: forkTitle)
         // The adapter opens the copy; close it so the normal resume path can load it.
         rt.closeSession(r.sessionId, subagents: [])
-        var record = AgentRecord(title: title ?? "Fork of \(s.title)", cwd: s.record.cwd, projectPath: s.record.projectPath,
+        var record = AgentRecord(title: forkTitle, cwd: s.record.cwd, projectPath: s.record.projectPath,
                                  isolation: .sameDirectory, workspaceName: nil, model: s.record.model, mode: s.record.mode)
         record.effort = s.record.effort
         record.sessionId = r.sessionId

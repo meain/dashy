@@ -1225,7 +1225,7 @@ public final class AgentSession: Identifiable {
         let subagents = children.compactMap(\.sessionId)
         if let forkPoint {
             let tools = await rt.sessionTools(for: self)
-            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: tools)
+            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: tools)
             hasDashyTools = !tools.servers.isEmpty
             rt.closeSession(old, subagents: subagents)
             record.sessionId = r.sessionId
@@ -1432,7 +1432,7 @@ public final class AgentSession: Identifiable {
         cancelPending()
         let subagents = children.compactMap(\.sessionId)
         let sessionTools = await rt.sessionTools(for: self)
-        let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, tools: sessionTools)
+        let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: sessionTools)
         hasDashyTools = !sessionTools.servers.isEmpty
         rt.closeSession(old, subagents: subagents)
         record.sessionId = r.sessionId

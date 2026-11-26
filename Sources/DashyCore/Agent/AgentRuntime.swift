@@ -159,7 +159,7 @@ final class AgentRuntime {
     /// traffic never reaches the subagent fallback in `session(for:)`.
     func openSideChat(for s: AgentSession) async throws -> SideChat {
         guard let sid = s.record.sessionId else { throw ControlError("\(s.title) has no session yet") }
-        let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil)
+        let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
         let chat = SideChat(agentId: s.record.id, agentTitle: s.title, sessionId: r.sessionId, runtime: self)
         sideChats[r.sessionId] = chat
         orphans[r.sessionId] = nil
