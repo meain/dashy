@@ -1041,7 +1041,7 @@ struct OverviewCard: View {
                     QuietPill(agent: agent)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
-                        Text(Format.cost(agent.cost))
+                        BudgetCostLabel(agent: agent)
                         if let u = agent.usage {
                             Text("·").foregroundStyle(.tertiary)
                             Text("\(Int(u.fraction * 100))%")
@@ -1052,6 +1052,8 @@ struct OverviewCard: View {
                     .font(Typo.ui(size: 11.5)).monospacedDigit().lineLimit(1).fixedSize().layoutPriority(2)
                 }
                 .padding(.top, -4)
+
+                BudgetStrip(agent: agent)
 
                 if let tag = agent.record.tag { TagChip(tag: tag).padding(.top, -2) }
 

@@ -103,7 +103,7 @@ struct AgentPane: View {
             if let u = agent.usage {
                 Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)
             }
-            if agent.cost > 0 { Text("· \(Format.cost(agent.cost))") }
+            if agent.cost > 0 || agent.record.budget != nil { Text("·"); BudgetCostLabel(agent: agent) }
             let overlaps = model.store.overlaps(for: agent)
             if !overlaps.isEmpty {
                 Label("\(overlaps.count) overlap", systemImage: "exclamationmark.triangle.fill")

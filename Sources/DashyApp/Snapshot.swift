@@ -256,6 +256,21 @@ enum SnapshotRunner {
             model.store.load(fixtures: planned + Fixtures.all())
             model.store.selectedId = planned[0].id
             model.editingPlannedId = planned[0].id
+        case "budget", "budget-edit":
+            // Budgets on four cards: under the cap, near it, over the dollar cap, over the time cap.
+            let caps: [(Double, AgentBudget, Double)] = [
+                (4.72, AgentBudget(usd: 10), 0), (8.40, AgentBudget(usd: 10, minutes: 60), 20 * 60),
+                (10.31, AgentBudget(usd: 10), 0), (1.2, AgentBudget(minutes: 20), 22 * 60),
+            ]
+            for (a, c) in zip(model.store.agents, caps) {
+                a.record.cost = c.0
+                a.record.budget = c.1
+                a.record.workSeconds = c.2
+            }
+            if scene == "budget-edit", let a = model.store.agents.first {
+                content = AnyView(BudgetPopover(agent: a, isPresented: .constant(true)).background(Palette.card))
+                size = NSSize(width: 340, height: 200)
+            }
         case "pinned":
             for a in model.store.agents.prefix(2) { model.store.setPinned(a.id, true) }
             model.store.agents.first?.record.createdAt = Date().addingTimeInterval(-6 * 3600 - 12 * 60)
