@@ -518,29 +518,34 @@ struct EntryView: View, Equatable {
                         Text("queued").font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
                             .help("Sent while the agent works. Claude takes it in at its next step or when the turn ends.")
                     }
-                    HStack(spacing: 10) {
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    hoverActions {
                         if queued { queuedActions }
                         copyButton
                         rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
                     }
+                    .padding(.trailing, 6).padding(.bottom, 4)
                 }
             }
             .onHover { hovering = $0; if !$0 { withdrawArmed = nil } }
         case .agent:
-            VStack(alignment: .leading, spacing: 4) {
-                NarratedMarkdown(entryId: entry.id, text: entry.text)
-                    .environment(\.viewerAgent, agent)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if entry.messageId != nil {
-                    HStack(spacing: 10) {
-                        copyButton
-                        ListenButton(agent: agent, entry: entry, hovering: hovering)
-                        rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
-                        summarizeButton
+            // The actions float over the message's bottom corner instead of taking a row of their own, which
+            // left an empty band under every message.
+            NarratedMarkdown(entryId: entry.id, text: entry.text)
+                .environment(\.viewerAgent, agent)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .bottomTrailing) {
+                    if entry.messageId != nil {
+                        hoverActions {
+                            copyButton
+                            ListenButton(agent: agent, entry: entry, hovering: hovering)
+                            rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
+                            summarizeButton
+                        }
                     }
                 }
-            }
-            .onHover { hovering = $0 }
+                .onHover { hovering = $0 }
         case .thought:
             DisclosureGroup(isExpanded: $thoughtOpen) {
                 Text(entry.text).font(Typo.ui(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
@@ -590,6 +595,16 @@ struct EntryView: View, Equatable {
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
         }
+    }
+
+    /// The hover buttons of a message, floated over its corner on a card so they stay readable over text.
+    /// They take no layout space; each button is invisible and inert until the row is hovered.
+    private func hoverActions<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        let active = hovering || armed || summarizeArmed || withdrawArmed != nil
+        return HStack(spacing: 10) { content() }
+            .padding(.horizontal, 8)
+            .background(Palette.card.opacity(active ? 0.95 : 0), in: Capsule())
+            .overlay(Capsule().strokeBorder(Palette.line.opacity(active ? 1 : 0)))
     }
 
     /// Hover action that copies the message as markdown (plain text) and as rich text (HTML and RTF).
