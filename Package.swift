@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "DashyCore", targets: ["DashyCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm", from: "1.2.0"),
+        .package(path: "Vendor/SwiftTerm"),
         .package(url: "https://github.com/raspu/Highlightr", from: "2.2.1"),
     ],
     targets: [

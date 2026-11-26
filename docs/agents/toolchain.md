@@ -32,3 +32,8 @@ The machine has **only Apple CommandLineTools** (no Xcode): Swift 6.4, macOS 27 
 - **gitconfig:** `~/.gitconfig` sets `diff.mnemonicPrefix` (c/ w/ prefixes), a diff-so-fancy pager and a post-commit hook that prints text. `Git` pins `-c diff.mnemonicPrefix=false -c diff.noprefix=false … --no-ext-diff --src-prefix=a/ --dst-prefix=b/`.
 - **PATH:** `~/.local/bin/jj` and `~/.local/bin/git` are directories on PATH. `ShellEnvironment.which` only accepts regular files.
 - **GUI environment:** GUI launches don't inherit the nix PATH. `ShellEnvironment` resolves it once via `$SHELL -l -c 'printf %s "$PATH"'` (up to 5 s). `Entry.main` starts it on a background thread (`ShellEnvironment.warm()`), and `AgentStore.ensureHost` finds the adapter and spawns it off the main actor, so launch never waits for the shell on the main thread.
+
+## Build speed
+
+- **SwiftTerm is vendored** in `Vendor/SwiftTerm` (1.99.1, MIT) without its build-info plugin and docc-plugin dependency. Those recompiled three plugins on every `swift build` (~2s, even with nothing changed). The generated `SwiftTermBuildInfo.swift` and `SwiftTermTerminfo.swift` are checked in. To update SwiftTerm, copy its `Sources/SwiftTerm` over and regenerate those two files from a normal checkout's plugin output.
+- **Measured (8 cores):** debug noop ~1.2s, debug edit 5-7s (one file recompiles; the rest is emit-module, link and codesign), release 55s for an app edit and ~110s for a core edit (whole-module optimization). `-no-whole-module-optimization` and `-gnone` did not help. Use `make debug-open` / `make dev` for iteration and release only for `make link`.
