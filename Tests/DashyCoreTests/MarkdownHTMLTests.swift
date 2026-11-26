@@ -10,6 +10,11 @@ import Testing
         #expect(h.contains("<a href=\"https://x.io\">docs</a>"))
     }
 
+    @Test func clipboardDocumentSeparatesBlocksWithGaps() {
+        let h = MarkdownHTML.document("## T\n\nline1\nline2\n\n- a\n- b\n\nend")
+        #expect(h.contains("<h2>T</h2><p>line1<br>line2</p><p>&nbsp;</p><ul><li>a</li><li>b</li></ul><p>&nbsp;</p><p>end</p>"))
+    }
+
     @Test func nestedLists() {
         let h = MarkdownHTML.html("- a\n  - b\n- c\n\n1. one\n2. two")
         #expect(h.contains("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"))

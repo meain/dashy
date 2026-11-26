@@ -10,10 +10,35 @@ extension NSPasteboard {
         let html = MarkdownHTML.document(markdown)
         guard let data = html.data(using: .utf8) else { return }
         setData(data, forType: .html)
-        if let rich = NSAttributedString(html: data, documentAttributes: nil),
-           let rtf = try? rich.data(from: NSRange(location: 0, length: rich.length),
-                                    documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
-            setData(rtf, forType: .rtf)
+        if let parsed = NSAttributedString(html: data, documentAttributes: nil) {
+            // AppKit turns <br> into U+2028, which Teams and others show as a space. Use real paragraph breaks.
+            let rich = NSMutableAttributedString(attributedString: parsed)
+            // Some inputs ignore RTF paragraph spacing, so add a blank line (a non-breaking space, so it isn't dropped as empty) between blocks, not between list items.
+            let ns = rich.string as NSString
+            var gaps: [Int] = []
+            var loc = 0
+            while loc < ns.length {
+                let pr = ns.paragraphRange(for: NSRange(location: loc, length: 0))
+                let next = NSMaxRange(pr)
+                if next < ns.length {
+                    func isList(_ at: Int) -> Bool {
+                        ((rich.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textLists.isEmpty) == false
+                    }
+                    if !(isList(pr.location) && isList(next)) { gaps.append(next) }
+                }
+                loc = next
+            }
+            for g in gaps.reversed() { rich.insert(NSAttributedString(string: "\u{00A0}\n"), at: g) }
+            let sep = "\u{2028}"
+            var r = (rich.string as NSString).range(of: sep)
+            while r.location != NSNotFound {
+                rich.replaceCharacters(in: r, with: "\n")
+                r = (rich.string as NSString).range(of: sep)
+            }
+            if let rtf = try? rich.data(from: NSRange(location: 0, length: rich.length),
+                                        documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
+                setData(rtf, forType: .rtf)
+            }
         }
     }
 }

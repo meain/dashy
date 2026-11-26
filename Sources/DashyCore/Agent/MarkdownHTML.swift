@@ -7,9 +7,19 @@ public enum MarkdownHTML {
     private static let preStyle = "\(codeFont)background-color:#f4f4f6;padding:8px 10px;border-radius:6px;white-space:pre-wrap;"
     private static let cellStyle = "border:1px solid #d0d0d6;padding:4px 8px;"
 
-    /// A full HTML document for the pasteboard.
+    /// A full HTML document for the pasteboard. Teams and similar inputs drop `<p>` margins, so blocks are
+    /// separated by an explicit `<p>&nbsp;</p>` (not after a heading, which keeps its own spacing).
     public static func document(_ markdown: String) -> String {
-        "<html><head><meta charset=\"utf-8\"></head><body>\(html(markdown))</body></html>"
+        var body = ""
+        let blocks = MarkdownParser.blocks(markdown)
+        for (i, b) in blocks.enumerated() {
+            body += block(b)
+            if i < blocks.count - 1 {
+                if case .heading = b { continue }
+                body += "<p>&nbsp;</p>"
+            }
+        }
+        return "<html><head><meta charset=\"utf-8\"></head><body>\(body)</body></html>"
     }
 
     public static func html(_ markdown: String) -> String {
