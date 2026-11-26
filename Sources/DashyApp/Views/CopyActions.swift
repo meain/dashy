@@ -84,7 +84,6 @@ struct CodeBlockView: View {
                 .textSelection(.enabled)
                 .padding(10)
             }
-            .wheelScrollsHorizontally()
         }
         .task(id: k) {
             guard let k, coloredKey != k else { return }

@@ -629,7 +629,8 @@ private struct WheelToHorizontal: NSViewRepresentable {
         private func handle(_ event: NSEvent) -> NSEvent? {
             guard let window, event.window === window, abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX),
                   bounds.contains(convert(event.locationInWindow, from: nil)),
-                  let scroll = Self.scrollView(in: window.contentView, at: event.locationInWindow),
+                  let scroll = Self.scrollView(in: window.contentView, at: event.locationInWindow,
+                                               enclosing: convert(bounds, to: nil)),
                   let doc = scroll.documentView else { return event }
             let clip = scroll.contentView
             let maxX = doc.frame.width - clip.bounds.width
@@ -642,12 +643,14 @@ private struct WheelToHorizontal: NSViewRepresentable {
             return nil
         }
 
-        /// The smallest NSScrollView under `point` (window coordinates).
-        private static func scrollView(in root: NSView?, at point: NSPoint) -> NSScrollView? {
+        /// The smallest NSScrollView under `point` (window coordinates) that covers `rect`, so only the scroll view
+        /// this modifier was attached to is driven, never one nested inside it (a code block, say).
+        private static func scrollView(in root: NSView?, at point: NSPoint, enclosing rect: NSRect) -> NSScrollView? {
             var found: NSScrollView?
             var best = CGFloat.greatestFiniteMagnitude
             func walk(_ v: NSView) {
-                if let s = v as? NSScrollView, s.convert(s.bounds, to: nil).contains(point) {
+                if let s = v as? NSScrollView, s.convert(s.bounds, to: nil).insetBy(dx: -2, dy: -2).contains(point),
+                   s.convert(s.bounds, to: nil).insetBy(dx: -2, dy: -2).contains(rect) {
                     let area = s.bounds.width * s.bounds.height
                     if area < best { best = area; found = s }
                 }
