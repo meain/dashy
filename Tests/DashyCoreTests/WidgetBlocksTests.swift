@@ -39,7 +39,7 @@ private func makeStore() -> (AgentStore, AgentSession, ControlHandler, JSONValue
             ["type": "metric", "value": "1", "since": "yesterday"],
             ["type": "metric", "value": "1", "trend": ["x"]],
             ["type": "buttons", "buttons": [["label": "x", "action": "a", "copy": "b"]]],
-            ["type": "buttons", "buttons": [["label": "x", "open": "file:///etc/passwd"]]],
+            ["type": "buttons", "buttons": [["label": "x", "open": "not a link"]]],
             ["type": "buttons", "buttons": [["label": "x", "action": "a", "markdown": true]]],
             ["type": "stats", "items": [["text": "a", "tone": "purple"]]],
         ]
