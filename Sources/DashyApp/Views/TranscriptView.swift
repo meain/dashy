@@ -121,6 +121,9 @@ struct TranscriptView: View {
         }
         for e in entries {
             switch e.kind {
+            case .tool where e.toolCallId.flatMap({ tools[$0] })?.inlineWidget != nil:
+                flush(next: e) // an inline widget is a result, never folded into a run
+                out.append(e)
             case .tool, .thought: run.append(e)
             case .turnEnd(let stop) where stop == .endTurn: run.append(e) // dropped with its run, never shown
             default:
