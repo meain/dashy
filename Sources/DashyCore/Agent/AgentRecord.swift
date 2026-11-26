@@ -94,6 +94,10 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var snoozedUntilDone: Bool?
     /// A message (or a planned agent's start) waiting until no other agent in the same checkout is busy. See ProjectQueue.swift.
     public var afterFree: AfterFree?
+    /// The cap on spend and working time, if the user set one (or the schedule that started this agent did).
+    public var budget: AgentBudget?
+    /// Time spent in turns, folded in when each turn ends. The running turn adds to it live (`AgentSession.workSeconds`).
+    public var workSeconds: Double?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

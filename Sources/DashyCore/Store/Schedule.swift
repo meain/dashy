@@ -27,6 +27,9 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
     /// Timer runs that failed to start in a row since the last one that started (or the last auto-pause).
     /// At `AgentStore.schedulePauseAfter` the schedule pauses itself. Optional so older state files still load.
     public var failStreak: Int?
+    /// Caps stamped on each run's agent: dollars and minutes of work. Nil means no limit.
+    public var runBudgetUSD: Double?
+    public var runBudgetMinutes: Int?
 
     public init(name: String, prompt: String, projectPath: String, spec: String, isolation: Isolation = .sameDirectory,
                 model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date())
@@ -44,6 +47,12 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
         enabled = true
         createdAt = now
         cursor = now
+    }
+
+    /// The budget each run starts with, if either limit is set.
+    public var runBudget: AgentBudget? {
+        let b = AgentBudget(usd: runBudgetUSD, minutes: runBudgetMinutes)
+        return b.isEmpty ? nil : b
     }
 
     public func parsedSpec() throws -> ScheduleSpec { try ScheduleSpec.parse(spec) }
@@ -246,7 +255,7 @@ public struct ScheduleEvent: Codable, Sendable, Hashable, Identifiable {
     public var id: String { "\(date.timeIntervalSince1970)-\(kind.rawValue)" }
 
     public enum Outcome: String, Codable, Sendable {
-        case done, error, needsYou, stopped
+        case done, error, needsYou, stopped, budget
 
         public var label: String {
             switch self {
@@ -254,6 +263,7 @@ public struct ScheduleEvent: Codable, Sendable, Hashable, Identifiable {
             case .error: return "Error"
             case .needsYou: return "Needed you"
             case .stopped: return "Stopped"
+            case .budget: return "Budget"
             }
         }
     }

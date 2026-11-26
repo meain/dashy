@@ -63,7 +63,8 @@ extension AgentStore {
         f.dateFormat = "MMM d HH:mm"
         lastError = nil
         let req = NewAgentRequest(prompt: sch.prompt, projectPath: sch.projectPath, isolation: sch.isolation, mode: sch.mode,
-                                  model: sch.model, effort: sch.effort, title: "\(sch.name) · \(f.string(from: now))")
+                                  model: sch.model, effort: sch.effort, title: "\(sch.name) · \(f.string(from: now))",
+                                  budget: sch.runBudget)
         let s = await create(req, keepSelection: true)
         guard let j = schedules.firstIndex(where: { $0.id == id }) else { return s }
         schedules[j].lastRunAt = now
@@ -139,7 +140,7 @@ extension AgentStore {
     /// schedule started.
     public func recordScheduleOutcome(_ s: AgentSession, stop: StopReason? = nil, archiving: Bool = false, now: Date = Date()) {
         guard let sid = s.scheduleId, let i = schedules.firstIndex(where: { $0.id == sid }) else { return }
-        let outcome: ScheduleEvent.Outcome
+        var outcome: ScheduleEvent.Outcome
         switch s.state {
         case .needsYou: outcome = .needsYou
         case .error: outcome = .error
@@ -153,6 +154,8 @@ extension AgentStore {
                 outcome = stop == .cancelled ? .stopped : .done
             }
         }
+        // A cap that stopped the run says so, whatever state it settled in.
+        if s.record.budget?.hit != nil { outcome = .budget }
         // At archive time, keep the turn's end unless the run was cut off mid-turn.
         let cutOff = s.state == .working || s.state == .connecting
         let ended: Date? = archiving && !cutOff ? nil : now

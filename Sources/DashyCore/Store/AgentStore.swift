@@ -23,11 +23,14 @@ public struct NewAgentRequest: Sendable {
     /// Full first message including attachments, and the text shown in the transcript. Replaces `prompt` when sending.
     public var blocks: [ContentBlock]?
     public var display: String?
+    /// Caps stamped on the new agent's record (a schedule's per-run limit, or `new --budget`).
+    public var budget: AgentBudget?
 
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
                 model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
-                planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil)
+                planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil, budget: AgentBudget? = nil)
     {
+        self.budget = budget
         self.planOnly = planOnly
         self.blocks = blocks
         self.display = display
@@ -344,6 +347,7 @@ public final class AgentStore {
                                  workspaceName: workspaceName, model: req.model ?? settings.defaultModel,
                                  mode: req.mode ?? settings.defaultMode)
         record.sessionId = req.resumeSessionId
+        if let b = req.budget, !b.isEmpty { record.budget = b }
         if req.planOnly {
             record.plannedPrompt = req.prompt
             record.plannedEffort = req.effort
@@ -776,6 +780,10 @@ public final class AgentStore {
             self?.refreshCommentHints(for: session)
             self?.refreshCacheClock(session)
             self?.onTurnEnd?(session, stop)
+        }
+        s.onBudgetTrip = { [weak self] session, text in
+            self?.recordScheduleOutcome(session, stop: .cancelled)
+            self?.onNotify?(session, "\(session.title): budget reached", "\(text). The run was stopped.", "warn")
         }
         s.onTurnStart = { [weak self] session, turn in
             self?.recordSnapshot(session, turn: turn)

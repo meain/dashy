@@ -119,6 +119,7 @@ extension ScheduleEvent.Outcome {
         case .error: return Palette.error
         case .needsYou: return Palette.need
         case .stopped: return Palette.idle
+        case .budget: return Palette.need
         }
     }
 }

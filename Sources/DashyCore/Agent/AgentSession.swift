@@ -130,6 +130,10 @@ public final class AgentSession: Identifiable {
     public private(set) var inFlightPrompts = 0
     public private(set) var turn = 0
     public private(set) var turnStartedAt: Date?
+    /// Checks a time cap while the agent works (see Budget+Session.swift).
+    @ObservationIgnored var budgetTimer: Task<Void, Never>?
+    /// The app posts a notification when a budget stops the run (agent, what was reached).
+    @ObservationIgnored public var onBudgetTrip: ((AgentSession, String) -> Void)?
     /// How long the last finished turn took (this run of the app only).
     public private(set) var lastTurnDuration: TimeInterval?
     public private(set) var lastStopReason: StopReason?
@@ -621,6 +625,7 @@ public final class AgentSession: Identifiable {
         queue = []
         stopQuietWatch()
         settleIdleWaiters(.cancelled)
+        foldWorkTime()
         turnStartedAt = nil
         cancelPending()
         for c in children { c.status = .failed("Parent disconnected") }
@@ -659,6 +664,7 @@ public final class AgentSession: Identifiable {
         lastError = nil
         lastRequestAt = Date()
         noteUpdate()
+        if !silent { rearmBudgetIfTripped() }
         if !silent {
             // A new message supersedes any failed one: Retry is only offered until you send something else.
             retryable = []
@@ -691,6 +697,7 @@ public final class AgentSession: Identifiable {
         }
         if inFlightPrompts == 0 { turnStartedAt = Date(); startQuietWatch() }
         inFlightPrompts += 1
+        ensureBudgetTimer()
         if !silent {
             unread = false
             summaryTask?.cancel()
@@ -831,6 +838,7 @@ public final class AgentSession: Identifiable {
         noteUpdate()
         if inFlightPrompts == 0 {
             if let start = turnStartedAt, !silent { lastTurnDuration = Date().timeIntervalSince(start) }
+            foldWorkTime()
             turnStartedAt = nil
             stopQuietWatch()
             if !silent {
@@ -922,7 +930,7 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var unsolicitedCancelled = false
     @ObservationIgnored private var unsolicitedTimer: Task<Void, Never>?
     /// Set while `fixture` feeds canned updates: they are history, not live output.
-    @ObservationIgnored private var buildingFixture = false
+    @ObservationIgnored var buildingFixture = false
 
     /// Live model output (a message or thought chunk, a new tool call) arrived. Moves the prompt cache clock,
     /// and starts or extends an unsolicited turn when no prompt of ours is in flight. Called per chunk: keep it cheap.
@@ -985,6 +993,7 @@ public final class AgentSession: Identifiable {
         let started = turnStartedAt
         dropUnsolicitedTurn()
         if let started { lastTurnDuration = Date().timeIntervalSince(started) }
+        foldWorkTime()
         turnStartedAt = nil
         lastStopReason = stop
         appendEntry(TranscriptEntry(kind: .turnEnd(stop), turn: turn))
@@ -1815,6 +1824,7 @@ public final class AgentSession: Identifiable {
             if let title, !title.isEmpty, !isSubagent, record.title != title { record.title = title; onRecordChange?(self) }
         case .usage(let u):
             usage = u
+            checkBudget()
             // Cost only comes with a model cycle's result: the unsolicited turn is about over.
             if unsolicitedTurn, !isReplaying, u.cost != nil, !unsolicitedResultSeen {
                 unsolicitedResultSeen = true
