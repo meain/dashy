@@ -580,7 +580,7 @@ struct WidgetButtonView: View {
     private var tip: String {
         if let a = button.action { return "Sends “\(a)” to the agent" }
         if let o = button.open { return o }
-        return "Copies “\(button.copy ?? "")”"
+        return button.markdown == true ? "Copies the markdown, and rendered HTML for rich-text fields" : "Copies “\(button.copy ?? "")”"
     }
 
     var body: some View {
@@ -603,8 +603,12 @@ struct WidgetButtonView: View {
         } else if let o = button.open, let url = URL(string: o), url.scheme != nil {
             NSWorkspace.shared.open(url)
         } else if let c = button.copy {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(c, forType: .string)
+            if button.markdown == true {
+                NSPasteboard.general.setMarkdown(c)
+            } else {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(c, forType: .string)
+            }
             copied = true
             Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
         }

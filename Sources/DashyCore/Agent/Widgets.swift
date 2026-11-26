@@ -22,6 +22,8 @@ public struct WidgetButton: Codable, Sendable, Hashable {
     public var action: String?
     public var open: String?
     public var copy: String?
+    /// `copy` is markdown: it goes on the clipboard as markdown text and as rendered HTML (and RTF), so a rich-text field pastes it formatted.
+    public var markdown: Bool?
     /// Ask once more before doing it.
     public var confirm: Bool?
     /// Draw as the main button.
@@ -252,7 +254,8 @@ public extension WidgetBlock {
             guard let u = URL(string: open), u.scheme != nil else { throw ControlError("open must be a link with a scheme (https://, msteams://, file://, ...)") }
         }
         if let copy { guard copy.count <= 4000 else { throw ControlError("copy is too long (limit 4000 characters)") } }
-        return WidgetButton(label: String(l.prefix(40)), action: action, open: open, copy: copy,
+        if i["markdown"]?.boolValue == true && copy == nil { throw ControlError("markdown only applies to a copy button") }
+        return WidgetButton(label: String(l.prefix(40)), action: action, open: open, copy: copy, markdown: i["markdown"]?.boolValue,
                             confirm: i["confirm"]?.boolValue, primary: i["primary"]?.boolValue)
     }
 

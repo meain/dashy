@@ -92,6 +92,7 @@ enum RemoteJSON {
                 if let a = x.action { d["action"] = .string(a) }
                 if let u = x.open { d["open"] = .string(u) }
                 if let c = x.copy { d["copy"] = .string(c) }
+                if x.markdown == true { d["markdown"] = .bool(true) }
                 return .object(d)
             })
         }

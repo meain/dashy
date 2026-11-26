@@ -40,6 +40,7 @@ private func makeStore() -> (AgentStore, AgentSession, ControlHandler, JSONValue
             ["type": "metric", "value": "1", "trend": ["x"]],
             ["type": "buttons", "buttons": [["label": "x", "action": "a", "copy": "b"]]],
             ["type": "buttons", "buttons": [["label": "x", "open": "file:///etc/passwd"]]],
+            ["type": "buttons", "buttons": [["label": "x", "action": "a", "markdown": true]]],
             ["type": "stats", "items": [["text": "a", "tone": "purple"]]],
         ]
         for b in bad { #expect(throws: ControlError.self) { _ = try WidgetBlock.parse(b) } }
@@ -53,6 +54,13 @@ private func makeStore() -> (AgentStore, AgentSession, ControlHandler, JSONValue
         #expect(b.buttons?.map(\.open) == ["https://example.com", nil, nil])
         #expect(b.buttons?[1].copy == "kubectl get pods")
         #expect(b.buttons?[2].confirm == true)
+    }
+
+    @Test func markdownFlagMarksACopyButton() throws {
+        let b = try WidgetBlock.parse(["type": "buttons", "buttons": [
+            ["label": "Rich", "copy": "**hi**", "markdown": true], ["label": "Plain", "copy": "**hi**"],
+        ]])
+        #expect(b.buttons?.map(\.markdown) == [true, nil])
     }
 
     @Test func patchByIdInsertRemoveAndRows() async throws {
