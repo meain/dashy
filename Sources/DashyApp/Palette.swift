@@ -291,8 +291,12 @@ extension AppModel {
         add("new-note", "New note", "Create", Shortcut.newNote.label, keywords: "jot write") { [self] in newNote(open: true) }
 
         add("toggle-notes", notesOpen ? "Hide notes" : "Show notes", "Notes", Shortcut.notes.label, keywords: "drawer") { [self] in toggleNotes() }
+        // The notes-only picker (title and text, `lang:` and `state:` filters). No key: ⌘P is ⌘K, which finds notes by title.
+        add("find-note", "Find note with filters…", "Notes", keywords: "search open picker lang state text") { [self] in
+            if !notesOpen { toggleNotes() }
+            if !notesSwitcherOpen { toggleNotesSwitcher() }
+        }
         if notesOpen {
-            add("find-note", "Find note…", "Notes", Shortcut.findNote.label, keywords: "search open") { [self] in openSwitcher() }
             if let id = selectedNoteId {
                 add("note-archive", "Archive note (close tab)", "Notes", "⌘W", keywords: "close") { [self] in closeCurrentNoteTab() }
                 add("note-delete", "Delete note", "Notes", keywords: "remove trash", destructive: true) { [self] in deleteNote(id) }

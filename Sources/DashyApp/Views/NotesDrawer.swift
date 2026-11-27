@@ -287,10 +287,10 @@ private struct NoteTabStrip: View {
             }
             .wheelScrollsHorizontally()
             Spacer(minLength: 0)
-            Button { model.openSwitcher() } label: {
-                HStack(spacing: 5) { Icon("magnifyingglass", size: .small, framed: false); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)); Kbd(Shortcut.findNote.label) }
+            Button { model.toggleNotesSwitcher() } label: {
+                HStack(spacing: 5) { Icon("magnifyingglass", size: .small, framed: false); Text("\(model.notes.notes.count)").font(Typo.ui(size: 11)) }
             }
-            .buttonStyle(.dashyBorderless).help("Find a note (\(Shortcut.findNote.label), opens ⌘K)").padding(.horizontal, 6)
+            .buttonStyle(.dashyBorderless).help("Find a note with filters (title or text, lang:, state:)").padding(.horizontal, 6)
             IconButton("chevron.down", help: "Collapse (⇧⌘J)", size: .small) { model.closeNotes() }
                 .padding(.trailing, 8)
         }
