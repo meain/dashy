@@ -490,6 +490,8 @@ struct SettingsView: View {
                                                             set: { store.settings.defaultEffort = $0 == "default" ? nil : $0 })) {
                     ForEach(NewAgentSheet.efforts, id: \.self) { Text($0).tag($0) }
                 }
+                Toggle("Focus mode for all agents", isOn: Binding(get: { store.settings.focusAll == true },
+                                                                  set: { store.setFocusAll($0) }))
                 Picker("Quick agent waits", selection: Binding(get: { store.settings.quickStartCountdown ?? 10 },
                                                                set: { store.settings.quickStartCountdown = $0 })) {
                     Text("Starts at once").tag(0)

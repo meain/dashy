@@ -357,13 +357,13 @@ struct HeaderMoreMenu: View {
                 .disabled(agent.status != .ready)
             }
         } label: {
-            Icon("ellipsis", role: agent.record.isFocus ? .active : .muted)
+            Icon("ellipsis", role: .muted)
                 .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(agent.record.isFocus ? "More (focus mode is on)" : "More")
+        .help("More")
     }
 }

@@ -265,6 +265,8 @@ public final class AgentSession: Identifiable {
 
     public var sessionId: String? { record.sessionId }
     public var isSubagent: Bool { parent != nil }
+    /// Focus mode as the chat sees it: a subagent follows its parent's setting.
+    public var inFocusMode: Bool { parent?.inFocusMode ?? record.isFocus }
     /// This session was started or loaded with the `dashy` MCP server, so the agent can use its tools.
     public internal(set) var hasDashyTools = false
     /// Replaces the `dashy` MCP server and direnv env for this session's `session/new`: a quick-start helper

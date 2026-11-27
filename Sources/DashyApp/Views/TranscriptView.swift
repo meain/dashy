@@ -204,7 +204,7 @@ struct TranscriptView: View {
             let tools = feed.tools
             let full = agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] + feed.entries }
                 ?? feed.entries
-            let all = agent.record.isFocus ? Self.focusFold(full, tools: tools, expanded: expandedRuns) : full
+            let all = agent.inFocusMode ? Self.focusFold(full, tools: tools, expanded: expandedRuns) : full
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
