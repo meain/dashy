@@ -14,7 +14,6 @@ struct AgentPane: View {
     /// Set in the pop-out window: toggles keeping the window above others.
     var onTop: Binding<Bool>? = nil
     @Environment(AppModel.self) private var model
-    @Environment(\.openWindow) private var openWindow
     @ViewState private var isDropTargeted = false
 
     /// A shell view lives in one place only: Review draws its own full-width drawer, and a chat window
@@ -29,9 +28,8 @@ struct AgentPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            stats
-            Divider()
+            AgentHeader(agent: agent, context: context, onTop: onTop)
+            ContextGauge(agent: agent)
             StatusBanner(agent: agent, compact: true)
             AgentTabBar(agent: agent)
             AgentTabContent(agent: agent, compact: true)
@@ -54,96 +52,6 @@ struct AgentPane: View {
             return true
         } isTargeted: { isDropTargeted = $0 }
         .onAppear { agent.markRead() }
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            StateDot(state: agent.state)
-            Text(agent.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
-            if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
-            if !agent.isSubagent { BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true) }
-            Spacer(minLength: 4)
-            if let m = agent.modelOption { OptionMenu(agent: agent, option: m) }
-            if let m = agent.effortOption { OptionMenu(agent: agent, option: m, prefix: "effort: ") }
-            if let m = agent.modeOption { OptionMenu(agent: agent, option: m) }
-            if context != .review {
-                IconButton("plusminus", help: "Review changes (⌘D)") { model.toggleReview() }
-            }
-            IconButton("text.bubble", help: agent.record.isFocus ? "Leave focus mode" : "Focus mode: conversation only",
-                       role: agent.record.isFocus ? .active : .muted) { model.store.setFocus(agent.id, !agent.record.isFocus) }
-            IconButton("terminal", help: "Terminal (⌃`)") { model.toggleTerminal(agent) }
-            if let onTop {
-                IconButton(keepOnTopSymbol(onTop.wrappedValue), help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
-            }
-            if context != .window {
-                IconButton("arrow.up.forward.app", help: "Pop out chat (⌥⇧⌘↩)") { openWindow(id: "chat", value: agent.id) }
-            }
-        }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
-    }
-
-    /// What the agent is about: directory, plan, context and cost. What it has going on is in the tabs below.
-    private var stats: some View {
-        statsLine
-            .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
-            .padding(.horizontal, 14).padding(.bottom, 8)
-    }
-
-    private var statsLine: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "folder").font(Typo.ui(size: 10.5))
-            Text(agent.record.isolation == .sameDirectory ? agent.record.projectName : agent.record.directoryName)
-                .lineLimit(1).truncationMode(.middle)
-            if agent.isReplaying {
-                Text("· loading session…")
-            }
-            if !agent.isReplaying, !agent.plan.isEmpty {
-                PlanButton(plan: agent.plan)
-            }
-            if let u = agent.usage {
-                Text("· \(Int(u.fraction * 100))% context").foregroundStyle(u.fraction >= 0.7 ? Palette.need : .secondary)
-            }
-            if agent.cost > 0 || agent.record.budget != nil { Text("·"); BudgetCostLabel(agent: agent) }
-            let overlaps = model.store.overlaps(for: agent)
-            if !overlaps.isEmpty {
-                Label("\(overlaps.count) overlap", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Palette.need)
-                    .help(overlaps.prefix(4).map { "“\($0.otherTitle)” touched \($0.path)" }.joined(separator: "\n"))
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// "· plan 2/4" in the pane's stats line; click for the steps and their states.
-private struct PlanButton: View {
-    let plan: [PlanEntry]
-    @ViewState private var open = false
-
-    var body: some View {
-        let done = plan.filter { $0.status == .completed }.count
-        Button { open.toggle() } label: {
-            HStack(spacing: 3) {
-                Text("· plan \(done)/\(plan.count)")
-                Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show the plan")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionHeader("Plan", trailing: "\(done)/\(plan.count)")
-                // A ScrollView has no height of its own, so it only wraps a list too long for the popover.
-                if plan.count > 12 {
-                    ScrollView { PlanSteps(plan: plan) }.frame(height: 360)
-                } else {
-                    PlanSteps(plan: plan)
-                }
-            }
-            .padding(12)
-            .frame(width: 320)
-        }
     }
 }
 

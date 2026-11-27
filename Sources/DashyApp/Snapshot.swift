@@ -284,6 +284,44 @@ enum SnapshotRunner {
             // Too narrow for one row of filter pills: they wrap, and separators never start or end a row.
             size = NSSize(width: 1000, height: 640)
             for a in model.store.agents.prefix(2) { model.store.setBookmarked(a.id, true) }
+        case "header":
+            // The pane header at its three widths (narrow, mid, wide), calm and busy: plan mode, a high effort, a plan
+            // running, 82% context, a budget near its cap and an overlap with another agent on the same file.
+            size = NSSize(width: 1000, height: 1100)
+            let calm = AgentSession.fixture(record: Fixtures.record("Fix header layout", project: "dashy", ago: 5, cost: 2.12),
+                                            updates: [Fixtures.config(mode: "auto"), Fixtures.usage(32_000, 2.12)],
+                                            prompts: ["Fix the header."], working: false)
+            let busyRecord = Fixtures.record("Fix the pane header layout and the overflow menu", project: "dashy", ago: 3, cost: 4.80)
+            let path = "\(busyRecord.cwd)/Sources/DashyApp/Views/AgentHeader.swift"
+            let edit = Fixtures.tool("e1", "Edit AgentHeader.swift", kind: .edit, locations: [path], toolName: "Edit")
+            let busy = AgentSession.fixture(record: busyRecord, updates: [
+                Fixtures.config(model: "sonnet", mode: "plan", effort: "high"), Fixtures.usage(164_000, 4.80), edit,
+                Fixtures.plan([("Layouts", "completed"), ("Capsule", "in_progress"), ("Snapshots", "pending"), ("Docs", "pending")]),
+            ], prompts: ["Fix it."], working: true)
+            busy.record.budget = AgentBudget(usd: 5)
+            let other = AgentSession.fixture(record: Fixtures.record("Rename the tab bar", project: "dashy", ago: 8, cost: 0.4),
+                                             updates: [Fixtures.config(), edit], prompts: ["Rename."], working: false)
+            model.store.load(fixtures: [calm, busy, other])
+            func block(_ label: String, _ width: CGFloat, _ a: AgentSession) -> some View {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        AgentHeader(agent: a)
+                        ContextGauge(agent: a)
+                        AgentTabBar(agent: a)
+                    }
+                    .frame(width: width).background(.background)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.15)))
+                }
+            }
+            content = AnyView(VStack(alignment: .leading, spacing: 14) {
+                block("560 calm", 560, calm)
+                block("560 busy", 560, busy)
+                block("360 busy (narrow)", 360, busy)
+                block("360 calm (narrow)", 360, calm)
+                block("900 busy (wide)", 900, busy)
+            }
+            .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
         case "review-status":
             // Added, deleted, renamed, mode-only and binary files in the working copy.
             let repo = DemoRepo.makeStatus()

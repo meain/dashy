@@ -21,7 +21,7 @@ enum Fixtures {
         SessionUpdate(json: ["sessionUpdate": .string(kind), "messageId": .string(mid), "content": ["type": "text", "text": .string(t)]])
     }
 
-    static func config(model: String = "opus", mode: String = "acceptEdits") -> SessionUpdate {
+    static func config(model: String = "opus", mode: String = "acceptEdits", effort: String = "default") -> SessionUpdate {
         SessionUpdate(json: ["sessionUpdate": "config_option_update", "configOptions": [
             ["id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": .string(mode), "options": [
                 ["value": "default", "name": "Manual"], ["value": "acceptEdits", "name": "Accept edits"],
@@ -29,6 +29,10 @@ enum Fixtures {
             ]],
             ["id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": .string(model), "options": [
                 ["value": "opus", "name": "Opus 5.5"], ["value": "sonnet", "name": "Sonnet 5.5"], ["value": "haiku", "name": "Haiku 5.5"],
+            ]],
+            ["id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": .string(effort), "options": [
+                ["value": "default", "name": "Default"], ["value": "low", "name": "Low"], ["value": "medium", "name": "Medium"],
+                ["value": "high", "name": "High"],
             ]],
         ]])
     }
