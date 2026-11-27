@@ -560,6 +560,10 @@ struct SettingsView: View {
                                                                     set: { store.settings.onDeviceReplies = $0 }))
                 Toggle("Workspace names", isOn: Binding(get: { store.settings.aiNamesEnabled },
                                                         set: { store.settings.onDeviceNames = $0 }))
+                Toggle("Fork names", isOn: Binding(get: { store.settings.aiForkNamesEnabled },
+                                                   set: { store.settings.onDeviceForkNames = $0 }))
+                Text("Fork names: the versions of a conversation and cards made by forking get a short name from the on-device model, after the first reply. Off keeps Claude's own name for a fork, the original with \"(fork)\" after it.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text(Summarizer.isAvailable
                      ? "Written by Apple's on-device model; nothing leaves your Mac."
                      : "Needs macOS 26 or later with Apple Intelligence turned on. Until then cards show the agent's reply as is.")

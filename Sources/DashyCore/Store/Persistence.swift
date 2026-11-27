@@ -107,6 +107,10 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Use the on-device model to name workspaces (nil = on when available).
     public var onDeviceNames: Bool?
     public var aiNamesEnabled: Bool { onDeviceNames ?? onDeviceAI ?? true }
+    /// Use the on-device model to name forks: the versions of a card and cards made by forking (nil = on). Off keeps
+    /// the name Claude gives a fork, the original name with "(fork)" after it.
+    public var onDeviceForkNames: Bool?
+    public var aiForkNamesEnabled: Bool { onDeviceForkNames ?? true }
     /// Show the quick-reply chips above the card composer at all (nil = on).
     public var quickRepliesShown: Bool?
     public var quickRepliesEnabled: Bool { quickRepliesShown ?? true }

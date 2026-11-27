@@ -827,6 +827,7 @@ public final class AgentStore {
         s.onRecordChange = { [weak self] _ in self?.save() }
         s.aiSummariesEnabled = { [weak self] in self?.settings.aiSummariesEnabled ?? false }
         s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
+        s.aiForkNamesEnabled = { [weak self] in self?.settings.aiForkNamesEnabled ?? true }
         s.onPending = { [weak self] session, p in
             self?.wake(Self.top(of: session).id, forRequest: true); self?.noteScheduleAskedYou(Self.top(of: session)); self?.onPending?(session, p)
         }
@@ -1004,7 +1005,9 @@ public final class AgentStore {
             messageId = mid
         }
         let rt = try await ensureHost()
-        let forkTitle = title ?? "Fork of \(s.title)"
+        // Named by the on-device model after the first reply (see `AgentSession.requestVersionLabel`), or with the
+        // name Claude gives a fork when that is off.
+        let forkTitle = title ?? (settings.aiForkNamesEnabled ? "Fork of \(s.title)" : "\(s.title) (fork)")
         let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: messageId, title: forkTitle)
         // The adapter opens the copy; close it so the normal resume path can load it.
         rt.closeSession(r.sessionId, subagents: [])

@@ -183,6 +183,8 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored public var aiSummariesEnabled: () -> Bool = { false }
     /// Set by the store; suggested reply pills are only generated while it returns true.
     @ObservationIgnored public var aiRepliesEnabled: () -> Bool = { false }
+    /// Set by the store; forks (versions and fork cards) are named by the on-device model only while it returns true.
+    @ObservationIgnored public var aiForkNamesEnabled: () -> Bool = { true }
     /// The summary and replies being written for the turn that just ended; notifications wait for it.
     @ObservationIgnored public private(set) var summaryTask: Task<Void, Never>?
 
@@ -216,6 +218,8 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var versionLabelSeeds: [String: (message: String, parent: String)] = [:]
     /// True while `switchVersion` loads a session, so the title that session carries doesn't rename the card.
     @ObservationIgnored private var isSwitchingVersion = false
+    /// The first message and the parent's title for a fork card still waiting for a model-written name.
+    @ObservationIgnored private var cardNameSeed: (message: String, parent: String)?
     /// Titles the SDK gives a fork ("<title> (fork)") that must not rename the card. A rewind or compaction undo forks
     /// the session and the adapter reports that title back, even after the copy is renamed to the card's own.
     @ObservationIgnored private var ignoredForkTitles: Set<String> = []
@@ -703,6 +707,9 @@ public final class AgentSession: Identifiable {
             if inFlightPrompts > 0 { queue.append(QueuedPrompt(parts: parts, summary: summary)) }
             entries.append(userEntry)
             nameVersionFromFirstMessage(display)
+            if cardNameSeed == nil, !isSummarizing, hasAutomaticForkCardTitle, aiForkNamesEnabled(), let from = record.forkedFrom {
+                cardNameSeed = (display, from.title)
+            }
         }
         if inFlightPrompts == 0 { turnStartedAt = Date(); startQuietWatch() }
         inFlightPrompts += 1
@@ -1246,20 +1253,23 @@ public final class AgentSession: Identifiable {
         let leavingTurns = entries.filter { $0.kind == .user }.count
         let branchKind = kind ?? (entry.kind == .user ? .edit : .rewind)
         ignoredForkTitles.insert("\(record.title) (fork)")
+        let forkName = claudeForkName(for: branchKind)
         if let forkPoint {
             let tools = await rt.sessionTools(for: self)
             let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: tools)
             hasDashyTools = !tools.servers.isEmpty
             rt.closeSession(old, subagents: subagents)
             record.sessionId = r.sessionId
-            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns)
+            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns,
+                                label: forkName, labelSource: forkName == nil ? nil : .fixed)
             rt.register(self)
             await adopt(configOptions: r.configOptions, modes: r.modes)
         } else {
             rt.closeSession(old, subagents: subagents)
             let r = try await rt.createSession(for: self)
             record.sessionId = r.sessionId
-            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns)
+            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns,
+                                label: forkName, labelSource: forkName == nil ? nil : .fixed)
             await adopt(configOptions: r.configOptions, modes: r.modes)
         }
         children = []
@@ -1402,16 +1412,40 @@ public final class AgentSession: Identifiable {
         versionLabelSeeds[v.id] = (text, parent)
     }
 
-    /// Once the first reply in a version is in, the on-device model may give it a better name than its first message.
-    /// Nothing happens when that model isn't there or on-device summaries are off.
+    /// What Claude would call a fork of the version on screen, "<name> (fork)", when naming forks is off. Nil when
+    /// the on-device model names them, and for a compaction undo, which has a name of its own.
+    private func claudeForkName(for kind: AgentVersion.Kind) -> String? {
+        guard kind != .compaction, !aiForkNamesEnabled() else { return nil }
+        let parent = record.currentVersion.map { record.displayLabel($0) } ?? record.title
+        return "\(parent) (fork)"
+    }
+
+    /// A card made by forking is called "Fork of <parent>" until the first reply gives the on-device model something to go on.
+    private var hasAutomaticForkCardTitle: Bool {
+        guard let from = record.forkedFrom else { return false }
+        return record.title == "Fork of \(from.title)"
+    }
+
+    /// Once the first reply in a version (or a fork card) is in, the on-device model may give it a better name than
+    /// its first message. Nothing happens when that model isn't there or fork names are off.
     private func requestVersionLabel() {
-        guard let v = record.currentVersion, v.labelSource == .firstMessage, let seed = versionLabelSeeds.removeValue(forKey: v.id),
-              aiSummariesEnabled(), Summarizer.isAvailable,
-              let reply = entries.last(where: { $0.kind == .agent })?.text, !reply.isEmpty
+        guard aiForkNamesEnabled(), Summarizer.isAvailable, let reply = entries.last(where: { $0.kind == .agent })?.text, !reply.isEmpty
         else { return }
-        Task { [weak self] in
-            guard let label = await Summarizer.versionLabel(parent: seed.parent, firstMessage: seed.message, reply: reply) else { return }
-            self?.setModelLabel(v.id, label)
+        if let v = record.currentVersion, v.labelSource == .firstMessage, let seed = versionLabelSeeds.removeValue(forKey: v.id) {
+            Task { [weak self] in
+                guard let label = await Summarizer.versionLabel(parent: seed.parent, firstMessage: seed.message, reply: reply) else { return }
+                self?.setModelLabel(v.id, label)
+            }
+        }
+        if let seed = cardNameSeed, hasAutomaticForkCardTitle {
+            cardNameSeed = nil
+            let autoTitle = record.title
+            Task { [weak self] in
+                guard let label = await Summarizer.versionLabel(parent: seed.parent, firstMessage: seed.message, reply: reply),
+                      let self, self.record.title == autoTitle else { return }
+                self.record.title = "\(seed.parent) · \(label)"
+                self.onRecordChange?(self)
+            }
         }
     }
 

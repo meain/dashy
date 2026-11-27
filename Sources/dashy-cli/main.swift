@@ -460,6 +460,27 @@ func runRewind(_ o: Options) async -> Int32 {
             out("FAIL fork at message: \(error)")
             failed = true
         }
+
+        // With on-device fork names off, forks keep the name Claude gives them: "<name> (fork)".
+        store.settings.onDeviceForkNames = false
+        let parentTitle = agent.title
+        if let plain = try? await store.fork(agent, at: firstReply.id) {
+            failed = !check(plain.title == "\(parentTitle) (fork)", "fork card named the way Claude does (\(plain.title))") || failed
+        } else {
+            out("FAIL fork with names off")
+            failed = true
+        }
+        let parentLabel = agent.record.currentVersion.map { agent.record.displayLabel($0) } ?? parentTitle
+        do {
+            // The fork card's replay renumbers nothing here, but the entry is looked up again to be safe.
+            let target = agent.entries.first(where: { $0.kind == .agent && $0.messageId != nil })?.id ?? firstReply.id
+            _ = try await store.rewind(agent, at: target)
+            let v = agent.record.currentVersion
+            failed = !check(v?.label == "\(parentLabel) (fork)" && v?.labelSource == .fixed, "rewound version named \(v?.label ?? "?")") || failed
+        } catch {
+            out("FAIL rewind with names off: \(error)")
+            failed = true
+        }
     }
     store.shutdown()
     out(failed ? "RESULT: FAIL" : "RESULT: PASS")

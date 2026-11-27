@@ -112,3 +112,12 @@ private func record(session: String = "s1") -> AgentRecord {
     let old = try JSONDecoder().decode(AgentRecord.self, from: JSONEncoder().encode(record()))
     #expect(old.versions == nil && old.forkedFrom == nil)
 }
+
+@Test func forkNamesAreOnUnlessTurnedOff() {
+    var settings = AppSettings()
+    #expect(settings.aiForkNamesEnabled)
+    settings.onDeviceForkNames = false
+    #expect(!settings.aiForkNamesEnabled)
+    settings.onDeviceForkNames = true
+    #expect(settings.aiForkNamesEnabled)
+}
