@@ -422,7 +422,7 @@ struct RepoFileViewer: View {
                     }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
-                        if kind == .html, !showSource, let text = state.editText, HTMLScripts.hasScripts(text) {
+                        if scriptsToggleVisible(kind: kind, detected: true) {
                             Button { allowScripts.toggle() } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: allowScripts ? "circle.fill" : "circle").font(Typo.ui(size: 7))
@@ -466,6 +466,9 @@ struct RepoFileViewer: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let onOpenInFiles {
                                     moreRow("Open in Files tab") { onOpenInFiles() }
+                                }
+                                if scriptsToggleVisible(kind: kind, detected: false) {
+                                    moreRow(allowScripts ? "Scripts: on" : "Scripts: off") { allowScripts.toggle() }
                                 }
                                 moreRow("Open in external") { model.openInEditor(full) }
                                 moreRow("Copy path") {
@@ -537,6 +540,13 @@ struct RepoFileViewer: View {
         }
         .frame(width: 300)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+    }
+
+    /// The Scripts toggle belongs to a rendered HTML page. It is a bar button when a script was detected
+    /// (`detected: true`) and a ⋯ menu row when none was (`detected: false`), so it is always reachable.
+    private func scriptsToggleVisible(kind: FileKind, detected: Bool) -> Bool {
+        guard kind == .html, !showSource, let text = state.editText else { return false }
+        return HTMLScripts.hasScripts(text) == detected
     }
 
     private func moreRow(_ title: String, action: @escaping () -> Void) -> some View {

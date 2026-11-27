@@ -1,7 +1,7 @@
 import Foundation
 
-/// Whether an HTML page has anything JavaScript could run: a `<script>` tag, an inline `on…=` handler or a `javascript:` URL.
-/// Used to show the Scripts toggle only when it would change something. A rough scan, not a parser.
+/// Whether an HTML page visibly has something JavaScript could run: a `<script>` tag, an inline `on…=` handler or a `javascript:` URL.
+/// Used to show the Scripts toggle as a button; otherwise it lives in the ⋯ menu. A rough scan, not a parser.
 public enum HTMLScripts {
     private static let patterns: [NSRegularExpression] = [
         #"<script[\s>/]"#,
