@@ -77,6 +77,24 @@ public enum Summarizer {
         return raw.flatMap(cleanSlug)
     }
 
+    /// A short name for a conversation branch by what it does differently from the one it came from.
+    public static func versionLabel(parent: String, firstMessage: String, reply: String) async -> String? {
+        let raw = await generate(instructions: """
+            You name branches of a coding conversation. Reply with a name of two to five words that says what this \
+            branch does differently from the one it came from, not the topic. No quotes, no trailing punctuation, \
+            nothing else. Example: Streaming reader instead
+            """, input: """
+            The branch came from one called "\(parent)".
+
+            First message in the branch:
+            \(head(firstMessage, 500))
+
+            Start of the reply:
+            \(head(reply, 700))
+            """, timeout: 6)
+        return raw.flatMap { VersionLabel.clean($0) }
+    }
+
     // MARK: Cleaning (the model adds markdown, quotes and bullets however it is asked not to)
 
     static func cleanLine(_ s: String) -> String? {

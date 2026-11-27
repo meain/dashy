@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+private func record(session: String = "s1") -> AgentRecord {
+    var r = AgentRecord(title: "Fix importer", cwd: "/tmp", projectPath: "/tmp")
+    r.sessionId = session
+    return r
+}
+
+@Test func theFirstBranchKeepsTheOldSessionAsTheOriginal() {
+    var r = record()
+    let child = r.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 4)
+    r.sessionId = "s2"
+    #expect(r.versions?.count == 2)
+    #expect(r.versions?.first?.kind == .original && r.versions?.first?.turns == 4)
+    #expect(r.currentVersion?.id == child.id && child.parentId == r.versions?.first?.id)
+    #expect(child.label == "Rewound" && child.labelSource == .placeholder)
+}
+
+@Test func aBranchOfABranchNestsAndTheOutlineIsDepthFirst() {
+    var r = record()
+    let t0 = Date(timeIntervalSince1970: 1000)
+    r.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 3, now: t0)
+    r.sessionId = "s2"
+    r.recordBranch(from: "s2", to: "s3", kind: .edit, leavingTurns: 5, now: t0 + 10)
+    r.sessionId = "s3"
+    // A sibling of s2, made later from the original.
+    var other = AgentVersion(sessionId: "s4", parentId: r.versions![0].id, label: "Streaming", labelSource: .model, kind: .fork,
+                             createdAt: t0 + 20)
+    other.turns = 2
+    r.versions!.append(other)
+    let rows = r.versionOutline()
+    #expect(rows.map(\.version.sessionId) == ["s1", "s2", "s3", "s4"])
+    #expect(rows.map(\.depth) == [0, 1, 2, 1])
+    #expect(rows.first { $0.isCurrent }?.version.sessionId == "s3")
+}
+
+@Test func hidingAVersionLiftsItsChildren() {
+    var r = record()
+    r.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 3)
+    r.sessionId = "s2"
+    r.recordBranch(from: "s2", to: "s3", kind: .rewind, leavingTurns: 5)
+    r.sessionId = "s3"
+    let middle = r.versions!.first { $0.sessionId == "s2" }!.id
+    r.updateVersion(middle) { $0.archived = true }
+    let rows = r.versionOutline()
+    #expect(rows.map(\.version.sessionId) == ["s1", "s3"])
+    #expect(rows.map(\.depth) == [0, 1])
+    #expect(r.shownVersions.count == 2)
+}
+
+@Test func theFirstVersionIsNamedAfterTheCardUnlessRenamed() {
+    var r = record()
+    r.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 1)
+    let root = r.versions![0]
+    #expect(r.displayLabel(root) == "Fix importer")
+    r.title = "Importer rewrite"
+    #expect(r.displayLabel(root) == "Importer rewrite")
+    r.updateVersion(root.id) { $0.label = "The first try"; $0.labelSource = .user }
+    #expect(r.displayLabel(r.versions![0]) == "The first try")
+}
+
+@Test func aSessionMissingFromTheListBecomesAVersion() {
+    var r = record()
+    #expect(r.ensureCurrentVersion()?.kind == .original)
+    r.sessionId = "restarted"
+    #expect(r.currentVersion == nil)
+    r.ensureCurrentVersion()
+    #expect(r.versions?.count == 2 && r.currentVersion?.sessionId == "restarted")
+    // Calling it again adds nothing.
+    r.ensureCurrentVersion()
+    #expect(r.versions?.count == 2)
+}
+
+@Test func compactionUndoVersionKeepsItsName() {
+    var r = record()
+    let v = r.recordBranch(from: "s1", to: "s2", kind: .compaction, leavingTurns: 9)
+    #expect(v.label == "Before compaction" && v.labelSource == .fixed)
+}
+
+@Test func labelsFromMessages() {
+    #expect(VersionLabel.fromMessage("Use a streaming reader instead") == "Use a streaming reader instead")
+    #expect(VersionLabel.fromMessage("\n\n## Try this\nsecond line") == "Try this")
+    #expect(VersionLabel.fromMessage("   spaced    out   words ") == "spaced out words")
+    let long = VersionLabel.fromMessage("Replace the encoding/csv reader with a bufio.Scanner and keep the BOM handling in one place")
+    #expect(long.hasSuffix("…") && long.count <= 45)
+    #expect(!long.contains("  "))
+    #expect(VersionLabel.fromMessage("   \n  ") == "")
+}
+
+@Test func modelReplyBecomesALabel() {
+    #expect(VersionLabel.clean("\"Streaming reader instead\".\nbecause…") == "Streaming reader instead")
+    #expect(VersionLabel.clean("**Strip BOM only**") == "Strip BOM only")
+    #expect(VersionLabel.clean("") == nil)
+    #expect(VersionLabel.clean(String(repeating: "word ", count: 40)) == nil)
+}
+
+@Test func versionsSurviveTheRecordRoundTripAndAnUnknownKindDoesNotBreakIt() throws {
+    var r = record()
+    r.recordBranch(from: "s1", to: "s2", kind: .edit, leavingTurns: 2)
+    r.forkedFrom = ForkOrigin(agentId: UUID(), title: "Parent")
+    let data = try JSONEncoder().encode(r)
+    let back = try JSONDecoder().decode(AgentRecord.self, from: data)
+    #expect(back.versions == r.versions && back.forkedFrom == r.forkedFrom)
+
+    var json = String(data: data, encoding: .utf8)!
+    json = json.replacingOccurrences(of: "\"edit\"", with: "\"someFutureKind\"")
+    let tolerant = try JSONDecoder().decode(AgentRecord.self, from: Data(json.utf8))
+    #expect(tolerant.versions?.count == 2)
+    // An old record has none of it.
+    let old = try JSONDecoder().decode(AgentRecord.self, from: JSONEncoder().encode(record()))
+    #expect(old.versions == nil && old.forkedFrom == nil)
+}

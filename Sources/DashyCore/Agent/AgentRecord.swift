@@ -98,6 +98,11 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var budget: AgentBudget?
     /// Time spent in turns, folded in when each turn ends. The running turn adds to it live (`AgentSession.workSeconds`).
     public var workSeconds: Double?
+    /// The card's conversation versions: every rewind, edit, summary, compaction undo and fork inside the card keeps
+    /// what was cut as a version of its own (see `AgentVersion`). Empty until the first branch.
+    public var versions: [AgentVersion]?
+    /// Set on a card made by forking another card, so it can say so and link back.
+    public var forkedFrom: ForkOrigin?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

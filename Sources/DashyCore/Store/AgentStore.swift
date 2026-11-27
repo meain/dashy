@@ -539,6 +539,19 @@ public final class AgentStore {
         try await s.rewind(at: startedEntry(s, entryId))
     }
 
+    /// Show another of the card's versions (see `AgentSession.switchVersion`), resuming the agent first if it isn't
+    /// running.
+    public func switchVersion(_ s: AgentSession, id: String) async throws {
+        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
+        try await s.switchVersion(id)
+    }
+
+    /// Start a new version at the end of the conversation (see `AgentSession.branchAtEnd`).
+    public func branchAtEnd(_ s: AgentSession) async throws {
+        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
+        try await s.branchAtEnd()
+    }
+
     /// Replace everything after an agent message with a summary the agent writes (see
     /// `AgentSession.summarize`), resuming the agent first if it isn't running.
     public func summarize(_ s: AgentSession, from entryId: String) async throws {
@@ -975,15 +988,24 @@ public final class AgentStore {
     /// Continue from a copy of this agent's conversation as a new agent next to it. The fork shares the
     /// original's folder, so archiving it never removes the workspace. `prompt` is sent once it is running.
     @discardableResult
-    public func fork(_ s: AgentSession, title: String? = nil, prompt: String? = nil) async throws -> AgentSession {
+    public func fork(_ s: AgentSession, at entryId: String? = nil, title: String? = nil, prompt: String? = nil) async throws -> AgentSession {
         guard !s.isSubagent else { throw ControlError("Can't fork a subagent") }
+        // After a resume the replay gives every entry a new id, so a message is found again once it is running.
+        var forkEntry: String?
+        if let entryId { forkEntry = try await startedEntry(s, entryId) }
         if s.status != .ready { await start(s, initialPrompt: nil, effort: nil) }
         guard s.status == .ready, let sid = s.record.sessionId else {
             throw ControlError("Couldn't start \(s.title) to fork it")
         }
+        var messageId: String?
+        if let forkEntry {
+            let point = s.forkPoint(at: forkEntry)
+            guard point.ok, let mid = point.messageId else { throw ControlError("There is nothing before that message to fork from") }
+            messageId = mid
+        }
         let rt = try await ensureHost()
         let forkTitle = title ?? "Fork of \(s.title)"
-        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: forkTitle)
+        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: messageId, title: forkTitle)
         // The adapter opens the copy; close it so the normal resume path can load it.
         rt.closeSession(r.sessionId, subagents: [])
         var record = AgentRecord(title: forkTitle, cwd: s.record.cwd, projectPath: s.record.projectPath,
@@ -991,6 +1013,7 @@ public final class AgentStore {
         record.effort = s.record.effort
         record.sessionId = r.sessionId
         record.focus = s.record.focus
+        record.forkedFrom = ForkOrigin(agentId: s.id, title: s.title)
         let f = makeSession(record)
         let at = agents.firstIndex { $0.id == s.id }.map { $0 + 1 } ?? agents.count
         agents.insert(f, at: at)
