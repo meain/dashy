@@ -1394,6 +1394,13 @@ public final class AgentSession: Identifiable {
 
     /// What Claude would call a fork of the version on screen, "<name> (fork)", when naming forks is off. Nil when
     /// the on-device model names them, and for a compaction undo, which has a name of its own.
+    /// The SDK's own name for a fork, "<something> (fork)", on a card that already has a title. The adapter reports it for
+    /// a session that was forked (and again when such a session is resumed after a restart, since its log keeps the name),
+    /// and adopting it renamed the card once per fork: "X (fork) (fork)".
+    func isAutomaticForkTitle(_ title: String) -> Bool {
+        title.hasSuffix(" (fork)") && !(record.title.isEmpty || record.title == "New agent")
+    }
+
     func claudeForkName(for kind: AgentVersion.Kind) -> String? {
         guard kind != .compaction, !aiForkNamesEnabled() else { return nil }
         let parent = record.currentVersion.map { record.displayLabel($0) } ?? record.title
@@ -1897,7 +1904,7 @@ public final class AgentSession: Identifiable {
             if !c.isEmpty { configOptions = c }
             currentModeId = modeOption?.currentString ?? currentModeId
         case .sessionInfo(let title, _):
-            if let title, !title.isEmpty, !isSubagent, adoptsSessionTitle, !ignoredForkTitles.contains(title), record.title != title {
+            if let title, !title.isEmpty, !isSubagent, adoptsSessionTitle, !ignoredForkTitles.contains(title), !isAutomaticForkTitle(title), record.title != title {
                 record.title = title
                 onRecordChange?(self)
             }

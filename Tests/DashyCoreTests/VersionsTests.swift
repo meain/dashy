@@ -146,3 +146,35 @@ private func record(session: String = "s1") -> AgentRecord {
     store.linkLegacyForks()
     #expect(fork.record.forkedFrom?.agentId == parent.id)
 }
+
+@Test func aTitleTheAdapterSuffixedWithForkIsRepairedFromTheFirstVersion() {
+    var r = AgentRecord(title: "Dashy rewind and fork UI", cwd: "/tmp", projectPath: "/tmp")
+    r.sessionId = "s1"
+    r.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 1)
+    #expect(r.titleWithoutLeakedForkSuffixes() == nil)
+    r.title = "Dashy rewind and fork UI (fork) (fork)"
+    #expect(r.titleWithoutLeakedForkSuffixes() == "Dashy rewind and fork UI")
+    // A title you renamed the first version for, or one that differs, is left alone.
+    r.title = "Something else (fork)"
+    #expect(r.titleWithoutLeakedForkSuffixes() == nil)
+    r.updateVersion(r.versions![0].id) { $0.label = "Dashy rewind and fork UI"; $0.labelSource = .user }
+    r.title = "Dashy rewind and fork UI (fork)"
+    #expect(r.titleWithoutLeakedForkSuffixes() == nil)
+}
+
+@MainActor
+@Test func theAdaptersForkTitleDoesNotRenameACardThatHasOne() {
+    var r = AgentRecord(title: "Dashy rewind and fork UI", cwd: "/tmp", projectPath: "/tmp")
+    r.sessionId = "s1"
+    let s = AgentSession(record: r)
+    s.handle(.sessionInfo(title: "Dashy rewind and fork UI (fork)", updatedAt: nil))
+    #expect(s.record.title == "Dashy rewind and fork UI")
+    // A real rename still goes through, and a card with no title yet takes whatever it is given.
+    s.handle(.sessionInfo(title: "A better name", updatedAt: nil))
+    #expect(s.record.title == "A better name")
+    var fresh = AgentRecord(title: "New agent", cwd: "/tmp", projectPath: "/tmp")
+    fresh.sessionId = "s2"
+    let f = AgentSession(record: fresh)
+    f.handle(.sessionInfo(title: "Something (fork)", updatedAt: nil))
+    #expect(f.record.title == "Something (fork)")
+}

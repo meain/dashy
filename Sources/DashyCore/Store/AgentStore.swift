@@ -142,9 +142,19 @@ public final class AgentStore {
             return makeSession(r)
         }
         restoring = false
+        repairLeakedForkTitles()
         linkLegacyForks()
         watchQueue()
         loadPreviews()
+    }
+
+    /// Cards the adapter renamed "X (fork)" once per fork get their own title back, from the first version.
+    public func repairLeakedForkTitles() {
+        var changed = false
+        for a in agents where !a.isSubagent {
+            if let t = a.record.titleWithoutLeakedForkSuffixes() { a.record.title = t; changed = true }
+        }
+        if changed { save() }
     }
 
     /// Cards forked before forks recorded their parent: one titled "Fork of X" (or "X (fork)") in the same project as

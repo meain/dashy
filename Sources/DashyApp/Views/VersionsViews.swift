@@ -68,6 +68,8 @@ struct VersionsPanel: View {
     @ViewState private var draft = ""
     /// Why the last click did nothing (the agent is loading, the log is gone).
     @ViewState private var note: String?
+    /// The row whose Rename and Hide are showing (the ⋯ was clicked).
+    @ViewState private var actionsFor: String?
 
     var body: some View {
         let record = agent.record
@@ -90,7 +92,7 @@ struct VersionsPanel: View {
             } else {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { row in
-                        VersionRowView(agent: agent, row: row, editing: $editing, draft: $draft, note: $note)
+                        VersionRowView(agent: agent, row: row, editing: $editing, draft: $draft, note: $note, actionsFor: $actionsFor)
                     }
                 }
             }
@@ -192,6 +194,7 @@ private struct VersionRowView: View {
     @Binding var editing: String?
     @Binding var draft: String
     @Binding var note: String?
+    @Binding var actionsFor: String?
     @Environment(AppModel.self) private var model
     @ViewState private var hovering = false
 
@@ -214,11 +217,19 @@ private struct VersionRowView: View {
                     .foregroundStyle(v.isGone ? .secondary : .primary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                // The ⋯ stays in the row (only its look changes with the pointer): taking it out when the row stops
-                // being hovered closed its menu the moment it opened, since the pointer leaves the row for the menu.
-                ZStack(alignment: .trailing) {
-                    right(v, activity).opacity(hovering ? 0 : 1)
-                    menu(v).opacity(hovering ? 1 : 0)
+                if actionsFor == v.id {
+                    actions(v)
+                } else {
+                    // The ⋯ is a plain button that stays in the row (only its look follows the pointer). It used to be a
+                    // menu, which closed as soon as it opened: the pointer leaves the row for the menu, and the click also
+                    // reached the row's own.
+                    ZStack(alignment: .trailing) {
+                        right(v, activity).opacity(hovering ? 0 : 1)
+                        Button { actionsFor = v.id } label: { Icon("ellipsis", size: .small).contentShape(Rectangle()) }
+                            .buttonStyle(.plain)
+                            .opacity(hovering ? 1 : 0)
+                            .help("Rename or hide this version")
+                    }
                 }
             }
         }
@@ -228,7 +239,7 @@ private struct VersionRowView: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture {
-            guard editing == nil, !row.isCurrent else { return }
+            guard editing == nil, actionsFor == nil, !row.isCurrent else { return }
             if let blocked { note = blocked } else { note = nil; model.switchVersion(agent, id: v.id) }
         }
         .contextMenu { menuItems(v) }
@@ -305,14 +316,17 @@ private struct VersionRowView: View {
         }
     }
 
-    private func menu(_ v: AgentVersion) -> some View {
-        Menu { menuItems(v) } label: {
-            Icon("ellipsis", size: .small).contentShape(Rectangle())
+    /// Rename and Hide, in the row where the ⋯ was.
+    private func actions(_ v: AgentVersion) -> some View {
+        HStack(spacing: 10) {
+            Button("Rename") { draft = agent.record.displayLabel(v); editing = v.id; actionsFor = nil }
+            if !row.isCurrent { Button("Hide") { agent.archiveVersion(v.id); actionsFor = nil } }
+            Button { actionsFor = nil } label: { Icon("xmark", size: .small).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .buttonStyle(.dashyBorderless)
+        .controlSize(.small)
+        .font(Typo.ui(size: 11.5))
     }
 
     @ViewBuilder private func menuItems(_ v: AgentVersion) -> some View {

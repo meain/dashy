@@ -199,6 +199,17 @@ extension AgentRecord {
         return true
     }
 
+    /// The card's title with "(fork)" suffixes the adapter added removed, when the first version remembers the title it
+    /// had before them ("X (fork) (fork)" back to "X"). Nil when there is nothing to repair.
+    public func titleWithoutLeakedForkSuffixes() -> String? {
+        guard let root = versions?.first(where: { $0.parentId == nil }), root.labelSource != .user, !root.label.isEmpty,
+              !root.label.hasSuffix(" (fork)"), title != root.label, title.hasPrefix(root.label) else { return nil }
+        var rest = Substring(title.dropFirst(root.label.count))
+        var removed = 0
+        while rest.hasPrefix(" (fork)") { rest = rest.dropFirst(" (fork)".count); removed += 1 }
+        return rest.isEmpty && removed > 0 ? root.label : nil
+    }
+
     /// The name to show for a version: the card's own title for the first, unless you renamed it.
     public func displayLabel(_ v: AgentVersion) -> String {
         if v.parentId == nil, v.labelSource != .user { return title }
