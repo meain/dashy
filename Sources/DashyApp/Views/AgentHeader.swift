@@ -336,9 +336,6 @@ struct HeaderMoreMenu: View {
             }
             Toggle("Focus Mode", isOn: Binding(get: { agent.record.isFocus }, set: { model.store.setFocus(agent.id, $0) }))
             Button("Terminal  ⌃`") { model.toggleTerminal(agent) }
-            if !agent.isSubagent && agent.record.plannedPrompt == nil {
-                Button("Fork Agent") { model.fork(agent) }
-            }
             if let onTop {
                 Toggle("Keep Window on Top", isOn: onTop)
             }
