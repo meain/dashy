@@ -200,6 +200,16 @@ extension ControlHandler {
             if let p = v.parentId { j["parent"] = .string(p) }
             if let t = row.isCurrent ? s.entries.filter({ $0.kind == .user }).count : v.turns { j["turns"] = .int(t) }
             if v.isGone { j["gone"] = .bool(true) }
+            // What it is doing, when it has a session running (the one on screen, or one kept in the background).
+            if let a = store.activity(of: v.id, in: s) {
+                switch a {
+                case .idle: j["activity"] = "idle"
+                case .working: j["activity"] = "working"
+                case .needsYou(let what): j["activity"] = "needs you"; if let what { j["detail"] = .string(what) }
+                case .finished: j["activity"] = "finished"
+                case .error(let m): j["activity"] = "error"; if let m { j["detail"] = .string(m) }
+                }
+            }
             return .object(j)
         })
         return .object(o)

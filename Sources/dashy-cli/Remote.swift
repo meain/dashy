@@ -370,7 +370,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if cmd != "versions" { out("\(cmd == "switch" ? "showing" : "branched") \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
             for v in r["versions"]?.arrayValue ?? [] {
                 let indent = String(repeating: "  ", count: v["depth"]?.intValue ?? 0)
-                let meta = [v["turns"]?.intValue.map { "\($0) turns" }, v["gone"]?.boolValue == true ? "log gone" : nil].compactMap { $0 }.joined(separator: ", ")
+                let meta = [v["turns"]?.intValue.map { "\($0) turns" }, v["gone"]?.boolValue == true ? "log gone" : nil,
+                            v["activity"]?.stringValue.flatMap { $0 == "idle" ? nil : $0 }].compactMap { $0 }.joined(separator: ", ")
                 out("\(v["current"]?.boolValue == true ? "*" : " ") \(indent)\(v["label"]?.stringValue ?? "")  [\(v["kind"]?.stringValue ?? "")]  \(String((v["id"]?.stringValue ?? "").prefix(8)))\(meta.isEmpty ? "" : "  (\(meta))")")
             }
         case "note":
