@@ -11,7 +11,7 @@ extension AgentSession {
 
     /// Where the agent stands against its budget; nil without one.
     public var budgetReading: AgentBudget.Reading? {
-        record.budget?.reading(spent: cost, workSeconds: workSeconds)
+        cardRecord.budget?.reading(spent: totalCost, workSeconds: workSeconds)
     }
 
     /// At 80% of a cap or past it.
@@ -60,11 +60,12 @@ extension AgentSession {
 
     /// Stop the run if a cap is reached. Fires once: `hit` stays set until the cap is raised or re-armed.
     func checkBudget() {
-        guard !isSubagent, !isReplaying, !buildingFixture, var b = record.budget, b.hit == nil,
-              let r = b.reading(spent: cost, workSeconds: workSeconds), r.level == .tripped, isWorking else { return }
-        let text = b.hitText(spent: cost, workSeconds: workSeconds)
+        guard !isSubagent, !isReplaying, !buildingFixture, var b = cardRecord.budget, b.hit == nil,
+              let r = b.reading(spent: totalCost, workSeconds: workSeconds), r.level == .tripped, isWorking else { return }
+        let text = b.hitText(spent: totalCost, workSeconds: workSeconds)
         b.hit = text
-        record.budget = b
+        let tripped = b
+        updateCard { $0.budget = tripped }
         cancel()
         appendEntry(TranscriptEntry(kind: .notice(severity: "warning"), text: "Budget reached: \(text). The run was stopped.", turn: turn))
         onRecordChange?(self)

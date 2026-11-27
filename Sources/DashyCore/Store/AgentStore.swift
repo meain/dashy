@@ -48,7 +48,13 @@ public struct NewAgentRequest: Sendable {
 @MainActor
 @Observable
 public final class AgentStore {
-    public private(set) var agents: [AgentSession] = []
+    public internal(set) var agents: [AgentSession] = []
+    /// Live sessions of versions that aren't on screen, by card and version: a version keeps running when another is
+    /// shown. Held strongly, since the runtime only keeps weak references to sessions. The card's own session (the one in
+    /// `agents`) is not in here.
+    public internal(set) var versionSessions: [UUID: [String: AgentSession]] = [:]
+    /// Another session of a card took its place on screen (the old one, the new one).
+    @ObservationIgnored public var onForegroundSwap: ((AgentSession, AgentSession) -> Void)?
     public private(set) var archived: [AgentRecord] = []
     public var selectedId: UUID?
     public var comments: [ReviewComment] = [] { didSet { scheduleSave() } }
@@ -555,31 +561,6 @@ public final class AgentStore {
         return true
     }
 
-    /// Rewind an agent at a transcript entry (see `AgentSession.rewind`), resuming it first if it isn't
-    /// running. Returns the user text that was cut, for the composer.
-    public func rewind(_ s: AgentSession, at entryId: String, kind: AgentVersion.Kind? = nil) async throws -> String? {
-        try await s.rewind(at: startedEntry(s, entryId), kind: kind)
-    }
-
-    /// Show another of the card's versions (see `AgentSession.switchVersion`), resuming the agent first if it isn't
-    /// running.
-    public func switchVersion(_ s: AgentSession, id: String) async throws {
-        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
-        try await s.switchVersion(id)
-    }
-
-    /// Start a new version at the end of the conversation (see `AgentSession.branchAtEnd`).
-    public func branchAtEnd(_ s: AgentSession) async throws {
-        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
-        try await s.branchAtEnd()
-    }
-
-    /// Replace everything after an agent message with a summary the agent writes (see
-    /// `AgentSession.summarize`), resuming the agent first if it isn't running.
-    public func summarize(_ s: AgentSession, from entryId: String) async throws {
-        try await s.summarize(from: startedEntry(s, entryId))
-    }
-
     /// Compact an agent's conversation (see `AgentSession.compact`), resuming it first if it isn't running.
     @discardableResult
     public func compact(_ s: AgentSession, trigger: CompactionMark.Trigger = .manual) async throws -> CompactionMark {
@@ -587,26 +568,9 @@ public final class AgentStore {
         return try await s.compactAndWait(trigger: trigger)
     }
 
-    /// Undo a compaction (the latest one when `id` is nil), resuming the agent first if it isn't running.
-    public func undoCompaction(_ s: AgentSession, id: String? = nil) async throws {
-        if s.status == .notStarted || s.status == .stopped { await start(s, initialPrompt: nil, effort: nil) }
-        guard let id = id ?? s.record.compactions?.last(where: { $0.canUndo })?.id else {
-            throw ACPError(code: ACPError.invalidParams, message: "No compaction to undo")
-        }
-        try await s.undoCompaction(id)
-    }
-
-    /// Redo the compaction that was just undone.
-    public func redoCompaction(_ s: AgentSession, id: String? = nil) async throws {
-        guard let id = id ?? s.record.compactions?.last(where: \.isRestored)?.id else {
-            throw ACPError(code: ACPError.invalidParams, message: "No undone compaction to redo")
-        }
-        try await s.redoCompaction(id)
-    }
-
     /// The transcript entry to act on, after resuming the agent if it isn't running. The replay gives every
     /// entry a new id, so the entry is found again by its message id and text.
-    private func startedEntry(_ s: AgentSession, _ entryId: String) async throws -> String {
+    func startedEntry(_ s: AgentSession, _ entryId: String) async throws -> String {
         guard s.status == .notStarted || s.status == .stopped, let ref = s.entries.first(where: { $0.id == entryId })
         else { return entryId }
         await start(s, initialPrompt: nil, effort: nil)
@@ -741,7 +705,7 @@ public final class AgentStore {
         return all.sorted { ($0.updatedDate ?? .distantPast) > ($1.updatedDate ?? .distantPast) }
     }
 
-    private func start(_ s: AgentSession, initialPrompt: String?, blocks: [ContentBlock]? = nil, display: String? = nil,
+    func start(_ s: AgentSession, initialPrompt: String?, blocks: [ContentBlock]? = nil, display: String? = nil,
                        effort: String?) async
     {
         do {
@@ -839,13 +803,13 @@ public final class AgentStore {
         return await task.value
     }
 
-    private func makeSession(_ r: AgentRecord) -> AgentSession {
+    func makeSession(_ r: AgentRecord) -> AgentSession {
         let s = AgentSession(record: r)
         wire(s)
         return s
     }
 
-    private func wire(_ s: AgentSession) {
+    func wire(_ s: AgentSession) {
         s.onRecordChange = { [weak self] _ in self?.save() }
         s.aiSummariesEnabled = { [weak self] in self?.settings.aiSummariesEnabled ?? false }
         s.aiRepliesEnabled = { [weak self] in self?.settings.aiRepliesEnabled ?? false }
@@ -853,15 +817,23 @@ public final class AgentStore {
         s.onPending = { [weak self] session, p in
             self?.wake(Self.top(of: session).id, forRequest: true); self?.noteScheduleAskedYou(Self.top(of: session)); self?.onPending?(session, p)
         }
+        s.siblingActivities = { [weak self, weak s] in
+            guard let self, let s, let list = self.versionSessions[s.id] else { return [] }
+            return list.values.filter { $0 !== s }.map(\.activity)
+        }
+        s.otherVersionsCost = { [weak self, weak s] in self?.otherVersionsCost(of: s) ?? 0 }
         s.onTurnEnd = { [weak self] session, stop in
             self?.wake(Self.top(of: session).id, onlyIfUntilMessage: true)
-            self?.recordScheduleOutcome(session, stop: stop)
+            // A version off screen isn't the card's outcome; it only counts as recent activity.
+            if session.isDetached { self?.agent(session.id)?.record.lastActivityAt = Date() } else { self?.recordScheduleOutcome(session, stop: stop) }
             self?.save()
             self?.refreshCommentHints(for: session)
             self?.refreshCacheClock(session)
             self?.onTurnEnd?(session, stop)
         }
         s.onBudgetTrip = { [weak self] session, text in
+            for other in self?.versionSessions[session.id]?.values ?? [:].values where other !== session { _ = other.cancel() }
+            if let card = self?.agent(session.id), card !== session { _ = card.cancel() }
             self?.recordScheduleOutcome(session, stop: .cancelled)
             self?.onNotify?(session, "\(session.title): budget reached", "\(text). The run was stopped.", "warn")
         }
@@ -953,6 +925,7 @@ public final class AgentStore {
     public func archive(_ s: AgentSession, removeWorkspace: Bool, waitForRemoval: Bool = true) async {
         recordScheduleOutcome(s, archiving: true)
         s.stop()
+        dropVersionSessions(of: s.id)
         var r = s.persistedRecord
         r.archived = true
         r.archivedAt = Date()
@@ -1062,6 +1035,7 @@ public final class AgentStore {
         idleCompactionTask?.cancel()
         snoozeTask?.cancel()
         for a in agents { a.stop(closing: false) }
+        for d in versionSessions.values.flatMap(\.values) { d.stop(closing: false) }
         runtime?.shutdown()
         runtime = nil
         save(immediately: true)

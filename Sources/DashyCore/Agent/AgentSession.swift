@@ -185,6 +185,15 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored public var aiRepliesEnabled: () -> Bool = { false }
     /// Set by the store; forks (versions and fork cards) are named by the on-device model only while it returns true.
     @ObservationIgnored public var aiForkNamesEnabled: () -> Bool = { true }
+    /// Set by the store on a version session that isn't on screen: it reads the card's record (held by the session that
+    /// is) and writes card-level changes (versions, compaction marks, the title) there, so the card has one writer and a
+    /// detached session's copy of them is never saved.
+    @ObservationIgnored public var cardRecordProvider: (() -> AgentRecord?)?
+    @ObservationIgnored public var cardUpdater: (((inout AgentRecord) -> Void) -> Void)?
+    /// The other versions' activities, for the card on screen (set by the store).
+    @ObservationIgnored public var siblingActivities: () -> [VersionActivity] = { [] }
+    /// What the card's other versions have spent (set by the store), added to this session's cost.
+    @ObservationIgnored public var otherVersionsCost: () -> Double = { 0 }
     /// The summary and replies being written for the turn that just ended; notifications wait for it.
     @ObservationIgnored public private(set) var summaryTask: Task<Void, Never>?
 
@@ -216,13 +225,14 @@ public final class AgentSession: Identifiable {
     /// The first message and the parent's name for versions waiting for a model-written name. Lost on a restart,
     /// which only means the first-message name stays.
     @ObservationIgnored private var versionLabelSeeds: [String: (message: String, parent: String)] = [:]
-    /// True while `switchVersion` loads a session, so the title that session carries doesn't rename the card.
-    @ObservationIgnored private var isSwitchingVersion = false
     /// The first message and the parent's title for a fork card still waiting for a model-written name.
     @ObservationIgnored private var cardNameSeed: (message: String, parent: String)?
     /// Titles the SDK gives a fork ("<title> (fork)") that must not rename the card. A rewind or compaction undo forks
     /// the session and the adapter reports that title back, even after the copy is renamed to the card's own.
     @ObservationIgnored private var ignoredForkTitles: Set<String> = []
+    /// False on a session the store made for a version: the card already has its title, and the one a forked or
+    /// loaded session reports ("<title> (fork)") must not replace it.
+    @ObservationIgnored public var adoptsSessionTitle = true
 
     public init(record: AgentRecord) {
         id = record.id
@@ -284,19 +294,49 @@ public final class AgentSession: Identifiable {
     }
     public var title: String { record.title }
 
+    // MARK: The card behind this session
+
+    /// A version that is running but not on screen.
+    public var isDetached: Bool { cardUpdater != nil }
+
+    /// The card's record: this one on screen, the on-screen session's when detached.
+    public var cardRecord: AgentRecord { cardRecordProvider?() ?? record }
+
+    /// Change card-level fields (versions, compaction marks, title, budget) where the card keeps them.
+    public func updateCard(_ body: (inout AgentRecord) -> Void) {
+        if let cardUpdater {
+            cardUpdater(body)
+        } else {
+            body(&record)
+            onRecordChange?(self)
+        }
+    }
+
+    /// The version this session is, from the card's list.
+    public var ownVersion: AgentVersion? {
+        guard let sid = record.sessionId else { return nil }
+        return cardRecord.versions?.first { $0.sessionId == sid }
+    }
+
+    /// What the card has cost across its versions.
+    public var totalCost: Double { cost + otherVersionsCost() }
+
     // MARK: Derived state
 
     public var isWorking: Bool { inFlightPrompts > 0 || unsolicitedTurn || (isSubagent && subagentState == "running") }
 
     public var state: AgentState {
-        if !pending.isEmpty || children.contains(where: { $0.state == .needsYou }) { return .needsYou }
+        // The card's other versions count: one that needs you makes the card need you, so a prompt can't wait unseen.
+        let others = isSubagent ? [] : siblingActivities()
+        if !pending.isEmpty || children.contains(where: { $0.state == .needsYou }) || others.contains(where: \.needsYou) { return .needsYou }
         if case .failed = status { return .error }
         if status == .connecting { return .connecting }
         if isWorking { return .working }
         if lastError != nil { return .error }
         if let s = lastStopReason, s == .refusal || s == .maxTokens { return .error }
+        if others.contains(where: \.isWorking) { return .working }
         if !isSubagent, hasBackgroundWork { return .background }
-        if unread { return .unread }
+        if unread || others.contains(where: \.isFinished) { return .unread }
         return .idle
     }
 
@@ -1215,12 +1255,13 @@ public final class AgentSession: Identifiable {
     }
 
     /// `canRewind(at:)` for an entry known to be in the transcript (a row on screen), without the scan.
-    public var canRewindNow: Bool { status == .ready && !isWorking && !isSubagent && !isRewinding }
+    /// A running turn doesn't block this: the version that is running keeps running, and the branch is a new session.
+    public var canRewindNow: Bool { status == .ready && !isSubagent && !isRewinding && !isReplaying }
 
     /// Every entry `canSummarize(from:)` accepts, in one pass. Asking per row made each transcript
     /// render O(n²).
     public func summarizableEntryIds() -> Set<String> {
-        guard !isSummarizing, !isRewinding, canRewindNow,
+        guard !isSummarizing, !isRewinding, canRewindNow, !isWorking,
               let lastTalk = entries.lastIndex(where: { $0.kind == .user || $0.kind == .agent })
         else { return [] }
         var ids = Set<String>()
@@ -1228,68 +1269,63 @@ public final class AgentSession: Identifiable {
         return ids
     }
 
-    /// Cut the conversation back to `entryId`: before it when it's a user message (the text comes back),
-    /// through it when it's an agent message. The agent continues in a fork of its session, so files on
-    /// disk are untouched. With nothing earlier to keep, it starts a fresh session.
-    @discardableResult
-    public func rewind(at entryId: String, kind: AgentVersion.Kind? = nil) async throws -> String? {
-        guard let rt = runtime, let old = record.sessionId, status == .ready, !isWorking, !isRewinding,
-              let i = entries.firstIndex(where: { $0.id == entryId })
-        else { throw ACPError(code: ACPError.invalidParams, message: "Can't rewind right now") }
+    /// What a branch needs from the transcript: where to fork the session, what the version you leave is worth, and
+    /// the text of a cut message of yours (for editing).
+    public struct BranchPlan: Sendable {
+        public var forkPoint: String?
+        public var leavingTurns: Int
+        public var kind: AgentVersion.Kind
+        public var cutText: String?
+    }
+
+    /// The plan for going back to `entryId` (before a message of yours, after a reply), or, with no entry, for forking at
+    /// the end of the conversation. While a turn runs only what came before it can be forked at, since the rest isn't
+    /// all in the session log yet.
+    public func branchPlan(at entryId: String?, kind: AgentVersion.Kind? = nil) throws -> BranchPlan {
+        guard !isSubagent, !isRewinding, status == .ready else {
+            throw ACPError(code: ACPError.invalidParams, message: "Can't branch right now")
+        }
+        let inFlight = isWorking ? entries.lastIndex { $0.kind == .user } : nil
+        let i: Int
+        if let entryId {
+            guard let found = entries.firstIndex(where: { $0.id == entryId }) else {
+                throw ACPError(code: ACPError.invalidParams, message: "That message isn't in the conversation any more")
+            }
+            i = found
+        } else {
+            // The running turn's prompt marks the end of what is safe to fork at.
+            guard let last = entries[..<(inFlight ?? entries.count)].lastIndex(where: { $0.kind == .agent && $0.messageId != nil })
+            else { throw ACPError(code: ACPError.invalidParams, message: "There is nothing to fork yet") }
+            i = last
+        }
         let entry = entries[i]
         let cut: Int
         switch entry.kind {
-        case .user: cut = i
-        case .agent: cut = i + 1
-        default: throw ACPError(code: ACPError.invalidParams, message: "Can only rewind at messages")
+        case .user:
+            cut = i
+            if let inFlight, i > inFlight { throw ACPError(code: ACPError.invalidParams, message: "That message is still being answered") }
+        case .agent:
+            cut = i + 1
+            if let inFlight, i > inFlight { throw ACPError(code: ACPError.invalidParams, message: "That reply isn't finished yet") }
+        default: throw ACPError(code: ACPError.invalidParams, message: "Can only branch at messages")
         }
-        isRewinding = true
-        defer { isRewinding = false }
-        cancelPending()
         let forkPoint = entries[..<cut].last { $0.kind == .agent && $0.messageId != nil }?.messageId
-        let subagents = children.compactMap(\.sessionId)
-        // What is cut stays as a version of this card: the old session is closed, not deleted, and `switchVersion`
-        // can load it again.
-        let leavingTurns = entries.filter { $0.kind == .user }.count
-        let branchKind = kind ?? (entry.kind == .user ? .edit : .rewind)
-        ignoredForkTitles.insert("\(record.title) (fork)")
-        let forkName = claudeForkName(for: branchKind)
-        if let forkPoint {
-            let tools = await rt.sessionTools(for: self)
-            let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: tools)
-            hasDashyTools = !tools.servers.isEmpty
-            rt.closeSession(old, subagents: subagents)
-            record.sessionId = r.sessionId
-            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns,
-                                label: forkName, labelSource: forkName == nil ? nil : .fixed)
-            rt.register(self)
-            await adopt(configOptions: r.configOptions, modes: r.modes)
-        } else {
-            rt.closeSession(old, subagents: subagents)
-            let r = try await rt.createSession(for: self)
-            record.sessionId = r.sessionId
-            record.recordBranch(from: old, to: r.sessionId, kind: branchKind, leavingTurns: leavingTurns,
-                                label: forkName, labelSource: forkName == nil ? nil : .fixed)
-            await adopt(configOptions: r.configOptions, modes: r.modes)
-        }
-        children = []
-        // The old session is closed, and its shells with it.
-        asyncTasks = []
-        sawAsyncTasks = false
-        flushChunks()
-        entries.removeSubrange(cut...)
-        let kept = Set(entries.compactMap(\.toolCallId))
-        toolOrder = toolOrder.filter { kept.contains($0) }
-        tools = tools.filter { kept.contains($0.key) }
-        rebuildToolIndex()
-        plan = []
-        turn = min(turn, entries.filter { $0.kind == .user }.count)
-        lastStopReason = nil
-        lastError = nil
-        record.lastActivityAt = Date()
-        onRecordChange?(self)
-        return entry.kind == .user ? entry.text : nil
+        return BranchPlan(forkPoint: forkPoint, leavingTurns: entries.filter { $0.kind == .user }.count,
+                          kind: kind ?? (entryId == nil ? .fork : (entry.kind == .user ? .edit : .rewind)),
+                          cutText: entry.kind == .user ? entry.text : nil)
     }
+
+    /// Keep other work off this session while the store builds its branch.
+    public func setBranching(_ on: Bool) { isRewinding = on }
+
+    /// The title the SDK gives a fork of this card, which the new session's own title updates must not apply.
+    public func ignoreForkTitle(_ title: String) { ignoredForkTitles.insert(title) }
+
+    /// Your messages in the transcript, as the turn counter.
+    public func syncTurnFromTranscript() { turn = entries.filter { $0.kind == .user }.count }
+
+    /// Whether this session has something going on that stopping it would lose, so a branch keeps it running.
+    public var isActiveForParallel: Bool { isWorking || hasPending || hasBackgroundWork }
 
     // MARK: Versions
 
@@ -1306,115 +1342,59 @@ public final class AgentSession: Identifiable {
         return (entries[..<cut].last { $0.kind == .agent && $0.messageId != nil }?.messageId, true)
     }
 
-    /// Start a new version at the end of the conversation: the same history, a line of its own to continue. The
-    /// version you leave stays in the list.
-    public func branchAtEnd() async throws {
-        guard let last = entries.last(where: { $0.kind == .agent && $0.messageId != nil }) else {
-            throw ACPError(code: ACPError.invalidParams, message: "There is nothing to fork yet")
-        }
-        try await rewind(at: last.id, kind: .fork)
-    }
-
+    /// Whether a new version can start at the end of the conversation now.
     public var canBranchAtEnd: Bool {
         canRewindNow && entries.contains { $0.kind == .agent && $0.messageId != nil }
     }
 
-    public func canSwitchVersion(_ id: String) -> Bool {
-        guard canRewindNow, !isReplaying, let v = record.versions?.first(where: { $0.id == id }) else { return false }
-        return v.sessionId != record.sessionId && !v.isGone && !v.isArchived
+    /// Why a version can't be shown now, or nil when clicking it will work (a paused agent is started first). The
+    /// outline shows this instead of a click that does nothing.
+    public func switchBlockedReason(_ id: String) -> String? {
+        guard let v = cardRecord.versions?.first(where: { $0.id == id }) else { return "That version no longer exists" }
+        if isSubagent { return "A subagent has no versions" }
+        if v.sessionId == record.sessionId { return "This is the version on screen" }
+        if v.isArchived { return "This version is hidden" }
+        if v.isGone { return "Claude Code no longer has this version's session log, so it can't be opened" }
+        if isRewinding || isReplaying || status == .connecting { return "The agent is loading. Try again in a moment." }
+        if case .failed = status { return "The agent stopped with an error. Restart it first." }
+        return nil
     }
 
-    /// Show another version in this card. The card keeps its identity; the transcript is the other session's,
-    /// loaded the way a resume loads it. Files stay as they are.
-    public func switchVersion(_ id: String) async throws {
-        guard let rt = runtime, let current = record.sessionId, canSwitchVersion(id),
-              let target = record.versions?.first(where: { $0.id == id })
-        else { throw ACPError(code: ACPError.invalidParams, message: "Can't switch versions right now") }
-        guard SessionLog.file(sessionId: target.sessionId, cwd: record.cwd) != nil else {
-            record.updateVersion(id) { $0.gone = true }
-            onRecordChange?(self)
-            throw ACPError(code: ACPError.invalidParams, message: "Claude Code no longer has that version's session log, so it can't be opened")
-        }
-        isRewinding = true
-        isSwitchingVersion = true
-        defer { isRewinding = false; isSwitchingVersion = false }
-        cancelPending()
-        record.noteLeavingCurrentVersion(turns: entries.filter { $0.kind == .user }.count)
-        let subagents = children.compactMap(\.sessionId)
-        rt.closeSession(current, subagents: subagents)
-        await rt.awaitClosed(target.sessionId)
-        do {
-            try await loadVersionSession(target.sessionId, rt: rt)
-        } catch {
-            // Put the version we were on back, and don't offer the one that failed again.
-            record.updateVersion(id) { $0.gone = true }
-            await rt.awaitClosed(current)
-            try? await loadVersionSession(current, rt: rt)
-            onRecordChange?(self)
-            throw error
-        }
-        record.updateVersion(id) { $0.lastActiveAt = Date() }
-        onRecordChange?(self)
-    }
-
-    /// Load `sessionId` into this card in place of the one on screen.
-    private func loadVersionSession(_ sessionId: String, rt: AgentRuntime) async throws {
-        record.sessionId = sessionId
-        rt.register(self)
-        resetTranscript()
-        children = []
-        plan = []
-        isReplaying = true
-        do {
-            let tools = await rt.sessionTools(for: self)
-            let r = try await rt.client.loadSession(id: sessionId, cwd: record.cwd, tools: tools)
-            hasDashyTools = !tools.servers.isEmpty
-            isReplaying = false
-            await adopt(configOptions: r.configOptions, modes: r.modes)
-        } catch {
-            isReplaying = false
-            status = .failed(describe(error))
-            throw error
-        }
-        splitSummaryMessages()
-        turn = entries.filter { $0.kind == .user }.count
-        lastStopReason = nil
-        lastError = nil
-        status = .ready
-    }
+    public func canSwitchVersion(_ id: String) -> Bool { switchBlockedReason(id) == nil }
 
     public func renameVersion(_ id: String, to name: String) {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        if record.updateVersion(id, { $0.label = t; $0.labelSource = .user }) { onRecordChange?(self) }
+        updateCard { $0.updateVersion(id) { $0.label = t; $0.labelSource = .user } }
     }
 
     /// Hide a version from the list. The one on screen can't be hidden.
     public func archiveVersion(_ id: String) {
-        guard let v = record.versions?.first(where: { $0.id == id }), v.sessionId != record.sessionId else { return }
-        if record.updateVersion(id, { $0.archived = true }) { onRecordChange?(self) }
+        guard let v = cardRecord.versions?.first(where: { $0.id == id }), v.sessionId != record.sessionId else { return }
+        updateCard { $0.updateVersion(id) { $0.archived = true } }
     }
 
     /// A name from the small model, applied only while the label is still the first message's (not renamed).
     public func setModelLabel(_ id: String, _ text: String) {
-        guard let v = record.versions?.first(where: { $0.id == id }), v.labelSource == .firstMessage || v.labelSource == .placeholder
+        guard let v = cardRecord.versions?.first(where: { $0.id == id }), v.labelSource == .firstMessage || v.labelSource == .placeholder
         else { return }
-        if record.updateVersion(id, { $0.label = text; $0.labelSource = .model }) { onRecordChange?(self) }
+        updateCard { $0.updateVersion(id) { $0.label = text; $0.labelSource = .model } }
     }
 
     /// The first message sent in a new version names it until a better name arrives.
     private func nameVersionFromFirstMessage(_ text: String) {
-        guard !isSummarizing, let v = record.currentVersion, v.labelSource == .placeholder, v.kind != .original else { return }
+        guard !isSummarizing, let v = ownVersion, v.labelSource == .placeholder, v.kind != .original else { return }
         let label = VersionLabel.fromMessage(text)
         guard !label.isEmpty else { return }
-        let parent = v.parentId.flatMap { pid in record.versions?.first { $0.id == pid } }.map { record.displayLabel($0) } ?? record.title
-        record.updateVersion(v.id) { $0.label = label; $0.labelSource = .firstMessage }
+        let card = cardRecord
+        let parent = v.parentId.flatMap { pid in card.versions?.first { $0.id == pid } }.map { card.displayLabel($0) } ?? card.title
+        updateCard { $0.updateVersion(v.id) { $0.label = label; $0.labelSource = .firstMessage } }
         versionLabelSeeds[v.id] = (text, parent)
     }
 
     /// What Claude would call a fork of the version on screen, "<name> (fork)", when naming forks is off. Nil when
     /// the on-device model names them, and for a compaction undo, which has a name of its own.
-    private func claudeForkName(for kind: AgentVersion.Kind) -> String? {
+    func claudeForkName(for kind: AgentVersion.Kind) -> String? {
         guard kind != .compaction, !aiForkNamesEnabled() else { return nil }
         let parent = record.currentVersion.map { record.displayLabel($0) } ?? record.title
         return "\(parent) (fork)"
@@ -1431,7 +1411,7 @@ public final class AgentSession: Identifiable {
     private func requestVersionLabel() {
         guard aiForkNamesEnabled(), Summarizer.isAvailable, let reply = entries.last(where: { $0.kind == .agent })?.text, !reply.isEmpty
         else { return }
-        if let v = record.currentVersion, v.labelSource == .firstMessage, let seed = versionLabelSeeds.removeValue(forKey: v.id) {
+        if let v = ownVersion, v.labelSource == .firstMessage, let seed = versionLabelSeeds.removeValue(forKey: v.id) {
             Task { [weak self] in
                 guard let label = await Summarizer.versionLabel(parent: seed.parent, firstMessage: seed.message, reply: reply) else { return }
                 self?.setModelLabel(v.id, label)
@@ -1442,9 +1422,8 @@ public final class AgentSession: Identifiable {
             let autoTitle = record.title
             Task { [weak self] in
                 guard let label = await Summarizer.versionLabel(parent: seed.parent, firstMessage: seed.message, reply: reply),
-                      let self, self.record.title == autoTitle else { return }
-                self.record.title = "\(seed.parent) · \(label)"
-                self.onRecordChange?(self)
+                      let self, self.cardRecord.title == autoTitle else { return }
+                self.updateCard { $0.title = "\(seed.parent) · \(label)" }
             }
         }
     }
@@ -1453,18 +1432,17 @@ public final class AgentSession: Identifiable {
 
     /// Whether the messages after this agent message can be replaced by a summary right now.
     public func canSummarize(from entryId: String) -> Bool {
-        guard !isSummarizing, !isRewinding, canRewind(at: entryId),
+        guard !isSummarizing, !isRewinding, !isWorking, canRewind(at: entryId),
               let i = entries.firstIndex(where: { $0.id == entryId }),
               entries[i].kind == .agent, entries[i].messageId != nil
         else { return false }
         return entries[(i + 1)...].contains { $0.kind == .user || $0.kind == .agent }
     }
 
-    /// Ask the agent, in this session, for a summary of everything after one of its messages, then cut that
-    /// part out of the conversation (like `rewind`) and show the summary in its place. Nothing more is sent
-    /// now: the summary goes to the agent in front of the next prompt (see `takePromptBlocks`). Files stay as
-    /// they are.
-    public func summarize(from entryId: String) async throws {
+    /// Ask the agent, in this session, for a summary of everything after one of its messages. Returns the summary and
+    /// your messages after it. The store then branches at the message (the request and reply stay in the version you
+    /// leave) and `applySummary` puts the summary on the new one.
+    public func requestSummary(from entryId: String) async throws -> (reply: String, userMessages: [String]) {
         guard canSummarize(from: entryId), let i = entries.firstIndex(where: { $0.id == entryId }) else {
             throw ACPError(code: ACPError.invalidParams, message: "Can't summarize from here right now")
         }
@@ -1481,8 +1459,11 @@ public final class AgentSession: Identifiable {
         guard stop == .endTurn, !reply.isEmpty else {
             throw ACPError(code: ACPError.internalError, message: "The summary didn't finish, so nothing was changed")
         }
-        // The summary request and its reply are cut with everything else after the anchor.
-        try await rewind(at: entryId, kind: .summary)
+        return (reply, userMessages)
+    }
+
+    /// Show the summary in place of the messages it replaced, and send it with the next prompt (see `takePromptBlocks`).
+    public func applySummary(reply: String, userMessages: [String]) {
         let body = ConversationSummary.body(summary: reply, userMessages: userMessages)
         entries.append(TranscriptEntry(kind: .summary, text: body, turn: turn))
         record.pendingSummary = body
@@ -1517,14 +1498,15 @@ public final class AgentSession: Identifiable {
 
     public func compactionMark(_ id: String?) -> CompactionMark? {
         guard let id else { return nil }
-        return record.compactions?.first { $0.id == id }
+        return cardRecord.compactions?.first { $0.id == id }
     }
 
-    private func updateMark(_ id: String, _ change: (inout CompactionMark) -> Void) {
-        guard var all = record.compactions, let i = all.firstIndex(where: { $0.id == id }) else { return }
-        change(&all[i])
-        record.compactions = all
-        onRecordChange?(self)
+    func updateMark(_ id: String, _ change: (inout CompactionMark) -> Void) {
+        updateCard { r in
+            guard var all = r.compactions, let i = all.firstIndex(where: { $0.id == id }) else { return }
+            change(&all[i])
+            r.compactions = all
+        }
     }
 
     private func handleCompaction(id cid: String, status: String, error: String?, summary: String?, pre: Int?, post: Int?) {
@@ -1535,8 +1517,7 @@ public final class AgentSession: Identifiable {
                 nextCompactionTrigger = nil
                 let last = entries.last { $0.kind == .agent && $0.messageId != nil }?.messageId
                 let mark = CompactionMark(id: cid, trigger: trigger, sessionId: sid, lastMessageId: last, tokensBefore: usage?.used)
-                record.compactions = Array(((record.compactions ?? []) + [mark]).suffix(20))
-                onRecordChange?(self)
+                updateCard { $0.compactions = Array((($0.compactions ?? []) + [mark]).suffix(20)) }
             }
             appendEntry(TranscriptEntry(kind: .compaction, text: "Compacting conversation…", turn: turn,
                                         compactionId: cid.isEmpty ? nil : cid))
@@ -1553,8 +1534,7 @@ public final class AgentSession: Identifiable {
             }
         } else if !cid.isEmpty, compactionMark(cid) != nil {
             // Nothing was compacted, so there is nothing to undo.
-            record.compactions = record.compactions?.filter { $0.id != cid }
-            onRecordChange?(self)
+            updateCard { $0.compactions = $0.compactions?.filter { $0.id != cid } }
         }
         if let i = entries.lastIndex(where: { $0.kind == .compaction }) {
             entries[i].text = status == "completed" ? "Conversation compacted" : "Compaction \(status)\(error.map { ": \($0)" } ?? "")"
@@ -1596,15 +1576,15 @@ public final class AgentSession: Identifiable {
     /// Undo is offered for a compaction while its session is the current one.
     public func canUndoCompaction(_ id: String) -> Bool {
         guard let m = compactionMark(id), m.canUndo else { return false }
-        return m.sessionId == record.sessionId && canRewindNow
+        return m.sessionId == record.sessionId && canRewindNow && !isWorking
     }
 
     /// Redo is offered until the next message, and only for the latest compaction.
     public func canRedoCompaction(_ id: String) -> Bool {
         guard let m = compactionMark(id), let restored = m.restoredSessionId, restored == record.sessionId,
-              m.restoredAtTurn == turn, record.compactions?.last?.id == id
+              m.restoredAtTurn == turn, cardRecord.compactions?.last?.id == id
         else { return false }
-        return canRewindNow
+        return canRewindNow && !isWorking
     }
 
     /// How many of your messages came after this compaction and would be cut by undoing it.
@@ -1613,105 +1593,9 @@ public final class AgentSession: Identifiable {
         return entries[(i + 1)...].filter { $0.kind == .user }.count
     }
 
-    /// Bring back the full history from before a compaction: the agent continues in a fork of its session cut
-    /// at the last message before the compaction, so nothing is lost and files are untouched. The compacted
-    /// session stays as it is, and `redoCompaction` goes back to it.
-    public func undoCompaction(_ id: String) async throws {
-        guard let rt = runtime, let old = record.sessionId, canUndoCompaction(id), let mark = compactionMark(id),
-              let forkPoint = mark.lastMessageId
-        else { throw ACPError(code: ACPError.invalidParams, message: "Can't undo this compaction right now") }
-        isRewinding = true
-        defer { isRewinding = false }
-        cancelPending()
-        let subagents = children.compactMap(\.sessionId)
-        let leavingTurns = entries.filter { $0.kind == .user }.count
-        ignoredForkTitles.insert("\(record.title) (fork)")
-        let sessionTools = await rt.sessionTools(for: self)
-        let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: sessionTools)
-        hasDashyTools = !sessionTools.servers.isEmpty
-        rt.closeSession(old, subagents: subagents)
-        record.sessionId = r.sessionId
-        // The compacted session stays as the card's other version; this one is the full history from before it.
-        record.recordBranch(from: old, to: r.sessionId, kind: .compaction, leavingTurns: leavingTurns)
-        rt.register(self)
-        await adopt(configOptions: r.configOptions, modes: r.modes)
-        children = []
-        asyncTasks = []
-        sawAsyncTasks = false
-        flushChunks()
-        if let ci = entries.firstIndex(where: { $0.compactionId == id }), entries[..<ci].contains(where: { $0.kind == .agent }) {
-            entries.removeSubrange(ci...)
-            let kept = Set(entries.compactMap(\.toolCallId))
-            toolOrder = toolOrder.filter { kept.contains($0) }
-            tools = tools.filter { kept.contains($0.key) }
-            rebuildToolIndex()
-            turn = min(turn, entries.filter { $0.kind == .user }.count)
-        } else if let p = SessionLog.preview(sessionId: r.sessionId, cwd: record.cwd, maxLines: 6000) {
-            // After a restart the transcript only holds what came after the compaction: read the whole
-            // restored history back from the new session's log.
-            replaceTranscript(with: p)
-            isPreview = false
-            turn = p.turns
-        }
-        plan = []
-        lastStopReason = nil
-        lastError = nil
-        // Compactions before this one now live in the fork.
-        let compactedAt = mark.at
-        record.compactions = record.compactions?.map { m in
-            var m = m
-            if m.id == id { m.restoredSessionId = r.sessionId; m.restoredAtTurn = turn }
-            else if m.sessionId == old, m.at < compactedAt { m.sessionId = r.sessionId }
-            return m
-        }
-        // The row that offers Redo. It isn't in the log, so it only lasts until a restart.
+    /// The row that offers Redo after an undo. It isn't in the session log, so it only lasts until a restart.
+    public func appendRestoredRow(for id: String) {
         entries.append(TranscriptEntry(kind: .compaction, text: "Restored the full history", turn: turn, compactionId: id))
-        record.lastActivityAt = Date()
-        onRecordChange?(self)
-    }
-
-    /// Go back to the compacted session after `undoCompaction`. The messages sent since the undo are not
-    /// part of it, so this is only offered until the next message.
-    public func redoCompaction(_ id: String) async throws {
-        guard let rt = runtime, let current = record.sessionId, canRedoCompaction(id), let mark = compactionMark(id)
-        else { throw ACPError(code: ACPError.invalidParams, message: "Can't redo this compaction right now") }
-        let target = mark.sessionId
-        isRewinding = true
-        defer { isRewinding = false }
-        cancelPending()
-        record.noteLeavingCurrentVersion(turns: entries.filter { $0.kind == .user }.count)
-        let subagents = children.compactMap(\.sessionId)
-        rt.closeSession(current, subagents: subagents)
-        await rt.awaitClosed(target)
-        record.sessionId = target
-        rt.register(self)
-        resetTranscript()
-        children = []
-        isReplaying = true
-        do {
-            let sessionTools = await rt.sessionTools(for: self)
-            let r = try await rt.client.loadSession(id: target, cwd: record.cwd, tools: sessionTools)
-            hasDashyTools = !sessionTools.servers.isEmpty
-            isReplaying = false
-            await adopt(configOptions: r.configOptions, modes: r.modes)
-        } catch {
-            isReplaying = false
-            status = .failed(describe(error))
-            throw error
-        }
-        let undoneAt = mark.at
-        record.compactions = record.compactions?.map { m in
-            var m = m
-            if m.id == id { m.restoredSessionId = nil; m.restoredAtTurn = nil }
-            else if m.sessionId == current, m.at < undoneAt { m.sessionId = target }
-            return m
-        }
-        splitSummaryMessages()
-        turn = entries.filter { $0.kind == .user }.count
-        lastStopReason = nil
-        lastError = nil
-        record.lastActivityAt = Date()
-        onRecordChange?(self)
     }
 
     /// A user message read back from the session log that starts with a summary block becomes a summary entry
@@ -1721,7 +1605,7 @@ public final class AgentSession: Identifiable {
         guard entries.contains(where: {
             $0.kind == .user && ($0.text.hasPrefix(ConversationSummary.opening) || CompactionText.isContinuation($0.text))
         }) else { return }
-        let marks = (record.compactions ?? []).filter { $0.sessionId == record.sessionId }.sorted { $0.at < $1.at }
+        let marks = (cardRecord.compactions ?? []).filter { $0.sessionId == record.sessionId }.sorted { $0.at < $1.at }
         let continuations = entries.filter { $0.kind == .user && CompactionText.isContinuation($0.text) }.count
         var seen = 0
         var out: [TranscriptEntry] = []
@@ -2013,7 +1897,7 @@ public final class AgentSession: Identifiable {
             if !c.isEmpty { configOptions = c }
             currentModeId = modeOption?.currentString ?? currentModeId
         case .sessionInfo(let title, _):
-            if let title, !title.isEmpty, !isSubagent, !isSwitchingVersion, !ignoredForkTitles.contains(title), record.title != title {
+            if let title, !title.isEmpty, !isSubagent, adoptsSessionTitle, !ignoredForkTitles.contains(title), record.title != title {
                 record.title = title
                 onRecordChange?(self)
             }

@@ -380,12 +380,19 @@ final class FakeOptionsAdapter: @unchecked Sendable {
         s.addFixtureEntry(second)
         s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "b", messageId: "m2", turn: 2))
         let before = fake.sets.count
-        _ = try await s.rewind(at: second.id)
-        let fork = try #require(s.record.sessionId)
+        // A rewind makes a new session for the card (the old one is kept as a version), so the card is looked up again.
+        let store = AgentStore(persistence: nil)
+        store.load(fixtures: [s])
+        store.useRuntimeForTests(try #require(s.runtime))
+        _ = try await store.rewind(s, at: second.id)
+        let now = try #require(store.agent(s.id))
+        #expect(now !== s)
+        let fork = try #require(now.record.sessionId)
         #expect(fork.hasPrefix("fork-"))
         #expect(Array(fake.sets.dropFirst(before)) == ["model=haiku", "mode=default", "effort=low"])
         #expect(fake.current(fork) == ["model": "haiku", "mode": "default", "effort": "low"])
-        #expect(s.record.model == "haiku" && s.modelOption?.currentString == "haiku")
+        #expect(now.record.model == "haiku" && now.modelOption?.currentString == "haiku")
+        #expect(now.record.versions?.count == 2)
     }
 
     @Test func settingOneOptionLeavesTheOthersInTheRecord() async throws {

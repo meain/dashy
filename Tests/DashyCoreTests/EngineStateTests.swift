@@ -169,7 +169,8 @@ private func tool(_ id: String, _ status: ToolCallStatus) -> SessionUpdate {
 
         s.handle(chunk("agent_message_chunk", "woke up", "m1"))
         #expect(s.unsolicitedTurn && s.isWorking && s.state == .working)
-        #expect(!s.canCompactNow && !s.canRewindNow)
+        // Compacting waits for the turn; going back to an earlier message doesn't (the running version keeps running).
+        #expect(!s.canCompactNow && s.canRewindNow)
         #expect(s.turn == 1 && s.inFlightPrompts == 0)
 
         // Still inside the quiet period: nothing ends.

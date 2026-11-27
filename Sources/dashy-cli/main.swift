@@ -396,10 +396,13 @@ func runRewind(_ o: Options) async -> Int32 {
         while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
     }
     let first = "The secret word is pelican. Reply with just: ok"
-    guard let agent = await store.create(NewAgentRequest(prompt: first, projectPath: base + "/a", mode: "default", model: o.model)) else {
+    guard let created = await store.create(NewAgentRequest(prompt: first, projectPath: base + "/a", mode: "default", model: o.model)) else {
         out("FAIL create: \(store.lastError ?? "?")")
         return 1
     }
+    // A rewind, switch or summary puts another session of the card on screen, so look the card up each time.
+    let agentId = created.id
+    var agent: AgentSession { store.agent(agentId) ?? created }
     await wait(1)
     let second = "A second secret word is walrus. Reply with just: ok"
     agent.send(second)
@@ -504,12 +507,15 @@ func runSummarize(_ o: Options) async -> Int32 {
         let deadline = Date().addingTimeInterval(180)
         while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
     }
-    guard let agent = await store.create(NewAgentRequest(prompt: "The project is called Atlas. Reply with just: ok", projectPath: base + "/a",
+    guard let created = await store.create(NewAgentRequest(prompt: "The project is called Atlas. Reply with just: ok", projectPath: base + "/a",
                                                          mode: "default", model: o.model))
     else {
         out("FAIL create: \(store.lastError ?? "?")")
         return 1
     }
+    // A rewind, switch or summary puts another session of the card on screen, so look the card up each time.
+    let agentId = created.id
+    var agent: AgentSession { store.agent(agentId) ?? created }
     await wait(1)
     agent.send("Decision: the cache TTL is 90 seconds, never 60. Reply with just: ok")
     await wait(2)
@@ -573,13 +579,16 @@ func runCompactCheck(_ o: Options) async -> Int32 {
         while turns < n && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
     }
     let filler = "Then write about 150 words of plain prose about lighthouses, no lists."
-    guard let agent = await store.create(NewAgentRequest(
+    guard let created = await store.create(NewAgentRequest(
         prompt: "Remember: the codeword is PELICAN-7431. \(filler) End with the line DONE-1.",
         projectPath: base + "/a", mode: "default", model: o.model))
     else {
         out("FAIL create: \(store.lastError ?? "?")")
         return 1
     }
+    // A rewind, switch or summary puts another session of the card on screen, so look the card up each time.
+    let agentId = created.id
+    var agent: AgentSession { store.agent(agentId) ?? created }
     await wait(1)
     agent.send("Remember: the rollback owner is Marguerite Oyelaran. \(filler) End with the line DONE-2.")
     await wait(2)

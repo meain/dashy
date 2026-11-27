@@ -17,6 +17,8 @@ public struct AgentVersion: Codable, Sendable, Hashable, Identifiable {
     public var lastActiveAt: Date
     /// Your messages in it, saved when it is left. The live version counts its transcript instead.
     public var turns: Int?
+    /// What it has cost, saved when it is left (a live version reports its own).
+    public var cost: Double?
     /// Hidden from the list. Its session log is not touched.
     public var archived: Bool?
     /// Its session log couldn't be loaded (pruned by Claude Code), so it can't be switched to.
@@ -55,7 +57,7 @@ public struct AgentVersion: Codable, Sendable, Hashable, Identifiable {
         self.turns = turns
     }
 
-    enum CodingKeys: String, CodingKey { case id, sessionId, parentId, label, labelSource, kind, createdAt, lastActiveAt, turns, archived, gone }
+    enum CodingKeys: String, CodingKey { case id, sessionId, parentId, label, labelSource, kind, createdAt, lastActiveAt, turns, cost, archived, gone }
 
     /// Tolerant: an unknown kind or label source (a newer build's) falls back instead of dropping the record.
     public init(from d: Decoder) throws {
@@ -69,6 +71,7 @@ public struct AgentVersion: Codable, Sendable, Hashable, Identifiable {
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         lastActiveAt = try c.decodeIfPresent(Date.self, forKey: .lastActiveAt) ?? createdAt
         turns = try c.decodeIfPresent(Int.self, forKey: .turns)
+        cost = try c.decodeIfPresent(Double.self, forKey: .cost)
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived)
         gone = try c.decodeIfPresent(Bool.self, forKey: .gone)
     }
@@ -99,6 +102,11 @@ public struct VersionRow: Hashable, Identifiable, Sendable {
 
 extension AgentRecord {
     public var currentVersion: AgentVersion? { versions?.first { $0.sessionId == sessionId } }
+
+    /// What the versions other than `sessionId` cost, from what was saved when each was left.
+    public func savedCostOfOtherVersions(excluding sessions: Set<String>) -> Double {
+        (versions ?? []).filter { !sessions.contains($0.sessionId) && $0.sessionId != sessionId }.compactMap(\.cost).reduce(0, +)
+    }
 
     /// Versions that aren't hidden.
     public var shownVersions: [AgentVersion] { (versions ?? []).filter { !$0.isArchived } }
@@ -143,11 +151,29 @@ extension AgentRecord {
         return child
     }
 
-    /// Note that the version on screen is being left: its turn count and time are kept for the list.
-    public mutating func noteLeavingCurrentVersion(turns: Int, now: Date = Date()) {
+    /// Note that the version on screen is being left: its turn count, cost and time are kept for the list.
+    public mutating func noteLeavingCurrentVersion(turns: Int, cost: Double? = nil, now: Date = Date()) {
         guard let i = versions?.firstIndex(where: { $0.sessionId == sessionId }) else { return }
         versions![i].turns = turns
+        if let cost { versions![i].cost = cost }
         versions![i].lastActiveAt = now
+    }
+
+    /// This session's record taking over a card: the card-level fields (title, tag, pins, snooze, budget, versions,
+    /// compaction marks…) come from `card`, the ones that belong to one conversation (its session, cost, turn
+    /// snapshots, the summary waiting to be sent, model, mode, effort, work time) stay.
+    public func takingCardFields(from card: AgentRecord) -> AgentRecord {
+        var r = card
+        r.sessionId = sessionId
+        r.cost = cost
+        r.turnCosts = turnCosts
+        r.turnSnapshots = turnSnapshots
+        r.pendingSummary = pendingSummary
+        r.model = model
+        r.mode = mode
+        r.effort = effort
+        r.workSeconds = workSeconds
+        return r
     }
 
     public static func placeholderLabel(_ kind: AgentVersion.Kind) -> String {
