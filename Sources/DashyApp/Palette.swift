@@ -245,7 +245,10 @@ extension AppModel {
                 add("snooze-custom", "Snooze until…", g, keywords: "hide later pick time") { [self] in snoozingId = a.id }
             }
             add("agent-tag", "Tag agent…", g, keywords: "label") { [self] in taggingId = a.id }
-            add("agent-fork", "Fork agent", g, keywords: "copy branch") { [self] in fork(a) }
+            add("agent-fork", "Fork to new card", g, keywords: "fork agent copy branch") { [self] in fork(a) }
+            if !a.isSubagent, a.record.plannedPrompt == nil, a.canBranchAtEnd {
+                add("agent-version", "New version from here", g, keywords: "fork rewind branch versions") { [self] in branchAtEnd(a) }
+            }
             add("agent-restart", "Restart agent", g, keywords: "reconnect reload", destructive: true) { [self] in store.restart(a) }
             if a.isWorking { add("agent-cancel", "Cancel turn", g, "⌘.", keywords: "stop interrupt") { a.cancel() } }
             add("focus-message", "Focus message box", g, "⌘L", keywords: "composer type reply") { [self] in

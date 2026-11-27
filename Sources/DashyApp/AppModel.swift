@@ -1383,6 +1383,33 @@ final class AppModel {
         }
     }
 
+    /// Show another of the card's versions.
+    func switchVersion(_ a: AgentSession, id: String) {
+        Task {
+            do { try await store.switchVersion(a, id: id) } catch {
+                store.lastError = "Couldn't switch versions: \((error as? ACPError)?.message ?? (error as? ControlError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
+    /// Start a new version at the end of the conversation, so the card has a line to continue and the current one stays.
+    func branchAtEnd(_ a: AgentSession) {
+        Task {
+            do { try await store.branchAtEnd(a) } catch {
+                store.lastError = "Couldn't fork: \((error as? ACPError)?.message ?? (error as? ControlError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
+    /// A new card with the conversation up to a message; the card you forked from stays as it is.
+    func forkToCard(_ a: AgentSession, at entryId: String) {
+        Task {
+            do { focus(try await store.fork(a, at: entryId)) } catch {
+                store.lastError = "Couldn't fork: \((error as? ControlError)?.message ?? (error as? ACPError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     /// The agent that is on screen: full-window, else the highlighted card.
     var activeAgent: AgentSession? {
         let a = expanded ?? selected

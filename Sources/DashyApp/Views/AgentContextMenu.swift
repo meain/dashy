@@ -29,7 +29,7 @@ struct AgentContextMenu: View {
                 model.store.save()
             }
         }
-        if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork") { model.fork(agent) } }
+        if !agent.isSubagent && agent.record.plannedPrompt == nil { Button("Fork to New Card") { model.fork(agent) } }
         if !agent.isSubagent {
             if agent.record.isSnoozed {
                 Button("Unsnooze") { model.store.unsnooze(agent.id) }

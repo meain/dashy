@@ -29,6 +29,7 @@ struct AgentHeader: View {
             Text(agent.title).font(Typo.ui(size: 13.5, weight: .semibold)).lineLimit(1)
             if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
             if !agent.isSubagent { BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true) }
+            if !agent.isSubagent, agent.record.plannedPrompt == nil { VersionsButton(agent: agent) }
         }
     }
 }

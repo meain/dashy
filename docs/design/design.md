@@ -222,7 +222,7 @@ Where the shipped app differs from the screens above:
 - **Plan approval:** Approve (sends auto-accept) and Reject; the other allow options sit behind More.
 - **Bookmarks:** a star on every card keeps a chat findable across archiving. Archiving has an undo toast.
 - **Schedules:** timer-driven prompts (interval, daily, weekdays or cron). Each run is an ordinary agent marked with a clock. The Schedules tab lists schedules, and the right pane shows the selected one's history.
-- **Rewind and fork:** rewind a conversation to an earlier message; fork copies a whole conversation into a new agent. Subagent threads open in a sheet.
+- **Rewind and fork:** every rewind, edit, summary, compaction undo or fork inside a card is a version of that card (the one you leave is kept, listed in an outline under the branch icon in the header, and can be shown again); fork to a new card copies the conversation up to a message into a new agent that links back. Subagent threads open in a sheet.
 - **Summarize from here:** on an agent message, next to Resume from here. The agent writes a summary of everything after it, that part is cut like a rewind, and the summary shows in the chat. It goes to the agent in front of your next message, as a block of its own; your message stays a separate bubble.
 - **Menu bar:** a popup with a card per agent (finished first, then running), search, and a message field, opened from the global hotkey without activating Dashy.
 - **Remote control:** the running app serves a Unix socket and `dashy-cli` drives it (agents, new, send, wait, approve, fork, bookmark, archive, delete, schedule).

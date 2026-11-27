@@ -490,7 +490,6 @@ struct EntryView: View, Equatable {
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
-    @ViewState private var armed = false
     @ViewState private var summarizeArmed = false
     /// Edit or Remove on a queued message, waiting for the second click (both stop the running turn).
     @ViewState private var withdrawArmed: WithdrawAction?
@@ -527,6 +526,7 @@ struct EntryView: View, Equatable {
                         if queued { queuedActions }
                         copyButton
                         rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
+                        forkToCardButton
                     }
                     .padding(.trailing, 6).padding(.bottom, 4)
                 }
@@ -544,6 +544,7 @@ struct EntryView: View, Equatable {
                             copyButton
                             ListenButton(agent: agent, entry: entry, hovering: hovering)
                             rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
+                            forkToCardButton
                             summarizeButton
                         }
                     }
@@ -603,7 +604,7 @@ struct EntryView: View, Equatable {
     /// The hover buttons of a message, floated over its corner on a card so they stay readable over text.
     /// They take no layout space; each button is invisible and inert until the row is hovered.
     private func hoverActions<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        let active = hovering || armed || summarizeArmed || withdrawArmed != nil
+        let active = hovering || summarizeArmed || withdrawArmed != nil
         return HStack(spacing: 10) { content() }
             .padding(.horizontal, 8)
             .background(Palette.card.opacity(active ? 0.95 : 0), in: Capsule())
@@ -656,34 +657,35 @@ struct EntryView: View, Equatable {
         agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
     }
 
-    /// Hover action that cuts the conversation here. Asks for a second click when it would drop later messages.
-    /// Its row is always laid out (just invisible), so hovering never moves the message.
+    /// Hover action that goes back to here as a new version of the card; the one you leave stays in Versions, so
+    /// there is nothing to confirm. Its row is always laid out (just invisible), so hovering never moves the message.
     @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
         if canRewind {
-            let shown = hovering || armed
-            let later = armed ? laterMessages : 0
-            Button {
-                if armed || laterMessages == 0 {
-                    armed = false
-                    model.rewind(agent, at: entry.id)
-                } else {
-                    armed = true
-                    summarizeArmed = false
-                }
-            } label: {
-                Label(armed ? "Drop \(later) later message\(later == 1 ? "" : "s")? Click again" : label, systemImage: icon)
-            }
-            .buttonStyle(.dashyBorderless)
-            .controlSize(.small)
-            .foregroundStyle(armed ? Palette.error : .secondary)
-            .help("The agent keeps your files as they are; only the conversation goes back.")
-            .opacity(shown ? 1 : 0)
-            .allowsHitTesting(shown)
+            Button { model.rewind(agent, at: entry.id) } label: { Label(label, systemImage: icon) }
+                .buttonStyle(.dashyBorderless)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+                .help("Goes back to here as a new version. The conversation you leave stays in Versions (the branch icon in the header), and your files stay as they are.")
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+        }
+    }
+
+    /// Hover action that copies the conversation up to here into a new card, leaving this one as it is.
+    @ViewBuilder private var forkToCardButton: some View {
+        if canRewind {
+            Button { model.forkToCard(agent, at: entry.id) } label: { Label("Fork to new card", systemImage: "arrow.triangle.branch") }
+                .buttonStyle(.dashyBorderless)
+                .controlSize(.small)
+                .foregroundStyle(.secondary)
+                .help("A new card with the conversation up to here. This one stays as it is.")
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
         }
     }
 
     /// Hover action that replaces everything after this message with a summary the agent writes. Like Resume,
-    /// its row is always laid out, and it asks for a second click because the cut can't be undone.
+    /// its row is always laid out, and it asks for a second click because the summary costs a turn.
     @ViewBuilder private var summarizeButton: some View {
         if canSummarize {
             let shown = hovering || summarizeArmed
@@ -694,7 +696,6 @@ struct EntryView: View, Equatable {
                     model.summarize(agent, from: entry.id)
                 } else {
                     summarizeArmed = true
-                    armed = false
                 }
             } label: {
                 Label(summarizeArmed ? "Replace \(later) later message\(later == 1 ? "" : "s") with a summary? Click again"
@@ -704,7 +705,7 @@ struct EntryView: View, Equatable {
             .buttonStyle(.dashyBorderless)
             .controlSize(.small)
             .foregroundStyle(summarizeArmed ? Palette.error : .secondary)
-            .help("The agent writes a summary of everything after this message. Those messages are replaced by it, and it goes to the agent with your next message. The agent keeps your files as they are.")
+            .help("The agent writes a summary of everything after this message. Those messages are replaced by it, and it goes to the agent with your next message. The full conversation stays in Versions, and your files stay as they are.")
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
         }

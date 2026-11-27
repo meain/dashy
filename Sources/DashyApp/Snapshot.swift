@@ -304,6 +304,10 @@ enum SnapshotRunner {
             let rewind = AgentSession.fixture(record: Fixtures.record("Dashy rewind and fork UI", project: "dashy", ago: 4, cost: 3.99),
                                               updates: [Fixtures.config(model: "sonnet", mode: "auto"), Fixtures.usage(0, 3.99)],
                                               prompts: ["Fork."], working: false)
+            // Versions on the busy card, so its icon shows the count.
+            let rv = AgentVersion(sessionId: "a", label: "x", labelSource: .placeholder, kind: .original)
+            busy.record.versions = [rv, AgentVersion(sessionId: "b", parentId: rv.id, label: "y", labelSource: .placeholder, kind: .rewind),
+                                    AgentVersion(sessionId: "c", parentId: rv.id, label: "z", labelSource: .placeholder, kind: .fork)]
             model.store.load(fixtures: [calm, busy, other, rewind])
             func block(_ label: String, _ width: CGFloat, _ a: AgentSession) -> some View {
                 VStack(alignment: .leading, spacing: 3) {
@@ -324,6 +328,53 @@ enum SnapshotRunner {
                 block("360 busy (narrow)", 360, busy)
                 block("360 calm (narrow)", 360, calm)
                 block("900 busy (wide)", 900, busy)
+            }
+            .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
+        case "versions":
+            // The versions popover: an outline of a card's versions (one hidden, one gone, one renamed), a card
+            // forked from it, and the same card seen from the fork.
+            size = NSSize(width: 800, height: 520)
+            let t0 = Date().addingTimeInterval(-6 * 3600)
+            let card = AgentSession.fixture(record: Fixtures.record("Fix importer dropping rows", project: "dashy", ago: 5, cost: 2.12),
+                                            updates: [Fixtures.config(), Fixtures.usage(60_000, 2.12)],
+                                            prompts: ["Why does the importer drop rows?", "Use encoding/csv with LazyQuotes."], working: false)
+            card.record.sessionId = "s-lazy"
+            var root = AgentVersion(sessionId: "s-root", label: "Fix importer dropping rows", labelSource: .placeholder, kind: .original,
+                                    createdAt: t0, lastActiveAt: t0.addingTimeInterval(1800), turns: 2)
+            var strip = AgentVersion(sessionId: "s-bom", parentId: root.id, label: "Strip BOM only", labelSource: .model, kind: .edit,
+                                     createdAt: t0.addingTimeInterval(3600), lastActiveAt: t0.addingTimeInterval(4000), turns: 3)
+            let lazy = AgentVersion(sessionId: "s-lazy", parentId: root.id, label: "LazyQuotes in encoding/csv", labelSource: .model, kind: .rewind,
+                                    createdAt: t0.addingTimeInterval(5400), turns: 14)
+            let noTest = AgentVersion(sessionId: "s-lazy2", parentId: lazy.id, label: "LazyQuotes, no test", labelSource: .firstMessage, kind: .fork,
+                                      createdAt: t0.addingTimeInterval(7200), lastActiveAt: t0.addingTimeInterval(7300), turns: 5)
+            var stream = AgentVersion(sessionId: "s-stream", parentId: root.id, label: "Streaming reader", labelSource: .user, kind: .rewind,
+                                      createdAt: t0.addingTimeInterval(9000), lastActiveAt: t0.addingTimeInterval(12000), turns: 9)
+            var bench = AgentVersion(sessionId: "s-bench", parentId: stream.id, label: "Streaming + benchmarks", labelSource: .model, kind: .fork,
+                                     createdAt: t0.addingTimeInterval(13000), lastActiveAt: t0.addingTimeInterval(14000), turns: 12)
+            let channels = AgentVersion(sessionId: "s-chan", parentId: stream.id, label: "Streaming with channels", labelSource: .model, kind: .fork,
+                                        createdAt: t0.addingTimeInterval(13500), lastActiveAt: t0.addingTimeInterval(13800), turns: 4)
+            var gone = channels
+            gone.gone = true
+            bench.turns = 12
+            strip.turns = 3
+            stream.turns = 9
+            root.turns = 2
+            card.record.versions = [root, strip, lazy, noTest, stream, bench, gone]
+            let child = AgentSession.fixture(record: Fixtures.record("Importer docs", project: "dashy", ago: 20, cost: 0.3),
+                                             updates: [Fixtures.config()], prompts: ["Docs."], working: false)
+            child.record.forkedFrom = ForkOrigin(agentId: card.id, title: card.title)
+            model.store.load(fixtures: [card, child])
+            content = AnyView(HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("From the card").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                    VersionsPanel(agent: card).background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("From the forked card").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
+                    VersionsPanel(agent: child).background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+                }
             }
             .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
         case "review-status":
