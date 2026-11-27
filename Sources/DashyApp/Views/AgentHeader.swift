@@ -3,64 +3,23 @@ import SwiftUI
 
 /// The top of an agent pane. Four slots, each with a fixed place: identity (dot, title, star, schedule), meters
 /// (folder, plan, context, cost, overlaps: what you read), levers (the model and mode capsule: what you change) and
-/// one ⋯ menu for the actions. Only the pane's width picks the layout, never the content, so the header
-/// doesn't change shape when a warning appears: the same token turns amber in place.
+/// one ⋯ menu for the actions. A token that needs you turns amber in place instead of a new one appearing.
 ///
-///  - wide: one row.
-///  - mid: identity and ⋯, then meters on the left and the capsule on the right.
-///  - narrow: the same, with the capsule on its own row.
+/// The layout follows what fits, not a width: everything goes on one row if the title keeps a useful width,
+/// else the meters and the capsule share a second row, else the capsule gets a third. See `HeaderFlow`.
 struct AgentHeader: View {
     let agent: AgentSession
     var context: AgentPane.Context = .overview
     var onTop: Binding<Bool>? = nil
-    @Environment(AppModel.self) private var model
-    @ViewState private var width: CGFloat = 560
-
-    enum Layout { case wide, mid, narrow }
-
-    /// Breakpoints are for the default text size; they grow with the user's font scale.
-    static func layout(width: CGFloat, scale: Double) -> Layout {
-        if width >= 880 * scale { return .wide }
-        if width >= 520 * scale { return .mid }
-        return .narrow
-    }
-
-    private var layout: Layout { Self.layout(width: width, scale: FontSettings.shared.scale) }
 
     var body: some View {
-        let layout = layout
-        VStack(alignment: .leading, spacing: 0) {
-            // Measures the width the pane offers. The header's own width can't be used: tokens that don't fit make
-            // it wider than the pane, which would keep the wide layout picked.
-            Color.clear.frame(height: 0).frame(maxWidth: .infinity)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            HStack(spacing: 8) {
-                identity
-                Spacer(minLength: 8)
-                if layout == .wide {
-                    HeaderMeters(agent: agent, compact: false).layoutPriority(1)
-                    EngineCapsule(agent: agent).padding(.leading, 4).layoutPriority(1)
-                }
-                HeaderMoreMenu(agent: agent, context: context, onTop: onTop).layoutPriority(1)
-            }
-            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, layout == .wide ? 8 : 4)
-            if layout == .mid {
-                HStack(spacing: 8) {
-                    HeaderMeters(agent: agent, compact: true)
-                    Spacer(minLength: 8)
-                    EngineCapsule(agent: agent).layoutPriority(1)
-                }
-                .padding(.horizontal, 14).padding(.bottom, 8)
-            } else if layout == .narrow {
-                HeaderMeters(agent: agent, compact: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.bottom, 6)
-                if agent.hasEngineCapsule {
-                    HStack(spacing: 0) { EngineCapsule(agent: agent); Spacer(minLength: 0) }
-                        .padding(.horizontal, 14).padding(.bottom, 8)
-                }
-            }
+        HeaderFlow {
+            identity.headerSlot(.identity)
+            HeaderMeters(agent: agent).headerSlot(.meters)
+            if agent.hasEngineCapsule { EngineCapsule(agent: agent).headerSlot(.capsule) }
+            HeaderMoreMenu(agent: agent, context: context, onTop: onTop).headerSlot(.actions)
         }
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
         .clipped()
     }
 
@@ -71,6 +30,113 @@ struct AgentHeader: View {
             if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
             if !agent.isSubagent { BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true) }
         }
+    }
+}
+
+enum HeaderSlot { case identity, meters, capsule, actions }
+
+private struct HeaderSlotKey: LayoutValueKey { static let defaultValue: HeaderSlot = .identity }
+
+extension View {
+    func headerSlot(_ slot: HeaderSlot) -> some View { layoutValue(key: HeaderSlotKey.self, value: slot) }
+}
+
+/// Places the four slots by what fits:
+///  - one row, when the title still fits (up to `titleMin` points of it) next to the meters, the capsule and ⋯;
+///  - else identity and ⋯ on the first row, meters left and the capsule right on the second;
+///  - else the capsule moves to a third row.
+/// The meters shorten their own words when their row is tight (see `HeaderMeters`), and the folder name is the
+/// one thing that truncates, never below `folderMin`.
+struct HeaderFlow: Layout {
+    var gap: CGFloat = 8
+    var rowGap: CGFloat = 5
+    var titleMin: CGFloat = 240
+    var folderMin: CGFloat = 64
+
+    private struct Placement { var subview: LayoutSubview; var origin: CGPoint; var width: CGFloat; var height: CGFloat }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 560
+        let (_, height) = arrange(width: width, subviews: subviews)
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (placements, _) = arrange(width: bounds.width, subviews: subviews)
+        for p in placements {
+            p.subview.place(at: CGPoint(x: bounds.minX + p.origin.x, y: bounds.minY + p.origin.y), anchor: .topLeading,
+                            proposal: ProposedViewSize(width: p.width, height: p.height))
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> ([Placement], CGFloat) {
+        func slot(_ s: HeaderSlot) -> LayoutSubview? { subviews.first { $0[HeaderSlotKey.self] == s } }
+        guard let identity = slot(.identity), let actions = slot(.actions) else { return ([], 0) }
+        let meters = slot(.meters)
+        let capsule = slot(.capsule)
+        func ideal(_ v: LayoutSubview?) -> CGSize { v?.sizeThatFits(.unspecified) ?? .zero }
+        func height(_ v: LayoutSubview?, _ w: CGFloat) -> CGFloat { v?.sizeThatFits(ProposedViewSize(width: w, height: nil)).height ?? 0 }
+
+        let aW = ideal(actions).width
+        let cW = ideal(capsule).width
+        let cGap = cW > 0 ? gap : 0
+        let mFull = ideal(meters).width
+        // The meters with their shortest words; a zero-width ask gives that, minus the folder name, which is why
+        // `folderMin` is added back.
+        let mZero = meters?.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width ?? 0
+        let mMin = min(mFull, mZero + folderMin)
+        // The title keeps its full width, or `titleMin` points if it is longer than that: a title that would be
+        // cut moves the meters to their own row instead.
+        let idMin = min(ideal(identity).width, identity.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width + titleMin)
+
+        var out: [Placement] = []
+        func add(_ v: LayoutSubview?, x: CGFloat, y: CGFloat, w: CGFloat, rowHeight: CGFloat) {
+            guard let v else { return }
+            let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+            out.append(Placement(subview: v, origin: CGPoint(x: x, y: y + (rowHeight - h) / 2), width: w, height: h))
+        }
+
+        // One row: identity takes what the others leave.
+        let oneRowFixed = mMin + cGap + cW + aW + 3 * gap
+        if meters != nil, idMin + oneRowFixed <= width {
+            let mW = min(mFull, width - idMin - cGap - cW - aW - 3 * gap)
+            let idW = width - mW - cGap - cW - aW - 3 * gap
+            let h = max(height(identity, idW), height(meters, mW), height(capsule, cW), height(actions, aW))
+            var x: CGFloat = 0
+            add(identity, x: 0, y: 0, w: idW, rowHeight: h); x += idW + gap
+            add(meters, x: x, y: 0, w: mW, rowHeight: h); x += mW + gap
+            add(capsule, x: x, y: 0, w: cW, rowHeight: h); x += cW + cGap
+            add(actions, x: x, y: 0, w: aW, rowHeight: h)
+            return (out, h)
+        }
+
+        // Identity and ⋯ on the first row.
+        let idW = width - aW - gap
+        let h1 = max(height(identity, idW), height(actions, aW))
+        add(identity, x: 0, y: 0, w: idW, rowHeight: h1)
+        add(actions, x: width - aW, y: 0, w: aW, rowHeight: h1)
+        var y = h1
+        guard let meters else { return (out, y) }
+        y += rowGap
+
+        if mMin + cGap + cW <= width {
+            let mW = min(mFull, width - cW - cGap)
+            let h2 = max(height(meters, mW), height(capsule, cW))
+            add(meters, x: 0, y: y, w: mW, rowHeight: h2)
+            add(capsule, x: width - cW, y: y, w: cW, rowHeight: h2)
+            return (out, y + h2)
+        }
+
+        let h2 = height(meters, width)
+        add(meters, x: 0, y: y, w: width, rowHeight: h2)
+        y += h2
+        if capsule != nil {
+            y += rowGap
+            let h3 = height(capsule, cW)
+            add(capsule, x: 0, y: y, w: cW, rowHeight: h3)
+            y += h3
+        }
+        return (out, y)
     }
 }
 
@@ -92,13 +158,19 @@ extension AgentSession {
 /// number changing never moves its neighbours, and a token that needs you turns amber instead of a new one appearing.
 struct HeaderMeters: View {
     let agent: AgentSession
-    /// Mid and narrow panes drop words, not tokens.
-    var compact: Bool
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // Full words when the row has room, otherwise the short forms ("82%", "⚠ 1").
+        ViewThatFits(in: .horizontal) {
+            row(compact: false)
+            row(compact: true)
+        }
+    }
+
+    private func row(compact: Bool) -> some View {
         let overlaps = model.store.overlaps(for: agent)
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             Image(systemName: "folder").font(Typo.ui(size: 10.5))
             Text(agent.record.isolation == .sameDirectory ? agent.record.projectName : agent.record.directoryName)
                 .lineLimit(1).truncationMode(.middle)
@@ -264,6 +336,9 @@ struct HeaderMoreMenu: View {
             }
             Toggle("Focus Mode", isOn: Binding(get: { agent.record.isFocus }, set: { model.store.setFocus(agent.id, $0) }))
             Button("Terminal  ⌃`") { model.toggleTerminal(agent) }
+            if !agent.isSubagent && agent.record.plannedPrompt == nil {
+                Button("Fork Agent") { model.fork(agent) }
+            }
             if let onTop {
                 Toggle("Keep Window on Top", isOn: onTop)
             }

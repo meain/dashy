@@ -301,7 +301,10 @@ enum SnapshotRunner {
             busy.record.budget = AgentBudget(usd: 5)
             let other = AgentSession.fixture(record: Fixtures.record("Rename the tab bar", project: "dashy", ago: 8, cost: 0.4),
                                              updates: [Fixtures.config(), edit], prompts: ["Rename."], working: false)
-            model.store.load(fixtures: [calm, busy, other])
+            let rewind = AgentSession.fixture(record: Fixtures.record("Dashy rewind and fork UI", project: "dashy", ago: 4, cost: 3.99),
+                                              updates: [Fixtures.config(model: "sonnet", mode: "auto"), Fixtures.usage(0, 3.99)],
+                                              prompts: ["Fork."], working: false)
+            model.store.load(fixtures: [calm, busy, other, rewind])
             func block(_ label: String, _ width: CGFloat, _ a: AgentSession) -> some View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(label).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
@@ -315,6 +318,7 @@ enum SnapshotRunner {
                 }
             }
             content = AnyView(VStack(alignment: .leading, spacing: 14) {
+                block("540 calm, longer title", 540, rewind)
                 block("560 calm", 560, calm)
                 block("560 busy", 560, busy)
                 block("360 busy (narrow)", 360, busy)
