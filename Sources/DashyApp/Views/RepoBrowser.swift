@@ -385,9 +385,13 @@ private enum FileKind {
 /// changed it under unsaved edits), a rendered view for markdown and HTML, and a preview for images.
 struct RepoFileViewer: View {
     @Bindable var state: ReviewState
+    /// Set in the popup: adds a Close button and an "Open in Files tab" entry to the ⋯ menu.
+    var onClose: (() -> Void)? = nil
+    var onOpenInFiles: (() -> Void)? = nil
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
     @ViewState private var allowScripts = false
+    @ViewState private var moreOpen = false
 
     var body: some View {
         if let path = state.selectedRepoFile {
@@ -395,7 +399,16 @@ struct RepoFileViewer: View {
             let full = (state.repoRoot as NSString).appendingPathComponent(path)
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    Text(path).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                    // An HTML page shows its own title; everything else its file name. The tooltip has the full path.
+                    Group {
+                        if kind == .html, let t = state.editText.flatMap(NoteStore.htmlTitle(of:)) {
+                            Text(t).font(Typo.ui(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                        } else {
+                            Text((path as NSString).lastPathComponent).font(Typo.ui(size: 13, weight: .semibold, design: .monospaced))
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .help(Format.tildify(full))
                     Spacer()
                     if let err = state.saveError {
                         Text(err).font(Typo.ui(size: 12)).foregroundStyle(.red).lineLimit(1)
@@ -404,14 +417,20 @@ struct RepoFileViewer: View {
                         Button { state.goBack() } label: {
                             HStack(spacing: 4) { Text("Back"); Kbd("⌃-") }
                         }
-                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        .buttonStyle(.dashy).controlSize(.small)
                         .help("Back to where you peeked from")
                     }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
                         if kind == .html, !showSource {
-                            Button(allowScripts ? "Scripts on" : "Scripts off") { allowScripts.toggle() }
-                                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                            Button { allowScripts.toggle() } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: allowScripts ? "circle.fill" : "circle").font(Typo.ui(size: 7))
+                                        .foregroundStyle(allowScripts ? Color.accentColor : .secondary)
+                                    Text("Scripts")
+                                }
+                            }
+                            .buttonStyle(.dashy).controlSize(.small)
                                 .help("Run JavaScript in this page (off by default; the page can reach the network)")
                         }
                     }
@@ -419,7 +438,7 @@ struct RepoFileViewer: View {
                         Button { state.beginFileComment() } label: {
                             HStack(spacing: 4) { Text("Comment"); Kbd("⌘⌥M") }
                         }
-                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                        .buttonStyle(.dashy).controlSize(.small)
                         .keyboardShortcut("m", modifiers: [.command, .option])
                     }
                     if state.isDirtyEdit, state.diskChanged {
@@ -428,25 +447,39 @@ struct RepoFileViewer: View {
                             Text(ReviewState.changedOnDiskMessage).font(Typo.ui(size: 12)).foregroundStyle(Palette.need).lineLimit(1)
                         }
                         Button("Reload from disk") { state.revertEdit() }
-                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                            .buttonStyle(.dashy).controlSize(.small)
                             .help("Drop your edits and show the file as it is now")
                         Button("Overwrite") { Task { await state.saveEdit(force: true) } }
-                            .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
+                            .buttonStyle(.dashyProminent).controlSize(.small)
                             .help("Save your version over what is on disk")
                     } else if state.isDirtyEdit {
                         Button("Revert") { state.revertEdit() }
-                            .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
+                            .buttonStyle(.dashy).controlSize(.small)
                         Button("Save") { Task { await state.saveEdit() } }
-                            .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
+                            .buttonStyle(.dashyProminent).controlSize(.small)
                             .keyboardShortcut("s", modifiers: .command)
                     }
-                    Button("Copy path") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(full, forType: .string)
+                    Button { moreOpen = true } label: { Text("⋯") }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help("Copy path, open in an external app" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
+                        .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if let onOpenInFiles {
+                                    moreRow("Open in Files tab") { onOpenInFiles() }
+                                }
+                                moreRow("Open in external") { model.openInEditor(full) }
+                                moreRow("Copy path") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(full, forType: .string)
+                                }
+                            }
+                            .padding(6).frame(width: 190).dashyControls()
+                        }
+                    if let onClose {
+                        Button("Close", action: onClose)
+                            .buttonStyle(.dashy).controlSize(.small)
+                            .keyboardShortcut(.cancelAction)
                     }
-                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-                    Button("Open in editor") { model.openInEditor(full) }
-                        .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
                 Divider()
@@ -504,6 +537,14 @@ struct RepoFileViewer: View {
         }
         .frame(width: 300)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+    }
+
+    private func moreRow(_ title: String, action: @escaping () -> Void) -> some View {
+        Button { moreOpen = false; action() } label: {
+            Text(title).font(Typo.ui(size: 12)).padding(.horizontal, 8).padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.dashyBorderless)
     }
 
     @ViewBuilder
@@ -1076,20 +1117,8 @@ struct FilePopupSheet: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(state.agent.title).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                Button { model.openFilePopupInFiles() } label: { Text("Open in Files tab") }
-                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-                Button("Close") { model.filePopupState = nil }
-                    .buttonStyle(.dashyBorderless).font(Typo.ui(size: 12))
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 18).padding(.vertical, 6)
-            Divider()
-            RepoFileViewer(state: state)
-        }
+        RepoFileViewer(state: state, onClose: { model.filePopupState = nil },
+                       onOpenInFiles: { model.openFilePopupInFiles() })
         .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 760)
     }
 }

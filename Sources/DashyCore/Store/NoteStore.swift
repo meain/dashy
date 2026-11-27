@@ -392,19 +392,23 @@ public final class NoteStore {
         return String((0..<8).map { _ in alphabet.randomElement()! })
     }
 
+    /// An HTML page's `<title>`, else its first `<h1>`, with tags stripped; nil when it has neither.
+    public nonisolated static func htmlTitle(of text: String) -> String? {
+        for tag in ["title", "h1"] {
+            guard let open = text.range(of: "<\(tag)[^>]*>", options: [.regularExpression, .caseInsensitive]),
+                  let close = text.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) else { continue }
+            let inner = text[open.upperBound..<close.lowerBound]
+                .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !inner.isEmpty { return inner }
+        }
+        return nil
+    }
+
     /// The first line with its markdown lead (`#`, `-`, `[ ]`, `>`) removed.
     nonisolated static func title(of text: String, ext: String = "md") -> String {
         // An HTML page is titled by its <title>, else its first <h1>, rather than by `<!doctype html>`.
-        if ["html", "htm"].contains(ext.lowercased()) {
-            for tag in ["title", "h1"] {
-                guard let open = text.range(of: "<\(tag)[^>]*>", options: [.regularExpression, .caseInsensitive]),
-                      let close = text.range(of: "</\(tag)>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) else { continue }
-                let inner = text[open.upperBound..<close.lowerBound]
-                    .replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
-                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                if !inner.isEmpty { return inner }
-            }
-        }
+        if ["html", "htm"].contains(ext.lowercased()), let t = htmlTitle(of: text) { return t }
         for raw in text.split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             while let c = line.first, "#>-*+ ".contains(c) { line.removeFirst() }
