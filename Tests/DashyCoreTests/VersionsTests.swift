@@ -121,3 +121,28 @@ private func record(session: String = "s1") -> AgentRecord {
     settings.onDeviceForkNames = true
     #expect(settings.aiForkNamesEnabled)
 }
+
+@MainActor
+@Test func olderForksAreLinkedToTheirParent() {
+    func card(_ title: String, project: String = "/p", at t: TimeInterval) -> AgentSession {
+        AgentSession(record: AgentRecord(title: title, cwd: project, projectPath: project, createdAt: Date(timeIntervalSince1970: t)))
+    }
+    let parent = card("Dashy rewind and fork UI", at: 100)
+    let fork = card("Fork of Dashy rewind and fork UI", at: 200)
+    let claudeFork = card("Dashy rewind and fork UI (fork)", at: 300)
+    let otherProject = card("Fork of Dashy rewind and fork UI", project: "/other", at: 400)
+    let orphan = card("Fork of Something gone", at: 500)
+    let twinA = card("Twin", at: 10), twinB = card("Twin", at: 20), twinFork = card("Fork of Twin", at: 600)
+    let store = AgentStore(persistence: nil)
+    store.load(fixtures: [parent, fork, claudeFork, otherProject, orphan, twinA, twinB, twinFork])
+    store.linkLegacyForks()
+    #expect(fork.record.forkedFrom?.agentId == parent.id)
+    #expect(claudeFork.record.forkedFrom?.agentId == parent.id)
+    // A different project, a parent that isn't there and two possible parents are left alone.
+    #expect(otherProject.record.forkedFrom == nil)
+    #expect(orphan.record.forkedFrom == nil)
+    #expect(twinFork.record.forkedFrom == nil)
+    // Linking again changes nothing.
+    store.linkLegacyForks()
+    #expect(fork.record.forkedFrom?.agentId == parent.id)
+}

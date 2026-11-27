@@ -541,6 +541,16 @@ final class AppModel {
         }
     }
 
+    /// A new version of the card that ends at a message, without putting your text back in the box (that is Rewind).
+    func forkHere(_ s: AgentSession, at entryId: String) {
+        guard !s.isRewinding else { return }
+        Task {
+            do { _ = try await store.rewind(s, at: entryId, kind: .fork) } catch {
+                store.lastError = "Couldn't fork: \((error as? ACPError)?.message ?? (error as? ControlError)?.message ?? "\(error)")"
+            }
+        }
+    }
+
     /// Replace everything after an agent message with a summary the agent writes. The summary shows in the chat
     /// and goes to the agent with the next message.
     func summarize(_ s: AgentSession, from entryId: String) {

@@ -136,8 +136,30 @@ public final class AgentStore {
             return makeSession(r)
         }
         restoring = false
+        linkLegacyForks()
         watchQueue()
         loadPreviews()
+    }
+
+    /// Cards forked before forks recorded their parent: one titled "Fork of X" (or "X (fork)") in the same project as
+    /// exactly one older card titled X is linked to it, so the parent's Versions lists it. Anything unclear is left alone.
+    public func linkLegacyForks() {
+        var changed = false
+        for a in agents where a.record.forkedFrom == nil && !a.isSubagent {
+            let title = a.record.title
+            let parentTitle: String
+            if title.hasPrefix("Fork of ") { parentTitle = String(title.dropFirst("Fork of ".count)) }
+            else if title.hasSuffix(" (fork)") { parentTitle = String(title.dropLast(" (fork)".count)) }
+            else { continue }
+            let parents = agents.filter {
+                $0.id != a.id && !$0.isSubagent && $0.record.title == parentTitle
+                    && $0.record.projectPath == a.record.projectPath && $0.record.createdAt <= a.record.createdAt
+            }
+            guard parents.count == 1 else { continue }
+            a.record.forkedFrom = ForkOrigin(agentId: parents[0].id, title: parentTitle)
+            changed = true
+        }
+        if changed { save() }
     }
 
     /// Fill not-started agents' transcripts from Claude Code's session logs, off the main thread.
@@ -535,8 +557,8 @@ public final class AgentStore {
 
     /// Rewind an agent at a transcript entry (see `AgentSession.rewind`), resuming it first if it isn't
     /// running. Returns the user text that was cut, for the composer.
-    public func rewind(_ s: AgentSession, at entryId: String) async throws -> String? {
-        try await s.rewind(at: startedEntry(s, entryId))
+    public func rewind(_ s: AgentSession, at entryId: String, kind: AgentVersion.Kind? = nil) async throws -> String? {
+        try await s.rewind(at: startedEntry(s, entryId), kind: kind)
     }
 
     /// Show another of the card's versions (see `AgentSession.switchVersion`), resuming the agent first if it isn't

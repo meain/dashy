@@ -490,7 +490,12 @@ struct EntryView: View, Equatable {
     @Environment(AppModel.self) private var model
     @ViewState private var thoughtOpen = false
     @ViewState private var hovering = false
-    @ViewState private var summarizeArmed = false
+    @ViewState private var confirmSummarize = false
+    /// Later messages, counted when the pointer enters (it is O(n), so never per render) for the From-here menu's header.
+    @ViewState private var laterCount = 0
+    /// The From-here menu was clicked: its button stays visible while the menu is open, since the pointer leaves the row
+    /// for the menu and the row stops being hovered.
+    @ViewState private var menuTouched = false
     /// Edit or Remove on a queued message, waiting for the second click (both stop the running turn).
     @ViewState private var withdrawArmed: WithdrawAction?
 
@@ -525,13 +530,12 @@ struct EntryView: View, Equatable {
                     hoverActions {
                         if queued { queuedActions }
                         copyButton
-                        rewindButton(label: "Rewind to before this", icon: "arrow.uturn.backward")
-                        forkToCardButton
+                        fromHereMenu
                     }
                     .padding(.trailing, 6).padding(.bottom, 4)
                 }
             }
-            .onHover { hovering = $0; if !$0 { withdrawArmed = nil } }
+            .onHover { hovering = $0; if $0 { laterCount = laterMessages; menuTouched = false } else { withdrawArmed = nil } }
         case .agent:
             // The actions float over the message's bottom corner instead of taking a row of their own, which
             // left an empty band under every message.
@@ -543,13 +547,16 @@ struct EntryView: View, Equatable {
                         hoverActions {
                             copyButton
                             ListenButton(agent: agent, entry: entry, hovering: hovering)
-                            rewindButton(label: "Resume from here", icon: "arrow.uturn.backward")
-                            forkToCardButton
-                            summarizeButton
+                            fromHereMenu
                         }
                     }
                 }
-                .onHover { hovering = $0 }
+                .onHover { hovering = $0; if $0 { laterCount = laterMessages; menuTouched = false } }
+                .confirmationDialog("Summarize everything after this reply?", isPresented: $confirmSummarize) {
+                    Button("Summarize") { model.summarize(agent, from: entry.id) }
+                } message: {
+                    Text("The agent writes a summary, and the later messages are replaced by it. The full conversation stays in Versions.")
+                }
         case .thought:
             DisclosureGroup(isExpanded: $thoughtOpen) {
                 Text(entry.text).font(Typo.ui(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
@@ -604,7 +611,7 @@ struct EntryView: View, Equatable {
     /// The hover buttons of a message, floated over its corner on a card so they stay readable over text.
     /// They take no layout space; each button is invisible and inert until the row is hovered.
     private func hoverActions<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        let active = hovering || summarizeArmed || withdrawArmed != nil
+        let active = hovering || menuTouched || withdrawArmed != nil
         return HStack(spacing: 10) { content() }
             .padding(.horizontal, 8)
             .background(Palette.card.opacity(active ? 0.95 : 0), in: Capsule())
@@ -657,57 +664,46 @@ struct EntryView: View, Equatable {
         agent.entries.drop { $0.id != entry.id }.dropFirst().filter { $0.kind == .user || $0.kind == .agent }.count
     }
 
-    /// Hover action that goes back to here as a new version of the card; the one you leave stays in Versions, so
-    /// there is nothing to confirm. Its row is always laid out (just invisible), so hovering never moves the message.
-    @ViewBuilder private func rewindButton(label: String, icon: String) -> some View {
+    /// The one hover action besides Copy and Listen: a menu of what you can do from this message. Everything you leave
+    /// stays in the card's Versions, so nothing here asks for a second click except Summarize, which costs a turn.
+    /// The button is always laid out (just invisible) so hovering never moves the message.
+    @ViewBuilder private var fromHereMenu: some View {
         if canRewind {
-            Button { model.rewind(agent, at: entry.id) } label: { Label(label, systemImage: icon) }
-                .buttonStyle(.dashyBorderless)
-                .controlSize(.small)
-                .foregroundStyle(.secondary)
-                .help("Goes back to here as a new version. The conversation you leave stays in Versions (the branch icon in the header), and your files stay as they are.")
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
-        }
-    }
-
-    /// Hover action that copies the conversation up to here into a new card, leaving this one as it is.
-    @ViewBuilder private var forkToCardButton: some View {
-        if canRewind {
-            Button { model.forkToCard(agent, at: entry.id) } label: { Label("Fork to new card", systemImage: "arrow.triangle.branch") }
-                .buttonStyle(.dashyBorderless)
-                .controlSize(.small)
-                .foregroundStyle(.secondary)
-                .help("A new card with the conversation up to here. This one stays as it is.")
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
-        }
-    }
-
-    /// Hover action that replaces everything after this message with a summary the agent writes. Like Resume,
-    /// its row is always laid out, and it asks for a second click because the summary costs a turn.
-    @ViewBuilder private var summarizeButton: some View {
-        if canSummarize {
-            let shown = hovering || summarizeArmed
-            let later = summarizeArmed ? laterMessages : 0
-            Button {
-                if summarizeArmed {
-                    summarizeArmed = false
-                    model.summarize(agent, from: entry.id)
-                } else {
-                    summarizeArmed = true
+            let isUser = entry.kind == .user
+            let shown = hovering || menuTouched
+            Menu {
+                Section(isUser ? "Before this message · \(laterCount + 1) message\(laterCount == 0 ? "" : "s") from here"
+                               : "From this reply · \(laterCount == 0 ? "no later messages" : "\(laterCount) later message\(laterCount == 1 ? "" : "s")")") {
+                    Button(isUser ? "Rewind to before this" : "Rewind here") { model.rewind(agent, at: entry.id) }
+                    if !isUser {
+                        Button("Summarize from here") { confirmSummarize = true }
+                            .disabled(!canSummarize)
+                    }
+                }
+                Section {
+                    Button(isUser ? "Fork before this" : "Fork") { model.forkHere(agent, at: entry.id) }
+                    Button("Fork to new card") { model.forkToCard(agent, at: entry.id) }
                 }
             } label: {
-                Label(summarizeArmed ? "Replace \(later) later message\(later == 1 ? "" : "s") with a summary? Click again"
-                                     : "Summarize from here",
-                      systemImage: "text.alignleft")
+                HStack(spacing: 3) {
+                    Text("From here").font(Typo.ui(size: 11.5))
+                    Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
+                }
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.dashyBorderless)
-            .controlSize(.small)
-            .foregroundStyle(summarizeArmed ? Palette.error : .secondary)
-            .help("The agent writes a summary of everything after this message. Those messages are replaced by it, and it goes to the agent with your next message. The full conversation stays in Versions, and your files stay as they are.")
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .simultaneousGesture(TapGesture().onEnded { menuTouched = true })
+            .task(id: menuTouched) {
+                guard menuTouched else { return }
+                try? await Task.sleep(for: .seconds(15))
+                menuTouched = false
+            }
+            .help("Rewind, summarize or fork from this message. What you leave stays in Versions, and your files stay as they are.")
             .opacity(shown ? 1 : 0)
-            .allowsHitTesting(shown)
         }
     }
 
