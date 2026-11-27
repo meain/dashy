@@ -326,3 +326,20 @@ private func strings(_ lines: [Data]?) -> [String]? { lines?.map { String(decodi
     full.update(entries)
     #expect(incremental.items == full.items)
 }
+
+@MainActor
+@Test func aReplayDoesNotCountAsTouchingFiles() {
+    var r = AgentRecord(title: "t", cwd: "/tmp", projectPath: "/tmp")
+    r.sessionId = "s"
+    let edit = ToolCallFields(toolCallId: "e", title: "Edit", kind: .edit, status: .completed,
+                              content: [.diff(path: "/tmp/a.go", oldText: "x", newText: "y")])
+    let s = AgentSession(record: r)
+    // A forked or resumed session replays its history; none of that is a file being touched now.
+    s.applyPreview(SessionPreview(sessionId: "s", title: nil, updates: [.toolCall(edit)], lastActivity: nil, turns: 0))
+    #expect(s.touched.isEmpty)
+    // A live edit is.
+    s.handle(.toolCall(ToolCallFields(toolCallId: "e2", title: "Edit", kind: .edit, status: .inProgress,
+                                      content: [.diff(path: "/tmp/b.go", oldText: "x", newText: "y")])))
+    s.flushChunks()
+    #expect(s.touched.keys.contains("/tmp/b.go"))
+}

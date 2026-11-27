@@ -1790,7 +1790,10 @@ public final class AgentSession: Identifiable {
             }
             tools[f.toolCallId] = t
             toolChanged(t, edited: true)
-            touch(t)
+            // A replay (a resume, a fork's first load) is history, not work happening now: stamping it would make
+            // every file the conversation ever touched look touched this minute, and flag overlaps with anyone
+            // in the same project, a fork's parent first of all.
+            if !isReplaying { touch(t) }
         case .toolCallUpdate(let f):
             if tools[f.toolCallId] != nil {
                 // Merged in place, so appending terminal output doesn't copy the whole string each time.
@@ -1798,7 +1801,7 @@ public final class AgentSession: Identifiable {
                 let t = tools[f.toolCallId]!
                 // Output deltas carry neither content nor status: they can't change the changed files.
                 toolChanged(t, edited: f.content != nil || f.status != nil)
-                touch(t)
+                if !isReplaying { touch(t) }
                 if !isReplaying { noteWakeupTool(t) }
             } else {
                 var t = ToolCallState(id: f.toolCallId, turn: turn)
