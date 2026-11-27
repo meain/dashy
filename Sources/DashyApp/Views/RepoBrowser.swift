@@ -422,7 +422,7 @@ struct RepoFileViewer: View {
                     }
                     if kind.canRender {
                         SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
-                        if kind == .html, !showSource {
+                        if kind == .html, !showSource, let text = state.editText, HTMLScripts.hasScripts(text) {
                             Button { allowScripts.toggle() } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: allowScripts ? "circle.fill" : "circle").font(Typo.ui(size: 7))
