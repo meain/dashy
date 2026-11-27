@@ -686,19 +686,20 @@ struct EntryView: View, Equatable {
                     }
                 }
                 Section {
-                    Button(isUser ? "Fork before this" : "Fork") { model.forkHere(agent, at: entry.id) }
-                    Button("Fork to new card") { model.forkToCard(agent, at: entry.id) }
+                    Button("Fork here") { model.forkHere(agent, at: entry.id) }
+                    Button("Fork to card") { model.forkToCard(agent, at: entry.id) }
                 }
             } label: {
-                HStack(spacing: 3) {
-                    Text("From here").font(Typo.ui(size: 11.5))
+                HStack(spacing: 4) {
+                    Label("From here", systemImage: "arrow.triangle.branch")
                     Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
                 }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
             }
+            // Built like Copy and Listen next to it, so it doesn't read as disabled.
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .buttonStyle(.dashyBorderless)
+            .controlSize(.small)
+            .foregroundStyle(.secondary)
             .menuIndicator(.hidden)
             .fixedSize()
             .simultaneousGesture(TapGesture().onEnded { menuTouched = true })

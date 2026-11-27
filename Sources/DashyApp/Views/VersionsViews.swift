@@ -113,40 +113,35 @@ struct VersionsPanel: View {
         .frame(width: 350)
     }
 
-    /// Fork: a new version here, as the conversation is now. Fork to new card: a new card, and this one stays as it is.
+    /// Fork here: a new version in this card, as the conversation is now. Fork to card: a new card with a copy of it,
+    /// and this one stays as it is. Plain accent-coloured actions; what each does is the tooltip.
     private var forkButtons: some View {
         let canFork = agent.canBranchAtEnd
         let canCopy = !agent.isSubagent && agent.record.plannedPrompt == nil
-        return HStack(alignment: .top, spacing: 8) {
-            forkButton(symbol: "arrow.triangle.branch", title: "Fork", caption: "New version here",
-                       enabled: canFork, help: canFork ? "A new version of this conversation to take another way. The current one stays in the list and keeps running."
-                                                        : "Forking needs a running agent and at least one reply.") { model.branchAtEnd(agent) }
-            forkButton(symbol: "rectangle.on.rectangle", title: "Fork to new card", caption: "Card stays as it is",
-                       enabled: canCopy, help: "A new card with a copy of this conversation.") { close(); model.fork(agent) }
+        return HStack(spacing: 16) {
+            forkButton(symbol: "arrow.triangle.branch", title: "Fork here", enabled: canFork,
+                       help: canFork ? "A new version of this conversation, as it is now, to take another way. The current one stays in the list and keeps running."
+                                     : "Forking needs a running agent and at least one reply.") { model.branchAtEnd(agent) }
+            forkButton(symbol: "rectangle.on.rectangle", title: "Fork to card", enabled: canCopy,
+                       help: "A new card with a copy of this conversation. This one stays as it is.") { close(); model.fork(agent) }
+            Spacer(minLength: 0)
             if agent.isRewinding || agent.isReplaying { ProgressView().controlSize(.small) }
         }
+        .padding(.horizontal, 4)
     }
 
-    private func forkButton(symbol: String, title: String, caption: String, enabled: Bool, help: String,
-                            _ action: @escaping () -> Void) -> some View
-    {
+    private func forkButton(symbol: String, title: String, enabled: Bool, help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(alignment: .top, spacing: 7) {
-                Image(systemName: symbol).font(Typo.ui(size: 11, weight: .semibold))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(Typo.ui(size: 11.5, weight: .semibold))
-                    Text(caption).font(Typo.ui(size: 10)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(Typo.ui(size: 11, weight: .medium))
+                Text(title).font(Typo.ui(size: 12, weight: .medium))
             }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .foregroundStyle(Color.accentColor)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
+        .opacity(enabled ? 1 : 0.4)
         .help(help)
     }
 

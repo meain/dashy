@@ -402,6 +402,30 @@ enum SnapshotRunner {
                 }
             }
             .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
+        case "hoverbar":
+            // Copy, Listen and From here as they sit on a message's hover bar: the three should look alike.
+            size = NSSize(width: 420, height: 140)
+            let a = Fixtures.tabs()
+            content = AnyView(HStack(spacing: 10) {
+                CopyButton(help: "Copy") {}
+                Button {} label: { Label("Listen", systemImage: "speaker.wave.2") }
+                    .buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(.secondary)
+                Menu {
+                    Button("Rewind here") {}
+                    Button("Fork here") {}
+                    Button("Fork to card") {}
+                } label: {
+                    HStack(spacing: 4) {
+                        Label("From here", systemImage: "arrow.triangle.branch")
+                        Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
+                    }
+                }
+                .menuStyle(.button).buttonStyle(.dashyBorderless).controlSize(.small).foregroundStyle(.secondary)
+                .menuIndicator(.hidden).fixedSize()
+            }
+            .padding(.horizontal, 8).padding(.vertical, 4)
+            .background(Palette.card, in: Capsule()).overlay(Capsule().strokeBorder(Palette.line))
+            .environment(model).environment(\.viewerAgent, a).padding(40).dashyControls().background(.windowBackground))
         case "review-status":
             // Added, deleted, renamed, mode-only and binary files in the working copy.
             let repo = DemoRepo.makeStatus()
