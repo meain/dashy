@@ -73,7 +73,7 @@ struct AgentPane: View {
                        role: agent.record.isFocus ? .active : .muted) { model.store.setFocus(agent.id, !agent.record.isFocus) }
             IconButton("terminal", help: "Terminal (⌃`)") { model.toggleTerminal(agent) }
             if let onTop {
-                IconButton(onTop.wrappedValue ? "pin.fill" : "pin", help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
+                IconButton(keepOnTopSymbol(onTop.wrappedValue), help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
             }
             if context != .window {
                 IconButton("arrow.up.forward.app", help: "Pop out chat (⌥⇧⌘↩)") { openWindow(id: "chat", value: agent.id) }

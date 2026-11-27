@@ -259,8 +259,7 @@ struct NoteBody: View {
             IconButton(pinned ? "pin.fill" : "pin", help: pinned ? "Unpin" : "Pin as a tab", role: pinned ? .active : .muted) { model.notes.setPinned(noteId, !pinned) }
             IconButton("trash", help: "Delete note") { confirmDelete = true }
             if let onTop {
-                // Not a pin here: the pin above already means "pin as a tab".
-                IconButton(onTop.wrappedValue ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle", help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
+                IconButton(keepOnTopSymbol(onTop.wrappedValue), help: "Keep this window above others", role: onTop.wrappedValue ? .active : .muted) { onTop.wrappedValue.toggle() }
             }
             if !inWindow {
                 IconButton("arrow.up.forward.app", help: "Open this note in its own window") { model.popOutNote(noteId) { openWindow(id: "note", value: noteId) } }

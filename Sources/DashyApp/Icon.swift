@@ -48,9 +48,10 @@ enum IconRole {
 private let opticalScale: [String: CGFloat] = [
     "plusminus": 1.2,
     "terminal": 0.92,
-    "rectangle.on.rectangle": 0.9,
-    "rectangle.on.rectangle.fill": 0.9,
 ]
+
+/// The one symbol for "keep this window above others", shared by every window that has the toggle.
+func keepOnTopSymbol(_ on: Bool) -> String { on ? "arrow.up.square.fill" : "arrow.up.square" }
 
 struct Icon: View {
     let symbol: String

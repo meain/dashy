@@ -306,7 +306,7 @@ struct BoardWindow: View {
                             model.openMainWindow?()
                             NSApp.activate(ignoringOtherApps: true)
                         }
-                        IconButton(onTop ? "pin.fill" : "pin", help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
+                        IconButton(keepOnTopSymbol(onTop), help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
                     }
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(Palette.subtle.opacity(0.35))

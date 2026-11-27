@@ -68,7 +68,7 @@ struct WidgetWindow: View {
                     HStack(spacing: 8) {
                         Text(agent.title).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
                         Spacer(minLength: 0)
-                        IconButton(onTop ? "pin.fill" : "pin", help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
+                        IconButton(keepOnTopSymbol(onTop), help: onTop ? "Stop keeping on top" : "Keep on top", role: onTop ? .active : .muted) { onTop.toggle() }
                     }
                     .padding(.horizontal, 10).frame(height: 26)
                     .background(Palette.subtle.opacity(0.35))
