@@ -521,6 +521,11 @@ final class AppModel {
         }
         // Sending it something new means you want it to keep going.
         store.onUserSend = { [weak self] s in self?.archiveWhenDone.remove(s.id) }
+        // Another session of a card took its place on screen: a subagent opened from the old one is gone from the new.
+        store.onForegroundSwap = { [weak self] old, new in
+            self?.openSubagent[new.id] = nil
+            if let v = self?.viewedSubagent, old.descendants.contains(where: { $0.session === v }) { self?.viewedSubagent = nil }
+        }
         // The agent decided it is finished (archive_when_done): same path as the card's "archive when done".
         store.onArchiveWhenDone = { [weak self] s in self?.archiveWhenDone.insert(s.id) }
     }

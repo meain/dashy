@@ -1105,6 +1105,7 @@ struct OverviewCard: View {
                     CompactionChip(agent: agent)
                     WakeupChip(agent: agent)
                     QuietPill(agent: agent)
+                    VersionsCardChip(agent: agent)
                     Spacer(minLength: 4)
                     HStack(spacing: 5) {
                         BudgetCostLabel(agent: agent)

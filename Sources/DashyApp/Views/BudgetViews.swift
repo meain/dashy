@@ -35,7 +35,7 @@ struct BudgetCostLabel: View {
         let b = agent.record.budget
         let level = agent.budgetReading?.level ?? .ok
         var parts: [String] = []
-        if let usd = b?.usd { parts.append("\(Format.cost(agent.cost)) / \(AgentBudget.money(usd))") } else { parts.append(Format.cost(agent.cost)) }
+        if let usd = b?.usd { parts.append("\(Format.cost(agent.totalCost)) / \(AgentBudget.money(usd))") } else { parts.append(Format.cost(agent.totalCost)) }
         if let m = b?.minutes { parts.append("\(AgentBudget.duration(agent.workSeconds)) / \(m)m") }
         return Text(parts.joined(separator: " · "))
             .foregroundStyle(level == .ok ? Color.primary : level.color)

@@ -27,6 +27,12 @@ extension AgentStore {
         VersionActivity.combined(detachedSessions(of: card.id).map(\.activity))
     }
 
+    /// Put a prepared session in the side table (snapshot fixtures).
+    public func installDetachedForFixture(_ s: AgentSession, version: String) {
+        markDetached(s)
+        versionSessions[s.id, default: [:]][version] = s
+    }
+
     func markDetached(_ s: AgentSession) {
         let id = s.id
         s.cardRecordProvider = { [weak self] in self?.agent(id)?.record }

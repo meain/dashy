@@ -208,6 +208,11 @@ struct TranscriptView: View {
             let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
+            // While a turn runs, only what came before it can be branched from: the replies being written aren't in the log.
+            let inFlight: Set<String> = {
+                guard agent.isWorking, let u = agent.entries.lastIndex(where: { $0.kind == .user }) else { return [] }
+                return Set(agent.entries[(u + 1)...].map(\.id))
+            }()
             let summarizable = agent.summarizableEntryIds()
             let stamps = Self.turnStamps(all, from: hidden)
             // Messages still waiting in the adapter's queue, and the crash row that offers Continue.
@@ -236,7 +241,7 @@ struct TranscriptView: View {
                             .id(e.id)
                         } else {
                         EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
-                                  canRewind: canRewind, canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
+                                  canRewind: canRewind && !inFlight.contains(e.id), canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
                                   queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
                             .equatable()
                             .id(e.id)

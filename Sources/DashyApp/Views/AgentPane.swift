@@ -30,6 +30,7 @@ struct AgentPane: View {
         VStack(spacing: 0) {
             AgentHeader(agent: agent, context: context, onTop: onTop)
             ContextGauge(agent: agent)
+            VersionNudge(agent: agent)
             StatusBanner(agent: agent, compact: true)
             AgentTabBar(agent: agent)
             AgentTabContent(agent: agent, compact: true)

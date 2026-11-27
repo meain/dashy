@@ -309,6 +309,13 @@ enum SnapshotRunner {
             busy.record.versions = [rv, AgentVersion(sessionId: "b", parentId: rv.id, label: "y", labelSource: .placeholder, kind: .rewind),
                                     AgentVersion(sessionId: "c", parentId: rv.id, label: "z", labelSource: .placeholder, kind: .fork)]
             model.store.load(fixtures: [calm, busy, other, rewind])
+            // Another version of the busy card is waiting for you: the icon shows an amber mark.
+            var waitingRecord = Fixtures.record("x", project: "dashy", ago: 1, cost: 0.1)
+            waitingRecord.id = busy.id
+            waitingRecord.sessionId = "b"
+            let waiting = AgentSession.fixture(record: waitingRecord, updates: [], prompts: ["go"], working: false)
+            waiting.addFixturePending(.url(message: "open", url: "https://example.com"))
+            model.store.installDetachedForFixture(waiting, version: busy.record.versions?[1].id ?? "")
             func block(_ label: String, _ width: CGFloat, _ a: AgentSession) -> some View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(label).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
@@ -364,6 +371,24 @@ enum SnapshotRunner {
                                              updates: [Fixtures.config()], prompts: ["Docs."], working: false)
             child.record.forkedFrom = ForkOrigin(agentId: card.id, title: card.title)
             model.store.load(fixtures: [card, child])
+            // Three versions running off screen: one working, one waiting for you, one that finished.
+            func background(_ v: AgentVersion, working: Bool = false, needs: Bool = false, finished: Bool = false) {
+                var r = Fixtures.record(card.title, project: "dashy", ago: 5, cost: 0.5)
+                r.id = card.id
+                r.sessionId = v.sessionId
+                let tool = Fixtures.tool("b-\(v.sessionId)", "Bash", kind: .execute, status: .inProgress, command: "go test ./internal/csv/...", toolName: "Bash")
+                let s = AgentSession.fixture(record: r, updates: working ? [tool] : [], prompts: ["go"], working: working)
+                if needs {
+                    s.addFixturePending(.permission(RequestPermissionRequest(
+                        sessionId: v.sessionId, toolCall: ToolCallFields(toolCallId: "p", title: "Edit importer.go", kind: .edit),
+                        options: [PermissionOption(optionId: "allow", name: "Allow", kind: .allowOnce)])), toolCallId: "p")
+                }
+                s.unread = finished
+                model.store.installDetachedForFixture(s, version: v.id)
+            }
+            background(stream, working: true)
+            background(strip, needs: true)
+            background(bench, finished: true)
             content = AnyView(HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("From the card").font(Typo.ui(size: 11)).foregroundStyle(.secondary)

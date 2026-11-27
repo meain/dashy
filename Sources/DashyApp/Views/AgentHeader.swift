@@ -191,7 +191,7 @@ struct HeaderMeters: View {
                     .help("\(Int(u.fraction * 100))% of the context window used")
                     .fixedSize()
             }
-            if agent.cost > 0 || agent.record.budget != nil {
+            if agent.totalCost > 0 || agent.record.budget != nil {
                 dot
                 BudgetCostLabel(agent: agent).fixedSize()
             }
