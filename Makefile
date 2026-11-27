@@ -77,6 +77,7 @@ e2e: cli
 	.build/debug/dashy-cli store
 	.build/debug/dashy-cli shared
 	.build/debug/dashy-cli rewind
+	.build/debug/dashy-cli parallel
 	.build/debug/dashy-cli summarize
 	.build/debug/dashy-cli compactcheck
 	.build/debug/dashy-cli control

@@ -56,7 +56,7 @@ func errOut(_ s: String) {
 
 /// The dev harness commands. Anything else must not reach the code that spawns an adapter.
 let harnessCommands: Set<String> = ["handshake", "prompt", "list", "resume", "quickask", "rewind", "summarize",
-                                    "compactcheck", "session", "shared", "store", "preview", "commands"]
+                                    "compactcheck", "session", "shared", "store", "preview", "commands", "parallel"]
 
 final class Harness: ACPClientDelegate, @unchecked Sendable {
     let options: Options
@@ -490,6 +490,78 @@ func runRewind(_ o: Options) async -> Int32 {
     return failed ? 1 : 0
 }
 
+/// Two versions of one card running at once: fork while a long turn is running, check that turn keeps going in the
+/// background while the new version answers, that the card shows what the other version is doing, and that switching
+/// back puts the finished version on screen as it was, without a reload.
+@MainActor
+func runParallel(_ o: Options) async -> Int32 {
+    func check(_ ok: Bool, _ what: String) -> Bool {
+        out((ok ? "PASS " : "FAIL ") + what)
+        return ok
+    }
+    var failed = false
+    let base = "/tmp/dashy-parallel-\(Int(Date().timeIntervalSince1970))"
+    try? FileManager.default.createDirectory(atPath: base + "/a", withIntermediateDirectories: true)
+    let store = AgentStore(persistence: Persistence(url: URL(fileURLWithPath: base + "/state.json")))
+    func until(_ seconds: Double, _ cond: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !cond() && Date() < deadline { try? await Task.sleep(for: .milliseconds(200)) }
+        return cond()
+    }
+    guard let created = await store.create(NewAgentRequest(prompt: "Reply with just: ok", projectPath: base + "/a", mode: "default", model: o.model)) else {
+        out("FAIL create: \(store.lastError ?? "?")")
+        return 1
+    }
+    let id = created.id
+    var card: AgentSession { store.agent(id) ?? created }
+    failed = !check(await until(120) { card.turn == 1 && !card.isWorking && card.entries.contains { $0.kind == .agent } }, "first turn done") || failed
+    guard let firstReply = card.entries.first(where: { $0.kind == .agent && $0.messageId != nil }) else { out("FAIL no reply"); return 1 }
+    // A long turn: a few hundred numbers take long enough to fork in the middle of it.
+    card.send("Count from 1 to 400, one number per line, and then write the word FINISHED-A. Nothing else.")
+    failed = !check(await until(60) { card.isWorking }, "the long turn is running") || failed
+    let original = card
+    let originalSession = original.sessionId
+    do {
+        try await store.rewind(card, at: firstReply.id, kind: .fork)
+    } catch {
+        out("FAIL fork while working: \(error)")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(card !== original, "a new session is on screen") || failed
+    failed = !check(store.versionSessions[id]?.values.contains { $0 === original } == true, "the busy version was kept, not closed") || failed
+    failed = !check(original.isWorking && original.sessionId == originalSession, "it is still working") || failed
+    failed = !check(card.state == .working, "the card shows it is working (\(card.state))") || failed
+    failed = !check(!card.isWorking && card.entries.contains { $0.kind == .agent }, "the new version is idle with the first exchange") || failed
+    let rows = card.record.versionOutline()
+    failed = !check(rows.count == 2, "two versions in the outline") || failed
+    failed = !check(store.activity(of: rows.first { !$0.isCurrent }?.version.id ?? "", in: card)?.isWorking == true, "the outline says the other one is working") || failed
+
+    // Talk to the new version while the other keeps going.
+    card.send("Reply with just the word: forked")
+    failed = !check(await until(120) { card.turn == 2 && !card.isWorking && (card.entries.last { $0.kind == .agent }?.text.lowercased().contains("forked") ?? false) }, "the new version answers") || failed
+    failed = !check(await until(180) { !original.isWorking }, "the original finishes in the background") || failed
+    failed = !check(original.activity == .finished, "it is marked finished (\(original.activity))") || failed
+    failed = !check(card.state == .unread, "the card shows something finished (\(card.state))") || failed
+    failed = !check(card.totalCost >= card.cost && card.totalCost > 0, "cost adds up across versions ($\(card.totalCost) of which this one $\(card.cost))") || failed
+
+    // Back to the original: the same session object, no reload, with its answer.
+    let originalVersion = rows.first { !$0.isCurrent }?.version.id ?? ""
+    do { try await store.switchVersion(card, id: originalVersion) } catch {
+        out("FAIL switch back: \(error)")
+        store.shutdown()
+        return 1
+    }
+    failed = !check(card === original, "switching back reattached the running session") || failed
+    let finalText = card.entries.last { $0.kind == .agent }?.text ?? ""
+    failed = !check(finalText.contains("FINISHED-A"), "its answer is there (\(finalText.suffix(30)))") || failed
+    failed = !check(!card.unread && card.state == .idle, "viewing it cleared the mark (\(card.state))") || failed
+    failed = !check(store.versionSessions[id]?.values.contains { $0 === original } != true, "it is no longer in the side table") || failed
+    store.shutdown()
+    out(failed ? "RESULT: FAIL" : "RESULT: PASS")
+    return failed ? 1 : 0
+}
+
 /// Summarize from the first reply: the later facts must come back out of the summary alone, once, with the next message.
 @MainActor
 func runSummarize(_ o: Options) async -> Int32 {
@@ -702,6 +774,7 @@ func run() async -> Int32 {
     let o = parse()
     if o.command == "quickask" { return await runQuickAsk(o) }
     if o.command == "rewind" { return await runRewind(o) }
+    if o.command == "parallel" { return await runParallel(o) }
     if o.command == "summarize" { return await runSummarize(o) }
     if o.command == "compactcheck" { return await runCompactCheck(o) }
     if o.command == "session" { return await runSession(o) }
