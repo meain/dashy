@@ -110,7 +110,8 @@ struct VersionsPanel: View {
             forkButtons
         }
         .padding(12)
-        .frame(width: 350)
+        // Wide enough for a version's name next to its state: names are the point of the outline.
+        .frame(width: 470 * FontSettings.shared.scale)
     }
 
     /// Fork here: a new version in this card, as the conversation is now. Fork to card: a new card with a copy of it,
@@ -238,7 +239,7 @@ private struct VersionRowView: View {
             if let blocked { note = blocked } else { note = nil; model.switchVersion(agent, id: v.id) }
         }
         .contextMenu { menuItems(v) }
-        .help(help(v, activity: activity, blocked: blocked))
+        .help(help(v, label: label, activity: activity, blocked: blocked))
     }
 
     @ViewBuilder private func mark(_ v: AgentVersion, _ a: VersionActivity?) -> some View {
@@ -287,28 +288,15 @@ private struct VersionRowView: View {
         return ([n, Format.ago(v.lastActiveAt)].compactMap { $0 }).joined(separator: " · ")
     }
 
-    private func help(_ v: AgentVersion, activity: VersionActivity?, blocked: String?) -> String {
-        if row.isCurrent { return "This is the version on screen" }
-        if let blocked { return blocked }
-        var lines: [String] = []
+    /// The tooltip is the version's full name, with what it is doing or waiting for (or why it can't be shown) under it.
+    private func help(_ v: AgentVersion, label: String, activity: VersionActivity?, blocked: String?) -> String {
+        var lines = [label]
+        if let blocked, !row.isCurrent { lines.append(blocked) }
         if let a = activity {
             if let d = a.detail { lines.append(d) }
             if a.isWorking, let s = model.store.versionSessions[agent.id]?[v.id] { lines.append(s.activityLine) }
         }
-        lines.append(kindText(v.kind))
-        lines.append(activity?.needsYou == true ? "Click to switch and answer." : "Click to show it.")
-        return lines.filter { !$0.isEmpty }.joined(separator: "\n")
-    }
-
-    private func kindText(_ k: AgentVersion.Kind) -> String {
-        switch k {
-        case .original: return "The conversation before the first change."
-        case .rewind: return "Made by going back to an earlier reply."
-        case .edit: return "Made by editing an earlier message."
-        case .fork: return "Made by forking the conversation."
-        case .summary: return "Made by summarizing from a message."
-        case .compaction: return "The history from before a compaction."
-        }
+        return lines.joined(separator: "\n")
     }
 
     /// Rename and Hide, in the row where the ⋯ was.

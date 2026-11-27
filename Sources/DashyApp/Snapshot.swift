@@ -340,7 +340,7 @@ enum SnapshotRunner {
         case "versions":
             // The versions popover: an outline of a card's versions (one hidden, one gone, one renamed), a card
             // forked from it, and the same card seen from the fork.
-            size = NSSize(width: 800, height: 520)
+            size = NSSize(width: 1100, height: 520)
             let t0 = Date().addingTimeInterval(-6 * 3600)
             let card = AgentSession.fixture(record: Fixtures.record("Fix importer dropping rows", project: "dashy", ago: 5, cost: 2.12),
                                             updates: [Fixtures.config(), Fixtures.usage(60_000, 2.12)],
