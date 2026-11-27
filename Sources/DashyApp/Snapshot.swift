@@ -492,8 +492,8 @@ enum SnapshotRunner {
             model.store.selectedId = nil
         case "switcher", "switcher-message":
             model.openSwitcher()
-            if scene == "switcher-message", let a = model.switcherRows.first {
-                model.switcherCursor = a.id
+            if scene == "switcher-message", let a = model.switcherAgentRows.first {
+                model.switcherCursor = "agent:\(a.id)"
                 model.lockSwitcherTarget()
                 model.drafts[a.id] = "Also bump the retry limit to 5"
             }
@@ -507,6 +507,10 @@ enum SnapshotRunner {
             if scene == "palette-confirm" { model.paletteConfirm = "agent-restart" }
         case "quickstart":
             model.openQuickStart()
+        case "switcher-notes":
+            model.openSwitcher(query: "plan")
+        case "switcher-start":
+            model.openSwitcher(query: "fix the stale badge on cards")
         case "quickstart-card":
             model.addQuickStartDemo(text: "review https://github.com/meain/dashy/pull/42",
                                     plan: QuickStartPlan(projectPath: NSHomeDirectory() + "/dev/src/dashy", model: "opus", effort: "high",

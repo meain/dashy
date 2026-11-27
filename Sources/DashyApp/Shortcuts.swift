@@ -5,7 +5,7 @@ import DashyCore
 /// Shortcuts page all read from here, so a key is changed in one place. Bare keys (Review letters, grid keys) live in
 /// `ReviewKeymap` and `KeyRouter`; Settings → Shortcuts shows both.
 enum Shortcut: String, CaseIterable {
-    case newAgent, quickAgent, palette, goToAgent, filter, nextNeeding
+    case newAgent, palette, goToAgent, filter, nextNeeding
     case archive, undoArchive, nextCard, previousCard, historyBack, historyForward
     case tabAgents, tabSnoozed, tabBookmarks, tabSchedules, tabArchived, tabBoard
     case focusComposer, findChat, findDiff, nextMatch, previousMatch, copyReply, readAloud, cancelTurn
@@ -18,7 +18,6 @@ enum Shortcut: String, CaseIterable {
         let c = EventModifiers.command, s = EventModifiers.shift, o = EventModifiers.option
         switch self {
         case .newAgent: return ("n", c)
-        case .quickAgent: return ("n", [c, s])
         case .palette: return ("p", [c, s])
         case .goToAgent: return ("k", c)
         case .filter: return ("f", [c, s])
@@ -49,7 +48,7 @@ enum Shortcut: String, CaseIterable {
         case .popOutChat: return (.return, [c, s, o])
         case .sidePane: return ("i", [c, o])
         case .notes: return ("j", [c, s])
-        case .newNote: return ("n", [c, o])
+        case .newNote: return ("n", [c, s])
         case .findNote: return ("p", c)
         case .noteLanguage: return ("l", [c, o])
         case .notePreview: return ("p", [c, o])
@@ -91,9 +90,8 @@ enum Shortcut: String, CaseIterable {
     var title: String {
         switch self {
         case .newAgent: return "New agent"
-        case .quickAgent: return "Quick agent"
         case .palette: return "Command palette"
-        case .goToAgent: return "Go to agent"
+        case .goToAgent: return "Go to agent, note or start"
         case .filter: return "Filter the grid"
         case .nextNeeding: return "Next agent needing you"
         case .archive: return "Archive agent"
@@ -123,7 +121,7 @@ enum Shortcut: String, CaseIterable {
         case .sidePane: return "Hide or show chat pane"
         case .notes: return "Notes drawer"
         case .newNote: return "New note"
-        case .findNote: return "Find note"
+        case .findNote: return "Find note (opens ⌘K)"
         case .noteLanguage: return "Note language"
         case .notePreview: return "Preview markdown note"
         case .bookmark: return "Bookmark agent"
@@ -135,7 +133,7 @@ enum Shortcut: String, CaseIterable {
 
     var group: String {
         switch self {
-        case .newAgent, .quickAgent, .palette, .goToAgent, .filter, .nextNeeding, .archive, .undoArchive, .nextCard,
+        case .newAgent, .palette, .goToAgent, .filter, .nextNeeding, .archive, .undoArchive, .nextCard,
              .previousCard, .historyBack, .historyForward, .bookmark: return "Agents"
         case .tabAgents, .tabSnoozed, .tabBookmarks, .tabSchedules, .tabArchived, .tabBoard: return "Tabs"
         case .notes, .newNote, .findNote, .noteLanguage, .notePreview: return "Notes"

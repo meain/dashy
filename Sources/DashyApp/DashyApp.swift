@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         // Coming back lands in the active agent's message box, unless a sheet or the switcher is up.
-        if model.selected != nil, !model.switcherOpen, !model.quickStartOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
+        if model.selected != nil, !model.switcherOpen, !model.showNewAgent, NSApp.keyWindow?.attachedSheet == nil {
             model.composerFocusToken += 1
         }
     }
@@ -189,7 +189,6 @@ struct DashyCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Agent…") { model.showNewAgent = true }.shortcut(.newAgent)
-            Button("Quick Agent…") { model.toggleQuickStart() }.shortcut(.quickAgent)
         }
         CommandGroup(after: .toolbar) {
             // "=" so plain ⌘= (the ⌘+ key without shift) works on US layouts.
@@ -200,7 +199,7 @@ struct DashyCommands: Commands {
         }
         CommandMenu("Agents") {
             Button("Command Palette…") { model.togglePalette() }.shortcut(.palette)
-            Button("Go to Agent…") { model.toggleSwitcher() }.shortcut(.goToAgent)
+            Button("Go to Agent, Note or Start…") { model.toggleSwitcher() }.shortcut(.goToAgent)
             Button("Filter Agents") { model.collapse(); model.filterFocusToken += 1 }.shortcut(.filter)
             Button("Next Agent Needing You or Finished") { model.jumpToNextNeedingYou() }.shortcut(.nextNeeding)
             // The system's Close ⌘W is stripped from the menu (AppDelegate.freeCommandW); sheets, Settings and
@@ -245,6 +244,7 @@ struct DashyCommands: Commands {
             Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.shortcut(.terminal)
             Button("Notes") { model.toggleNotes() }.shortcut(.notes)
             Button("New Note") { model.newNote(open: true) }.shortcut(.newNote)
+            Button("Find Note…") { model.toggleSwitcher() }.shortcut(.findNote)
             Button("Pop Out Terminal") {
                 if let id = model.selected?.id {
                     model.terminalOpen.remove(id)

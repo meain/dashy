@@ -1,8 +1,9 @@
 import DashyCore
 import SwiftUI
 
-/// ⌘K: find an agent by name and either go to it or send it a line without leaving where you are.
-/// Type to narrow, ⌘↩ on the highlighted row turns the field into a message for it (as in the menu bar popover).
+/// ⌘K: find an agent or a note by typing and go to it (or message the agent without leaving where you are). Text that
+/// matches neither is a task or a question: the same panel becomes the quick agent, where ↩ lets the helper answer or
+/// start an agent card, ⌘↩ always starts one and ⇧↩ adds a line.
 struct SwitcherView: View {
     @Environment(AppModel.self) private var model
     @FocusState private var focused: Bool
@@ -13,13 +14,20 @@ struct SwitcherView: View {
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { model.closeSwitcher(restoreFocus: true) }
-            VStack(alignment: .leading, spacing: 6) {
-                field
-                if model.switcherTarget == nil { rows }
+            VStack(alignment: .leading, spacing: 0) {
+                if model.switcherStarting, model.quickStartFromLink, model.quickStartAnswer == nil, !model.quickStartThinking {
+                    // A strip across the top of the panel, so it reads before the text does.
+                    LinkStrip(message: "Opened from a link · nothing has run yet")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    field
+                    if model.switcherStarting { start } else if model.switcherTarget == nil { rows }
+                }
+                .padding(8)
             }
-            .padding(8)
-            .frame(width: 520)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
+            .frame(width: 640)
+            .background(Palette.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
             .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
             .padding(.top, 84)
@@ -40,11 +48,24 @@ struct SwitcherView: View {
         if let a = model.store.agent(model.switcherTarget) {
             messageBlock(a)
         } else {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.tertiary)
-                TextField("Find an agent…", text: Bindable(model).switcherQuery)
+            let starting = model.switcherStarting
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: starting ? "sparkles" : "magnifyingglass").foregroundStyle(.tertiary).padding(.top, 3)
+                // One field for both halves, so the text and the caret stay put when the list gives way to the start panel.
+                TextField("", text: Bindable(model).switcherQuery, axis: .vertical)
+                    .lineLimit(1...6)
+                    .overlay(alignment: .topLeading) {
+                        // Drawn here, not as the field's prompt, so it is always the faded colour.
+                        if model.switcherQuery.isEmpty {
+                            Text(verbatim: model.quickStartAnswer != nil ? "Ask something else, or ⌘↩ to make it an agent"
+                                 : "Find an agent or note, or describe a task…")
+                                .font(Typo.ui(size: 14)).foregroundStyle(.tertiary).lineLimit(1)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .textFieldStyle(.plain).font(Typo.ui(size: 14))
                     .focused($focused)
+                    .disabled(model.quickStartThinking)
                     .onChange(of: model.switcherQuery) { model.switcherCursor = nil }
                     .modifier(SwitcherKeys())
             }
@@ -81,18 +102,60 @@ struct SwitcherView: View {
 
     @ViewBuilder private var rows: some View {
         let list = model.switcherRows
-        let pick = model.switcherPick
+        let pick = model.switcherPickRow
         if list.isEmpty {
-            Text("No agent matches").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
+            // Only an empty list with nothing typed gets here (the rest is the start panel).
+            Text("No agents yet").font(Typo.ui(size: 12)).foregroundStyle(.tertiary)
                 .padding(.horizontal, 10).padding(.vertical, 8)
         } else {
             VStack(spacing: 1) {
-                ForEach(list, id: \.id) { a in
-                    row(a, highlighted: a.id == pick?.id, previous: model.switcherQuery.isEmpty && a.id == model.previousAgent?.id)
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
+                    if showsHeader(list, i) { header(item) }
+                    switch item {
+                    case .agent(let a):
+                        row(a, highlighted: item.id == pick?.id, previous: model.switcherQuery.isEmpty && a.id == model.previousAgent?.id)
+                    case .note(let id, let title, let snippet):
+                        noteRow(id: id, title: title, snippet: snippet, highlighted: item.id == pick?.id)
+                    }
                 }
             }
-            hints("↩ go", "⌘↩ message", "esc close")
+            hints(model.switcherQuery.isEmpty ? ["↩ go", "⌘↩ message", "esc close"]
+                  : ["↩ \(pick.map { if case .note = $0 { "open" } else { "go" } } ?? "go")", "⌘↩ message", "⌥⌘↩ start a task instead", "esc close"])
         }
+    }
+
+    /// Headers only when both kinds are in the list, so a plain agent list looks as it always did.
+    private func showsHeader(_ list: [AppModel.SwitcherRow], _ i: Int) -> Bool {
+        let kinds = Set(list.map { if case .agent = $0 { 0 } else { 1 } })
+        guard kinds.count > 1 else { return false }
+        func kind(_ r: AppModel.SwitcherRow) -> Int { if case .agent = r { 0 } else { 1 } }
+        return i == 0 || kind(list[i - 1]) != kind(list[i])
+    }
+
+    private func header(_ item: AppModel.SwitcherRow) -> some View {
+        Text({ if case .agent = item { "AGENTS" } else { "NOTES" } }())
+            .font(Typo.ui(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+            .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func noteRow(id: String, title: String, snippet: String, highlighted: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "note.text").foregroundStyle(.tertiary).frame(width: 8)
+            Text(title).font(Typo.ui(size: 13, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            if highlighted {
+                pill("Open ↩", filled: true) { model.switcherCursor = "note:\(id)"; model.commitSwitcher(.go) }
+            } else if !snippet.isEmpty {
+                Text(snippet).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: 190, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(highlighted ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onTapGesture { model.switcherCursor = "note:\(id)"; model.commitSwitcher(.go) }
+        .onHover { if $0 { model.switcherCursor = "note:\(id)" } }
     }
 
     private func row(_ a: AgentSession, highlighted: Bool, previous: Bool) -> some View {
@@ -106,8 +169,8 @@ struct SwitcherView: View {
             Spacer(minLength: 8)
             if highlighted {
                 HStack(spacing: 6) {
-                    pill("Message ⌘↩", filled: false) { model.switcherCursor = a.id; model.lockSwitcherTarget() }
-                    pill("Go ↩", filled: true) { model.switcherCursor = a.id; model.commitSwitcher(.go) }
+                    pill("Message ⌘↩", filled: false) { model.switcherCursor = "agent:\(a.id)"; model.lockSwitcherTarget() }
+                    pill("Go ↩", filled: true) { model.switcherCursor = "agent:\(a.id)"; model.commitSwitcher(.go) }
                 }
             } else if previous {
                 Text("previous").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)
@@ -120,8 +183,74 @@ struct SwitcherView: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(highlighted ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
-        .onTapGesture { model.switcherCursor = a.id; model.commitSwitcher(.go) }
-        .onHover { if $0 { model.switcherCursor = a.id } }
+        .onTapGesture { model.switcherCursor = "agent:\(a.id)"; model.commitSwitcher(.go) }
+        .onHover { if $0 { model.switcherCursor = "agent:\(a.id)" } }
+    }
+
+    // MARK: Start (the quick agent)
+
+    @ViewBuilder private var start: some View {
+        if let a = model.quickStartAnswer { answer(a) }
+        if model.quickStartThinking {
+            live
+        } else if let e = model.quickStartError {
+            Text(e).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.need).lineLimit(3)
+                .padding(.horizontal, 10).padding(.bottom, 2)
+        } else {
+            Text(model.quickStartAnswer == nil ? "↩ answer or start · ⌘↩ start an agent · ⇧↩ new line · esc close"
+                 : "↩ ask · ⌘↩ make it an agent · esc close")
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                .padding(.horizontal, 10).padding(.bottom, 2)
+        }
+    }
+
+    private func answer(_ a: AppModel.QuickAnswer) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(a.question).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+            ScrollView {
+                Text(Self.markdown(a.text)).font(Typo.ui(size: 13)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            if !a.sources.isEmpty {
+                Text(a.sources.joined(separator: " · ")).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    /// The small streaming window: what the helper is doing, and the answer as it is written. It collapses into the
+    /// finished answer (or away, for an agent) when the helper is done.
+    private var live: some View {
+        let p = model.quickStartLive
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(p?.activity ?? "Starting…").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                Text("esc stop").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+            }
+            if let text = p?.answer, !text.isEmpty {
+                ScrollView {
+                    Text(Self.markdown(text)).font(Typo.ui(size: 13))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 140)
+                .fixedSize(horizontal: false, vertical: true)
+                .defaultScrollAnchor(.bottom)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Palette.subtle.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 2).padding(.bottom, 2)
+        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+    }
+
+    /// Inline markdown with line breaks kept; falls back to the plain text.
+    static func markdown(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
     }
 
     private func pill(_ title: String, filled: Bool, action: @escaping () -> Void) -> some View {
@@ -135,7 +264,7 @@ struct SwitcherView: View {
         .buttonStyle(.plain)
     }
 
-    private func hints(_ items: String...) -> some View {
+    private func hints(_ items: [String]) -> some View {
         HStack(spacing: 14) {
             ForEach(items, id: \.self) { Text($0).font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
         }
@@ -159,8 +288,22 @@ private struct SwitcherKeys: ViewModifier {
             }
             .onKeyPress(.escape) { model.switcherBack(); return .handled }
             .onKeyPress(.return, phases: .down) { press in
+                let cmd = press.modifiers.contains(.command)
+                if model.switcherStarting {
+                    // The quick agent: ↩ lets the helper decide, ⌘↩ always makes a card, ⇧↩ a line, ⌘⇧↩ always answers.
+                    if press.modifiers.contains(.shift) {
+                        if cmd { model.commitQuickStart(forceAnswer: true) } else { model.switcherQuery += "\n" }
+                    } else { model.commitQuickStart(forceAgent: cmd) }
+                    return .handled
+                }
+                // ⌥⌘↩ starts a task with the text even though something matches it.
+                if cmd, press.modifiers.contains(.option), model.switcherTarget == nil {
+                    model.switcherForceStart = true
+                    model.commitQuickStart(forceAgent: true)
+                    return .handled
+                }
                 // As in the menu bar popover: ⌘↩ on a row turns the field into a message for it.
-                if press.modifiers.contains(.command) {
+                if cmd {
                     if model.switcherTarget == nil { model.lockSwitcherTarget() } else { model.commitSwitcher(.stay) }
                 }
                 else if press.modifiers.contains(.option) { model.commitSwitcher(.composer) }

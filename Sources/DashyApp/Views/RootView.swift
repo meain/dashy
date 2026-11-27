@@ -35,7 +35,6 @@ struct RootView: View {
         .animation(.easeOut(duration: 0.15), value: model.notesOpen)
         .overlay { if model.switcherOpen { SwitcherView() } }
         .overlay { if model.paletteOpen { PaletteView() } }
-        .overlay { if model.quickStartOpen { QuickStartView() } }
         .overlay { if let v = model.imageViewer { ImageViewerView(state: v).id(v.id) } }
         .dashyControls()
         // Every view draws its own header (and traffic lights), so the system toolbar stays hidden.
@@ -128,7 +127,7 @@ struct EmptyStateView: View {
                 Text("No agents yet").font(Typo.ui(size: 16, weight: .semibold))
                 VStack(spacing: 4) {
                     Text("⌘N starts an agent in a folder you pick.")
-                    Text("⇧⌘N takes a question or a task: it answers, or picks the folder and starts one.")
+                    Text("⌘K takes a question or a task: it answers, or picks the folder and starts one.")
                 }
                 .font(Typo.ui(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack(spacing: 8) {

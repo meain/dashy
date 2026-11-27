@@ -35,7 +35,7 @@ extension AppModel {
 
     func openPalette() {
         // Sheets own the keyboard while they are up.
-        guard !paletteOpen, !switcherOpen, !quickStartOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !paletteOpen, !switcherOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         paletteReturnFocus = NSApp.keyWindow?.firstResponder
         paletteQuery = ""
         paletteCursor = nil
@@ -133,7 +133,7 @@ extension AppModel {
     }
 
     private func paletteAgents(for query: String) -> [PaletteItem] {
-        let ranked = query.isEmpty ? switcherRows : rankedAgents(matching: query)
+        let ranked = query.isEmpty ? switcherAgentRows : rankedAgents(matching: query)
         return ranked.prefix(Self.paletteAgentLimit).map { a in
             PaletteItem(id: "agent:\(a.id)", kind: .agent, title: "Go to “\(a.title)”", group: "Agents",
                         detail: a.isReplaying ? "" : a.isWorking ? a.activityLine : (a.lastAgentSnippet ?? "")) { [self] in focus(a) }
@@ -287,12 +287,12 @@ extension AppModel {
         }
 
         add("new-agent", "New agent…", "Create", Shortcut.newAgent.label, keywords: "start session") { [self] in showNewAgent = true }
-        add("quick-agent", "Quick agent…", "Create", Shortcut.quickAgent.label, keywords: "ask start helper") { [self] in toggleQuickStart() }
+        add("quick-agent", "Start an agent…", "Create", Shortcut.goToAgent.label, keywords: "quick ask start helper task") { [self] in openQuickStart() }
         add("new-note", "New note", "Create", Shortcut.newNote.label, keywords: "jot write") { [self] in newNote(open: true) }
 
         add("toggle-notes", notesOpen ? "Hide notes" : "Show notes", "Notes", Shortcut.notes.label, keywords: "drawer") { [self] in toggleNotes() }
         if notesOpen {
-            add("find-note", "Find note…", "Notes", Shortcut.findNote.label, keywords: "search open") { [self] in toggleNotesSwitcher() }
+            add("find-note", "Find note…", "Notes", Shortcut.findNote.label, keywords: "search open") { [self] in openSwitcher() }
             if let id = selectedNoteId {
                 add("note-archive", "Archive note (close tab)", "Notes", "⌘W", keywords: "close") { [self] in closeCurrentNoteTab() }
                 add("note-delete", "Delete note", "Notes", keywords: "remove trash", destructive: true) { [self] in deleteNote(id) }

@@ -123,15 +123,11 @@ final class AppModel {
                 linkStartsAtMessage = newAgentPrefillProject != nil
                 showNewAgent = true
             case .quick(let prompt):
-                // The ⇧⌘N panel with the text filled in: ↩ lets the helper decide, ⌘↩ makes an agent card. Nothing
+                // ⌘K in start mode with the text filled in: ↩ lets the helper decide, ⌘↩ makes an agent card. Nothing
                 // runs until you press it. Text you were already typing stays, with the link's text on a new line.
-                let existing = quickStartText.trimmingCharacters(in: .whitespacesAndNewlines)
-                quickStartText = existing.isEmpty ? prompt : existing + "\n" + prompt
-                openQuickStart()
-                guard quickStartOpen else {
-                    quickStartText = existing
-                    throw LinkError("Close the open sheet first, then use the link again")
-                }
+                let existing = switcherOpen ? switcherQuery.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+                openQuickStart(text: existing.isEmpty ? prompt : existing + "\n" + prompt)
+                guard quickStartOpen else { throw LinkError("Close the open sheet first, then use the link again") }
                 quickStartFromLink = true
             case .send(let ref, let text):
                 let a = try linkedAgent(ref)
@@ -848,15 +844,19 @@ final class AppModel {
         a.matches(query: filter)
     }
 
-    // MARK: ⌘⇧N quick start
+    // MARK: Quick start (⌘K with no match)
 
-    /// The quick-start panel is open: one line goes to a helper that picks folder and settings, then an agent starts.
-    private(set) var quickStartOpen = false
-    var quickStartText = ""
+    /// The start half of ⌘K: text that matches no agent or note goes to a helper that picks folder and settings,
+    /// then an agent starts. The field is the switcher's (`switcherQuery`), so the text carries over as you type.
+    var quickStartText: String {
+        get { switcherQuery }
+        set { switcherQuery = newValue }
+    }
+    /// ⌘K is showing the start panel (see `switcherStarting`).
+    var quickStartOpen: Bool { switcherStarting }
     /// The panel's text came from a `dashy://quick` link; the panel says so until it closes.
     var quickStartFromLink = false
     var quickStartFocusToken = 0
-    @ObservationIgnored private var quickStartReturnFocus: NSResponder?
 
     /// An answer the helper gave in the panel instead of starting an agent.
     struct QuickAnswer: Equatable { var question: String; var text: String; var sources: [String] }
@@ -894,32 +894,12 @@ final class AppModel {
 
     private(set) var quickStartJobs: [QuickStartJob] = []
 
-    func toggleQuickStart() {
-        if quickStartOpen { closeQuickStart(restoreFocus: true) } else { openQuickStart() }
-    }
-
-    func openQuickStart() {
-        guard !quickStartOpen, !switcherOpen, !paletteOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
-        quickStartReturnFocus = NSApp.keyWindow?.firstResponder
-        quickStartAnswer = nil
-        quickStartError = nil
-        quickStartOpen = true
-        quickStartFocusToken += 1
-    }
-
-    func closeQuickStart(restoreFocus: Bool) {
-        guard quickStartOpen else { return }
-        quickStartAsk?.cancel()
-        quickStartAsk = nil
-        quickStartThinking = false
-        quickStartLive = nil
-        quickStartFromLink = false
-        quickStartOpen = false
-        let back = quickStartReturnFocus
-        quickStartReturnFocus = nil
-        guard restoreFocus else { return }
-        DispatchQueue.main.async { [self] in
-            if let back, let w = NSApp.keyWindow, back.acceptsFirstResponder { w.makeFirstResponder(back) } else if expandedId == nil { overviewFocusToken += 1 }
+    /// Opens ⌘K straight in the start panel (a link, the palette's "Start an agent…", Cancel on a card).
+    func openQuickStart(text: String = "") {
+        if !switcherOpen { openSwitcher(query: text, start: true) } else if switcherTarget == nil {
+            switcherForceStart = true
+            if !text.isEmpty { switcherQuery = text }
+            switcherFocusToken += 1
         }
     }
 
@@ -942,7 +922,7 @@ final class AppModel {
     private func addQuickStartJob(text: String, note: String? = nil, resolved: QuickStartPlan? = nil) {
         quickStartText = ""
         quickStartAnswer = nil
-        closeQuickStart(restoreFocus: true)
+        closeSwitcher(restoreFocus: true)
         let job = QuickStartJob(text: text)
         job.note = note
         quickStartJobs.insert(job, at: 0)
@@ -1067,7 +1047,7 @@ final class AppModel {
         guard job.phase != .starting else { return }
         job.task?.cancel()
         quickStartJobs.removeAll { $0.id == job.id }
-        if reopen { openQuickStart(); quickStartText = job.text }
+        if reopen { openQuickStart(text: job.text) }
     }
 
     func retryQuickStart(_ job: QuickStartJob) { runQuickStart(job) }
@@ -1080,7 +1060,7 @@ final class AppModel {
             quickStartLive = nil
             quickStartFocusToken += 1
         } else {
-            closeQuickStart(restoreFocus: true)
+            closeSwitcher(restoreFocus: true)
         }
     }
 
@@ -1089,8 +1069,12 @@ final class AppModel {
     /// The ⌘K switcher is open. It floats over the window; nothing behind it changes until you commit.
     private(set) var switcherOpen = false
     var switcherQuery = ""
-    /// The row ↩ would pick; nil means the first.
-    var switcherCursor: UUID?
+    /// The row ↩ would pick (`SwitcherRow.id`); nil means the first.
+    var switcherCursor: String?
+    /// The start panel was asked for (⌥⌘↩, a link, "Start an agent…") even though something matches.
+    var switcherForceStart = false
+    /// The notes drawer had the caret when ⌘K opened, so its notes lead the list.
+    private(set) var switcherNotesFirst = false
     /// The agent picked with ⌘↩: the field then holds the message for it.
     private(set) var switcherTarget: UUID?
     /// Bump to put the cursor in the switcher's field (on open, and when Esc steps back from the message).
@@ -1098,6 +1082,7 @@ final class AppModel {
     /// What had focus before the switcher opened, so Esc and "send, stay" give it back.
     @ObservationIgnored private var switcherReturnFocus: NSResponder?
     static let switcherLimit = 8
+    static let switcherNoteLimit = 4
 
     // MARK: ⇧⌘P command palette (logic in Palette.swift)
 
@@ -1118,21 +1103,31 @@ final class AppModel {
 
     /// Something floats over the window and has the keyboard: the ⌘K switcher, the ⇧⌘P palette, the ⇧⌘N panel or
     /// the image viewer. `KeyRouter.modalOpen` reads this, so closing one of them can't unlock the keys while another is up.
-    var modalOpen: Bool { switcherOpen || paletteOpen || quickStartOpen || imageViewer != nil }
+    var modalOpen: Bool { switcherOpen || paletteOpen || imageViewer != nil }
 
-    func openSwitcher() {
+    func openSwitcher(query: String = "", start: Bool = false) {
         // Sheets own the keyboard while they are up, and so does the image viewer.
-        guard !switcherOpen, !paletteOpen, !quickStartOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
+        guard !switcherOpen, !paletteOpen, imageViewer == nil, !showNewAgent, NSApp.keyWindow?.attachedSheet == nil else { return }
         switcherReturnFocus = NSApp.keyWindow?.firstResponder
-        switcherQuery = ""
+        switcherNotesFirst = Self.caretInDrawerNote
+        switcherQuery = query
         switcherCursor = nil
         switcherTarget = nil
+        switcherForceStart = start
+        quickStartAnswer = nil
+        quickStartError = nil
         switcherOpen = true
         switcherFocusToken += 1
     }
 
     func closeSwitcher(restoreFocus: Bool) {
         guard switcherOpen else { return }
+        quickStartAsk?.cancel()
+        quickStartAsk = nil
+        quickStartThinking = false
+        quickStartLive = nil
+        quickStartFromLink = false
+        switcherForceStart = false
         switcherOpen = false
         switcherTarget = nil
         let back = switcherReturnFocus
@@ -1150,22 +1145,54 @@ final class AppModel {
     }
 
     /// The rows: matches for the query. With nothing typed, the previous agent leads so ⌘K ↩ swaps back.
-    var switcherRows: [AgentSession] {
+    var switcherAgentRows: [AgentSession] {
         let ranked = rankedAgents(matching: switcherQuery)
         guard switcherQuery.isEmpty, let prev = previousAgent else { return Array(ranked.prefix(Self.switcherLimit)) }
         return Array(([prev] + ranked.filter { $0.id != prev.id }).prefix(Self.switcherLimit))
     }
 
-    /// The agent ↩ acts on: the locked one, else the highlighted row.
-    var switcherPick: AgentSession? {
-        if let t = switcherTarget { return store.agent(t) }
+    /// Notes whose title has every word typed. Titles only: matching the text would find something for nearly any
+    /// query, and then nothing would ever fall through to the start panel. Nothing typed, no notes.
+    var switcherNoteRows: [NoteStore.Hit] {
+        let words = NoteStore.parse(switcherQuery).words
+        guard !words.isEmpty else { return [] }
+        return Array(notes.search(switcherQuery).filter { h in
+            let t = h.note.title.lowercased()
+            return words.allSatisfy { t.contains($0) }
+        }.prefix(Self.switcherNoteLimit))
+    }
+
+    /// Everything the list shows, in order: agents then notes, notes first when the drawer had the caret.
+    var switcherRows: [SwitcherRow] {
+        let agents = switcherAgentRows.map(SwitcherRow.agent)
+        let found = switcherNoteRows.map { SwitcherRow.note(id: $0.note.id, title: $0.note.title, snippet: $0.snippet) }
+        return switcherNotesFirst ? found + agents : agents + found
+    }
+
+    /// Nothing matches what was typed (or the start panel was asked for, or the helper is on it): ⌘K is the quick
+    /// agent. The answer stays up until it closes, whatever is typed next.
+    var switcherStarting: Bool {
+        guard switcherOpen, switcherTarget == nil else { return false }
+        if switcherForceStart || quickStartThinking || quickStartAnswer != nil { return true }
+        return !switcherQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && switcherRows.isEmpty
+    }
+
+    /// The row ↩ acts on: the locked agent, else the highlighted row.
+    var switcherPickRow: SwitcherRow? {
+        if let t = switcherTarget, let a = store.agent(t) { return .agent(a) }
         let rows = switcherRows
         return rows.first { $0.id == switcherCursor } ?? rows.first
     }
 
+    /// The agent ↩ messages: only an agent row can take a message.
+    var switcherPick: AgentSession? {
+        if case .agent(let a)? = switcherPickRow { return a }
+        return nil
+    }
+
     func moveSwitcherCursor(_ delta: Int) {
         let rows = switcherRows
-        guard !rows.isEmpty else { return }
+        guard !rows.isEmpty, !switcherStarting else { return }
         let i = rows.firstIndex { $0.id == switcherCursor } ?? 0
         switcherCursor = rows[min(rows.count - 1, max(0, i + delta))].id
     }
@@ -1179,11 +1206,24 @@ final class AppModel {
 
     /// Esc: from the message back to the search, from the search out.
     func switcherBack() {
+        if switcherStarting { quickStartBack(); return }
         if switcherTarget != nil {
             switcherTarget = nil
             switcherFocusToken += 1
         } else {
             closeSwitcher(restoreFocus: true)
+        }
+    }
+
+    /// A row in ⌘K: an agent to go to or message, or a note to open.
+    enum SwitcherRow: Identifiable {
+        case agent(AgentSession)
+        case note(id: String, title: String, snippet: String)
+        var id: String {
+            switch self {
+            case .agent(let a): return "agent:\(a.id)"
+            case .note(let id, _, _): return "note:\(id)"
+            }
         }
     }
 
@@ -1197,6 +1237,13 @@ final class AppModel {
     }
 
     func commitSwitcher(_ how: SwitcherCommit) {
+        if case .note(let id, _, _)? = switcherPickRow {
+            closeSwitcher(restoreFocus: false)
+            DispatchQueue.main.async { [self] in
+                if notesOpen { selectNote(id) } else { openNotes(selecting: id) }
+            }
+            return
+        }
         guard let a = switcherPick else { closeSwitcher(restoreFocus: true); return }
         let text = (drafts[a.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         // Only a locked agent has a message to send; a draft you left in someone else's composer stays put.

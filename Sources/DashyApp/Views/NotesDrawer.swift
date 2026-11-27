@@ -163,13 +163,6 @@ struct NotesPanel: View {
         }
         .background(Palette.card)
         .overlay(alignment: .top) { if model.notesSwitcherOpen { NoteSwitcher() } }
-        .background {
-            // Hidden buttons so the keys work wherever the focus is inside the drawer.
-            Group {
-                Button("") { model.toggleNotesSwitcher() }.shortcut(.findNote)
-            }
-            .frame(width: 0, height: 0).opacity(0).allowsHitTesting(false)
-        }
     }
 }
 
