@@ -64,6 +64,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AttachFile
@@ -208,12 +209,18 @@ fun ThreadScreen(
     var tagging by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<Pair<Boolean, Entry>?>(null) } // true = rewind, false = summarize
     var inject by remember { mutableStateOf<String?>(null) }
+    var versionsOpen by remember { mutableStateOf(false) }
     val widgetActions = WidgetActions(
         enabled && !readOnly,
         check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
         send = { t -> vm.send(agentId, t) { ok -> if (ok) vm.toast("Sent") } },
     )
-    val entryActions = if (readOnly) null else remember { EntryActions({ confirm = true to it }, { confirm = false to it }) }
+    val entryActions = if (readOnly) null else remember(agentId) {
+        EntryActions(
+            { confirm = true to it }, { confirm = false to it },
+            { vm.forkHere(agentId, it.id) }, { vm.forkToCard(agentId, it.id) },
+        )
+    }
 
     LaunchedEffect(agentId) { vm.openThread(agentId) }
     LaunchedEffect(agentId, enabled, readOnly) { if (!readOnly && enabled) vm.refreshDrafts(agentId) }
@@ -286,6 +293,7 @@ fun ThreadScreen(
                         }
                     },
                     actions = {
+                        if (!readOnly) VersionsIcon(meta, enabled) { versionsOpen = true }
                         if (!readOnly) Box {
                             IconButton({ menu = true }) {
                                 if (drafts > 0) BadgedBox({ Badge(containerColor = DC.need) { Text("$drafts") } }) { Icon(Icons.Default.MoreVert, "More") }
@@ -404,6 +412,7 @@ fun ThreadScreen(
         tagging = false
         vm.tag(agentId, it)
     }
+    if (versionsOpen) VersionsSheet(vm, agentId, enabled) { versionsOpen = false }
     confirm?.let { (isRewind, entry) ->
         AlertDialog(
             onDismissRequest = { confirm = null },
@@ -424,6 +433,17 @@ fun ThreadScreen(
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
             containerColor = DC.card,
         )
+    }
+}
+
+/** The versions button in the top bar: tinted by what the other versions are doing, a dot when there are any. */
+@Composable
+private fun VersionsIcon(meta: Meta, enabled: Boolean, onClick: () -> Unit) {
+    val tint = if (meta.versionsActivity.isNotBlank()) versionActivityColor(meta.versionsActivity) else if (meta.versionCount > 1) DC.text else DC.muted
+    IconButton(onClick, enabled = enabled) {
+        BadgedBox({
+            if (meta.versionCount > 1) Badge(containerColor = tint) { Text("${meta.versionCount}") }
+        }) { Icon(Icons.AutoMirrored.Filled.CallSplit, "Versions", tint = tint) }
     }
 }
 
@@ -724,7 +744,12 @@ private fun TurnDivider(label: String) {
 }
 
 /** What a message's long-press menu can do besides copy; null on read-only threads. */
-private class EntryActions(val onRewind: (Entry) -> Unit, val onSummarize: (Entry) -> Unit)
+private class EntryActions(
+    val onRewind: (Entry) -> Unit,
+    val onSummarize: (Entry) -> Unit,
+    val onForkHere: (Entry) -> Unit,
+    val onForkToCard: (Entry) -> Unit,
+)
 
 /** Long press opens a menu: copy the message, and on live threads rewind or summarize from it. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -749,6 +774,8 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
             if (actions != null && e.id.isNotBlank()) {
                 DropdownMenuItem(text = { Text("Rewind to here") }, onClick = { open = false; actions.onRewind(e) })
                 DropdownMenuItem(text = { Text("Summarize from here") }, onClick = { open = false; actions.onSummarize(e) })
+                DropdownMenuItem(text = { Text("Fork here") }, onClick = { open = false; actions.onForkHere(e) })
+                DropdownMenuItem(text = { Text("Fork to card") }, onClick = { open = false; actions.onForkToCard(e) })
             }
         }
     }

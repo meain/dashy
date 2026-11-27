@@ -180,6 +180,10 @@ data class Meta(
     val links: List<LinkItem> = emptyList(),
     val paused: Boolean = false,
     val sessionId: String = "",
+    /** How many versions the card has (rewinds, forks, summaries kept), 0 when it has only one. */
+    val versionCount: Int = 0,
+    /** What the versions in the background are doing, most urgent first: working, needs you, finished, error. */
+    val versionsActivity: String = "",
 )
 
 @Serializable data class SlashCommand(val name: String = "", val description: String = "")

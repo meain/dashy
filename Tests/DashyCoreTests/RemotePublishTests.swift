@@ -188,4 +188,32 @@ import Testing
         #expect(idleBuilds == 0)
         #expect(idle < old)
     }
+
+    @Test func aVersionSwitchResendsTheThreadAndKeepsWatching() async throws {
+        let first = Self.long(turns: 3)
+        let id = first.id
+        first.record.recordBranch(from: "s1", to: "s2", kind: .rewind, leavingTurns: 3)
+        var rec = first.record
+        rec.sessionId = "s2"
+        let second = AgentSession(record: rec)
+        second.addFixtureEntry(TranscriptEntry(kind: .agent, text: "the other version", turn: 1))
+        var phone = try await makePhone([first])
+        _ = try await phone.call("open", ["agent": .string(id.uuidString)])
+        phone.host.tick()
+        let before = phone.frames.events("thread").count
+
+        phone.host.store.putOnScreen(second, replacing: first, keepOutgoing: false)
+        phone.host.tick()
+        let t = try #require(phone.frames.events("thread").dropFirst(before).first)
+        #expect(t["reset"]?.boolValue == true)
+        #expect(t["entries"]?.arrayValue?.map { $0["text"]?.stringValue } == ["the other version"])
+        #expect(t["meta"]?["versionCount"]?.intValue == 2)
+
+        // The new session is the one being watched now.
+        let n = phone.frames.events("thread").count
+        second.addFixtureEntry(TranscriptEntry(kind: .agent, text: "and more", turn: 1))
+        phone.host.tick()
+        let next = try #require(phone.frames.events("thread").dropFirst(n).first)
+        #expect(next["entries"]?.arrayValue?.map { $0["text"]?.stringValue } == ["and more"])
+    }
 }

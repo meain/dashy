@@ -237,6 +237,17 @@ enum RemoteJSON {
         ]
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let m = s.record.model { o["model"] = .string(m) }
+        // The versions icon: how many the card has and what the ones in the background are doing.
+        if s.record.hasVersions {
+            o["versionCount"] = .int(s.record.shownVersions.count)
+            switch handler.store.versionsActivity(of: s) {
+            case .idle: break
+            case .working: o["versionsActivity"] = "working"
+            case .needsYou: o["versionsActivity"] = "needs you"
+            case .finished: o["versionsActivity"] = "finished"
+            case .error: o["versionsActivity"] = "error"
+            }
+        }
         o["suggestedReplies"] = .array(s.suggestedReplies.prefix(4).map { .string($0) })
         o["commands"] = .array(s.availableCommands.prefix(80).map { ["name": .string($0.name), "description": .string($0.description)] })
         // Mode, model and effort pickers: `set {agent, option, value}` changes one.

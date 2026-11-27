@@ -23,6 +23,24 @@ final class RemoteSession {
     private var widgetsFlag: ChangeFlag?
     private var lastWidgets: JSONValue = .null
 
+    /// The session object the open thread's change tracking is armed on. A rewind, fork or version switch puts a
+    /// different object on screen under the same card id, and tracking on the old one would never fire.
+    private weak var armedOn: AgentSession?
+
+    /// Arm change tracking on what the stream reads: the window's inputs, the meta and the widgets.
+    private func armThread(_ s: AgentSession, total: Int) {
+        armedOn = s
+        let ef = host.makeFlag(), mf = host.makeFlag()
+        _ = ef.take(); _ = mf.take()
+        entriesFlag = ef; metaFlag = mf
+        inputs = ef.track { Dictionary(windowInputs(s, total: total).map { ($0.entry.id, $0) }, uniquingKeysWith: { $1 }) }
+        lastMeta = mf.track { RemoteJSON.meta(s, handler: host.handler) }
+        let wf = host.makeFlag()
+        _ = wf.take()
+        widgetsFlag = wf
+        lastWidgets = wf.track { RemoteJSON.widgets(s.record) }
+    }
+
     struct EntryInput: Equatable {
         let i: Int
         let entry: TranscriptEntry
@@ -221,16 +239,7 @@ final class RemoteSession {
             cache = Dictionary(uniqueKeysWithValues: list.suffix(Self.window).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
             lastTotal = total
             lastTailId = s.entries.last?.id
-            // Arm change tracking on what the stream reads: the window's inputs and the meta.
-            let ef = host.makeFlag(), mf = host.makeFlag()
-            _ = ef.take(); _ = mf.take()
-            entriesFlag = ef; metaFlag = mf
-            inputs = ef.track { Dictionary(windowInputs(s, total: total).map { ($0.entry.id, $0) }, uniquingKeysWith: { $1 }) }
-            lastMeta = mf.track { RemoteJSON.meta(s, handler: host.handler) }
-            let wf = host.makeFlag()
-            _ = wf.take()
-            widgetsFlag = wf
-            lastWidgets = wf.track { RemoteJSON.widgets(s.record) }
+            armThread(s, total: total)
             return ["agent": RemoteJSON.card(s, handler: host.handler), "entries": .array(list), "total": .int(total),
                     "hasMore": .bool(from > 0), "meta": lastMeta, "widgets": lastWidgets]
         case "history":
@@ -370,7 +379,9 @@ final class RemoteSession {
         case "fork":
             let s = try host.handler.resolve(args)
             host.audit(who, "fork \(name(s))")
-            let r = try await host.handler.handle("fork", ["agent": .string(s.id.uuidString)])
+            var fa: [String: JSONValue] = ["agent": .string(s.id.uuidString)]
+            if let e = args["entry"]?.stringValue, !e.isEmpty { fa["entry"] = .string(e) }
+            let r = try await host.handler.handle("fork", .object(fa))
             guard let idStr = r["id"]?.stringValue, let f = try? host.handler.resolve(["agent": .string(idStr)]) else { return [:] }
             return ["agent": RemoteJSON.card(f, handler: host.handler)]
         // Review: repositories, commits, files, diffs, comments, marks.
@@ -430,7 +441,9 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }
             host.audit(who, "rewind \(name(s))")
-            let r = try await host.handler.handle("rewind", ["agent": .string(s.id.uuidString), "entry": .string(entry)])
+            var ra: [String: JSONValue] = ["agent": .string(s.id.uuidString), "entry": .string(entry)]
+            if args["kind"]?.stringValue == "fork" { ra["kind"] = "fork" }  // a new version here that keeps this one running
+            let r = try await host.handler.handle("rewind", .object(ra))
             return ["text": r["text"] ?? ""]
         case "versions":
             let s = try host.handler.resolve(args)
@@ -567,7 +580,21 @@ final class RemoteSession {
     /// backstop), and re-encodes only the window entries whose inputs changed. What is sent is the same as
     /// re-encoding the whole window and diffing it against what the phone already has.
     func publishThread(full: Bool = false) {
-        guard let id = openId, let s = findThread(id), let ef = entriesFlag, let mf = metaFlag else { return }
+        guard let id = openId, let s = findThread(id), entriesFlag != nil, metaFlag != nil else { return }
+        // Another session of the card came on screen: send its transcript whole and watch it instead.
+        if armedOn !== s {
+            let total = s.entries.count
+            armThread(s, total: total)
+            cache = Dictionary(uniqueKeysWithValues: RemoteJSON.entries(s, from: max(0, total - Self.window), to: total).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
+            lastTotal = total
+            lastTailId = s.entries.last?.id
+            host.stats.threadFrames += 1
+            channel.send(Self.event("thread", ["agent": .string(s.id.uuidString), "entries": .array(RemoteJSON.entries(s, from: max(0, total - 80), to: total)),
+                                              "total": .int(total), "reset": .bool(true), "meta": lastMeta]))
+            channel.send(Self.event("widgets", ["agent": .string(s.id.uuidString), "widgets": lastWidgets]))
+            return
+        }
+        guard let ef = entriesFlag, let mf = metaFlag else { return }
         if let wf = widgetsFlag {
             let dirty = wf.take()
             if dirty || full {

@@ -27,6 +27,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import dev.meain.dashy.ui.versionNote
 
 /** Argument building, parsing of the newer reply shapes, and the new commands against a mock Mac. */
 class ApiManageTest {
@@ -65,6 +66,11 @@ class ApiManageTest {
                 "past-chats" -> """{"chats":[{"sessionId":"s1","title":"Old chat","updated":"2026-10-01T00:00:00Z"}]}"""
                 "start" -> """{"agent":{"id":"n1","title":"New","state":"planned"}}"""
                 "rewind" -> """{"text":"the user text"}"""
+                "versions", "switch", "branch" -> """{"id":"a1","versions":[
+                    {"id":"v1","label":"Original","kind":"original","depth":0,"current":false,"turns":4,"activity":"needs you","detail":"Run rm"},
+                    {"id":"v2","label":"Rewound","kind":"rewind","depth":1,"current":true,"turns":2},
+                    {"id":"v3","label":"Old","kind":"fork","depth":1,"current":false,"gone":true}]}"""
+                "fork" -> """{"agent":{"id":"c2","title":"X (fork)","state":"idle"}}"""
                 "schedule.runs" -> """[{"id":"x","title":"Morning · Oct 28","state":"done","started":"2026-10-28T09:00:00Z","cost":0.5,"archived":false}]"""
                 "schedule.add", "schedule.edit" -> """{"id":"s","name":"N"}"""
                 else -> "{}"
@@ -319,5 +325,51 @@ class ApiManageTest {
         assertEquals("7", arr.comments[0].replies[0].id)
         assertEquals(emptyList<String>(), arr.comments[0].anchor.quoted)
         assertTrue(JsonArray(emptyList()).isEmpty())
+    }
+
+    @Test fun versionCommandsSendAndParse() = runBlocking {
+        val c = connected()
+        withTimeout(10_000) {
+            c.state.first { it is ConnectionState.Connected }
+
+            val vs = c.versions("a1")
+            assertEquals("a1", str("versions", "agent"))
+            assertEquals(3, vs.size)
+            assertEquals("needs you", vs[0].activity)
+            assertEquals("Run rm", vs[0].detail)
+            assertTrue(vs[1].current)
+            assertEquals(1, vs[1].depth)
+            assertTrue(vs[2].gone)
+            assertNull(vs[1].activity)
+
+            c.switchVersion("a1", "v1")
+            assertEquals("v1", str("switch", "version"))
+            c.branch("a1")
+            assertEquals("a1", str("branch", "agent"))
+
+            c.forkVersion("a1", "e5")
+            assertEquals("fork", str("rewind", "kind"))
+            assertEquals("e5", str("rewind", "entry"))
+
+            assertEquals("c2", c.forkCard("a1", "e5")!!.id)
+            assertEquals("e5", str("fork", "entry"))
+            c.forkCard("a1")
+            assertFalse(args("fork").containsKey("entry"))
+        }
+    }
+
+    @Test fun versionRowsSayWhatEachIsDoing() {
+        assertEquals("showing · 2 turns", versionNote(VersionItem(current = true, turns = 2)))
+        assertEquals("needs you · 4 turns", versionNote(VersionItem(activity = "needs you", turns = 4)))
+        assertEquals("working", versionNote(VersionItem(activity = "working")))
+        assertEquals("3 turns", versionNote(VersionItem(turns = 3)))
+        assertEquals("not available", versionNote(VersionItem(gone = true, turns = 3)))
+    }
+
+    @Test fun metaReadsVersionFields() {
+        val m = ProtoJson.decodeFromString<Meta>("""{"versionCount":3,"versionsActivity":"working"}""")
+        assertEquals(3, m.versionCount)
+        assertEquals("working", m.versionsActivity)
+        assertEquals(0, ProtoJson.decodeFromString<Meta>("{}").versionCount)
     }
 }

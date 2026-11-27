@@ -96,6 +96,43 @@ suspend fun RemoteClient.deleteArchived(id: String) {
 suspend fun RemoteClient.rewind(agent: String, entry: String): String =
     call("rewind", buildJsonObject { put("agent", agent); put("entry", entry) }, 60_000).decode<TextResult>().text
 
+/** Rewinds and forks keep what was cut as a version. A fork leaves the current version running. */
+suspend fun RemoteClient.forkVersion(agent: String, entry: String) {
+    call("rewind", buildJsonObject { put("agent", agent); put("entry", entry); put("kind", "fork") }, 60_000)
+}
+
+/** One version of a card, in outline order. [activity] is set when it has a session running. */
+@Serializable
+data class VersionItem(
+    val id: String = "",
+    val label: String = "",
+    val kind: String = "",
+    val depth: Int = 0,
+    val current: Boolean = false,
+    val turns: Int? = null,
+    val parent: String? = null,
+    val gone: Boolean = false,
+    val activity: String? = null,
+    val detail: String? = null,
+)
+
+@Serializable data class VersionList(val versions: List<VersionItem> = emptyList())
+
+suspend fun RemoteClient.versions(agent: String): List<VersionItem> =
+    call("versions", buildJsonObject { put("agent", agent) }).decode<VersionList>().versions
+
+/** Shows another version in the card. The one on screen keeps running if it is. */
+suspend fun RemoteClient.switchVersion(agent: String, version: String): List<VersionItem> =
+    call("switch", buildJsonObject { put("agent", agent); put("version", version) }, 60_000).decode<VersionList>().versions
+
+/** A new version from the end of the current one. */
+suspend fun RemoteClient.branch(agent: String): List<VersionItem> =
+    call("branch", buildJsonObject { put("agent", agent) }, 60_000).decode<VersionList>().versions
+
+/** Forks the conversation into a new card: up to [entry] when given, else all of it. */
+suspend fun RemoteClient.forkCard(agent: String, entry: String? = null): AgentCard? =
+    call("fork", buildJsonObject { put("agent", agent); entry?.takeIf { it.isNotBlank() }?.let { put("entry", it) } }, 60_000).decode<AgentResult>().agent
+
 suspend fun RemoteClient.summarize(agent: String, entry: String) {
     call("summarize", buildJsonObject { put("agent", agent); put("entry", entry) }, 120_000)
 }

@@ -49,7 +49,7 @@ extension ControlHandler {
             let s = try resolveLive(args)
             let entry = try rewindTarget(s, args)
             let text: String?
-            do { text = try await store.rewind(s, at: entry) } catch { throw Self.controlError(error) }
+            do { text = try await store.rewind(s, at: entry, kind: args["kind"]?.stringValue == "fork" ? .fork : nil) } catch { throw Self.controlError(error) }
             var o = summary(s).objectValue ?? [:]
             o["text"] = .string(text ?? "")
             return .object(o)

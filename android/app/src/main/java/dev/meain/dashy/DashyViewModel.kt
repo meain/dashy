@@ -507,6 +507,19 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Cuts the conversation back to [entry]; [done] gets the user's text that was cut. */
     fun rewind(agent: String, entry: String, done: (String?) -> Unit) = remote({ c -> c.rewind(agent, entry) }, done)
 
+    fun forkHere(agent: String, entry: String) = remote({ c -> c.forkVersion(agent, entry) }) { if (it != null) say("Forked into a new version") }
+
+    fun forkToCard(agent: String, entry: String?, done: () -> Unit = {}) = remote({ c -> c.forkCard(agent, entry) }) {
+        if (it != null) say("Forked to a new card")
+        done()
+    }
+
+    fun versions(agent: String, done: (List<VersionItem>?) -> Unit) = remote({ c -> c.versions(agent) }, done)
+
+    fun switchVersion(agent: String, version: String, done: (List<VersionItem>?) -> Unit) = remote({ c -> c.switchVersion(agent, version) }, done)
+
+    fun branch(agent: String, done: (List<VersionItem>?) -> Unit) = remote({ c -> c.branch(agent) }, done)
+
     fun summarize(agent: String, entry: String) = remote({ c -> c.summarize(agent, entry) }) { if (it != null) say("Summarizing") }
 
     fun saveSchedule(originalName: String?, draft: ScheduleDraft, done: (Boolean) -> Unit) {
