@@ -134,6 +134,28 @@ private func makeStore() -> (AgentStore, AgentSession, AgentRecord) {
         #expect(s.status == .notStarted)
     }
 
+    @Test func versionsListAsAnOutlineAndAreFoundByIdOrName() async throws {
+        let (store, live, _) = makeStore()
+        let h = ControlHandler(store: store)
+        live.record.sessionId = "s-b"
+        live.record.recordBranch(from: "s-a", to: "s-b", kind: .rewind, leavingTurns: 3)
+        live.record.updateVersion(live.record.currentVersion!.id) { $0.label = "Streaming reader"; $0.labelSource = .user }
+        let r = try await h.handle("versions", ["agent": .string(live.id.uuidString)])
+        let versions = r["versions"]?.arrayValue ?? []
+        #expect(versions.count == 2)
+        #expect(versions.map { $0["depth"]?.intValue } == [0, 1])
+        #expect(versions.map { $0["current"]?.boolValue } == [false, true])
+        #expect(versions[1]["label"]?.stringValue == "Streaming reader")
+        // By id prefix, by a part of the name, and not by something that matches nothing or too much.
+        let v = try h.versionRef(live, "stream")
+        #expect(v.sessionId == "s-b")
+        #expect(try h.versionRef(live, String(v.id.prefix(6))).id == v.id)
+        #expect(throws: ControlError.self) { try h.versionRef(live, "nope") }
+        #expect(throws: ControlError.self) { try h.versionRef(live, nil) }
+        // The one on screen can't be switched to; with nothing running there is nothing to load either way.
+        await #expect(throws: ControlError.self) { _ = try await h.handle("switch", ["agent": .string(live.id.uuidString), "version": "stream"]) }
+    }
+
     @Test func rewindAndSummarizeFindTheirMessage() throws {
         let (store, live, _) = makeStore()
         let h = ControlHandler(store: store)

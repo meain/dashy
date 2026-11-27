@@ -210,6 +210,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
             var args: JSONValue = ["agent": .string(a.positional[0])]
             if a.positional.count == 2 { args = args.setting("prompt", .string(readText(a.positional[1]))) }
             if let t = a.flag("title") { args = args.setting("title", .string(t)) }
+            if let e = a.flag("entry") { args = args.setting("entry", .string(e)) }
+            if let t = a.flag("turn").flatMap(Int.init) { args = args.setting("turn", .int(t)) }
             let r = try await ControlClient.call("fork", args)
             if json && !a.has("wait") { printJSON(r); return 0 }
             if !json { out("forked to \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
@@ -358,6 +360,19 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if cmd == "summarize" { out("summarized \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")"); return 0 }
             out("rewound \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "") to turn \(r["turn"]?.intValue ?? 0)")
             if let t = r["text"]?.stringValue, !t.isEmpty { out("\nthe cut message (not sent again):\n\(t)") }
+        case "versions", "switch", "branch":
+            let usageText = cmd == "switch" ? "switch AGENT VERSION" : "\(cmd) AGENT"
+            guard a.positional.count == (cmd == "switch" ? 2 : 1) else { return usage(usageText) }
+            var args: JSONValue = ["agent": .string(a.positional[0])]
+            if cmd == "switch" { args = args.setting("version", .string(a.positional[1])) }
+            let r = try await ControlClient.call(cmd, args)
+            if json { printJSON(r); return 0 }
+            if cmd != "versions" { out("\(cmd == "switch" ? "showing" : "branched") \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")") }
+            for v in r["versions"]?.arrayValue ?? [] {
+                let indent = String(repeating: "  ", count: v["depth"]?.intValue ?? 0)
+                let meta = [v["turns"]?.intValue.map { "\($0) turns" }, v["gone"]?.boolValue == true ? "log gone" : nil].compactMap { $0 }.joined(separator: ", ")
+                out("\(v["current"]?.boolValue == true ? "*" : " ") \(indent)\(v["label"]?.stringValue ?? "")  [\(v["kind"]?.stringValue ?? "")]  \(String((v["id"]?.stringValue ?? "").prefix(8)))\(meta.isEmpty ? "" : "  (\(meta))")")
+            }
         case "note":
             return await runNoteRemote(a)
         case "approve", "deny", "stop", "begin", "archive", "delete":

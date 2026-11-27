@@ -15,7 +15,7 @@ public struct RemoteArgs: Equatable, Sendable {
     public static let commands: Set<String> = [
         "agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw",
         "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board",
-        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget",
+        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget", "versions", "switch", "branch",
     ]
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
@@ -46,7 +46,8 @@ public struct RemoteArgs: Equatable, Sendable {
         case "deny": return ["request"]
         case "begin": return ["plan"]
         case "archive", "delete": return ["remove-workspace"]
-        case "fork": return ["title", "wait", "timeout"]
+        case "fork": return ["title", "wait", "timeout", "entry", "turn"]
+        case "versions", "switch", "branch": return []
         case "compact": return ["undo", "redo", "list"]
         case "bookmark", "pin": return ["off"]
         case "env": return ["allow", "reload", "skip"]
@@ -188,7 +189,11 @@ dashy-cli — control the running Dashy app
   begin AGENT [--plan]                    start a planned agent (--plan: in plan mode)
   set AGENT [--model M] [--mode MODE] [--effort E]   change them on the agent (starts it if needed; a planned agent keeps them for its start)
   rename AGENT "title"                    change the title (archived agents too)
-  rewind AGENT [--entry ID | --turn N]    cut the conversation back, files untouched: before a user message (default: the last one, whose text is printed) or after an agent message; ids are in show --json
+  rewind AGENT [--entry ID | --turn N]    go back to an earlier message as a new version, files untouched: before a user message (default: the last one, whose text is printed) or after an agent message; what you leave stays in versions; ids are in show --json
+  versions AGENT                          the card's versions as an outline (what each rewind, edit, summary, compaction undo or fork kept), the live one marked
+  switch AGENT VERSION                    show another version in the card (an id, an id prefix of 3+ characters, or part of its name)
+  branch AGENT                            a new version at the end of the conversation, to take another way; the current one stays in versions
+  fork AGENT ... [--entry ID | --turn N]  with a message, copy the conversation only up to it (before a user message, through an agent message)
   summarize AGENT (--entry ID | --turn N) replace everything after an agent message (or turn N's last reply) with a summary the agent writes
   unarchive AGENT                         bring an archived agent back
   note list [--query Q] [--language EXT] [--archived|--active]   the notes drawer's notes

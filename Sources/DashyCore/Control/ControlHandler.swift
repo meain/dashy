@@ -58,7 +58,10 @@ public final class ControlHandler {
             let s = try resolve(args)
             let before = store.selectedId
             let f: AgentSession
-            do { f = try await store.fork(s, title: args["title"]?.stringValue, prompt: args["prompt"]?.stringValue) } catch {
+            // `entry` or `turn` forks at a message (before a user message, through an agent message); without them
+            // the whole conversation is copied.
+            let at: String? = (args["entry"] != nil || args["turn"] != nil) ? try rewindTarget(s, args) : nil
+            do { f = try await store.fork(s, at: at, title: args["title"]?.stringValue, prompt: args["prompt"]?.stringValue) } catch {
                 throw ControlError((error as? ControlError)?.message ?? "Couldn't fork: \(error)")
             }
             if before != nil, store.agent(before) != nil { store.selectedId = before }
@@ -173,7 +176,7 @@ public final class ControlHandler {
         }
     }
 
-    private static let iso: ISO8601DateFormatter = ISO8601DateFormatter()
+    static let iso: ISO8601DateFormatter = ISO8601DateFormatter()
 
     /// `compact AGENT [action: now|undo|redo|list]`
     func compact(_ args: JSONValue) async throws -> JSONValue {

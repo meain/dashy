@@ -432,6 +432,18 @@ final class RemoteSession {
             host.audit(who, "rewind \(name(s))")
             let r = try await host.handler.handle("rewind", ["agent": .string(s.id.uuidString), "entry": .string(entry)])
             return ["text": r["text"] ?? ""]
+        case "versions":
+            let s = try host.handler.resolve(args)
+            return try await host.handler.handle("versions", ["agent": .string(s.id.uuidString)])
+        case "switch":
+            let s = try host.handler.resolve(args)
+            guard let v = args["version"]?.stringValue, !v.isEmpty else { throw ControlError("Missing version") }
+            host.audit(who, "switch version \(name(s))")
+            return try await host.handler.handle("switch", ["agent": .string(s.id.uuidString), "version": .string(v)])
+        case "branch":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "branch \(name(s))")
+            return try await host.handler.handle("branch", ["agent": .string(s.id.uuidString)])
         case "summarize":
             let s = try host.handler.resolve(args)
             guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }

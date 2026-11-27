@@ -58,6 +58,17 @@ extension ControlHandler {
             let entry = try summarizeAnchor(s, args)
             do { try await store.summarize(s, from: entry) } catch { throw Self.controlError(error) }
             return summary(s)
+        case "versions":
+            return versionsJSON(try resolveLive(args))
+        case "switch":
+            let s = try resolveLive(args)
+            let v = try versionRef(s, args["version"]?.stringValue)
+            do { try await store.switchVersion(s, id: v.id) } catch { throw Self.controlError(error) }
+            return versionsJSON(s)
+        case "branch":
+            let s = try resolveLive(args)
+            do { try await store.branchAtEnd(s) } catch { throw Self.controlError(error) }
+            return versionsJSON(s)
         default:
             return nil
         }
@@ -174,6 +185,37 @@ extension ControlHandler {
         }
         guard let last = s.entries.last(where: { $0.kind == .user }) else { throw ControlError("\(s.title) has no message to rewind to") }
         return last.id
+    }
+
+    /// The card's versions in outline order, with the agent's summary fields.
+    func versionsJSON(_ s: AgentSession) -> JSONValue {
+        var o = summary(s).objectValue ?? [:]
+        o["versions"] = .array(s.record.versionOutline().map { row in
+            let v = row.version
+            var j: [String: JSONValue] = [
+                "id": .string(v.id), "label": .string(s.record.displayLabel(v)), "kind": .string(v.kind.rawValue),
+                "depth": .int(row.depth), "current": .bool(row.isCurrent),
+                "updated": .string(Self.iso.string(from: v.lastActiveAt)),
+            ]
+            if let p = v.parentId { j["parent"] = .string(p) }
+            if let t = row.isCurrent ? s.entries.filter({ $0.kind == .user }).count : v.turns { j["turns"] = .int(t) }
+            if v.isGone { j["gone"] = .bool(true) }
+            return .object(j)
+        })
+        return .object(o)
+    }
+
+    /// A version named by its id, an id prefix of 3+ characters, or a unique part of its label.
+    func versionRef(_ s: AgentSession, _ ref: String?) throws -> AgentVersion {
+        guard let ref = ref?.trimmingCharacters(in: .whitespaces), !ref.isEmpty else { throw ControlError("Missing version: pass an id or part of its name (dashy-cli versions AGENT)") }
+        let shown = s.record.shownVersions
+        if let exact = shown.first(where: { $0.id == ref }) { return exact }
+        var matches: [AgentVersion] = []
+        if ref.count >= 3 { matches = shown.filter { $0.id.lowercased().hasPrefix(ref.lowercased()) } }
+        if matches.isEmpty { matches = shown.filter { s.record.displayLabel($0).localizedCaseInsensitiveContains(ref) } }
+        guard let first = matches.first else { throw ControlError("\(s.title) has no version matching \"\(ref)\"") }
+        guard matches.count == 1 else { throw ControlError("\"\(ref)\" matches \(matches.count) versions: \(matches.map { s.record.displayLabel($0) }.joined(separator: ", "))") }
+        return first
     }
 
     /// The agent message `summarize` keeps: the one given by `entry`, or the agent's last reply in `turn`.
