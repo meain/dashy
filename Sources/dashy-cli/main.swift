@@ -407,6 +407,7 @@ func runRewind(_ o: Options) async -> Int32 {
     let users = agent.entries.filter { $0.kind == .user }
     failed = !check(users.count == 2 && agent.turn == 2, "two user messages, turn \(agent.turn)") || failed
     let oldSession = agent.sessionId
+    let titleBeforeRewind = agent.title
     do {
         let text = try await store.rewind(agent, at: users[1].id)
         failed = !check(text == second, "rewind returns the cut message") || failed
@@ -421,6 +422,45 @@ func runRewind(_ o: Options) async -> Int32 {
     let reply = agent.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
     out("reply: \(reply)")
     failed = !check(reply.contains("pelican") && !reply.contains("walrus"), "agent remembers only the first message") || failed
+
+    // What the rewind cut is a version of the card, and switching to it brings it back.
+    let versions = agent.record.versions ?? []
+    failed = !check(versions.count == 2 && versions[0].kind == .original && versions[1].kind == .edit && versions[0].sessionId == oldSession,
+                    "the cut conversation is kept as a version (\(versions.map { "\($0.kind.rawValue):\($0.label)" }))") || failed
+    failed = !check(agent.record.currentVersion?.labelSource == .firstMessage && agent.record.currentVersion?.label.hasPrefix("Which secret") == true,
+                    "the new version is named after its first message") || failed
+    let cardTitle = agent.title
+    failed = !check(cardTitle == titleBeforeRewind && !cardTitle.hasSuffix("(fork)"), "the rewind didn't rename the card (\(cardTitle))") || failed
+    if versions.count == 2 {
+        do { try await store.switchVersion(agent, id: versions[0].id) } catch {
+            out("FAIL switch: \(error)")
+            store.shutdown()
+            return 1
+        }
+        failed = !check(agent.sessionId == oldSession && agent.record.currentVersion?.id == versions[0].id, "switched back to the original session") || failed
+        failed = !check(agent.entries.filter { $0.kind == .user }.count == 2 && agent.turn == 2, "its transcript is back: two messages, turn \(agent.turn)") || failed
+        failed = !check(agent.title == cardTitle, "the card kept its title (\(agent.title))") || failed
+        agent.send("Which secret words have I told you? Reply with just the words, comma separated.")
+        await wait(4)
+        let again = agent.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
+        out("reply: \(again)")
+        failed = !check(again.contains("pelican") && again.contains("walrus"), "the original remembers both words") || failed
+    }
+
+    // A fork to a new card from the first reply: it carries the first message only, and says where it came from.
+    if let firstReply = agent.entries.first(where: { $0.kind == .agent && $0.messageId != nil }) {
+        do {
+            let forked = try await store.fork(agent, at: firstReply.id, prompt: "Which secret words have I told you? Reply with just the words, comma separated.")
+            await wait(5)
+            let fr = forked.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
+            out("fork reply: \(fr)")
+            failed = !check(forked.record.forkedFrom?.agentId == agent.id, "the fork card links back to its parent") || failed
+            failed = !check(fr.contains("pelican") && !fr.contains("walrus"), "the fork from the first reply knows only the first message") || failed
+        } catch {
+            out("FAIL fork at message: \(error)")
+            failed = true
+        }
+    }
     store.shutdown()
     out(failed ? "RESULT: FAIL" : "RESULT: PASS")
     return failed ? 1 : 0

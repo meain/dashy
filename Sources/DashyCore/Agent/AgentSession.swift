@@ -216,6 +216,9 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored private var versionLabelSeeds: [String: (message: String, parent: String)] = [:]
     /// True while `switchVersion` loads a session, so the title that session carries doesn't rename the card.
     @ObservationIgnored private var isSwitchingVersion = false
+    /// Titles the SDK gives a fork ("<title> (fork)") that must not rename the card. A rewind or compaction undo forks
+    /// the session and the adapter reports that title back, even after the copy is renamed to the card's own.
+    @ObservationIgnored private var ignoredForkTitles: Set<String> = []
 
     public init(record: AgentRecord) {
         id = record.id
@@ -1242,6 +1245,7 @@ public final class AgentSession: Identifiable {
         // can load it again.
         let leavingTurns = entries.filter { $0.kind == .user }.count
         let branchKind = kind ?? (entry.kind == .user ? .edit : .rewind)
+        ignoredForkTitles.insert("\(record.title) (fork)")
         if let forkPoint {
             let tools = await rt.sessionTools(for: self)
             let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: tools)
@@ -1587,6 +1591,7 @@ public final class AgentSession: Identifiable {
         cancelPending()
         let subagents = children.compactMap(\.sessionId)
         let leavingTurns = entries.filter { $0.kind == .user }.count
+        ignoredForkTitles.insert("\(record.title) (fork)")
         let sessionTools = await rt.sessionTools(for: self)
         let r = try await rt.client.forkSession(id: old, cwd: record.cwd, messageId: forkPoint, title: record.title, tools: sessionTools)
         hasDashyTools = !sessionTools.servers.isEmpty
@@ -1974,7 +1979,10 @@ public final class AgentSession: Identifiable {
             if !c.isEmpty { configOptions = c }
             currentModeId = modeOption?.currentString ?? currentModeId
         case .sessionInfo(let title, _):
-            if let title, !title.isEmpty, !isSubagent, !isSwitchingVersion, record.title != title { record.title = title; onRecordChange?(self) }
+            if let title, !title.isEmpty, !isSubagent, !isSwitchingVersion, !ignoredForkTitles.contains(title), record.title != title {
+                record.title = title
+                onRecordChange?(self)
+            }
         case .usage(let u):
             usage = u
             checkBudget()
