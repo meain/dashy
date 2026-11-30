@@ -1,11 +1,13 @@
 import Foundation
 
 extension AgentStore {
-    /// Check the schedules every 20 seconds while the app runs. The first pass happens right away, which is
-    /// where schedules marked `catchUp` run for a time missed while the app was closed.
-    public func startScheduler() {
+    /// Check the schedules every 20 seconds while the app runs. The first pass happens a few seconds after
+    /// launch, which is where schedules marked `catchUp` run for a time missed while the app was closed. The
+    /// pause gives the user time to log in after a boot before catch-up agents start.
+    public func startScheduler(initialDelay: Duration = .seconds(5)) {
         schedulerTask?.cancel()
         schedulerTask = Task { [weak self] in
+            try? await Task.sleep(for: initialDelay)
             while !Task.isCancelled {
                 await self?.runDueSchedules()
                 try? await Task.sleep(for: .seconds(20))
