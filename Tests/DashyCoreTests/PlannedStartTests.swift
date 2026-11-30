@@ -108,4 +108,39 @@ private func planned(_ title: String, _ cwd: String) -> AgentSession {
         let wait = store.nextSnoozeWait(now: now)
         #expect(wait > 100 && wait < 125)
     }
+
+    @Test func aPlannedAgentMakesItsWorkspaceWhenItStartsNotWhenPlanned() async throws {
+        let base = try tree()
+        let git = Process()
+        git.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        git.arguments = ["git", "-C", "\(base)/repo", "init", "-q"]
+        try git.run(); git.waitUntilExit()
+        let store = AgentStore(persistence: nil)
+        let a = try #require(await store.create(NewAgentRequest(prompt: "later", projectPath: "\(base)/repo", isolation: .gitWorktree,
+                                                                  planOnly: true, startAt: Date().addingTimeInterval(3600))))
+        #expect(a.record.cwd == "\(base)/repo")
+        #expect(a.record.isolation == .sameDirectory && a.record.workspaceName == nil)
+        #expect(a.record.plannedIsolation == .gitWorktree)
+        #expect(a.record.plannedStartAt != nil && a.record.isSnoozed)
+    }
+
+    @Test func aPlanInsideANonRepoFailsAtPlanningTime() async throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("ps-plain-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+        let store = AgentStore(persistence: nil)
+        let a = await store.create(NewAgentRequest(prompt: "later", projectPath: base, isolation: .jjWorkspace, planOnly: true))
+        #expect(a == nil && store.lastError != nil)
+    }
+
+    @Test func aDueAgentWithItsOwnWorkspaceSkipsTheRepoQueue() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let busy = AgentSession.fixture(record: AgentRecord(title: "busy", cwd: "\(base)/repo", projectPath: "\(base)/repo"), updates: [], working: true)
+        let a = planned("a", "\(base)/repo")
+        a.record.plannedIsolation = .gitWorktree
+        a.record.plannedStartAt = Date().addingTimeInterval(-5)
+        store.load(fixtures: [busy, a])
+        store.startDuePlanned()
+        #expect(a.record.afterFree == nil && a.record.plannedPrompt == nil)
+    }
 }

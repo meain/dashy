@@ -25,12 +25,16 @@ public struct NewAgentRequest: Sendable {
     public var display: String?
     /// Caps stamped on the new agent's record (a schedule's per-run limit, or `new --budget`).
     public var budget: AgentBudget?
+    /// With `planOnly`: the planned agent starts by itself at this time (PlannedStart.swift).
+    public var startAt: Date?
 
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
                 model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
-                planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil, budget: AgentBudget? = nil)
+                planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil, budget: AgentBudget? = nil,
+                startAt: Date? = nil)
     {
         self.budget = budget
+        self.startAt = startAt
         self.planOnly = planOnly
         self.blocks = blocks
         self.display = display
@@ -410,21 +414,30 @@ public final class AgentStore {
         let project = (req.projectPath as NSString).standardizingPath
         var cwd = project
         var workspaceName: String?
+        // A planned agent makes its workspace when it starts (`startPlanned`), so check now that it can.
+        let deferIsolation = req.planOnly && req.isolation != .sameDirectory
         do {
-            switch req.isolation {
-            case .sameDirectory: break
-            case .jjWorkspace, .gitWorktree:
-                var hint = req.title ?? req.prompt
-                if settings.aiNamesEnabled, !req.prompt.isEmpty, let named = await Summarizer.workspaceName(for: req.prompt) { hint = named }
-                let (path, name) = try await createIsolation(req.isolation, project: project, hint: hint)
-                cwd = path
-                workspaceName = name
+            if deferIsolation {
+                guard await VCSDetector.detected(project) != nil else {
+                    throw ShellError(command: "detect", status: 1, stderr: "\(project) is not a jj or git repository")
+                }
+            } else {
+                switch req.isolation {
+                case .sameDirectory: break
+                case .jjWorkspace, .gitWorktree:
+                    var hint = req.title ?? req.prompt
+                    if settings.aiNamesEnabled, !req.prompt.isEmpty, let named = await Summarizer.workspaceName(for: req.prompt) { hint = named }
+                    let (path, name) = try await createIsolation(req.isolation, project: project, hint: hint)
+                    cwd = path
+                    workspaceName = name
+                }
             }
         } catch {
             lastError = "Couldn't create \(req.isolation.label.lowercased()): \(error)"
             return nil
         }
-        var record = AgentRecord(title: req.title ?? "New agent", cwd: cwd, projectPath: project, isolation: req.isolation,
+        var record = AgentRecord(title: req.title ?? "New agent", cwd: cwd, projectPath: project,
+                                 isolation: deferIsolation ? .sameDirectory : req.isolation,
                                  workspaceName: workspaceName, model: req.model ?? settings.defaultModel,
                                  mode: req.mode ?? settings.defaultMode)
         record.sessionId = req.resumeSessionId
@@ -432,6 +445,7 @@ public final class AgentStore {
         if req.planOnly {
             record.plannedPrompt = req.prompt
             record.plannedEffort = req.effort
+            if deferIsolation { record.plannedIsolation = req.isolation }
             if req.title == nil { record.title = String(req.prompt.split(separator: "\n").first?.prefix(60) ?? "Planned agent") }
         }
         if settings.focusAll == true { record.focus = true }
@@ -443,6 +457,7 @@ public final class AgentStore {
         if !keepSelection || selectedId == nil { selectedId = s.id }
         rememberProject(project)
         save()
+        if req.planOnly, let at = req.startAt { setStartTime(s, at: at) }
         if !req.planOnly {
             await start(s, initialPrompt: req.prompt.isEmpty ? nil : req.prompt, blocks: req.blocks, display: req.display,
                         effort: req.effort)
@@ -463,7 +478,8 @@ public final class AgentStore {
 
     /// Start a planned agent and send its stored prompt. `mode` overrides the agent's own mode, e.g. "plan" to only plan first.
     public func startPlanned(_ s: AgentSession, mode: String? = nil) {
-        guard let prompt = s.record.plannedPrompt, s.status == .notStarted || s.status == .stopped else { return }
+        guard let prompt = s.record.plannedPrompt, s.status == .notStarted || s.status == .stopped,
+              !starting.contains(s.id) else { return }
         if let mode { s.record.mode = mode }
         let effort = s.record.plannedEffort
         s.record.plannedPrompt = nil
@@ -472,12 +488,36 @@ public final class AgentStore {
         s.record.afterFree = nil
         s.record.plannedStartAt = nil
         if s.record.isSnoozed { wake(s.id) }
-        Task { await start(s, initialPrompt: prompt, effort: effort) }
+        guard let iso = s.record.plannedIsolation else {
+            Task { await start(s, initialPrompt: prompt, effort: effort) }
+            return
+        }
+        // The workspace is made now, from where the repo is today. A failure puts the plan back.
+        starting.insert(s.id)
+        Task {
+            do {
+                var hint = s.record.title
+                if settings.aiNamesEnabled, let named = await Summarizer.workspaceName(for: prompt) { hint = named }
+                let (path, name) = try await createIsolation(iso, project: s.record.projectPath, hint: hint)
+                s.record.cwd = path
+                s.record.isolation = iso
+                s.record.workspaceName = name
+                s.record.plannedIsolation = nil
+                save()
+                starting.remove(s.id)
+                await start(s, initialPrompt: prompt, effort: effort)
+            } catch {
+                starting.remove(s.id)
+                lastError = "Couldn't create \(iso.label.lowercased()): \(error)"
+                s.record.plannedPrompt = prompt
+                s.record.plannedEffort = effort
+                save()
+            }
+        }
     }
 
     /// Change what a planned agent that hasn't started will run: only the values passed are touched. A blank
-    /// prompt or title is ignored, and "default" for effort clears it. Project and isolation can't change,
-    /// since the workspace already exists.
+    /// prompt or title is ignored, and "default" for effort clears it. Project and isolation can't change here.
     public func updatePlanned(_ s: AgentSession, title: String? = nil, prompt: String? = nil, model: String? = nil,
                               mode: String? = nil, effort: String? = nil) {
         guard s.record.plannedPrompt != nil, s.status != .ready else { return }

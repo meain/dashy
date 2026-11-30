@@ -67,6 +67,9 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var plannedEffort: String?
     /// A planned agent that starts by itself at this time (PlannedStart.swift). Nil once it has started or when it waits for you.
     public var plannedStartAt: Date?
+    /// A planned agent that runs in its own workspace or worktree: made when it starts, not when it is planned, so a
+    /// plan that waits for days doesn't leave a workspace behind on an old base. Nil once made, or when it runs in place.
+    public var plannedIsolation: Isolation?
     /// The schedule that started this agent.
     public var scheduleId: UUID?
     /// Kept for coming back to. A bookmark survives archiving, so a chat can be closed and still found.

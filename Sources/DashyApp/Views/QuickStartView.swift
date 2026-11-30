@@ -61,16 +61,25 @@ struct QuickStartCard: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                    if job.plan.startAt != nil {
+                        // A time was read from the text (or picked): save it for then; Start now still starts at once.
+                        Button("Save for later") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                        Button("Start now") { model.startQuickStartNow(job, ignoringTime: true) }.buttonStyle(.dashy).controlSize(.small)
+                    } else {
+                        Button(job.paused ? "Start" : "Start now") { model.startQuickStartNow(job) }.buttonStyle(.dashyProminent).controlSize(.small)
+                    }
                     Button("Cancel") { model.cancelQuickStart(job) }.buttonStyle(.dashy).controlSize(.small)
                     // Keys belong to the newest card, so two countdowns don't fight over them.
                     let keyed = model.quickStartJobs.first?.id == job.id
                     Button(job.starred ? "Starred" : "Star") { job.starred.toggle() }.buttonStyle(.dashy).controlSize(.small)
                         .modifier(OptionalShortcut(key: "s", modifiers: .command, enabled: keyed))
                         .help("Bookmark the agent (⌘S)")
-                    Button("Plan for later") { model.startQuickStartNow(job, planOnly: true) }.buttonStyle(.dashy).controlSize(.small)
-                        .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: keyed))
-                        .help("Store the prompt without starting (⌘⇧↩)")
+                    // With a time, Save for later already is that; without one this stores the prompt with no time.
+                    if job.plan.startAt == nil {
+                        Button("Plan for later") { model.startQuickStartNow(job, planOnly: true) }.buttonStyle(.dashy).controlSize(.small)
+                            .modifier(OptionalShortcut(key: .return, modifiers: [.command, .shift], enabled: keyed))
+                            .help("Store the prompt without starting (⌘⇧↩)")
+                    }
                     Text(job.paused ? "paused" : "in \(job.secondsLeft)s")
                         .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -102,6 +111,12 @@ struct QuickStartCard: View {
             menu("gauge.with.dots.needle.50percent", "Effort: \(effortLabel)", changed: job.plan.effort != nil) {
                 option("Your default (\(defaultEffortLabel))", job.plan.effort == nil) { job.edit { $0.effort = nil } }
                 ForEach(QuickStart.efforts, id: \.self) { e in option(e, job.plan.effort == e) { job.edit { $0.effort = e } } }
+            }
+            menu("clock", job.plan.startAt.map { "Starts \(StartAtText.when($0))" } ?? "Starts: now", changed: job.plan.startAt != nil) {
+                option("Now", job.plan.startAt == nil) { job.edit { $0.startAt = nil } }
+                option("In 1 hour", false) { job.edit { $0.startAt = Date().addingTimeInterval(3600) } }
+                option("Tomorrow · \(SnoozeUntil.tomorrow().formatted(.dateTime.weekday(.abbreviated).hour().minute()))", false) { job.edit { $0.startAt = SnoozeUntil.tomorrow() } }
+                option("Next Monday · \(SnoozeUntil.nextMonday().formatted(.dateTime.day().month(.abbreviated).hour().minute()))", false) { job.edit { $0.startAt = SnoozeUntil.nextMonday() } }
             }
             menu("square.on.square", "Where: \(job.plan.isolation.label.lowercased())", changed: job.plan.isolation != defaultIsolation) {
                 ForEach(Isolation.allCases.filter { hasVCS(job.plan.projectPath, $0) }) { i in

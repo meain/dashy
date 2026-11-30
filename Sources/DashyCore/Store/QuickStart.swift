@@ -10,11 +10,14 @@ public struct QuickStartPlan: Equatable, Sendable {
     public var isolation: Isolation
     /// A few lines the helper found while looking (a pull request's size and files, say), added after the prompt.
     public var context: String?
+    /// When the task says to run later ("tomorrow morning", "in 3 weeks"): the agent is planned and starts then.
+    public var startAt: Date?
 
     public init(projectPath: String, model: String? = nil, mode: String? = nil, effort: String? = nil,
-                isolation: Isolation = .sameDirectory, context: String? = nil)
+                isolation: Isolation = .sameDirectory, context: String? = nil, startAt: Date? = nil)
     {
         self.context = context
+        self.startAt = startAt
         self.projectPath = projectPath
         self.model = model
         self.mode = mode
@@ -207,7 +210,8 @@ public enum QuickStart {
     static var instructions: String { """
         You route a short task to a coding agent in Dashy. Reply with one JSON object and nothing else:
         {"kind": "agent", "project": "<path from the list>", "model": "\((models + ["default"]).joined(separator: "|"))", "mode": "\(modes.joined(separator: "|"))", \
-        "effort": "\((efforts + ["default"]).joined(separator: "|"))", "isolation": "same|jj|git|default", "context": "<optional>"}
+        "effort": "\((efforts + ["default"]).joined(separator: "|"))", "isolation": "same|jj|git|default", "context": "<optional>", \
+        "startAt": "<optional, YYYY-MM-DDTHH:MM>"}
 
         The user has defaults (given below). "default" keeps them, and that is the right answer unless the task gives \
         a reason to change one. Change only what the task calls for.
@@ -220,6 +224,9 @@ public enum QuickStart {
         effort: low for trivial chores, high for reviews and debugging, xhigh or max only if the task asks for deep thinking.
         isolation: jj or git (matching the repo, only if it has that) when the task changes files and shouldn't disturb \
         the main checkout, such as reviewing a pull request or a branch.
+        startAt: only when the task says to do it later ("tomorrow morning", "in 3 weeks", "Monday 9am", "check again in \
+        an hour"). Work it out from the Now line, in the user's local time; morning is 09:00, afternoon 14:00 and evening \
+        18:00 unless a time is given. Leave it out when the task has no such wish.
         context: at most three short lines for the agent that will do the task, only things you found out that help it \
         start (a pull request's branch, size and main files, the issue's gist). Leave it out if you found nothing.
 
@@ -232,13 +239,13 @@ public enum QuickStart {
 
     /// The text the helper gets: the task, the defaults, the link match if any, and the repos it can pick from.
     static func input(text: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
-                      previous: (question: String, answer: String)? = nil) -> String
+                      previous: (question: String, answer: String)? = nil, now: Date = Date()) -> String
     {
         var s = ""
         if let previous {
             s += "Earlier in this conversation (for follow-ups like \"and China?\"):\nQ: \(previous.question)\nA: \(previous.answer.prefix(800))\n\n"
         }
-        s += "Task:\n\(text)\n\nUser defaults: \(defaults.description)\n\n"
+        s += "Task:\n\(text)\n\nNow: \(nowLine(now))\nUser defaults: \(defaults.description)\n\n"
         if !linked.isEmpty {
             s += "Repos matching the link in the task (matches the link):\n"
             s += linked.map { "- \($0.path)" }.joined(separator: "\n") + "\n\n"
@@ -249,6 +256,27 @@ public enum QuickStart {
             s += "\(c.path) | \(c.slugs.joined(separator: ",")) | \(vcs)\n"
         }
         return s
+    }
+
+    /// "Fri 2026-11-27 11:40 (UTC+05:30)": the local time the helper resolves "tomorrow" against.
+    static func nowLine(_ now: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE yyyy-MM-dd HH:mm"
+        let zone = TimeZone.current.secondsFromGMT(for: now)
+        let sign = zone < 0 ? "-" : "+"
+        return "\(f.string(from: now)) (UTC\(sign)\(String(format: "%02d:%02d", abs(zone) / 3600, abs(zone) / 60 % 60)))"
+    }
+
+    /// "2026-11-28T09:00" as local time; nil unless it is a real time between a minute and five years from `now`.
+    static func startTime(_ text: String?, now: Date) -> Date? {
+        guard let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        guard let d = f.date(from: String(text.prefix(16))), d > now.addingTimeInterval(60),
+              d < now.addingTimeInterval(5 * 365 * 86400) else { return nil }
+        return d
     }
 
     /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway; `forceAnswer`
@@ -278,7 +306,7 @@ public enum QuickStart {
     /// Check the helper's answer against the real folders and settings. Anything it got wrong falls back to the
     /// default (or to the link match for the folder), so a sloppy answer still starts something sensible.
     public static func parse(_ raw: String, defaults: Defaults = Defaults(), candidates: [Candidate],
-                             linked: [Candidate]) throws -> QuickStartPlan
+                             linked: [Candidate], now: Date = Date()) throws -> QuickStartPlan
     {
         guard let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close,
               let json = try? JSONValue.parse(Data(raw[open ... close].utf8)) else { throw Failure.unreadable }
@@ -312,7 +340,8 @@ public enum QuickStart {
         if let c = context, c.isEmpty { context = nil }
         // Where it wasn't told to change anything, the plan carries no value, so the app's own default applies.
         return QuickStartPlan(projectPath: project.path, model: pick("model", from: models), mode: pick("mode", from: modes),
-                              effort: pick("effort", from: efforts), isolation: isolation, context: context.map { String($0.prefix(600)) })
+                              effort: pick("effort", from: efforts), isolation: isolation, context: context.map { String($0.prefix(600)) },
+                              startAt: startTime(json["startAt"]?.stringValue, now: now))
     }
 
     /// Everything one helper run needs: its system prompt, the task text, the checking data and the session limits.

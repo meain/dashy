@@ -1034,16 +1034,19 @@ final class AppModel {
     }
 
     /// Start the agent now (the button, or the clock reaching zero). The window's selection doesn't move.
-    func startQuickStart(_ job: QuickStartJob, planOnly: Bool = false) async {
+    /// A time the helper read from the text (or you picked on the card) saves a planned agent that starts then;
+    /// `ignoringTime` (Start now) starts it at once anyway.
+    func startQuickStart(_ job: QuickStartJob, planOnly: Bool = false, ignoringTime: Bool = false) async {
         guard job.phase == .countdown else { return }
         job.phase = .starting
         let plan = job.plan
+        let at = planOnly || ignoringTime ? nil : plan.startAt
         var prompt = plan.context.map { "\(job.text)\n\nContext from a quick look:\n\($0)" } ?? job.text
         if let note = job.note { prompt += "\n\n\(note)" }
         store.lastError = nil
         let created = await store.create(NewAgentRequest(prompt: prompt, projectPath: plan.projectPath, isolation: plan.isolation,
-                                                         mode: plan.mode, model: plan.model, effort: plan.effort, planOnly: planOnly,
-                                                         display: job.text),
+                                                         mode: plan.mode, model: plan.model, effort: plan.effort,
+                                                         planOnly: planOnly || at != nil, display: job.text, startAt: at),
                                          keepSelection: true) { [self] agent in
             if job.starred { store.setBookmarked(agent.id, true) }
             // The agent takes the placeholder's slot (the front of the grid) instead of appearing as a second card.
@@ -1057,10 +1060,10 @@ final class AppModel {
     }
 
     /// Start now: skip what is left of the wait.
-    func startQuickStartNow(_ job: QuickStartJob, planOnly: Bool = false) {
+    func startQuickStartNow(_ job: QuickStartJob, planOnly: Bool = false, ignoringTime: Bool = false) {
         guard job.phase == .countdown else { return }
         job.task?.cancel()
-        job.task = Task { await startQuickStart(job, planOnly: planOnly) }
+        job.task = Task { await startQuickStart(job, planOnly: planOnly, ignoringTime: ignoringTime) }
     }
 
     /// Cancel or dismiss. The typed text goes back to the panel so nothing is lost.

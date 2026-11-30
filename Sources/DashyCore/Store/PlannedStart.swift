@@ -39,7 +39,8 @@ extension AgentStore {
         for s in due {
             s.record.plannedStartAt = nil
             if s.record.isSnoozed { wake(s.id) }
-            startWhenFree(s)
+            // One with its own workspace has nothing to wait for in the repo's queue.
+            if s.record.plannedIsolation != nil { startPlanned(s) } else { startWhenFree(s) }
         }
         if !due.isEmpty { save() }
         return due

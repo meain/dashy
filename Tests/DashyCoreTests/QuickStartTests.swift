@@ -87,3 +87,27 @@ private func cand(_ path: String, _ slugs: [String] = [], jj: Bool = false, git:
     #expect(open["claudeCode"]?["options"]?["tools"] == nil)
     #expect(open["claudeCode"]?["options"]?["allowedTools"] == nil)
 }
+
+@Test func readsAStartTimeOnlyWhenItIsInTheFuture() throws {
+    let all = [cand("/a")]
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .current
+    let now = cal.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 11, minute: 40))!
+    let later = try QuickStart.parse(#"{"project": "/a", "startAt": "2026-11-28T09:00"}"#, candidates: all, linked: [], now: now)
+    #expect(later.startAt == cal.date(from: DateComponents(year: 2026, month: 11, day: 28, hour: 9, minute: 0)))
+    // Past, malformed, empty and absurdly far times are ignored: the agent just starts as usual.
+    for bad in ["2026-11-27T09:00", "tomorrow", "", "2099-01-01T09:00"] {
+        let plan = try QuickStart.parse(#"{"project": "/a", "startAt": "\#(bad)"}"#, candidates: all, linked: [], now: now)
+        #expect(plan.startAt == nil)
+    }
+    #expect(try QuickStart.parse(#"{"project": "/a"}"#, candidates: all, linked: [], now: now).startAt == nil)
+}
+
+@Test func theHelperIsToldWhatTimeItIs() {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = .current
+    let now = cal.date(from: DateComponents(year: 2026, month: 11, day: 27, hour: 11, minute: 40))!
+    let text = QuickStart.input(text: "check the PR tomorrow", candidates: [cand("/a")], linked: [], now: now)
+    #expect(text.contains("Now: Fri 2026-11-27 11:40 (UTC"))
+    #expect(QuickStart.instructions.contains("startAt"))
+}
