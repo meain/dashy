@@ -65,6 +65,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     /// A planned agent: the prompt (and effort) to send when the user starts it. Nil once started.
     public var plannedPrompt: String?
     public var plannedEffort: String?
+    /// A planned agent that starts by itself at this time (PlannedStart.swift). Nil once it has started or when it waits for you.
+    public var plannedStartAt: Date?
     /// The schedule that started this agent.
     public var scheduleId: UUID?
     /// Kept for coming back to. A bookmark survives archiving, so a chat can be closed and still found.

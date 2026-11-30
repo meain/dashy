@@ -1,0 +1,111 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+private func tree() throws -> String {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("ps-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: "\(base)/repo/.git", withIntermediateDirectories: true)
+    return (base as NSString).standardizingPath
+}
+
+@MainActor
+/// A planned agent that hasn't started (the `fixture` ones are already running).
+private func planned(_ title: String, _ cwd: String) -> AgentSession {
+    var r = AgentRecord(title: title, cwd: cwd, projectPath: cwd)
+    r.plannedPrompt = "do \(title)"
+    return AgentSession(record: r)
+}
+
+@Suite(.serialized) @MainActor struct PlannedStartTests {
+    @Test func aFarStartIsHiddenUntilFiveMinutesBefore() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        let now = Date(), at = now.addingTimeInterval(3 * 3600)
+        store.setStartTime(a, at: at, now: now)
+        #expect(a.record.plannedStartAt == at)
+        #expect(a.record.isSnoozed)
+        #expect(a.record.snoozedUntil == at.addingTimeInterval(-AgentStore.startLead))
+    }
+
+    @Test func aNearStartShowsAtOnce() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        let now = Date()
+        store.setStartTime(a, at: now.addingTimeInterval(60), now: now)
+        #expect(a.record.plannedStartAt != nil)
+        #expect(!a.record.isSnoozed)
+    }
+
+    @Test func aNearStartTakesAHiddenOneOutOfHiding() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        let now = Date()
+        store.setStartTime(a, at: now.addingTimeInterval(3600), now: now)
+        store.setStartTime(a, at: now.addingTimeInterval(120), now: now)
+        #expect(!a.record.isSnoozed)
+    }
+
+    @Test func clearingTheTimeBringsItBack() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        store.setStartTime(a, at: Date().addingTimeInterval(3600))
+        store.clearStartTime(a)
+        #expect(a.record.plannedStartAt == nil && !a.record.isSnoozed)
+    }
+
+    @Test func aStartedAgentTakesNoTime() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = AgentSession.fixture(record: AgentRecord(title: "a", cwd: "\(base)/repo", projectPath: "\(base)/repo"), updates: [], working: false)
+        store.load(fixtures: [a])
+        store.setStartTime(a, at: Date().addingTimeInterval(3600))
+        #expect(a.record.plannedStartAt == nil && !a.record.isSnoozed)
+    }
+
+    @Test func dueAgentsGoThroughTheQueueEarliestFirst() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let busy = AgentSession.fixture(record: AgentRecord(title: "busy", cwd: "\(base)/repo", projectPath: "\(base)/repo"), updates: [], working: true)
+        let late = planned("late", "\(base)/repo"), early = planned("early", "\(base)/repo")
+        store.load(fixtures: [busy, late, early])
+        let now = Date()
+        // As if both came due while Dashy was closed (setStartTime itself would start a past time at once).
+        late.record.plannedStartAt = now.addingTimeInterval(-10)
+        early.record.plannedStartAt = now.addingTimeInterval(-60)
+        let due = store.startDuePlanned(now: now)
+        #expect(due.map(\.title) == ["early", "late"])
+        // The repo is busy, so both wait in the queue, the earliest first, and their clocks are cleared and shown again.
+        #expect(early.record.plannedStartAt == nil && !early.record.isSnoozed)
+        #expect(store.queue(of: busy).map(\.title) == ["early", "late"])
+    }
+
+    @Test func notDueStaysPut() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        let now = Date()
+        store.setStartTime(a, at: now.addingTimeInterval(600), now: now)
+        #expect(store.startDuePlanned(now: now).isEmpty)
+        #expect(a.record.plannedStartAt != nil && a.record.afterFree == nil)
+    }
+
+    @Test func theWatcherSleepsUntilTheStartOrTheWakeWhicheverIsFirst() throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let a = planned("a", "\(base)/repo")
+        store.load(fixtures: [a])
+        let now = Date()
+        store.setStartTime(a, at: now.addingTimeInterval(120), now: now)
+        let wait = store.nextSnoozeWait(now: now)
+        #expect(wait > 100 && wait < 125)
+    }
+}

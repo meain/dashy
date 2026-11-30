@@ -468,8 +468,10 @@ public final class AgentStore {
         let effort = s.record.plannedEffort
         s.record.plannedPrompt = nil
         s.record.plannedEffort = nil
-        // Started by hand while it was queued: it leaves the queue.
+        // Started by hand while it was queued or waiting for its time: it leaves the queue and the clock.
         s.record.afterFree = nil
+        s.record.plannedStartAt = nil
+        if s.record.isSnoozed { wake(s.id) }
         Task { await start(s, initialPrompt: prompt, effort: effort) }
     }
 

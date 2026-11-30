@@ -95,12 +95,14 @@ extension AgentStore {
     public func startSnoozeWatcher() {
         snoozeTask?.cancel()
         wakeDue()
+        startDuePlanned()
         snoozeTask = Task { [weak self] in
             while !Task.isCancelled {
                 let wait = self?.nextSnoozeWait() ?? AgentStore.snoozeRecheck
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { return }
                 self?.wakeDue()
+                self?.startDuePlanned()
             }
         }
     }
@@ -109,7 +111,7 @@ extension AgentStore {
 
     /// Seconds until the next timed snooze runs out, between 1 and `snoozeRecheck`.
     func nextSnoozeWait(now: Date = Date()) -> TimeInterval {
-        guard let next = agents.compactMap(\.record.snoozedUntil).min() else { return Self.snoozeRecheck }
+        guard let next = (agents.compactMap(\.record.snoozedUntil) + [nextPlannedStart()].compactMap { $0 }).min() else { return Self.snoozeRecheck }
         return min(max(1, next.timeIntervalSince(now) + 0.5), Self.snoozeRecheck)
     }
 }
