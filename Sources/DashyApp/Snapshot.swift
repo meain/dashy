@@ -262,6 +262,21 @@ enum SnapshotRunner {
             model.store.load(fixtures: planned + Fixtures.all())
             model.store.selectedId = planned[0].id
             model.editingPlannedId = planned[0].id
+        case "later", "later-hidden":
+            // Planned agents with start times: one inside the last five minutes (shown in Agents with a countdown),
+            // one a few hours out (hidden, listed in Snoozed), one with no time. `later-hidden` shows the Snoozed tab.
+            var r1 = Fixtures.record("Re-check PR #482", project: "dashy", ago: 60, cost: 0)
+            r1.plannedPrompt = "Check PR #482: CI green? Any review comments? Reply or fix."
+            var r2 = Fixtures.record("Re-evaluate the ADX SKU size", project: "dashy", ago: 120, cost: 0)
+            r2.plannedPrompt = "Re-evaluate the prod ADX SKU size with last month's numbers."
+            var r3 = Fixtures.record("Update the docs", project: "dashy", ago: 180, cost: 0)
+            r3.plannedPrompt = "Bring the README Keyboard table in line with the shortcuts in the app."
+            let planned = [AgentSession(record: r1), AgentSession(record: r2), AgentSession(record: r3)]
+            model.store.load(fixtures: planned + Fixtures.all())
+            model.store.setStartTime(planned[0], at: Date().addingTimeInterval(252))
+            model.store.setStartTime(planned[1], at: SnoozeUntil.tomorrow())
+            model.store.selectedId = planned[0].id
+            if scene == "later-hidden" { model.overviewMode = .snoozed }
         case "budget", "budget-edit":
             // Budgets on four cards: under the cap, near it, over the dollar cap, over the time cap.
             let caps: [(Double, AgentBudget, Double)] = [

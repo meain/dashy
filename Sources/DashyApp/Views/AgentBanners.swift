@@ -52,9 +52,17 @@ struct PlannedBanner: View {
                     .onTapGesture { editing = true }
                     .help("Click to edit the prompt")
             }
+            StartAtBanner(agent: agent)
             QueuedBanner(agent: agent)
             HStack(spacing: 8) {
                 Spacer()
+                Menu {
+                    StartAtItems(agent: agent)
+                } label: {
+                    Text(agent.record.plannedStartAt == nil ? "Start at…" : "Change time…")
+                }
+                .menuStyle(.button).fixedSize()
+                .help("Start at a time: it comes out of hiding 5 minutes before")
                 if agent.record.afterFree == nil {
                     Button("When free") { model.store.startWhenFree(agent) }
                         .help("Start once no other agent in this repo is busy (one at a time, first in first out)")

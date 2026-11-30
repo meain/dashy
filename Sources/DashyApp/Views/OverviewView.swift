@@ -1094,7 +1094,9 @@ struct OverviewCard: View {
                         Text("archives when done").font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Palette.need)
                             .padding(.horizontal, 7).background(Palette.needBackground, in: Capsule()).lineLimit(1)
                     }
-                    if agent.record.isSnoozed {
+                    if agent.record.plannedStartAt != nil, agent.record.plannedPrompt != nil {
+                        StartChip(agent: agent)
+                    } else if agent.record.isSnoozed {
                         Text(snoozeLabel).font(Typo.ui(size: 10.5, weight: .semibold)).foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 7).background(Palette.accentSoft, in: Capsule()).lineLimit(1)
                     }
@@ -1241,7 +1243,10 @@ struct OverviewCard: View {
 
     /// Snooze picker; while snoozed the same button wakes the agent.
     @ViewBuilder private var snoozeButton: some View {
-        if agent.record.isSnoozed {
+        if agent.record.plannedPrompt != nil, agent.status != .ready {
+            // A planned agent doesn't snooze, it starts at a time.
+            StartAtButton(agent: agent)
+        } else if agent.record.isSnoozed {
             iconButton("moon.zzz.fill", help: "Snoozed. Click to wake", tint: Color.accentColor) { model.store.unsnooze(agent.id) }
         } else {
             Menu {

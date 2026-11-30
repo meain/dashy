@@ -235,7 +235,12 @@ extension AppModel {
             add("agent-focus", focus ? "Leave focus mode" : "Focus mode (conversation only)", g, keywords: "quiet tools hide chat") { [self] in store.setFocus(a.id, !focus) }
             let marked = a.record.isBookmarked
             add("agent-bookmark", marked ? "Remove bookmark" : "Bookmark agent", g, "⇧⌘B", keywords: "star save") { [self] in store.setBookmarked(a.id, !marked) }
-            if a.record.isSnoozed {
+            if a.record.plannedPrompt != nil, a.status != .ready {
+                add("start-at", "Start at…", g, keywords: "later schedule planned time") { [self] in snoozingId = a.id }
+                if a.record.plannedStartAt != nil {
+                    add("start-at-cancel", "Cancel start time", g, keywords: "later planned") { [self] in store.clearStartTime(a) }
+                }
+            } else if a.record.isSnoozed {
                 add("agent-wake", "Wake agent", g, keywords: "unsnooze") { [self] in store.unsnooze(a.id) }
             } else {
                 add("snooze-message", "Snooze until next message", g, keywords: "hide later") { [self] in store.snooze(a.id, until: .nextMessage) }
