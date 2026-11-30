@@ -36,6 +36,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         store.onNotify = { [weak self] s, title, body, level in self?.agentNotification(s, title, body, level) }
         store.onScheduleAlert = { [weak self] sid, s, title, body in self?.scheduleNotification(sid, s, title, body) }
         trackBadge()
+        trackActivity()
         guard let center else { return }
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -66,6 +67,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func trackBadge() {
         withObservationTracking { updateBadge() } onChange: { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.trackBadge() } }
+        }
+    }
+
+    /// Feed the Session tab's Attention lane: note each agent's state now and again after any change.
+    private func trackActivity() {
+        withObservationTracking { model.store.recordActivity() } onChange: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.trackActivity() } }
         }
     }
 

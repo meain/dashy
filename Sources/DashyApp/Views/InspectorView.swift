@@ -24,6 +24,7 @@ struct InspectorView: View {
                 Divider()
                 whereAndWhen
                 Divider()
+                AttentionSection(agent: agent)
                 tokens
                 Divider()
                 activity

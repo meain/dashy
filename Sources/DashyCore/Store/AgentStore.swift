@@ -108,6 +108,18 @@ public final class AgentStore {
     public init(persistence: Persistence? = Persistence()) {
         self.persistence = persistence
         boardFiles = persistence.map { BoardFiles(directory: $0.url.deletingLastPathComponent().appendingPathComponent("board", isDirectory: true)) }
+        activity = ActivityLog(file: persistence.map { $0.url.deletingLastPathComponent().appendingPathComponent("activity.jsonl") })
+    }
+
+    /// When each agent worked or waited on you (the Timeline tab).
+    @ObservationIgnored public let activity: ActivityLog
+
+    /// Note every agent's state in the activity log. The app calls it inside observation tracking, so it runs
+    /// again whenever a state changes.
+    public func recordActivity(at now: Date = Date()) {
+        let roots = agents.filter { !$0.isSubagent }
+        for a in roots { activity.record(a.id, title: a.title, kind: ActivityKind(a.state), at: now) }
+        activity.retain(only: Set(roots.map(\.id)), at: now)
     }
 
     // MARK: Loading
@@ -1095,6 +1107,8 @@ public final class AgentStore {
         runtime = nil
         save(immediately: true)
         persistence?.flush()
+        activity.closeAll()
+        activity.flush()
     }
 
     // MARK: Snapshots

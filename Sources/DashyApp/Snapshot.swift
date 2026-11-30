@@ -81,7 +81,15 @@ enum SnapshotRunner {
             model.imageViewer = ImageViewerState(items: items, index: min(1, items.count - 1))
         case "focus":
             // The right pane's Session tab (headline numbers, setup, tokens, tools, environment).
-            if let id = model.store.selectedId { model.agentTabs[id] = .session }
+            if let id = model.store.selectedId {
+                model.agentTabs[id] = .session
+                // A morning of working and waiting for the Attention lane (kept within today, so it's drawn at any hour).
+                let log = model.store.activity, title = model.store.agent(id)?.title ?? ""
+                let day = Calendar.current.startOfDay(for: Date()), span = max(Date().timeIntervalSince(day), 7200)
+                for (f, k) in [(0.0, ActivityKind.working), (0.25, .needsYou), (0.32, .working), (0.62, .needsYou), (0.68, .working), (0.92, .idle)] {
+                    log.record(id, title: title, kind: k, at: Date().addingTimeInterval(-span * (1 - f)))
+                }
+            }
         case "tabs", "tabs-background", "tabs-subagents", "tabs-links", "tabs-files", "tabs-wakeups":
             // Overview with an agent that has processes, subagents, files and links; each scene opens one tab.
             let tabsAgent = Fixtures.tabs()
