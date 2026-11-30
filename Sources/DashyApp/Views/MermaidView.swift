@@ -42,7 +42,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
     private var cache: [String: NSImage] = [:]
     private var tail: Task<Void, Never>?
 
-    /// Loads the page and mermaid.js ahead of the first diagram, which is most of the wait.
+    /// Loads the page and pele ahead of the first diagram, which is most of the wait.
     func warmUp() {
         guard Self.isInstalled else { return }
         Task { _ = try? await page() }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Install the pinned mermaid.js where dashy looks for it, so ```mermaid blocks render as diagrams.
-# Without it they stay plain code blocks.
+# Install the pinned mermaid.js for the Android build, which copies it into its assets (android/app/build.gradle.kts).
+# The Mac app no longer needs it: it renders ```mermaid blocks with the pele it bundles (Vendor/pele).
 set -euo pipefail
 
 version="${DASHY_MERMAID_VERSION:-12.3.0}"
