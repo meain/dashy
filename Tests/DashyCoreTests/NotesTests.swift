@@ -83,6 +83,26 @@ private func spans(_ text: String, _ kind: MDKind) -> [String] {
         #expect(store.note(id) == nil)
     }
 
+    @Test func theBackgroundReloadFindsTheSameChanges() async throws {
+        let dir = tempDir()
+        let store = NoteStore(directory: dir)
+        let id = store.create(text: "one")
+        let typing = store.create(text: "typed")
+        store.flush()
+        let url = dir.appendingPathComponent("\(id).md")
+        try "two".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+        try "dropped".write(to: dir.appendingPathComponent("zzz.txt"), atomically: true, encoding: .utf8)
+        store.update(typing, text: "typed, more")   // unsaved while the scan runs
+        await store.reloadInBackground()
+        #expect(store.note(id)?.text == "two")
+        #expect(store.note("zzz")?.ext == "txt")
+        #expect(store.note(typing)?.text == "typed, more")
+        try FileManager.default.removeItem(at: url)
+        await store.reloadInBackground()
+        #expect(store.note(id) == nil)
+    }
+
     @Test func unsavedTypingSurvivesAReloadAndABackgroundEditKeepsADiskCopy() throws {
         let dir = tempDir()
         let store = NoteStore(directory: dir)

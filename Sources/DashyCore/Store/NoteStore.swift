@@ -257,30 +257,60 @@ public final class NoteStore {
 
     /// Picks up files added, changed or removed outside. A note with unsaved typing is left alone.
     public func reload() {
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-                                                 options: [.skipsHiddenFiles])) ?? []
-        var seen: Set<String> = []
-        var next = notes
-        for url in files {
+        apply(Self.scan(directory: directory, known: diskStamp, have: Set(notes.map(\.id)), skip: dirty))
+    }
+
+    /// The same as `reload`, with the folder listing and file reads off the main thread. The notes poll runs
+    /// this every two seconds while the drawer is open.
+    public func reloadInBackground() async {
+        let directory = directory, known = diskStamp, have = Set(notes.map(\.id)), skip = dirty
+        let scan = await Task.detached(priority: .utility) { Self.scan(directory: directory, known: known, have: have, skip: skip) }.value
+        apply(scan)
+    }
+
+    /// What a pass over the notes folder found. `known` is the disk stamps it started from.
+    private struct Scan: Sendable {
+        struct File: Sendable { let id: String; let mtime: Date; let ext: String; let text: String? }
+        var files: [File]
+        var known: [String: Date]
+    }
+
+    /// Lists the folder and reads the files that are new or changed since `known` (and not being typed in).
+    private nonisolated static func scan(directory: URL, known: [String: Date], have: Set<String>, skip: Set<String>) -> Scan {
+        let listed = (try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey], options: [.skipsHiddenFiles])) ?? []
+        var files: [Scan.File] = []
+        for url in listed {
             let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
             guard values?.isRegularFile == true else { continue }
             let id = url.deletingPathExtension().lastPathComponent
-            seen.insert(id)
             let mtime = values?.contentModificationDate ?? .distantPast
-            if dirty.contains(id) { continue }
-            if let i = next.firstIndex(where: { $0.id == id }) {
-                guard diskStamp[id] != mtime, let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let wanted = !skip.contains(id) && (known[id] != mtime || !have.contains(id))
+            files.append(.init(id: id, mtime: mtime, ext: url.pathExtension, text: wanted ? try? String(contentsOf: url, encoding: .utf8) : nil))
+        }
+        return Scan(files: files, known: known)
+    }
+
+    private func apply(_ scan: Scan) {
+        var seen: Set<String> = []
+        var next = notes
+        for f in scan.files {
+            seen.insert(f.id)
+            if dirty.contains(f.id) { continue }
+            // Written or read by us since the scan began: its text may be older than ours.
+            guard diskStamp[f.id] == scan.known[f.id] else { continue }
+            if let i = next.firstIndex(where: { $0.id == f.id }) {
+                guard diskStamp[f.id] != f.mtime, let text = f.text else { continue }
                 next[i].text = text
-                next[i].modified = mtime
-                diskStamp[id] = mtime
-            } else if let text = try? String(contentsOf: url, encoding: .utf8) {
-                next.append(Note(id: id, text: text, modified: mtime, ext: url.pathExtension))
-                diskStamp[id] = mtime
+                next[i].modified = f.mtime
+                diskStamp[f.id] = f.mtime
+            } else if let text = f.text {
+                next.append(Note(id: f.id, text: text, modified: f.mtime, ext: f.ext))
+                diskStamp[f.id] = f.mtime
             }
         }
-        // Gone from disk. Kept while unsaved or never written (a new, still empty note).
-        next.removeAll { n in !seen.contains(n.id) && diskStamp[n.id] != nil && !dirty.contains(n.id) }
+        // Gone from disk. Kept while unsaved or never written (a new, still empty note), or written after the scan began.
+        next.removeAll { n in !seen.contains(n.id) && diskStamp[n.id] != nil && !dirty.contains(n.id) && diskStamp[n.id] == scan.known[n.id] }
         next.sort { $0.modified > $1.modified }
         if next != notes { notes = next }
     }

@@ -247,7 +247,7 @@ final class AppModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, self.notesOpen || !self.poppedNotes.isEmpty else { return }
-                self.notes.reload()
+                await self.notes.reloadInBackground()
             }
         }
     }
