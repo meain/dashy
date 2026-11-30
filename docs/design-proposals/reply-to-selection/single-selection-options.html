@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Reply to a selection</title>
+<style>
+:root { --bg:#f6f6f8; --card:#fff; --line:#e3e3e6; --text:#1d1d1f; --muted:#6e6e73; --accent:#0a66e6; --work:#1f9d55; --warn:#e8780c; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif; color:var(--text); background:var(--bg); padding:40px 0 80px; }
+main { max-width:1280px; margin:0 auto; padding:0 28px; }
+h1 { font-size:26px; margin-bottom:6px; } h2 { font-size:19px; margin:40px 0 6px; }
+p.lead { color:var(--muted); max-width:860px; margin-bottom:8px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; margin-top:14px; }
+.opt { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+.opt.rec { border-color:var(--accent); box-shadow:0 0 0 3px rgba(10,102,230,.08); }
+.opt h3 { font-size:14px; display:flex; gap:8px; align-items:center; }
+.letter { width:22px; height:22px; border-radius:6px; background:#1d1d1f; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+.tag { font-size:11px; font-weight:600; background:#eaf2ff; color:var(--accent); border-radius:999px; padding:1px 8px; }
+.tag.now { background:#eef0f2; color:var(--muted); }
+.pc { font-size:12.5px; color:var(--muted); } .pc b { color:var(--text); } .pc li { margin-left:16px; }
+.cap { font-size:10.5px; color:var(--muted); margin:2px 0 -4px; text-transform:uppercase; letter-spacing:.04em; }
+.mock { background:#f0f0f3; border:1px solid var(--line); border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+.msg { background:#fff; border-radius:8px; padding:8px 10px; box-shadow:0 0 0 .5px rgba(0,0,0,.15); font-size:12.5px; position:relative; }
+.msg .who { font-size:10.5px; color:var(--muted); font-weight:600; margin-bottom:2px; }
+.msg.user { background:#eaf2ff; }
+.sel { background:#b3d4ff; border-radius:2px; }
+.pill { position:absolute; display:inline-flex; gap:2px; background:#1d1d1f; color:#fff; border-radius:8px; padding:3px; font-size:11.5px; box-shadow:0 4px 14px rgba(0,0,0,.25); z-index:2; }
+.pill span { padding:2px 8px; border-radius:5px; white-space:nowrap; } .pill span.hi { background:#3a3a3d; }
+.pill .sep { width:1px; padding:0; background:#555; margin:3px 1px; }
+.pill:after { content:""; position:absolute; left:18px; bottom:-4px; width:8px; height:8px; background:#1d1d1f; transform:rotate(45deg); }
+.hov { position:absolute; right:6px; top:5px; display:flex; gap:3px; }
+.ib { height:20px; padding:0 7px; border-radius:6px; border:1px solid #dcdce0; background:#fff; color:var(--muted); font-size:11px; display:inline-flex; align-items:center; gap:4px; }
+.ib.blue { color:var(--accent); border-color:#bcd6fb; background:#f2f7ff; }
+.composer { background:#fff; border-radius:8px; box-shadow:0 0 0 .5px rgba(0,0,0,.2); padding:8px; display:flex; flex-direction:column; gap:6px; font-size:12.5px; }
+.composer .ph { color:#a1a1a6; }
+.q { border-left:3px solid var(--accent); background:#f2f7ff; border-radius:0 6px 6px 0; padding:4px 8px; font-size:11.5px; color:#3a3a3d; display:flex; gap:6px; align-items:flex-start; }
+.q .x { margin-left:auto; color:var(--muted); flex:none; }
+.q .src { font-size:10px; color:var(--muted); display:block; }
+.q.sent { background:rgba(255,255,255,.7); }
+.q.err { border-color:var(--warn); background:#fff6ec; }
+.row { display:flex; gap:8px; justify-content:flex-end; align-items:center; font-size:11px; color:var(--muted); }
+kbd { font:11px ui-monospace,Menlo,monospace; background:#f0f0f3; border:1px solid #dcdce0; border-radius:4px; padding:0 4px; }
+code { font:11.5px ui-monospace,Menlo,monospace; background:#f0f0f3; padding:0 4px; border-radius:4px; }
+.btn { font-size:12px; border:1px solid #dcdce0; background:#fff; border-radius:7px; padding:2px 10px; display:inline-flex; gap:5px; align-items:center; }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+.wire { font:11px/1.45 ui-monospace,Menlo,monospace; background:#1d1d1f; color:#e8e8ea; border-radius:8px; padding:8px 10px; white-space:pre-wrap; }
+.wire i { color:#8ab4ff; font-style:normal; }
+table { border-collapse:collapse; margin:16px 0; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:13px; width:100%; }
+th,td { text-align:left; padding:7px 12px; border-bottom:1px solid var(--line); vertical-align:top; } th { background:#fafafb; } tr:last-child td { border:0; }
+.verdict { margin-top:22px; padding:14px 16px; background:#fff; border:1px solid var(--accent); border-radius:12px; font-weight:600; }
+.note { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 16px; font-size:13px; color:var(--muted); max-width:900px; margin-top:12px; } .note li { margin-left:18px; } .note b { color:var(--text); }
+</style></head><body><main>
+<h1>Reply to a selection</h1>
+<p class="lead">Claude desktop: select text in any message, a small <b>Reply</b> button appears next to the selection, clicking it puts the quoted text above the composer, and what you type is sent together with the quote. The same idea fits Dashy; these are four ways to surface it. Every option shares the same plumbing: the quote is kept as a chip (or text) with the draft, survives switching agents like other drafts, and goes to the agent as a markdown blockquote followed by your text.</p>
+
+<div class="note"><b>Shared behaviour in all options</b>
+<ul>
+<li>Works on agent and user messages in the transcript, also in Focus and the full window.</li>
+<li>Multiple quotes per message allowed; each is a chip that can be removed. Long quotes are clamped to ~3 lines in the chip, the full text is sent.</li>
+<li>Sent message shows the quote block above your text in the transcript, so history stays readable.</li>
+<li>What the agent receives (only the markdown, no new protocol): see the wire box in each option.</li>
+<li>Feasibility: transcript text is mostly SwiftUI <code>Text</code> with <code>.textSelection</code>, which does not report the selected range. Text drawn by <code>LinkText</code> (NSTextView) does, so A/B need selection tracking added there; C and D can read the selection on demand.</li>
+</ul></div>
+
+<h2>Today</h2>
+<div class="opts">
+<div class="opt">
+  <h3><span class="letter">0</span> Baseline <span class="tag now">today</span></h3>
+  <div class="mock">
+    <div class="msg"><div class="who">Claude</div>The cache is keyed by <span class="sel">tenant id and region</span>, so a region move invalidates every entry for that tenant.</div>
+    <div class="composer"><span class="ph">Message… (paste the text and type "> " in front by hand)</span></div>
+  </div>
+  <ul class="pc"><li>Select, <kbd>⌘C</kbd>, click composer, <kbd>⌘V</kbd>, add <code>&gt; </code> yourself, then explain what you mean about it.</li><li>No link between the quote and the message it came from.</li></ul>
+</div>
+<div></div></div>
+
+<h2>Options</h2>
+<div class="opts">
+
+<div class="opt rec">
+  <h3><span class="letter">A</span> Floating Reply pill on selection <span class="tag">suggested</span></h3>
+  <div class="cap">Select text</div>
+  <div class="mock">
+    <div class="msg" style="padding-top:30px"><div class="who">Claude</div>The cache is keyed by <span class="sel">tenant id and region</span>, so a region move invalidates every entry for that tenant.
+      <div class="pill" style="left:92px;top:2px"><span class="hi">↩ Reply</span></div></div>
+  </div>
+  <div class="cap">After clicking Reply: chip above the composer, focus jumps to the text box</div>
+  <div class="mock">
+    <div class="composer">
+      <div class="q"><div><span class="src">Claude</span>tenant id and region</div><span class="x">✕</span></div>
+      <span>Is that also true for <code>eu-west</code> only moves?<span style="border-left:1.5px solid var(--accent)"></span></span>
+      <div class="row"><kbd>↩</kbd> send</div>
+    </div>
+  </div>
+  <div class="cap">Sent</div>
+  <div class="mock"><div class="msg user"><div class="who">You</div><div class="q sent"><div>tenant id and region</div></div>Is that also true for <code>eu-west</code> only moves?</div></div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+
+Is that also true for eu-west only moves?</div>
+  <ul class="pc"><li><b>Pro:</b> identical to Claude desktop, discoverable, one click.</li><li><b>Pro:</b> quote is separate from your text, easy to remove.</li><li><b>Con:</b> needs selection tracking and a floating overlay; it can fight with the existing text menu and link clicks.</li><li><b>Con:</b> mouse-first; needs a shortcut (<kbd>⌘⇧R</kbd>) as the keyboard route.</li></ul>
+</div>
+
+<div class="opt">
+  <h3><span class="letter">B</span> Selection toolbar with several actions</h3>
+  <div class="cap">Select text</div>
+  <div class="mock">
+    <div class="msg" style="padding-top:30px"><div class="who">Claude</div>The cache is keyed by <span class="sel">tenant id and region</span>, so a region move invalidates every entry for that tenant.
+      <div class="pill" style="left:80px;top:2px"><span class="hi">↩ Reply</span><span class="sep"></span><span>Copy</span><span class="sep"></span><span>Ask aside</span><span class="sep"></span><span>Note</span></div></div>
+  </div>
+  <div class="cap">Reply behaves as in A. Other actions reuse what Dashy has:</div>
+  <div class="mock">
+    <div class="composer">
+      <div class="q"><div><span class="src">Claude</span>tenant id and region</div><span class="x">✕</span></div>
+      <span class="ph">Reply…</span>
+    </div>
+    <div class="msg"><b>Ask aside</b> opens the existing side-question modal (btw) with the quote prefilled, so the main agent is not interrupted. <b>Note</b> saves the selection to the notes drawer.</div>
+  </div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+
+Is that also true for eu-west only moves?</div>
+  <ul class="pc"><li><b>Pro:</b> one gesture, several uses; turns selection into the entry point for features Dashy already has.</li><li><b>Pro:</b> room to grow (comment, search, fork from here).</li><li><b>Con:</b> heavier than the ask; the dark pill covers text; more to design and test.</li></ul>
+</div>
+
+<div class="opt">
+  <h3><span class="letter">C</span> Hover button on the message + shortcut <span class="tag now">no overlay</span></h3>
+  <div class="cap">Hover a message: Reply sits with the existing copy/actions</div>
+  <div class="mock">
+    <div class="msg"><div class="who">Claude</div>The cache is keyed by <span class="sel">tenant id and region</span>, so a region move invalidates every entry for that tenant.
+      <div class="hov"><span class="ib">⧉ Copy</span><span class="ib blue">↩ Reply</span></div></div>
+  </div>
+  <div class="cap">With a selection it quotes the selection, with none it quotes the whole message (clamped in the chip)</div>
+  <div class="mock">
+    <div class="composer">
+      <div class="q"><div><span class="src">Claude · whole message</span>The cache is keyed by tenant id and region, so a region move invalidates every entry…</div><span class="x">✕</span></div>
+      <span class="ph">Reply…</span>
+    </div>
+  </div>
+  <div class="wire"><i>&gt;</i> The cache is keyed by tenant id and region, so a region move invalidates every entry for that tenant.
+
+(your text)</div>
+  <ul class="pc"><li><b>Pro:</b> simplest to build: no selection overlay; read the selection when the button or <kbd>⌘⇧R</kbd> is used (works for SwiftUI text via pasteboard trick or LinkText).</li><li><b>Pro:</b> also gives a "reply to the whole message" gesture the pill lacks.</li><li><b>Con:</b> not the "highlight and reply" feel; the user must know to hover.</li></ul>
+</div>
+
+<div class="opt">
+  <h3><span class="letter">D</span> Quote lands in the composer as editable text</h3>
+  <div class="cap">Select text, press Reply (pill or shortcut)</div>
+  <div class="mock">
+    <div class="composer">
+      <span style="color:var(--muted)">&gt; tenant id and region</span>
+      <span>&nbsp;</span>
+      <span>Is that also true for <code>eu-west</code> only moves?<span style="border-left:1.5px solid var(--accent)"></span></span>
+    </div>
+    <div class="msg"><b>Sent:</b> exactly what you see; the transcript renders <code>&gt;</code> lines as a quote block (Dashy markdown already does).</div>
+  </div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+
+Is that also true for eu-west only moves?</div>
+  <ul class="pc"><li><b>Pro:</b> no new composer UI or draft state; you can trim, reword or interleave replies between quotes (answer point by point).</li><li><b>Pro:</b> works unchanged on the phone remote.</li><li><b>Con:</b> no source attribution or tidy chip; easy to delete by accident; a long quote clutters the box.</li></ul>
+</div>
+
+</div>
+
+<h2>Comparison</h2>
+<table>
+<tr><th></th><th>Today</th><th>A pill</th><th>B toolbar</th><th>C hover</th><th>D inline text</th></tr>
+<tr><td>Feels like Claude desktop</td><td>no</td><td>yes</td><td>yes</td><td>partly</td><td>partly</td></tr>
+<tr><td>Quote kept separate from your text</td><td>no</td><td>yes</td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td>Reply to a whole message</td><td>manual</td><td>select all</td><td>select all</td><td>yes</td><td>via A/C trigger</td></tr>
+<tr><td>Keyboard route</td><td>no</td><td>⌘⇧R</td><td>⌘⇧R</td><td>⌘⇧R</td><td>⌘⇧R</td></tr>
+<tr><td>Build effort</td><td>-</td><td>medium: selection tracking, overlay, chip, draft state</td><td>higher: A plus actions</td><td>low-medium: button, chip, draft state</td><td>low: insert text</td></tr>
+<tr><td>Phone remote</td><td>-</td><td>later</td><td>later</td><td>later</td><td>free</td></tr>
+</table>
+
+<div class="verdict">Pick a letter. My suggestion is A, with C's hover button as the whole-message and keyboard fallback (they share the chip and draft state). D is the cheap first step if you want something this week; B can follow A later. Tell me which, and whether the quote should be a chip (A, B, C) or plain text (D).</div>
+</main></body></html>

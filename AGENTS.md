@@ -46,6 +46,7 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - [docs/agents/remote-protocol.md](docs/agents/remote-protocol.md): the phone remote (`DashyCore/Remote/`, Settings → Remote, the Android app in `android/`): the wire protocol, commands, events and security rules. [docs/agents/remote-tailscale.md](docs/agents/remote-tailscale.md): using it away from home over Tailscale.
 - [docs/agents/testing-and-debugging.md](docs/agents/testing-and-debugging.md): unit tests, snapshot scenes, `dashy-cli` commands, debugging the live app, and sub-agent test passes.
 - [docs/agents/architecture.md](docs/agents/architecture.md): the code map and the UI state model (selection, expanded view, drafts).
+- [docs/design-proposals/index.md](docs/design-proposals/index.md): parked, mocked-up ideas, one folder each with a `proposal.md` (YAML status frontmatter) and supporting files. **Only change this folder after the user explicitly approves**; new proposals do not land there until asked (draft in `.martifacts`).
 - [docs/design/design.md](docs/design/design.md): product design and decisions. [docs/plan.md](docs/plan.md): the original milestones and what each test pass fixed.
 
 ## Vaults

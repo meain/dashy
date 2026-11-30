@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Reply to several selections</title>
+<style>
+:root { --bg:#f6f6f8; --card:#fff; --line:#e3e3e6; --text:#1d1d1f; --muted:#6e6e73; --accent:#0a66e6; --work:#1f9d55; --warn:#e8780c; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif; color:var(--text); background:var(--bg); padding:40px 0 80px; }
+main { max-width:1280px; margin:0 auto; padding:0 28px; }
+h1 { font-size:26px; margin-bottom:6px; } h2 { font-size:19px; margin:40px 0 6px; }
+p.lead { color:var(--muted); max-width:860px; margin-bottom:8px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; margin-top:14px; }
+.opt { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+.opt.rec { border-color:var(--accent); box-shadow:0 0 0 3px rgba(10,102,230,.08); }
+.opt h3 { font-size:14px; display:flex; gap:8px; align-items:center; }
+.letter { width:22px; height:22px; border-radius:6px; background:#1d1d1f; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
+.tag { font-size:11px; font-weight:600; background:#eaf2ff; color:var(--accent); border-radius:999px; padding:1px 8px; }
+.tag.now { background:#eef0f2; color:var(--muted); }
+.pc { font-size:12.5px; color:var(--muted); } .pc b { color:var(--text); } .pc li { margin-left:16px; }
+.cap { font-size:10.5px; color:var(--muted); margin:2px 0 -4px; text-transform:uppercase; letter-spacing:.04em; }
+.mock { background:#f0f0f3; border:1px solid var(--line); border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:8px; }
+.msg { background:#fff; border-radius:8px; padding:8px 10px; box-shadow:0 0 0 .5px rgba(0,0,0,.15); font-size:12.5px; position:relative; }
+.msg .who { font-size:10.5px; color:var(--muted); font-weight:600; margin-bottom:2px; }
+.msg.user { background:#eaf2ff; }
+.hl { background:#fff1b8; border-radius:2px; box-shadow:0 1px 0 #f0c93a; }
+.hl.act { background:#b3d4ff; box-shadow:none; }
+.badge { display:inline-flex; width:15px; height:15px; border-radius:50%; background:var(--accent); color:#fff; font-size:9.5px; font-weight:700; align-items:center; justify-content:center; vertical-align:2px; margin-left:2px; }
+.pop { background:#fff; border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,.22), 0 0 0 .5px rgba(0,0,0,.2); padding:6px; display:flex; flex-direction:column; gap:5px; font-size:12px; margin:6px 0 2px 16px; }
+.pop .ph { color:#a1a1a6; }
+.composer { background:#fff; border-radius:8px; box-shadow:0 0 0 .5px rgba(0,0,0,.2); padding:8px; display:flex; flex-direction:column; gap:6px; font-size:12.5px; }
+.composer .ph { color:#a1a1a6; }
+.q { border-left:3px solid var(--accent); background:#f2f7ff; border-radius:0 6px 6px 0; padding:4px 8px; font-size:11.5px; color:#3a3a3d; display:flex; gap:6px; align-items:flex-start; }
+.q .x { margin-left:auto; color:var(--muted); flex:none; }
+.q .src { font-size:10px; color:var(--muted); display:block; }
+.q.sent { background:rgba(255,255,255,.7); margin-bottom:3px; }
+.qc { display:flex; flex-direction:column; gap:3px; }
+.qc .c { font-size:12px; padding:2px 8px 2px 11px; }
+.qc .c.ph { color:#a1a1a6; }
+.n { display:inline-flex; width:14px; height:14px; border-radius:50%; background:var(--accent); color:#fff; font-size:9px; font-weight:700; align-items:center; justify-content:center; flex:none; margin-top:1px; }
+.row { display:flex; gap:8px; justify-content:flex-end; align-items:center; font-size:11px; color:var(--muted); }
+.bar { display:flex; gap:8px; align-items:center; background:#fff; border:1px solid #bcd6fb; border-radius:8px; padding:5px 8px; font-size:12px; }
+.bar .sp { flex:1; }
+kbd { font:11px ui-monospace,Menlo,monospace; background:#f0f0f3; border:1px solid #dcdce0; border-radius:4px; padding:0 4px; }
+code { font:11.5px ui-monospace,Menlo,monospace; background:#f0f0f3; padding:0 4px; border-radius:4px; }
+.btn { font-size:12px; border:1px solid #dcdce0; background:#fff; border-radius:7px; padding:1px 10px; display:inline-flex; gap:5px; align-items:center; }
+.btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; }
+.btn.bare { border-color:transparent; background:transparent; color:var(--muted); }
+.wire { font:11px/1.45 ui-monospace,Menlo,monospace; background:#1d1d1f; color:#e8e8ea; border-radius:8px; padding:8px 10px; white-space:pre-wrap; }
+.wire i { color:#8ab4ff; font-style:normal; }
+table { border-collapse:collapse; margin:16px 0; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; font-size:13px; width:100%; }
+th,td { text-align:left; padding:7px 12px; border-bottom:1px solid var(--line); vertical-align:top; } th { background:#fafafb; } tr:last-child td { border:0; }
+.verdict { margin-top:22px; padding:14px 16px; background:#fff; border:1px solid var(--accent); border-radius:12px; font-weight:600; }
+.note { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 16px; font-size:13px; color:var(--muted); max-width:900px; margin-top:12px; } .note li { margin-left:18px; } .note b { color:var(--text); }
+</style></head><body><main>
+<h1>Reply to several selections</h1>
+<p class="lead">Builds on the single-selection Reply (see the earlier options page). The new question: one answer can touch several passages, in one message or across messages. "Reply to this" becomes "collect N quotes, comment on each, send once". These options differ in where the collected quotes live and whether each gets its own comment.</p>
+
+<div class="note"><b>Shared behaviour in all options</b>
+<ul>
+<li>Selections can come from different messages; they are kept in transcript order, not click order.</li>
+<li>Overlapping selections merge; selecting the same passage twice is a no-op.</li>
+<li>The set is a per-agent draft: it survives switching agents and is cleared on send or by "Clear".</li>
+<li>Sending while the agent is working queues the message like any other.</li>
+<li>Everything goes to the agent as plain markdown (see the wire box); no protocol change.</li>
+</ul></div>
+
+<h2>Today (single quote only)</h2>
+<div class="opts">
+<div class="opt">
+  <h3><span class="letter">0</span> One selection, one chip <span class="tag now">proposed earlier</span></h3>
+  <div class="mock"><div class="composer"><div class="q"><div><span class="src">Claude</span>tenant id and region</div><span class="x">✕</span></div><span class="ph">Reply…</span></div></div>
+  <ul class="pc"><li>A second Reply either replaces the first or adds a second chip, but there is one shared reply box, so you cannot say which comment belongs to which quote.</li></ul>
+</div><div></div></div>
+
+<h2>Options</h2>
+<div class="opts">
+
+<div class="opt">
+  <h3><span class="letter">A</span> Stacked chips, one reply <span class="tag now">smallest step</span></h3>
+  <div class="cap">Each Reply adds a chip; one text box for everything</div>
+  <div class="mock">
+    <div class="composer">
+      <div class="q"><div><span class="src">Claude · 1</span>tenant id and region</div><span class="x">✕</span></div>
+      <div class="q"><div><span class="src">Claude · 3</span>invalidates every entry for that tenant</div><span class="x">✕</span></div>
+      <div class="q"><div><span class="src">You · 2</span>keep the old TTL</div><span class="x">✕</span></div>
+      <span>On the first two: yes. And the TTL stays as is.</span>
+      <div class="row"><kbd>↩</kbd> send</div>
+    </div>
+  </div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+<i>&gt;</i> invalidates every entry for that tenant
+<i>&gt;</i> keep the old TTL
+
+On the first two: yes. And the TTL stays as is.</div>
+  <ul class="pc"><li><b>Pro:</b> trivial extension of the single-quote design; nothing new to learn.</li><li><b>Con:</b> the answer is free text, so you have to say "the first two" yourself; the agent has to guess which comment belongs to which quote.</li><li><b>Con:</b> the chip stack grows tall and eats the composer.</li></ul>
+</div>
+
+<div class="opt">
+  <h3><span class="letter">B</span> Per-quote comment in the tray</h3>
+  <div class="cap">Each chip carries its own comment field; main box is optional general text</div>
+  <div class="mock">
+    <div class="composer">
+      <div class="qc">
+        <div class="q"><span class="n">1</span><div>tenant id and region</div><span class="x">✕</span></div>
+        <div class="c">Does this also apply to eu-west only moves?</div>
+      </div>
+      <div class="qc">
+        <div class="q"><span class="n">2</span><div>invalidates every entry for that tenant</div><span class="x">✕</span></div>
+        <div class="c">That is too aggressive, scope it to the region.</div>
+      </div>
+      <div class="qc">
+        <div class="q"><span class="n">3</span><div>keep the old TTL</div><span class="x">✕</span></div>
+        <div class="c ph">Comment…</div>
+      </div>
+      <span class="ph">General note (optional)…</span>
+      <div class="row"><span>3 quotes</span><span class="btn pri">Send ↩</span></div>
+    </div>
+  </div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+Does this also apply to eu-west only moves?
+
+<i>&gt;</i> invalidates every entry for that tenant
+That is too aggressive, scope it to the region.
+
+<i>&gt;</i> keep the old TTL</div>
+  <ul class="pc"><li><b>Pro:</b> each answer is bound to its quote; unambiguous for the agent.</li><li><b>Pro:</b> a quote with an empty comment still goes (just a pointer).</li><li><b>Con:</b> the composer turns into a form; with 5+ quotes it needs its own scroll area or a tray that expands upward.</li><li><b>Con:</b> you add quotes in the transcript but write comments somewhere else, so two places to look at.</li></ul>
+</div>
+
+<div class="opt rec">
+  <h3><span class="letter">C</span> Highlights stay in the transcript, comment where you select <span class="tag">suggested</span></h3>
+  <div class="cap">Select, press Reply: a small comment box opens at the selection; the passage stays highlighted with a number</div>
+  <div class="mock">
+    <div class="msg"><div class="who">Claude</div>The cache is keyed by <span class="hl">tenant id and region</span><span class="badge">1</span>, so a region move <span class="hl act">invalidates every entry for that tenant</span>.
+      <div class="pop"><span class="ph">Comment on this passage…</span><div class="row"><span class="btn bare">Cancel</span><span class="btn pri">Add <kbd style="color:#333">⌘↩</kbd></span></div></div>
+    </div>
+    <div class="msg"><div class="who">Claude · later</div>I would <span class="hl">keep the old TTL</span><span class="badge">3</span> unless you object.</div>
+  </div>
+  <div class="cap">Bar appears above the composer while comments are pending</div>
+  <div class="mock">
+    <div class="bar"><span class="n">3</span><b>3 comments</b> on this chat<span class="sp"></span><span class="btn bare">Review</span><span class="btn bare">Clear</span><span class="btn pri">Send ↩</span></div>
+    <div class="composer"><span class="ph">General note (optional), or just Send…</span></div>
+  </div>
+  <div class="cap">Sent: comments stay attached to their quotes in the transcript</div>
+  <div class="mock"><div class="msg user"><div class="who">You</div>
+    <div class="q sent"><div>tenant id and region</div></div>Does this also apply to eu-west only moves?
+    <div class="q sent" style="margin-top:5px"><div>invalidates every entry for that tenant</div></div>Too aggressive, scope it to the region.</div></div>
+  <ul class="pc"><li><b>Pro:</b> works like review comments in Dashy: you annotate in place, in context, and send once. Scales to many selections without growing the composer.</li><li><b>Pro:</b> click a numbered highlight to edit or delete that comment; highlights vanish after Send.</li><li><b>Pro:</b> the quote and its comment are never separated, same wire format as B.</li><li><b>Con:</b> most to build: persistent highlight overlays on rendered markdown (re-anchor when the transcript re-renders or streams), popover, bar.</li><li><b>Con:</b> highlights over SwiftUI Text need the NSTextView path; code blocks and widgets may be unsupported at first.</li></ul>
+</div>
+
+<div class="opt">
+  <h3><span class="letter">D</span> Quotes interleaved in the composer text</h3>
+  <div class="cap">Each Reply inserts a quote block at the cursor; you write under each one</div>
+  <div class="mock">
+    <div class="composer">
+      <span style="color:var(--muted)">&gt; tenant id and region</span>
+      <span>Does this also apply to eu-west only moves?</span>
+      <span style="color:var(--muted)">&gt; invalidates every entry for that tenant</span>
+      <span>Too aggressive, scope it to the region.<span style="border-left:1.5px solid var(--accent)"></span></span>
+    </div>
+  </div>
+  <div class="wire"><i>&gt;</i> tenant id and region
+Does this also apply to eu-west only moves?
+
+<i>&gt;</i> invalidates every entry for that tenant
+Too aggressive, scope it to the region.</div>
+  <ul class="pc"><li><b>Pro:</b> no new state: the draft is just text, so editing, reordering, deleting and the phone remote all work already.</li><li><b>Pro:</b> exactly the email-style "answer point by point" many people already do.</li><li><b>Con:</b> quotes are plain text you can mangle; no source link or highlight back in the transcript.</li><li><b>Con:</b> you flip between transcript and composer after every selection; the composer gets long.</li></ul>
+</div>
+
+</div>
+
+<h2>Comparison</h2>
+<table>
+<tr><th></th><th>A chips + one reply</th><th>B per-quote tray</th><th>C in-place highlights</th><th>D interleaved text</th></tr>
+<tr><td>Comment bound to its quote</td><td>no</td><td>yes</td><td>yes</td><td>yes (by position)</td></tr>
+<tr><td>Where you write the comment</td><td>composer</td><td>composer tray</td><td>at the selection</td><td>composer</td></tr>
+<tr><td>Marks in the transcript</td><td>no</td><td>no</td><td>yes, numbered</td><td>no</td></tr>
+<tr><td>Scales to 5+ quotes</td><td>poorly</td><td>needs scroll area</td><td>well</td><td>ok</td></tr>
+<tr><td>Edit or remove one</td><td>remove chip</td><td>edit field / ✕</td><td>click highlight</td><td>edit text</td></tr>
+<tr><td>Phone remote</td><td>later</td><td>later</td><td>later</td><td>free</td></tr>
+<tr><td>Build effort</td><td>low (chips only)</td><td>medium</td><td>high: highlight anchoring</td><td>low</td></tr>
+</table>
+
+<div class="verdict">Pick a letter. My suggestion is C, since it matches how you already review code in Dashy; B is the fallback if highlight anchoring over streaming text proves too fragile (it needs no marks in the transcript, only the tray), and D is the cheap first step. Say which, and whether an empty comment should still send the quote.</div>
+</main></body></html>
