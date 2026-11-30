@@ -608,6 +608,12 @@ enum SnapshotRunner {
                 RemotePage(host: host)
                 Form { ProjectRootsSection() }.formStyle(.grouped)
             }.environment(model).dashyControls().background(.background))
+        case "settings-debugging":
+            // Settings → Debugging with a recorded freeze.
+            size = NSSize(width: 640, height: 380)
+            content = AnyView(DebuggingPage(fixedFreeze: HangWatchdog.Freeze(
+                date: Date(timeIntervalSince1970: 1_796_028_077), seconds: 2.6, file: "hang-2026-11-30T08-11-17Z.txt",
+                top: "closure #1 in EntryView.copyButton.getter")).environment(model).dashyControls().background(.background))
         case "question":
             let q = Fixtures.telemetryQuestion()
             model.store.load(fixtures: [q] + model.store.agents)

@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.freeCommandW() }
         }
         KeyRouter.shared.install()
-        HangWatchdog.shared.start()
+        HangWatchdog.shared.start(enabled: model.store.settings.catchesFreezes)
         MermaidRenderer.shared.warmUp()
         FontSettings.shared.loadFamilies()
         notifier.start()

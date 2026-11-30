@@ -330,7 +330,7 @@ struct AppearanceSection: View {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case appearance, agents, ai, voice, links, notifications, shortcuts, remote, system
+    case appearance, agents, ai, voice, links, notifications, shortcuts, remote, system, debugging
     var id: String { rawValue }
 
     var title: String {
@@ -344,6 +344,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "Shortcuts"
         case .remote: "Remote"
         case .system: "System"
+        case .debugging: "Debugging"
         }
     }
 
@@ -358,6 +359,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "keyboard"
         case .remote: "iphone"
         case .system: "gearshape"
+        case .debugging: "ladybug"
         }
     }
 
@@ -373,6 +375,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "keyboard keys keybindings hotkeys cheat sheet notes review chat"
         case .remote: "phone android mobile pair qr tailscale port devices revoke"
         case .system: "menu bar hotkey shortcut keep awake power sleep notes vim"
+        case .debugging: "freeze hang stall slow watchdog debug logs sample agent instructions"
         }
     }
 
@@ -464,6 +467,7 @@ struct SettingsView: View {
         case .shortcuts: ShortcutsPage()
         case .remote: RemotePage()
         case .system: systemPage
+        case .debugging: DebuggingPage()
         }
     }
 
