@@ -4,42 +4,74 @@ import SwiftUI
 
 extension NSPasteboard {
     /// Markdown as plain text, plus the same message as HTML and RTF for apps that paste rich text.
+    /// The plain text and HTML are set now. The RTF is promised and only built when an app asks for it: turning
+    /// HTML into rich text goes through a synchronous call to a system service that has taken seconds on a busy
+    /// Mac, and doing it here froze the window on every Copy.
     func setMarkdown(_ markdown: String) {
         clearContents()
-        setString(markdown, forType: .string)
-        let html = MarkdownHTML.document(markdown)
-        guard let data = html.data(using: .utf8) else { return }
-        setData(data, forType: .html)
-        if let parsed = NSAttributedString(html: data, documentAttributes: nil) {
-            // AppKit turns <br> into U+2028, which Teams and others show as a space. Use real paragraph breaks.
-            let rich = NSMutableAttributedString(attributedString: parsed)
-            // Some inputs ignore RTF paragraph spacing, so add a blank line (a non-breaking space, so it isn't dropped as empty) between blocks, not between list items.
-            let ns = rich.string as NSString
-            var gaps: [Int] = []
-            var loc = 0
-            while loc < ns.length {
-                let pr = ns.paragraphRange(for: NSRange(location: loc, length: 0))
-                let next = NSMaxRange(pr)
-                if next < ns.length {
-                    func isList(_ at: Int) -> Bool {
-                        ((rich.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textLists.isEmpty) == false
-                    }
-                    if !(isList(pr.location) && isList(next)) { gaps.append(next) }
-                }
-                loc = next
-            }
-            for g in gaps.reversed() { rich.insert(NSAttributedString(string: "\u{00A0}\n"), at: g) }
-            let sep = "\u{2028}"
-            var r = (rich.string as NSString).range(of: sep)
-            while r.location != NSNotFound {
-                rich.replaceCharacters(in: r, with: "\n")
-                r = (rich.string as NSString).range(of: sep)
-            }
-            if let rtf = try? rich.data(from: NSRange(location: 0, length: rich.length),
-                                        documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
-                setData(rtf, forType: .rtf)
-            }
+        let item = NSPasteboardItem()
+        item.setString(markdown, forType: .string)
+        if let data = MarkdownHTML.document(markdown).data(using: .utf8) {
+            item.setData(data, forType: .html)
+            let provider = LazyRTF(html: data)
+            LazyRTF.current = provider
+            item.setDataProvider(provider, forTypes: [.rtf])
         }
+        writeObjects([item])
+    }
+}
+
+/// Builds the RTF flavour of a copied message when something pastes it, then caches it.
+final class LazyRTF: NSObject, NSPasteboardItemDataProvider {
+    /// The pasteboard doesn't keep a provider alive.
+    nonisolated(unsafe) static var current: LazyRTF?
+    private let html: Data
+    private var rtf: Data?
+
+    init(html: Data) { self.html = html }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .rtf else { return }
+        if rtf == nil {
+            // The HTML importer has to run on the main thread.
+            let html = html
+            rtf = Thread.isMainThread ? Self.rtf(fromHTML: html) : DispatchQueue.main.sync { Self.rtf(fromHTML: html) }
+        }
+        if let rtf { item.setData(rtf, forType: .rtf) }
+    }
+
+    func pasteboardFinishedWithDataProvider(_ pasteboard: NSPasteboard) {
+        if LazyRTF.current === self { LazyRTF.current = nil }
+    }
+
+    static func rtf(fromHTML data: Data) -> Data? {
+        guard let parsed = NSAttributedString(html: data, documentAttributes: nil) else { return nil }
+        // AppKit turns <br> into U+2028, which Teams and others show as a space. Use real paragraph breaks.
+        let rich = NSMutableAttributedString(attributedString: parsed)
+        // Some inputs ignore RTF paragraph spacing, so add a blank line (a non-breaking space, so it isn't dropped as empty) between blocks, not between list items.
+        let ns = rich.string as NSString
+        var gaps: [Int] = []
+        var loc = 0
+        while loc < ns.length {
+            let pr = ns.paragraphRange(for: NSRange(location: loc, length: 0))
+            let next = NSMaxRange(pr)
+            if next < ns.length {
+                func isList(_ at: Int) -> Bool {
+                    ((rich.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textLists.isEmpty) == false
+                }
+                if !(isList(pr.location) && isList(next)) { gaps.append(next) }
+            }
+            loc = next
+        }
+        for g in gaps.reversed() { rich.insert(NSAttributedString(string: "\u{00A0}\n"), at: g) }
+        let sep = "\u{2028}"
+        var r = (rich.string as NSString).range(of: sep)
+        while r.location != NSNotFound {
+            rich.replaceCharacters(in: r, with: "\n")
+            r = (rich.string as NSString).range(of: sep)
+        }
+        return try? rich.data(from: NSRange(location: 0, length: rich.length),
+                              documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
     }
 }
 
