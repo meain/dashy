@@ -8,7 +8,7 @@ import DashyCore
 /// 0.5 s; `DASHY_HANG_WATCHDOG=0` turns it off; `=test` freezes the main thread for 4 s after launch.
 final class HangWatchdog: @unchecked Sendable {
     static let shared = HangWatchdog()
-    static let threshold: TimeInterval = 1.5
+    static let threshold: TimeInterval = 0.75
     private static let keep = 30
 
     private let lock = NSLock()
@@ -74,7 +74,7 @@ final class HangWatchdog: @unchecked Sendable {
         log(String(format: "main thread unresponsive for %.1f s, sampling to %@", stalledFor, file.lastPathComponent))
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-        p.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "3", "10", "-file", file.path]
+        p.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "5", "10", "-file", file.path]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         do { try p.run(); p.waitUntilExit() } catch { log("sample failed: \(error)") }
