@@ -27,7 +27,7 @@ public struct RemoteArgs: Equatable, Sendable {
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume", "after-free", "budget", "budget-minutes"]
+        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "attach", "plan", "wait", "timeout", "resume", "after-free", "at", "budget", "budget-minutes"]
         case "budget": return ["usd", "minutes", "clear"]
         case "set": return ["model", "mode", "effort"]
         case "rewind", "summarize": return ["entry", "turn"]
@@ -160,6 +160,10 @@ public struct RemoteArgs: Equatable, Sendable {
         if has("after-free"), let other = ["wait", "interrupt", "plan", "resume"].first(where: { given.contains($0) }) {
             return "dashy-cli \(cmd): --after-free can't be combined with --\(other) (run `dashy-cli wait` once it has started)"
         }
+        // A planned agent that starts by itself later: nothing to wait for, and not a resumed session.
+        if flag("at") != nil, let other = ["after-free", "wait", "resume"].first(where: { given.contains($0) }) {
+            return "dashy-cli \(cmd): --at can't be combined with --\(other) (it plans the agent and starts it at that time)"
+        }
         if let t = flag("turn"), Int(t) == nil {
             return "dashy-cli \(cmd): --turn takes a turn number, got \"\(t)\""
         }
@@ -175,8 +179,8 @@ dashy-cli — control the running Dashy app
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
   new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
-      [--effort E] [--title T] [--attach PATH]... [--plan | --after-free] [--budget USD] [--budget-minutes N] [--wait [--timeout SECONDS]]
-                                          start an agent (--budget and --budget-minutes cap its spend and minutes of work; --plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --attach adds a file path to the message, repeatable)
+      [--effort E] [--title T] [--attach PATH]... [--plan | --after-free | --at WHEN] [--budget USD] [--budget-minutes N] [--wait [--timeout SECONDS]]
+                                          start an agent (--budget and --budget-minutes cap its spend and minutes of work; --plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --at plans it and starts it at WHEN (+90m, +20h, "in 3 days", "tomorrow 09:30", monday, 18:30, "2026-12-17 09:00"; a day alone means 09:00), through the repo queue, at launch if Dashy was closed then; --attach adds a file path to the message, repeatable)
                                           model: \(AgentOptions.shared.values(.model).joined(separator: " ")); mode: \(AgentOptions.shared.values(.mode).joined(separator: " ")); effort: \(AgentOptions.shared.values(.effort).joined(separator: " "))
   new --resume SESSION_ID ["prompt"] [--project DIR] [...]   continue a Claude Code session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
   send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed; an archived one needs unarchive first)

@@ -237,6 +237,7 @@ public final class ControlHandler {
         if let e = s.lastError { o["error"] = .string(e) }
         if let sid = s.record.scheduleId, let name = store.schedules.first(where: { $0.id == sid })?.name { o["schedule"] = .string(name) }
         if let p = s.record.plannedPrompt { o["plannedPrompt"] = .string(p) }
+        if let at = s.record.plannedStartAt { o["startsAt"] = .string(ISO8601DateFormatter().string(from: at)) }
         if let q = s.record.afterFree, let place = store.queuePlace(s) {
             var qo: [String: JSONValue] = ["place": .int(place.place), "waitingOn": .array(place.waitingOn.map { .string($0.title) }),
                                            "held": .bool(q.isHeld)]
@@ -341,7 +342,14 @@ public final class ControlHandler {
     private func start(_ args: JSONValue) async throws -> JSONValue {
         // `afterFree`: created planned, and started once no other agent in its checkout is busy.
         let afterFree = args["afterFree"]?.boolValue ?? false
-        let plan = (args["plan"]?.boolValue ?? false) || afterFree
+        // `at`: planned, and started by itself at that time (PlannedStart.swift).
+        let startAt: Date?
+        if let at = args["at"]?.stringValue {
+            do { startAt = try StartTime.parse(at) } catch { throw ControlError("\(error)") }
+        } else {
+            startAt = nil
+        }
+        let plan = (args["plan"]?.boolValue ?? false) || afterFree || startAt != nil
         let prompt = try withAttachments(args["prompt"]?.stringValue ?? "", args)
         // `resume`: a Claude Code session id to continue (the phone's past chats); the prompt is optional then.
         let resume = args["resume"]?.stringValue.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
@@ -376,7 +384,7 @@ public final class ControlHandler {
         let req = NewAgentRequest(prompt: resume == nil ? prompt : "", projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
                                   mode: mode, model: model,
                                   effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan,
-                                  budget: budget)
+                                  budget: budget, startAt: startAt)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)

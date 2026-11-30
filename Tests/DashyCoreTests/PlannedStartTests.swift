@@ -143,4 +143,22 @@ private func planned(_ title: String, _ cwd: String) -> AgentSession {
         store.startDuePlanned()
         #expect(a.record.afterFree == nil && a.record.plannedPrompt == nil)
     }
+
+    @Test func newWithAtPlansAnAgentThatStartsLater() async throws {
+        let base = try tree()
+        let store = AgentStore(persistence: nil)
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("start", ["prompt": "check the PR", "project": .string("\(base)/repo"), "at": "+2h"])
+        #expect(r["startsAt"]?.stringValue != nil && r["plannedPrompt"]?.stringValue == "check the PR")
+        let s = try #require(store.agents.first)
+        #expect(s.record.plannedStartAt != nil && s.record.isSnoozed)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("start", ["prompt": "x", "project": .string("\(base)/repo"), "at": "soon"]) }
+    }
+
+    @Test func atFlagChecks() {
+        if case .run = RemoteArgs.route(["new", "hi", "--at", "tomorrow 09:00"]) {} else { Issue.record("new --at should run") }
+        for extra in ["--after-free", "--wait"] {
+            if case .usage = RemoteArgs.route(["new", "hi", "--at", "+2h", extra]) {} else { Issue.record("--at \(extra) should be a usage error") }
+        }
+    }
 }
