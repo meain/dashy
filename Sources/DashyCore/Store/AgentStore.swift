@@ -1063,7 +1063,10 @@ public final class AgentStore {
         record.effort = s.record.effort
         record.sessionId = r.sessionId
         record.focus = s.record.focus
-        record.forkedFrom = ForkOrigin(agentId: s.id, title: s.title)
+        // The fork point: before a user message keeps the turns ahead of it, after an agent message keeps its own.
+        let pointTurn: Int = forkEntry.flatMap { id in s.entries.first { $0.id == id } }
+            .map { $0.kind == .user ? max($0.turn - 1, 0) : $0.turn } ?? s.turn
+        record.forkedFrom = ForkOrigin(agentId: s.id, title: s.title, turn: pointTurn)
         let f = makeSession(record)
         let at = agents.firstIndex { $0.id == s.id }.map { $0 + 1 } ?? agents.count
         agents.insert(f, at: at)

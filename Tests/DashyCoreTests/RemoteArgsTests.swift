@@ -166,6 +166,12 @@ private func runArgs(_ argv: [String]) -> RemoteArgs? {
 
     // MARK: Checks
 
+    @Test func forksTakesTreeRootAndAllAsSwitches() throws {
+        let a = try #require(runArgs(["forks", "X", "--tree", "--root", "--all"]))
+        #expect(a.positional == ["X"] && a.has("tree") && a.has("root") && a.has("all"))
+        #expect(usageMessage(["forks", "X", "--depth", "2"]) != nil)
+    }
+
     @Test func timeoutNeedsWaitAndANumber() throws {
         #expect(usageMessage(["new", "p", "--timeout", "5"])?.contains("--timeout only applies with --wait") == true)
         #expect(usageMessage(["new", "p", "--wait", "--timeout", "abc"])?.contains("--timeout takes a number of seconds, got \"abc\"") == true)

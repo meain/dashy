@@ -58,6 +58,8 @@ extension ControlHandler {
             let entry = try summarizeAnchor(s, args)
             do { try await store.summarize(s, from: entry) } catch { throw Self.controlError(error) }
             return summary(s)
+        case "forks":
+            return try forks(args)
         case "versions":
             return versionsJSON(try resolveLive(args))
         case "switch":

@@ -228,6 +228,11 @@ public final class ControlHandler {
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let t = s.record.tag { o["tag"] = .string(t) }
+        if let f = s.record.forkedFrom {
+            var fo: [String: JSONValue] = ["id": .string(f.agentId.uuidString), "title": .string(f.title)]
+            if let t = f.turn { fo["turn"] = .int(t) }
+            o["forkedFrom"] = .object(fo)
+        }
         if let b = s.record.budget { o["budget"] = Self.budgetJSON(b, spent: s.cost, workSeconds: s.workSeconds) }
         if let m = s.record.model { o["model"] = .string(m) }
         if let m = s.record.mode { o["mode"] = .string(m) }

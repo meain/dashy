@@ -15,11 +15,11 @@ public struct RemoteArgs: Equatable, Sendable {
     public static let commands: Set<String> = [
         "agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw",
         "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board",
-        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget", "versions", "switch", "branch",
+        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget", "versions", "switch", "branch", "forks",
     ]
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
-    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "clear", "unread", "undo", "redo", "list", "help", "archived", "active", "after-free"]
+    public static let switchNames: Set<String> = ["all", "json", "plan", "wait", "interrupt", "always", "remove-workspace", "catch-up", "no-catch-up", "off", "bookmarked", "allow", "reload", "skip", "clear", "unread", "undo", "redo", "list", "help", "archived", "active", "after-free", "tree", "root"]
 
     /// The flags a remote command reads, besides `--json`. `link`, `board`, `note` and `schedule` depend on their first word.
     public static func allowedFlags(_ cmd: String, _ positional: [String]) -> Set<String> {
@@ -47,6 +47,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "begin": return ["plan"]
         case "archive", "delete": return ["remove-workspace"]
         case "fork": return ["title", "wait", "timeout", "entry", "turn"]
+        case "forks": return ["tree", "root", "all"]
         case "versions", "switch", "branch": return []
         case "compact": return ["undo", "redo", "list"]
         case "bookmark", "pin": return ["off"]
@@ -198,6 +199,7 @@ dashy-cli — control the running Dashy app
   switch AGENT VERSION                    show another version in the card (an id, an id prefix of 3+ characters, or part of its name)
   branch AGENT                            a new version at the end of the conversation, to take another way; the current one stays in versions
   fork AGENT ... [--entry ID | --turn N]  with a message, copy the conversation only up to it (before a user message, through an agent message)
+  forks AGENT [--tree] [--root] [--all]   the cards forked from AGENT (made by fork), with the turn each was cut at; --tree nests forks of forks, --root starts from the topmost ancestor (implies --tree), --all adds archived ones
   summarize AGENT (--entry ID | --turn N) replace everything after an agent message (or turn N's last reply) with a summary the agent writes
   unarchive AGENT                         bring an archived agent back
   note list [--query Q] [--language EXT] [--archived|--active]   the notes drawer's notes

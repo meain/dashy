@@ -85,10 +85,14 @@ public struct ForkOrigin: Codable, Sendable, Hashable {
     public var agentId: UUID
     /// The parent's title when the fork was made (it may have been renamed or archived since).
     public var title: String
+    /// How many of the parent's turns the fork carries (0 = it was cut before the first message). Nil on forks
+    /// made before this was recorded.
+    public var turn: Int?
 
-    public init(agentId: UUID, title: String) {
+    public init(agentId: UUID, title: String, turn: Int? = nil) {
         self.agentId = agentId
         self.title = title
+        self.turn = turn
     }
 }
 

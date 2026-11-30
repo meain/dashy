@@ -40,7 +40,34 @@ private func printAgents(_ list: [JSONValue]) {
     for a in list {
         let state = (a["state"]?.stringValue ?? "").padding(toLength: 9, withPad: " ", startingAt: 0)
         let project = URL(fileURLWithPath: a["project"]?.stringValue ?? "").lastPathComponent.padding(toLength: 16, withPad: " ", startingAt: 0)
-        out("\(short(a["id"]?.stringValue))  \(state) \(money(a["cost"]).padding(toLength: 6, withPad: " ", startingAt: 0)) \(project) \(oneLine(a["title"]?.stringValue, 60))")
+        out("\(short(a["id"]?.stringValue))  \(state) \(money(a["cost"]).padding(toLength: 6, withPad: " ", startingAt: 0)) \(project) \(oneLine(a["title"]?.stringValue, 60))\(a["forkedFrom"]?["title"]?.stringValue.map { "  ↳ of \(oneLine($0, 40))" } ?? "")")
+    }
+}
+
+/// One line per fork: `title  id  state  turns  forked at turn N`. A tree draws the branches; the plain list is one level.
+private func printForks(_ root: JSONValue, tree: Bool) {
+    func line(_ n: JSONValue) -> String {
+        let archived = n["archived"]?.boolValue == true
+        let meta = [n["state"]?.stringValue.flatMap { archived ? nil : $0 },
+                    n["turns"]?.intValue.map { "\($0) turn\($0 == 1 ? "" : "s")" },
+                    n["forkedAtTurn"]?.intValue.map { "forked at turn \($0)" }].compactMap { $0 }.joined(separator: "  ")
+        return "\(oneLine(n["title"]?.stringValue, 50))\(archived ? " (archived)" : "")  \(short(n["id"]?.stringValue))\(meta.isEmpty ? "" : "  \(meta)")"
+    }
+    func walk(_ n: JSONValue, prefix: String) {
+        let kids = n["forks"]?.arrayValue ?? []
+        for (i, k) in kids.enumerated() {
+            let last = i == kids.count - 1
+            out("\(prefix)\(last ? "└─ " : "├─ ")\(line(k))")
+            walk(k, prefix: prefix + (last ? "   " : "│  "))
+        }
+    }
+    if tree {
+        out(line(root))
+        walk(root, prefix: "")
+    } else {
+        let kids = root["forks"]?.arrayValue ?? []
+        if kids.isEmpty { out("no forks"); return }
+        for k in kids { out(line(k)) }
     }
 }
 
@@ -360,6 +387,12 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if cmd == "summarize" { out("summarized \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "")"); return 0 }
             out("rewound \(short(r["id"]?.stringValue)) \(r["title"]?.stringValue ?? "") to turn \(r["turn"]?.intValue ?? 0)")
             if let t = r["text"]?.stringValue, !t.isEmpty { out("\nthe cut message (not sent again):\n\(t)") }
+        case "forks":
+            guard a.positional.count == 1 else { return usage("forks AGENT [--tree] [--root] [--all]") }
+            let tree = a.has("tree") || a.has("root")
+            let r = try await ControlClient.call("forks", ["agent": .string(a.positional[0]), "root": .bool(a.has("root")), "all": .bool(a.has("all"))])
+            if json { printJSON(tree ? r : r.setting("forks", .array((r["forks"]?.arrayValue ?? []).map { $0.setting("forks", .array([])) }))); return 0 }
+            printForks(r, tree: tree)
         case "versions", "switch", "branch":
             let usageText = cmd == "switch" ? "switch AGENT VERSION" : "\(cmd) AGENT"
             guard a.positional.count == (cmd == "switch" ? 2 : 1) else { return usage(usageText) }

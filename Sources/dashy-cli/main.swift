@@ -458,6 +458,7 @@ func runRewind(_ o: Options) async -> Int32 {
             let fr = forked.entries.last { $0.kind == .agent }?.text.lowercased() ?? ""
             out("fork reply: \(fr)")
             failed = !check(forked.record.forkedFrom?.agentId == agent.id, "the fork card links back to its parent") || failed
+            failed = !check(forked.record.forkedFrom?.turn == 1, "the fork records the turn it was cut at (\(forked.record.forkedFrom?.turn.map(String.init) ?? "none"))") || failed
             failed = !check(fr.contains("pelican") && !fr.contains("walrus"), "the fork from the first reply knows only the first message") || failed
         } catch {
             out("FAIL fork at message: \(error)")
