@@ -231,7 +231,7 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
     private func server(_ log: LockedLog) -> MCPServer {
         MCPServer(agentId: "AGENT-1") { cmd, args in
             log.add(cmd, args)
-            return ["ok": true]
+            return cmd == "start" ? ["id": "NEW-1", "title": "T"] : ["ok": true]
         }
     }
 
@@ -266,6 +266,45 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         // Messaging yourself, by id or id prefix, or sending nothing, is an error.
         for bad: JSONValue in [["agent": "AGENT-1", "text": "x"], ["agent": "agent", "text": "x"], ["agent": "other", "text": "  "], ["text": "x"]] {
             #expect(try await call("send_agent_message", bad)["result"]?["isError"]?.boolValue == true)
+        }
+    }
+
+    @Test func mcpNewAgentMapsToStart() async throws {
+        let log = LockedLog()
+        let s = server(log)
+        func call(_ args: JSONValue) async throws -> JSONValue {
+            try #require(await s.handle(["jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": ["name": "new_agent", "arguments": args]]))
+        }
+        let r = try await call(["prompt": "do it", "project": "/tmp", "isolation": "jj", "model": "opus", "title": "T", "at": "+1m",
+                                "budget": 2.5, "budget_minutes": 30, "attach": ["/tmp/a.txt"]])
+        #expect(r["result"]?["isError"]?.boolValue == false)
+        let (cmd, args) = try #require(log.last)
+        #expect(cmd == "start" && args["prompt"]?.stringValue == "do it" && args["project"]?.stringValue == "/tmp")
+        #expect(args["isolation"]?.stringValue == "jj" && args["model"]?.stringValue == "opus" && args["title"]?.stringValue == "T")
+        #expect(args["at"]?.stringValue == "+1m" && args["budget"]?.doubleValue == 2.5 && args["budgetMinutes"]?.intValue == 30)
+        #expect(args["attachments"]?.arrayValue?.first?.stringValue == "/tmp/a.txt" && args["agent"] == nil)
+        #expect(args["plan"]?.boolValue == false && args["afterFree"]?.boolValue == false)
+
+        let d = try await call(["prompt": "x", "after_free": true])
+        #expect(d["result"]?["isError"]?.boolValue == false)
+        #expect(try #require(log.last).1["afterFree"]?.boolValue == true)
+        #expect(try #require(log.last).1["project"]?.stringValue == FileManager.default.currentDirectoryPath)
+
+        // resume needs no prompt; wait follows start with a wait on the new id.
+        let rs = try await call(["resume": "abc-123", "project": "/tmp"])
+        #expect(rs["result"]?["isError"]?.boolValue == false)
+        #expect(try #require(log.last).1["resume"]?.stringValue == "abc-123")
+        let w = try await call(["prompt": "x", "wait": true, "timeout": 5])
+        #expect(w["result"]?["isError"]?.boolValue == false)
+        let last = try #require(log.last)
+        #expect(last.0 == "wait" && last.1["timeout"]?.doubleValue == 5 && last.1["agent"]?.stringValue == "NEW-1")
+        for bad: JSONValue in [["resume": "abc", "plan": true], ["prompt": "x", "wait": true, "at": "+1m"]] {
+            #expect(try await call(bad)["result"]?["isError"]?.boolValue == true)
+        }
+
+        // No prompt, or two of plan/after_free/at, is an error.
+        for bad: JSONValue in [["prompt": "  "], [:], ["prompt": "x", "plan": true, "at": "+1m"], ["prompt": "x", "plan": true, "after_free": true]] {
+            #expect(try await call(bad)["result"]?["isError"]?.boolValue == true)
         }
     }
 

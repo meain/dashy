@@ -21,6 +21,18 @@ struct ViewerItem: Identifiable, Hashable {
         ViewerItem(id: markdownId(src), name: alt.isEmpty ? (src as NSString).lastPathComponent : alt, source: .link(src))
     }
     static func markdownId(_ src: String) -> String { "md-\(src)" }
+
+    var isDiagram: Bool { if case .diagram = source { true } else { false } }
+
+    /// What the copy icon copies: a diagram's mermaid source, an image's path or URL. Nil for a pasted image.
+    var copyText: String? {
+        switch source {
+        case .diagram(let code): code
+        case .link(let s): s
+        case .path(let p): ReadPreview.resolved(p)
+        case .encoded: nil
+        }
+    }
     static func diagram(_ code: String) -> ViewerItem { ViewerItem(id: diagramId(code), name: "Diagram", source: .diagram(code)) }
     static func diagramId(_ code: String) -> String { "mmd-\(code.hashValue)" }
 
@@ -282,6 +294,10 @@ struct ImageViewerView: View {
             separator
             Button("Fit") { fit() }.help("Fit to window (0)")
             Button("100%") { zoomTo(1) }.help("Actual size")
+            if let text = state.current?.copyText {
+                separator
+                ImageCopyChip(text: text, help: state.current?.isDiagram == true ? "Copy mermaid source" : "Copy path")
+            }
             if let item = state.current, showStrip {
                 separator
                 Text("\(state.index + 1) / \(state.items.count)").font(Typo.mono(size: 11.5)).foregroundStyle(.secondary).padding(.horizontal, 4)

@@ -1060,10 +1060,41 @@ struct EntryImageView: View {
 
 extension View {
     /// Click opens the image viewer; a small badge appears on hover so it's clear the image opens.
-    func openableImage(_ open: @escaping () -> Void) -> some View { modifier(OpenableImage(open: open)) }
+    /// `copy` is what the copy icon puts on the clipboard (a diagram's source, an image's path); nil hides the icon.
+    func openableImage(copy: String? = nil, _ open: @escaping () -> Void) -> some View {
+        modifier(OpenableImage(copy: copy, open: open))
+    }
+}
+
+/// An icon-only chip in the dark style of the expand badge; turns into a check for a moment once clicked.
+struct ImageCopyChip: View {
+    let text: String
+    let help: String
+    @ViewState private var done = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            done = true
+            Task {
+                try? await Task.sleep(for: .seconds(1.5))
+                done = false
+            }
+        } label: {
+            Image(systemName: done ? "checkmark" : "doc.on.doc") // icon-ok: dark badge over a picture, like the expand badge
+                .font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background((done ? Color.green.opacity(0.85) : Color.black.opacity(0.55)), in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
 }
 
 private struct OpenableImage: ViewModifier {
+    let copy: String?
     let open: () -> Void
     @ViewState private var hovering = false
 
@@ -1071,12 +1102,15 @@ private struct OpenableImage: ViewModifier {
         content
             .overlay(alignment: .topTrailing) {
                 if hovering {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-                        .padding(6)
-                        .allowsHitTesting(false)
+                    HStack(spacing: 4) {
+                        if let copy { ImageCopyChip(text: copy, help: "Copy") }
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 24, height: 24)
+                            .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                            .allowsHitTesting(false)
+                    }
+                    .padding(6)
                 }
             }
             .onHover { hovering = $0 }
@@ -1111,7 +1145,7 @@ struct ReadPreview: View {
                     .scaledToFit()
                     .frame(maxWidth: 420, maxHeight: 320, alignment: .leading)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .openableImage { model.openImage(ViewerItem.readId(toolId), in: agent) }
+                    .openableImage(copy: ReadPreview.resolved(path)) { model.openImage(ViewerItem.readId(toolId), in: agent) }
                     .frame(maxWidth: .infinity, alignment: .leading)
             case .text(let spans, _) where spans.isEmpty:
                 Text("Empty file").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).padding(8)

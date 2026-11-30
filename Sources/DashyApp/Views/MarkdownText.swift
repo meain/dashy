@@ -279,7 +279,7 @@ struct MarkdownImage: View {
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .help(alt)
-                    .openableImage(open)
+                    .openableImage(copy: src, open)
             } else {
                 Text(failed ? "Can't load image: \(alt.isEmpty ? src : alt)" : "Loading image…")
                     .font(Typo.ui(size: 12)).foregroundStyle(.secondary)

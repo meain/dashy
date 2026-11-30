@@ -58,6 +58,24 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title (list_agents shows them)."],
                           "text": ["type": "string", "description": "The message."]],
              required: ["agent", "text"]),
+        Tool(name: "new_agent", description: "Start a new Dashy agent, like `dashy-cli new`. Returns its id and title (and, when queued or planned, how). Use it to hand off independent work to a fresh agent with its own context; the prompt must stand alone because the new agent sees nothing of this chat. By default it starts at once in `project` (default: your own working directory) with the user's default model, mode and effort. `plan` creates it without starting; `after_free` starts it once no other agent in that repo is busy; `at` plans it and starts it at a time. Only one of plan, after_free and at. Returns once the first prompt has gone out, not when the agent is done, unless `wait` is true, which blocks until it is done, needs the user, or `timeout` passes, and returns its last reply (a long wait can hit your client's tool timeout; otherwise read it later with show_agent, or have it message you back with send_agent_message, giving it your id from whoami). `resume` continues an existing Claude Code session as a new agent. Don't start agents the user didn't ask for or that duplicate running work (check list_agents).",
+             properties: ["prompt": ["type": "string", "description": "The first message for the new agent. Required unless resume is given."],
+                          "resume": ["type": "string", "description": "A Claude Code session id to continue as a new agent in project (can't go with plan, after_free or at). A session another agent already has is refused."],
+                          "wait": ["type": "boolean", "description": "Block until the agent is done, needs the user or the timeout passes, and return its last reply. Can't go with plan, after_free or at."],
+                          "timeout": ["type": "number", "description": "Seconds to wait (default 600; 0 waits without limit). Only with wait."],
+                          "project": ["type": "string", "description": "Directory to work in. Default: your own working directory."],
+                          "isolation": ["type": "string", "enum": ["same", "jj", "git"], "description": "same (default) uses the directory; jj or git makes a separate workspace or worktree. Use jj or git only when the user asked for isolation."],
+                          "model": ["type": "string", "description": "Model; omit for the default."],
+                          "mode": ["type": "string", "description": "Permission mode; omit for the default."],
+                          "effort": ["type": "string", "description": "Reasoning effort; omit for the default."],
+                          "title": ["type": "string", "description": "Card title; omit to derive it from the prompt."],
+                          "plan": ["type": "boolean", "description": "Create it planned, without starting."],
+                          "after_free": ["type": "boolean", "description": "Start once no other agent in its repo is busy."],
+                          "at": ["type": "string", "description": "Start at WHEN: +90m, +20h, \"in 3 days\", \"tomorrow 09:30\", monday, 18:30, \"2026-12-17 09:00\" (a day alone means 09:00)."],
+                          "budget": ["type": "number", "description": "Spend cap in USD; the run stops softly when reached."],
+                          "budget_minutes": ["type": "integer", "description": "Cap on minutes of work."],
+                          "attach": ["type": "array", "items": ["type": "string"], "description": "File paths added to the message."]],
+             required: []),
         Tool(name: "set_status", description: "Set the one live status line on your card, for example \"Running tests 3/12\". It shows while you work and clears when the turn ends unless keep is true. Empty text clears it.",
              properties: ["text": ["type": "string", "description": "Up to 120 characters."],
                           "progress": ["type": "number", "description": "Optional 0 to 1."],
@@ -201,6 +219,25 @@ public final class MCPServer: @unchecked Sendable {
             }
             let header = "[Message from another Dashy agent, id \(agentId.prefix(8)). Answer with send_agent_message to \(agentId.prefix(8)) if a reply is needed.]"
             return ("send", ["agent": .string(ref), "text": .string("\(header)\n\n\(text)"), "afterFree": .bool(false)])
+        case "new_agent":
+            let resume = a["resume"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+            let prompt = a["prompt"]?.stringValue ?? ""
+            if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, resume == nil { throw ControlError("Missing prompt") }
+            if a["wait"]?.boolValue == true, !flagsGiven(a).isEmpty { throw ControlError("wait can't go with plan, after_free or at: the agent isn't started yet") }
+            if resume != nil, !flagsGiven(a).isEmpty { throw ControlError("A resumed session can't be planned: leave out plan, after_free and at") }
+            let flags = flagsGiven(a)
+            if flags.count > 1 { throw ControlError("Use only one of plan, after_free and at") }
+            let project = a["project"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? FileManager.default.currentDirectoryPath
+            let attach: JSONValue = .array((a["attach"]?.arrayValue ?? []).compactMap(\.stringValue).map {
+                .string(URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardized.path)
+            })
+            var o: JSONValue = ["prompt": .string(prompt), "project": .string((project as NSString).expandingTildeInPath), "attachments": attach,
+                                "plan": .bool(a["plan"]?.boolValue ?? false), "afterFree": .bool(a["after_free"]?.boolValue ?? false)]
+            for (k, v) in [("isolation", a["isolation"]), ("model", a["model"]), ("mode", a["mode"]), ("effort", a["effort"]),
+                           ("title", a["title"]), ("at", a["at"]), ("resume", a["resume"]), ("budget", a["budget"]), ("budgetMinutes", a["budget_minutes"])] {
+                if let v, !v.isNull { o = o.setting(k, v) }
+            }
+            return ("start", o)
         case "set_status": return ("status", with([("text", a["text"]), ("progress", a["progress"]), ("keep", a["keep"])]))
         case "set_tag": return ("tag", with([("tag", a["tag"])]))
         case "notify": return ("notify", with([("body", a["body"]), ("title", a["title"]), ("level", a["level"])]))
@@ -240,8 +277,19 @@ public final class MCPServer: @unchecked Sendable {
         }
     }
 
+    /// Which of plan, after_free and at the call asked for.
+    func flagsGiven(_ a: JSONValue) -> [String] {
+        ["plan", "after_free", "at"].filter { k in
+            if let b = a[k]?.boolValue { return b }
+            return a[k]?.stringValue?.isEmpty == false
+        }
+    }
+
     /// Keep list output short: the full summary carries fields an agent has no use for.
     static func trim(_ cmd: String, _ r: JSONValue) -> JSONValue {
+        if cmd == "start" || (cmd == "wait" && r["reason"] != nil) {
+            return .object((r.objectValue ?? [:]).filter { ["id", "title", "state", "project", "queued", "afterFree", "plannedStartAt", "planned", "reason", "lastMessage", "pendingRequests"].contains($0.key) })
+        }
         guard cmd == "agents", let list = r.arrayValue else { return r }
         let keys = ["id", "title", "state", "project", "tag", "schedule", "updated"]
         return .array(list.map { a in
@@ -269,7 +317,13 @@ public final class MCPServer: @unchecked Sendable {
             let args = msg["params"]?["arguments"] ?? [:]
             do {
                 let (cmd, cargs) = try command(name, args)
-                let r = Self.trim(cmd, try await call(cmd, cargs))
+                var raw = try await call(cmd, cargs)
+                if name == "new_agent", args["wait"]?.boolValue == true, let id = raw["id"]?.stringValue {
+                    var w: JSONValue = ["agent": .string(id)]
+                    if let t = args["timeout"]?.doubleValue { w = w.setting("timeout", .double(t)) }
+                    raw = try await call("wait", w)
+                }
+                let r = Self.trim(cmd, raw)
                 return ok(["content": [["type": "text", "text": .string(Self.text(r))]], "isError": false])
             } catch {
                 let m = (error as? ControlError)?.message ?? "\(error)"

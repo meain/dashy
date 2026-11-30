@@ -192,7 +192,7 @@ struct MermaidBlock: View {
                 Image(nsImage: image).resizable().scaledToFit()
                     .frame(maxWidth: image.size.width, maxHeight: image.size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .openableImage(open)
+                    .openableImage(copy: code, open)
             } else if let error {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Mermaid: \(error)").font(Typo.ui(size: 12)).foregroundStyle(Palette.error)
