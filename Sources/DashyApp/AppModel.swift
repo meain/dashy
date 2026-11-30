@@ -1545,6 +1545,14 @@ final class AppModel {
 
     /// Bump to open the transcript search bar (⌘F).
     var findToken = 0
+    /// An entry the chat of `agent` should scroll to; `token` changes on every request.
+    var chatJump: (agent: UUID, entry: String, token: Int)?
+
+    /// Show an agent's chat tab and scroll it to one entry (a tool call, a message).
+    func jumpInChat(_ s: AgentSession, to entryId: String) {
+        agentTabs[s.id] = .thread
+        chatJump = (s.id, entryId, (chatJump?.token ?? 0) + 1)
+    }
     /// Bump to focus Review's find-in-diff field (⌥⌘F); `reviewFindStep` steps to the next or previous match (⌘G, ⇧⌘G).
     var reviewFindToken = 0
     var reviewFindStep = (token: 0, delta: 1)

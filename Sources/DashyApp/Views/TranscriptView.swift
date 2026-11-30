@@ -9,6 +9,8 @@ struct TranscriptView: View {
     @ViewState private var finding = false
     @ViewState private var query = ""
     @ViewState private var matchIndex = 0
+    /// The entry a jump from outside the chat just scrolled to, washed for a moment so it can be found.
+    @ViewState private var jumpFlash: String?
     @FocusState private var findFocused: Bool
     /// Focus mode: the ids of the step rows opened to show their tool calls.
     @ViewState private var expandedRuns: Set<String> = []
@@ -249,6 +251,9 @@ struct TranscriptView: View {
                                 if let i = matchPos[e.id] {
                                     RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(i == matchIndex ? 0.22 : 0.09))
                                         .padding(.horizontal, -6).padding(.vertical, -3)
+                                } else if jumpFlash == e.id {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                                        .padding(.horizontal, -6).padding(.vertical, -3)
                                 }
                             }
                         }
@@ -344,6 +349,23 @@ struct TranscriptView: View {
             .onChange(of: model.narrator.messageId) { _, _ in followPaused = false }
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting, model.narrator.ownerId == agent.id { followPaused = true }
+            }
+            .onChange(of: model.chatJump?.token) { _, _ in
+                guard let jump = model.chatJump, jump.agent == agent.id else { return }
+                let entries = agent.shownEntries
+                guard let i = entries.firstIndex(where: { $0.id == jump.entry }) else { return }
+                if entries.count - i > windowSize {
+                    // Above the window: show it, then scroll once it has been laid out.
+                    windowSize = entries.count - i + 10
+                    DispatchQueue.main.async { proxy.scrollTo(jump.entry, anchor: .center) }
+                } else {
+                    withAnimation { proxy.scrollTo(jump.entry, anchor: .center) }
+                }
+                jumpFlash = jump.entry
+                let token = jump.token
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                    if model.chatJump?.token == token { withAnimation(.easeOut(duration: 0.3)) { jumpFlash = nil } }
+                }
             }
             .onChange(of: model.findToken) { _, _ in
                 // Only the chat on screen answers; a sheet's transcript would otherwise open one too.

@@ -184,12 +184,7 @@ struct HeaderMeters: View {
             }
             if let u = agent.usage {
                 dot
-                let hot = u.fraction >= 0.7
-                Text(compact ? "\(Int(u.fraction * 100))%" : "\(Int(u.fraction * 100))% context")
-                    .foregroundStyle(hot ? Palette.need : .secondary)
-                    .fontWeight(hot ? .semibold : .regular)
-                    .help("\(Int(u.fraction * 100))% of the context window used")
-                    .fixedSize()
+                ContextButton(agent: agent, usage: u, compact: compact)
             }
             if agent.totalCost > 0 || agent.record.budget != nil {
                 dot

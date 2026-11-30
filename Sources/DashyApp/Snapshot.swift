@@ -300,6 +300,12 @@ enum SnapshotRunner {
                 content = AnyView(BudgetPopover(agent: a, isPresented: .constant(true)).background(Palette.card))
                 size = NSSize(width: 340, height: 200)
             }
+        case "context":
+            // What fills the context window: the popover behind the header's "74% context".
+            let a = Fixtures.contextHeavy()
+            model.store.load(fixtures: [a])
+            content = AnyView(ContextPopover(agent: a, isPresented: .constant(true)).background(Palette.card).environment(model))
+            size = NSSize(width: 320, height: 300)
         case "pinned":
             for a in model.store.agents.prefix(2) { model.store.setPinned(a.id, true) }
             model.store.agents.first?.record.createdAt = Date().addingTimeInterval(-6 * 3600 - 12 * 60)

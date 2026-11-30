@@ -95,6 +95,31 @@ enum Fixtures {
     }
     """
 
+    /// A session whose window is mostly test output and one file read three times, for the context popover.
+    static func contextHeavy() -> AgentSession {
+        let r = record("Review rail files", project: "dashy", ago: 4, cost: 3.12)
+        let rail = "\(r.cwd)/Sources/DashyApp/Views/ReviewRail.swift"
+        func body(_ chars: Int) -> [ToolCallContent] { [.content(.text(String(repeating: "x", count: chars)))] }
+        let s = AgentSession.fixture(record: r, updates: [
+            config(model: "opus", mode: "acceptEdits"),
+            tool("c1", "Read ReviewRail.swift", kind: .read, content: body(24000), locations: [rail], toolName: "Read"),
+            tool("c2", "Read ReviewModel.swift", kind: .read, content: body(52000), locations: ["\(r.cwd)/Sources/DashyApp/Views/ReviewModel.swift"], toolName: "Read"),
+            tool("c3", "Find callers of railFiles", kind: .think, content: body(38000), toolName: "Agent"),
+            text("agent_message_chunk", "The rail lists files per commit now. I'll run the tests next.", "m1"),
+            text("user_message_chunk", "Run the tests and fix what fails."),
+            tool("c4", "make test", kind: .execute, command: "make test", toolName: "Bash", output: String(repeating: "o", count: 29000), exit: 1),
+            tool("c5", "Read ReviewRail.swift", kind: .read, content: body(24000), locations: [rail], toolName: "Read"),
+            tool("c6", "Edit ReviewRail.swift", kind: .edit, content: [.diff(path: rail, oldText: String(repeating: "a", count: 6000), newText: String(repeating: "b", count: 8000))], toolName: "Edit"),
+            tool("c7", "make test", kind: .execute, command: "make test", toolName: "Bash", output: String(repeating: "o", count: 28000), exit: 1),
+            tool("c8", "Read ReviewRail.swift", kind: .read, content: body(19000), locations: [rail], toolName: "Read"),
+            tool("c9", "make test", kind: .execute, command: "make test", toolName: "Bash", output: String(repeating: "o", count: 27000), exit: 0),
+            tool("c10", "rg railFiles", kind: .search, content: body(9000), toolName: "Grep"),
+            text("agent_message_chunk", "All tests pass now.", "m2"),
+            usage(148_000, 3.12),
+        ], prompts: ["List the files under each commit in the Review rail."], working: false)
+        return s
+    }
+
     static func tokenRefresh() -> AgentSession {
         let r = record("Fix token refresh race", project: "api-server", ws: "token-refresh", iso: .jjWorkspace, ago: 2, cost: 1.84)
         let base = r.cwd + "/internal/auth"
