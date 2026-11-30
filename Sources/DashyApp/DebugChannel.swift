@@ -62,9 +62,12 @@ enum DebugChannel {
 
     private static func frameView(_ w: NSWindow) -> NSView? { w.contentView?.superview ?? w.contentView }
 
-    /// A short name for `--window`: the SwiftUI scene id ("main", "chat", "settings", ...), the menu bar picker as "menubar".
+    /// A short name for `--window`: the SwiftUI scene id ("main", "chat", "settings", ...), the menu bar picker as "menubar",
+    /// an open popover as "popover".
     private static func name(of w: NSWindow) -> String {
         if w is NSPanel, w.level == .popUpMenu { return "menubar" }
+        // An open SwiftUI popover is a borderless window of AppKit's own (`_NSPopoverWindow`).
+        if String(describing: type(of: w)).contains("Popover") { return "popover" }
         let id = w.identifier?.rawValue.lowercased() ?? ""
         if id.contains("main") || (id.isEmpty && w.title == "Dashy") { return "main" }
         for known in ["chat", "terminal", "note", "widget", "board", "settings"] where id.contains(known) { return known }
