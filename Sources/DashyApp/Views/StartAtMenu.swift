@@ -79,7 +79,7 @@ struct StartChip: View {
     }
 }
 
-enum StartAtText {
+@MainActor enum StartAtText {
     /// "9:05 AM" today, "Fri, 9:00 AM" this week, else "5 Dec, 9:00 AM".
     static func when(_ d: Date?) -> String {
         guard let d else { return "" }
@@ -87,6 +87,13 @@ enum StartAtText {
         if cal.isDateInToday(d) { return d.formatted(date: .omitted, time: .shortened) }
         if d.timeIntervalSinceNow < 6 * 86400 { return d.formatted(.dateTime.weekday(.abbreviated).hour().minute()) }
         return d.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+
+    /// When a waiting agent comes back, short: "Fri, 9:00 AM", "until next message", "until done".
+    static func note(_ a: AgentSession) -> String {
+        if let d = a.record.plannedStartAt, a.record.plannedPrompt != nil { return "starts " + when(d) }
+        if let d = a.record.snoozedUntil { return when(d) }
+        return a.record.snoozedUntilDone == true ? "until done" : "until next message"
     }
 
     /// "4:12", or "0:00" once due.

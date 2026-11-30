@@ -230,7 +230,7 @@ struct DashyCommands: Commands {
             }
             Menu("Show") {
                 Button("Agents") { model.showTab(.agents) }.shortcut(.tabAgents)
-                Button("Snoozed") { model.showTab(.snoozed) }.shortcut(.tabSnoozed).disabled(model.store.snoozed.isEmpty)
+                Button("Later") { model.showLater() }.shortcut(.tabSnoozed).disabled(model.store.snoozed.isEmpty)
                 Button("Bookmarks") { model.showTab(.bookmarks) }.shortcut(.tabBookmarks)
                 Button("Schedules") { model.showTab(.schedules) }.shortcut(.tabSchedules)
                 Button("Archived") { model.showTab(.archived) }.shortcut(.tabArchived)

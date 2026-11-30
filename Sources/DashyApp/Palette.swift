@@ -272,7 +272,7 @@ extension AppModel {
         }
 
         add("tab-agents", "Show Agents", "Go to", Shortcut.tabAgents.label, keywords: "overview tab") { [self] in showTab(.agents) }
-        if !store.snoozed.isEmpty { add("tab-snoozed", "Show Snoozed", "Go to", Shortcut.tabSnoozed.label, keywords: "tab hidden") { [self] in showTab(.snoozed) } }
+        if !store.snoozed.isEmpty { add("tab-later", "Show Later", "Go to", Shortcut.tabSnoozed.label, keywords: "tab hidden snoozed planned") { [self] in showLater() } }
         add("tab-bookmarks", "Show Bookmarks", "Go to", Shortcut.tabBookmarks.label, keywords: "tab starred") { [self] in showTab(.bookmarks) }
         add("tab-schedules", "Show Schedules", "Go to", Shortcut.tabSchedules.label, keywords: "tab cron timer") { [self] in showTab(.schedules) }
         add("tab-archived", "Show Archived", "Go to", Shortcut.tabArchived.label, keywords: "tab closed old") { [self] in showTab(.archived) }

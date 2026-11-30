@@ -46,7 +46,7 @@ final class AppModel {
         didSet { if showNewAgent { Perf.mark("new agent sheet") } }
     }
     /// What Overview lists: active agents, the schedules (and the selected one's runs), archived agents, or bookmarked ones (open and archived).
-    enum OverviewMode { case agents, snoozed, schedules, archived, bookmarks, board }
+    enum OverviewMode { case agents, schedules, archived, bookmarks, board }
     var overviewMode: OverviewMode = .agents
     /// The board entry highlighted in the Board view; the right pane reads it.
     var selectedBoardId: UUID?
@@ -380,6 +380,8 @@ final class AppModel {
     var pinnedCollapsed = false
     /// Folded sections of a grouped sort (`AgentStore.SortSection.id`). Not persisted.
     var collapsedSections: Set<String> = []
+    /// The Later section at the bottom of Agents (snoozed and timed planned agents) is folded until opened. Not persisted.
+    var laterOpen = false
     /// The pills and the ⇧⌘F text as one value.
     var overviewFilters: OverviewFilters {
         OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter, nearBudget: overviewNearBudget)
@@ -398,8 +400,7 @@ final class AppModel {
         case .schedules: paths = store.schedules.map(\.projectPath)
         case .board: paths = []
         case .bookmarks: paths = store.bookmarkedActive.map(\.record.projectPath) + store.archived.filter(\.isBookmarked).map(\.projectPath)
-        case .snoozed: paths = store.snoozed.map(\.record.projectPath)
-        case .agents: paths = store.unsnoozed.map(\.record.projectPath)
+        case .agents: paths = store.agents.map(\.record.projectPath)
         }
         return Array(Set(paths)).sorted()
     }
@@ -411,8 +412,7 @@ final class AppModel {
         case .archived: tags = store.archived.map(\.tag)
         case .schedules, .board: tags = []
         case .bookmarks: tags = store.bookmarkedActive.map(\.record.tag) + store.archived.filter(\.isBookmarked).map(\.tag)
-        case .snoozed: tags = store.snoozed.map(\.record.tag)
-        case .agents: tags = store.unsnoozed.map(\.record.tag)
+        case .agents: tags = store.agents.map(\.record.tag)
         }
         return Array(Set(tags.compactMap { $0 })).sorted()
     }
@@ -636,17 +636,18 @@ final class AppModel {
     /// nothing is listed). Board, Schedules and Archived list no agents and leave it alone.
     func overviewListed(_ ids: [UUID]) {
         if visibleAgentIds != ids { visibleAgentIds = ids }
-        guard overviewMode == .agents || overviewMode == .snoozed || overviewMode == .bookmarks else { return }
+        guard overviewMode == .agents || overviewMode == .bookmarks else { return }
         let next = OverviewNav.cursor(store.selectedId, listed: ids)
         if next != store.selectedId { select(next) }
     }
 
-    /// Select an agent and make sure Overview lists it: on its tab (Snoozed for a snoozed agent; Bookmarks stays
-    /// when it is bookmarked; otherwise Agents) and without the filters that hide it. ⌘J, ⌘K, the palette, the menu
+    /// Select an agent and make sure Overview lists it: on its tab (Bookmarks stays when it is bookmarked; otherwise
+    /// Agents, with the Later section open for a snoozed agent) and without the filters that hide it. ⌘J, ⌘K, the palette, the menu
     /// bar, notifications and links all come through here, also when the agent is already the selected one.
     func reveal(_ a: AgentSession) {
         let root = a.parent ?? a
-        let home: OverviewMode = root.record.isSnoozed ? .snoozed : .agents
+        let home: OverviewMode = .agents
+        if root.record.isSnoozed, overviewMode != .bookmarks || !root.record.isBookmarked { laterOpen = true }
         if overviewMode != home, !(overviewMode == .bookmarks && root.record.isBookmarked) { overviewMode = home }
         var f = overviewFilters
         f.clear(hiding: root, stateApplies: overviewMode == .agents)
@@ -678,7 +679,6 @@ final class AppModel {
     var filterPlaceholder: String {
         switch overviewMode {
         case .agents: return "Filter agents"
-        case .snoozed: return "Filter snoozed"
         case .bookmarks: return "Filter bookmarks"
         case .schedules: return "Filter schedules"
         case .archived: return "Filter archived"
@@ -714,7 +714,7 @@ final class AppModel {
     private var tabWalksOwnCards: Bool {
         guard expandedId == nil else { return false }
         switch overviewMode {
-        case .snoozed, .bookmarks, .schedules, .archived: return true
+        case .bookmarks, .schedules, .archived: return true
         case .agents, .board: return false
         }
     }
@@ -732,6 +732,12 @@ final class AppModel {
     func showTab(_ mode: OverviewMode) {
         collapse()
         overviewMode = mode
+    }
+
+    /// ⇧⌘2: the Agents tab with the Later section open.
+    func showLater() {
+        showTab(.agents)
+        laterOpen = true
     }
 
     /// ⌘1–⌘9: the nth card.
@@ -1433,7 +1439,7 @@ final class AppModel {
 
     /// Archive menu item (⌘W).
     func archiveActive() {
-        guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .snoozed || overviewMode == .bookmarks else { return }
+        guard let a = activeAgent, expandedId != nil || overviewMode == .agents || overviewMode == .bookmarks else { return }
         requestArchive(a)
     }
 

@@ -62,26 +62,27 @@ struct OverviewView: View {
     private func navigable(_ l: Listing) -> [[AgentSession]] {
         [pinnedCollapsed ? [] : l.pinned]
             + (l.sections.isEmpty ? [l.rest] : l.sections.filter { !model.collapsedSections.contains($0.id) }.map(\.agents))
+            + [model.laterOpen ? l.later : []]
     }
 
-    typealias Listing = (pinned: [AgentSession], rest: [AgentSession], sections: [AgentStore.SortSection])
+    /// `later`: snoozed agents and timed planned agents, in the Later section under the Agents grid (Agents tab only).
+    typealias Listing = (pinned: [AgentSession], rest: [AgentSession], sections: [AgentStore.SortSection], later: [AgentSession])
 
     /// Pinned agents (agents mode only) keep the manual order whatever the sort; the rest follow the sort.
     private var listing: Listing {
         // The same rules `AppModel.reveal` clears by. Only the Agents tab has a State pill.
         let filters = model.overviewFilters
         switch model.overviewMode {
-        case .archived, .schedules, .board: return ([], [], [])
-        case .snoozed:
-            return ([], model.store.snoozed.filter { filters.shows($0, stateApplies: false) }, [])
+        case .archived, .schedules, .board: return ([], [], [], [])
         case .bookmarks:
-            return ([], model.store.bookmarkedActive.filter { filters.shows($0, stateApplies: false) }, [])
+            return ([], model.store.bookmarkedActive.filter { filters.shows($0, stateApplies: false) }, [], [])
         case .agents:
             func shown(_ a: AgentSession) -> Bool { filters.shows(a) }
             let all = model.store.unsnoozed
             let rest = model.store.sorted(all.filter { !$0.record.isPinned }, by: sort).filter(shown)
             return (all.filter { $0.record.isPinned && shown($0) }, rest,
-                    AgentStore.groups(sort) ? model.store.sections(rest, by: sort) : [])
+                    AgentStore.groups(sort) ? model.store.sections(rest, by: sort) : [],
+                    model.store.snoozed.filter { filters.shows($0, stateApplies: false) })
         }
     }
 
@@ -188,6 +189,43 @@ struct OverviewView: View {
         .padding(.bottom, 16)
     }
 
+    /// Snoozed agents and timed planned agents under the grid. Folded to one line (a dot, title and wake time each, so
+    /// nothing is lost from sight) until opened; open, they are ordinary cards.
+    private func laterSection(_ later: [AgentSession], current: AgentSession?) -> some View {
+        let open = model.laterOpen
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { model.laterOpen.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(Typo.ui(size: 9, weight: .semibold))
+                    SectionHeader("Later", trailing: "\(later.count)")
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(open ? "Fold Later" : "Show Later: snoozed agents and planned agents waiting for their start time")
+            if open {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340, maximum: 520), spacing: 14)], spacing: 14) {
+                    ForEach(later) { a in card(a, current: current) }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    ForEach(later) { a in
+                        Button { model.laterOpen = true; cursor = a.id; paneAgent = true } label: {
+                            HStack(spacing: 5) {
+                                StateDot(state: a.state, context: nil)
+                                Text(a.title).font(Typo.ui(size: 11.5)).lineLimit(1)
+                                Text(StartAtText.note(a)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.top, 4).padding(.bottom, 16)
+    }
+
     private var schedules: [Schedule] {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
         return model.store.schedules.filter { project == nil || $0.projectPath == project }.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.prompt.lowercased().contains(q) }
@@ -259,6 +297,7 @@ struct OverviewView: View {
                             })
                     }
                     }
+                    if model.overviewMode == .agents, !listed.later.isEmpty { laterSection(listed.later, current: current) }
                     if !archived.isEmpty {
                         HStack {
                             SectionHeader(model.overviewMode == .bookmarks ? "Archived bookmarks" : "Archived", trailing: "\(archived.count)")
@@ -330,14 +369,10 @@ struct OverviewView: View {
                     if mode == .schedules, model.selectedScheduleId == nil { model.selectedScheduleId = model.store.schedules.first?.id }
                     if mode == .board { seedBoardSelection() }
                 }
-                // The last snoozed agent woke (or was unsnoozed) while its tab was open.
-                .onChange(of: model.store.snoozed.isEmpty) { _, empty in
-                    if empty, model.overviewMode == .snoozed { setMode(.agents) }
-                }
             }
             // Full size, so the message centres even when the scroll view has no content (Archived with nothing in it).
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay { emptyMessage(listedEmpty: listed.pinned.isEmpty && listed.rest.isEmpty, archivedEmpty: archived.isEmpty) }
+            .overlay { emptyMessage(listedEmpty: listed.pinned.isEmpty && listed.rest.isEmpty && listed.later.isEmpty, archivedEmpty: archived.isEmpty) }
         }
         .padding(.horizontal, 22)
         .padding(.top, 4)
@@ -441,8 +476,6 @@ struct OverviewView: View {
         switch model.overviewMode {
         case .agents where listedEmpty && model.quickStartJobs.isEmpty:
             if model.store.unsnoozed.isEmpty { emptyText("No agents yet — ⌘N starts one") } else { noMatch }
-        case .snoozed where listedEmpty:
-            noMatch
         case .bookmarks where listedEmpty && archivedEmpty:
             if model.store.bookmarkCount == 0 {
                 emptyText("No bookmarks yet. Star a chat to keep it findable, even after archiving.")
@@ -510,7 +543,7 @@ struct OverviewView: View {
         case .schedules: moveSchedules(m)
         case .archived: moveArchived(m)
         case .bookmarks: moveBookmarks(m)
-        case .agents, .snoozed: move(m)
+        case .agents: move(m)
         }
     }
 
@@ -595,7 +628,7 @@ struct OverviewView: View {
         agents.first { $0.id == cursor } ?? agents.first
     }
 
-    /// The modes behave like tabs (Agents, Snoozed, Bookmarks, Schedules, Archived); the pills after the divider filter
+    /// The modes behave like tabs (Agents, Board, Bookmarks, Schedules, Archived); the pills after the divider filter
     /// whichever one is open, so each only shows where it applies (Schedules has Project only).
     private var filters: some View {
         FlowRow(spacing: 6) {
@@ -603,10 +636,6 @@ struct OverviewView: View {
             filterPill("Agents \(model.store.unsnoozed.count)", icon: "square.grid.2x2", on: mode == .agents) { setMode(.agents) }
             // Right after Agents: it is where finished background work lands, so it is the next place to look.
             filterPill(model.store.unreadBoardCount > 0 ? "Board \(model.store.unreadBoardCount)" : "Board", icon: "tray", on: mode == .board, attention: model.store.unreadBoardCount > 0) { setMode(.board) }
-            // Only while something is snoozed, so the strip is unchanged day to day.
-            if !model.store.snoozed.isEmpty || mode == .snoozed {
-                filterPill("Snoozed \(model.store.snoozed.count)", icon: "moon.zzz", on: mode == .snoozed) { setMode(.snoozed) }
-            }
             filterPill("Bookmarks \(model.store.bookmarkCount)", icon: "star", on: mode == .bookmarks) { setMode(.bookmarks) }
             filterPill("Schedules \(model.store.schedules.count)", icon: "clock", on: mode == .schedules) { setMode(.schedules) }
             filterPill("Archived \(model.store.archived.count)", icon: "archivebox", on: mode == .archived) { setMode(.archived) }

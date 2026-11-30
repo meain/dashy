@@ -101,7 +101,7 @@ enum Shortcut: String, CaseIterable {
         case .historyBack: return "Previous agent"
         case .historyForward: return "Next agent in history"
         case .tabAgents: return "Show Agents"
-        case .tabSnoozed: return "Show Snoozed"
+        case .tabSnoozed: return "Show Later"
         case .tabBookmarks: return "Show Bookmarks"
         case .tabSchedules: return "Show Schedules"
         case .tabArchived: return "Show Archived"

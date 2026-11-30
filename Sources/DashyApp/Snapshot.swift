@@ -191,7 +191,7 @@ enum SnapshotRunner {
                 model.store.snooze(agents[1].id, until: .date(SnoozeUntil.tomorrow()))
                 model.store.snooze(agents[2].id, until: .date(SnoozeUntil.nextMonday()))
             }
-            model.overviewMode = .snoozed
+            model.laterOpen = true
         case "board", "board-away":
             // The Board tab: a few posts from background agents, one with a thread, one decision with buttons, one done.
             let now = Date()
@@ -262,9 +262,9 @@ enum SnapshotRunner {
             model.store.load(fixtures: planned + Fixtures.all())
             model.store.selectedId = planned[0].id
             model.editingPlannedId = planned[0].id
-        case "later", "later-hidden":
+        case "later", "later-open":
             // Planned agents with start times: one inside the last five minutes (shown in Agents with a countdown),
-            // one a few hours out (hidden, listed in Snoozed), one with no time. `later-hidden` shows the Snoozed tab.
+            // one a few hours out (hidden, listed in Snoozed), one with no time. `later-open` opens the Later section under the grid.
             var r1 = Fixtures.record("Re-check PR #482", project: "dashy", ago: 60, cost: 0)
             r1.plannedPrompt = "Check PR #482: CI green? Any review comments? Reply or fix."
             var r2 = Fixtures.record("Re-evaluate the ADX SKU size", project: "dashy", ago: 120, cost: 0)
@@ -272,11 +272,11 @@ enum SnapshotRunner {
             var r3 = Fixtures.record("Update the docs", project: "dashy", ago: 180, cost: 0)
             r3.plannedPrompt = "Bring the README Keyboard table in line with the shortcuts in the app."
             let planned = [AgentSession(record: r1), AgentSession(record: r2), AgentSession(record: r3)]
-            model.store.load(fixtures: planned + Fixtures.all())
+            model.store.load(fixtures: planned + Array(Fixtures.all().prefix(3)))
             model.store.setStartTime(planned[0], at: Date().addingTimeInterval(252))
             model.store.setStartTime(planned[1], at: SnoozeUntil.tomorrow())
             model.store.selectedId = planned[0].id
-            if scene == "later-hidden" { model.overviewMode = .snoozed }
+            model.laterOpen = scene == "later-open"
         case "budget", "budget-edit":
             // Budgets on four cards: under the cap, near it, over the dollar cap, over the time cap.
             let caps: [(Double, AgentBudget, Double)] = [
