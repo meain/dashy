@@ -76,6 +76,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Sound for "needs you" notifications: nil = system default, "none" = silent,
     /// a name from /System/Library/Sounds, or an absolute path to an audio file.
     public var notificationSound: String?
+    /// Also send the "Done" notification while Dashy is the frontmost app, for an agent you aren't looking at (nil = off).
+    public var doneWhileFocused: Bool?
+    public var notifiesDoneWhileFocused: Bool { doneWhileFocused ?? false }
     /// Your own wording for the card's quick-reply chips, keyed by `ChipPrompt` raw value (nil = defaults).
     public var chipPrompts: [String: String]?
     /// Your own quick-reply chips, in order (nil = the built-ins).

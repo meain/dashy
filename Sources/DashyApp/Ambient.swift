@@ -96,6 +96,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         return model.isActive && model.isShowing(s)
     }
 
+    /// The "Done" notification is also held back while Dashy is frontmost, unless Settings allows it.
+    private func suppressDone(_ s: AgentSession) -> Bool {
+        DoneNotifyPolicy.suppress(watching: isWatching(s), appActive: model.isActive,
+                                  allowFocused: model.store.settings.notifiesDoneWhileFocused)
+    }
+
     /// The Settings sound for a notification that is about to be posted (needs you, done, or one an agent asked
     /// for): the system default rides on the notification, a custom sound is played here, Silent does neither.
     private func applySound(to content: UNMutableNotificationContent) {
@@ -173,13 +179,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func turnEnded(_ s: AgentSession, _ stop: StopReason) {
-        guard model.store.settings.notifications, stop != .cancelled, s.inFlightPrompts == 0, !isWatching(s),
+        guard model.store.settings.notifications, stop != .cancelled, s.inFlightPrompts == 0, !suppressDone(s),
               !s.isSubagent, let center else { return }
         let turn = s.turn
         Task {
             // The on-device summary is bounded by its own timeout; without one this doesn't wait.
             await s.summaryTask?.value
-            guard s.turn == turn, s.inFlightPrompts == 0, !isWatching(s) else { return }
+            guard s.turn == turn, s.inFlightPrompts == 0, !suppressDone(s) else { return }
             let content = UNMutableNotificationContent()
             content.title = s.title
             let last = s.entries.last { $0.kind == .agent }?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -733,6 +739,10 @@ struct SettingsView: View {
         Form {
             Section("Notifications") {
                 Toggle("Notify when an agent needs me or finishes", isOn: $store.settings.notifications)
+                Toggle("Also notify when an agent finishes while Dashy is focused", isOn: Binding(
+                    get: { store.settings.notifiesDoneWhileFocused },
+                    set: { store.settings.doneWhileFocused = $0 }))
+                    .disabled(!store.settings.notifications)
                 let sound = store.settings.notificationSound ?? ""
                 Picker("Sound", selection: Binding(get: { sound }, set: { store.settings.notificationSound = $0.isEmpty ? nil : $0 })) {
                     Text("Default").tag("")

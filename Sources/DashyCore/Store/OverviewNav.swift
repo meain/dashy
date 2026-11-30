@@ -147,3 +147,11 @@ public enum HotKeyChord {
         modifiers & (command | option | control) != 0
     }
 }
+
+/// When the "Done" notification is held back.
+public enum DoneNotifyPolicy {
+    /// Never for the chat you are looking at; while Dashy is frontmost only if `allowFocused` is on.
+    public static func suppress(watching: Bool, appActive: Bool, allowFocused: Bool) -> Bool {
+        watching || (appActive && !allowFocused)
+    }
+}

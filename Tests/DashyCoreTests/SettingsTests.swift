@@ -15,6 +15,21 @@ import Testing
         #expect(back.notificationSound == "/tmp/ding.wav")
     }
 
+    @Test func doneWhileFocusedDefaultsOffAndRoundTrips() throws {
+        var s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"notifications":true}"#.utf8))
+        #expect(!s.notifiesDoneWhileFocused)
+        s.doneWhileFocused = true
+        let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s))
+        #expect(back.notifiesDoneWhileFocused)
+    }
+
+    @Test func doneNotificationPolicy() {
+        #expect(DoneNotifyPolicy.suppress(watching: true, appActive: true, allowFocused: true))
+        #expect(DoneNotifyPolicy.suppress(watching: false, appActive: true, allowFocused: false))
+        #expect(!DoneNotifyPolicy.suppress(watching: false, appActive: true, allowFocused: true))
+        #expect(!DoneNotifyPolicy.suppress(watching: false, appActive: false, allowFocused: false))
+    }
+
     @Test func quickRepliesDefaultAndEdit() throws {
         var s = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"notifications":true}"#.utf8))
         #expect(s.quickReplyChips.count == ChipPrompt.allCases.count)
