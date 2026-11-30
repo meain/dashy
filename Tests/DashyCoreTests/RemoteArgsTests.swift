@@ -102,6 +102,13 @@ private func runArgs(_ argv: [String]) -> RemoteArgs? {
 
     // MARK: Parsing
 
+    @Test func debugCommandsTakeAWindow() throws {
+        let a = try #require(runArgs(["debug", "shot", "--window", "review", "/tmp/x.png"]))
+        #expect(a.positional == ["shot", "/tmp/x.png"])
+        #expect(a.flag("window") == "review")
+        #expect(usageMessage(["debug", "shot", "--windw", "main", "/tmp/x.png"]) != nil)
+    }
+
     @Test func compactActionsAreSwitches() throws {
         for action in ["undo", "redo", "list"] {
             let a = try #require(runArgs(["compact", "X", "--" + action]))

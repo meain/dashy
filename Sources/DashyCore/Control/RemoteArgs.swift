@@ -15,7 +15,7 @@ public struct RemoteArgs: Equatable, Sendable {
     public static let commands: Set<String> = [
         "agents", "show", "new", "send", "wait", "approve", "deny", "stop", "begin", "archive", "delete", "fork", "compact", "btw",
         "bookmark", "pin", "tag", "env", "schedule", "remote", "link", "ping", "help", "board",
-        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget", "versions", "switch", "branch", "forks",
+        "unarchive", "rename", "set", "rewind", "summarize", "note", "budget", "versions", "switch", "branch", "forks", "debug",
     ]
 
     /// Flags that take no value. A name missing here is read as `--name VALUE` and swallows the next argument.
@@ -49,6 +49,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "fork": return ["title", "wait", "timeout", "entry", "turn"]
         case "forks": return ["tree", "root", "all"]
         case "versions", "switch", "branch": return []
+        case "debug": return sub == "windows" ? [] : ["window"]
         case "compact": return ["undo", "redo", "list"]
         case "bookmark", "pin": return ["off"]
         case "env": return ["allow", "reload", "skip"]
@@ -230,8 +231,11 @@ dashy-cli — control the running Dashy app
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
       [--effort ..] [--catch-up|--no-catch-up] [--run-budget USD] [--run-budget-minutes N]   change only what you pass; "default" clears model, mode or effort; 0 clears a budget
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF
+  debug shot [--window main|quick|review|NAME] OUT.png   render a window of the Dashy Debug instance to a PNG, from inside the app (no Screen Recording needed)
+  debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug windows
+                                          drive the debug instance with synthetic events (no Accessibility needed). X Y are points from the window's top-left, as in the screenshot; KEY is like cmd+shift+p, escape, return, tab, up. Always targets the debug instance, whether or not DASHY_DEBUG=1 is set
   ping                                   is Dashy up?
-  mcp                                    MCP server on stdio for one agent (needs DASHY_AGENT_ID; Dashy starts it for its agents)
+  mcp                                   MCP server on stdio for one agent (needs DASHY_AGENT_ID; Dashy starts it for its agents)
   help | --help | -h                     this text (also what a bare dashy-cli prints)
 
 AGENT is an id, an id prefix (4+ characters) or part of the title. A "-" for prompt or text reads stdin.

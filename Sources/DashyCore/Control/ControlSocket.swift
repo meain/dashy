@@ -250,6 +250,19 @@ public enum ControlClient {
     }
 }
 
+/// Runs `debug.*` commands on the main thread through the handler the app attached (debug instance only).
+@MainActor
+final class DebugBox: @unchecked Sendable {
+    var handler: (@MainActor (String, JSONValue) async throws -> JSONValue)?
+
+    func run(_ cmd: String, _ args: JSONValue) async throws -> JSONValue {
+        guard DashyPaths.isDebugInstance, let handler else {
+            throw ControlError("The debug channel only exists in the Dashy Debug instance (start it with `make debug-open`)")
+        }
+        return try await handler(cmd, args)
+    }
+}
+
 /// The handler plus the socket, owned by the app (or a headless test).
 @MainActor
 public final class ControlService {
@@ -261,10 +274,20 @@ public final class ControlService {
         handler = h
         let box = RemoteBox()
         remoteBox = box
+        let dbg = debugBox
         server = ControlServer(path: path) { cmd, args in
             if cmd == "remote-status" || cmd == "remote-pair" { return try await box.run(cmd) }
+            if cmd.hasPrefix("debug.") { return try await dbg.run(cmd, args) }
             return try await h.handle(cmd, args)
         }
+    }
+
+    private let debugBox = DebugBox()
+    /// The in-app debug channel (`dashy-cli debug ...`: screenshots and synthetic input). Only a debug instance
+    /// accepts it; the primary answers every `debug.*` command with an error whatever is attached.
+    public func attach(debug handler: @escaping @MainActor (_ cmd: String, _ args: JSONValue) async throws -> JSONValue) {
+        guard DashyPaths.isDebugInstance else { return }
+        debugBox.handler = handler
     }
 
     private let remoteBox: RemoteBox

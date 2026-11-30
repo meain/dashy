@@ -1,0 +1,229 @@
+import AppKit
+import DashyCore
+
+/// The in-app debug channel behind `dashy-cli debug ...`: screenshots and synthetic input for the Dashy Debug
+/// instance, done from inside the process, so neither Screen Recording nor Accessibility is needed (both are
+/// reset on every rebuild of an unsigned debug app). `ControlService.attach(debug:)` only accepts it in a debug
+/// instance; the primary never runs this code.
+///
+/// Coordinates are points from the window's top-left, the same as in a screenshot (the frame view, so the
+/// custom title bar is included). Events are real `NSEvent`s sent through `NSApp.sendEvent`, so SwiftUI hit
+/// testing, text fields, the main menu's key equivalents and `KeyRouter`'s monitor all see them.
+@MainActor
+enum DebugChannel {
+    static func handle(model: AppModel, cmd: String, args: JSONValue) async throws -> JSONValue {
+        switch cmd {
+        case "debug.windows":
+            return .array(NSApp.windows.filter { isReal($0) }.map { w in
+                let size = frameView(w)?.bounds.size ?? .zero
+                return ["name": .string(name(of: w)), "title": .string(w.title), "key": .bool(w.isKeyWindow),
+                        "visible": .bool(w.isVisible), "width": .int(Int(size.width)), "height": .int(Int(size.height))]
+            })
+        case "debug.shot":
+            let w = try window(args, model: model)
+            guard let out = args["out"]?.stringValue, !out.isEmpty else { throw ControlError("Missing \"out\"") }
+            let (png, px) = try render(w)
+            try png.write(to: URL(fileURLWithPath: out))
+            return ["path": .string(out), "width": .int(Int(px.width)), "height": .int(Int(px.height)), "title": .string(w.title)]
+        case "debug.click":
+            let w = try window(args, model: model)
+            guard let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue else { throw ControlError("Missing \"x\" or \"y\"") }
+            let hit = try await click(w, x: x, y: y)
+            return ["title": .string(w.title), "hit": .string(hit)]
+        case "debug.type":
+            let w = try window(args, model: model)
+            guard let text = args["text"]?.stringValue else { throw ControlError("Missing \"text\"") }
+            prepare(w)
+            let target = describe(w.firstResponder)
+            for ch in text {
+                send(key: Key(char: ch), to: w)
+                await settle(0.01)
+            }
+            await settle(0.15)
+            return ["chars": .int(text.count), "target": .string(target)]
+        case "debug.key":
+            let w = try window(args, model: model)
+            guard let spec = args["key"]?.stringValue else { throw ControlError("Missing \"key\"") }
+            let key = try Key(spec: spec)
+            prepare(w)
+            send(key: key, to: w)
+            await settle(0.3)
+            return ["title": .string(w.title), "target": .string(describe(w.firstResponder))]
+        default:
+            throw ControlError("Unknown debug command \"\(cmd)\"")
+        }
+    }
+
+    // MARK: Windows
+
+    private static func isReal(_ w: NSWindow) -> Bool {
+        w.isVisible && frameView(w) != nil && !(w is OffscreenWindow) && w.frame.width > 40
+    }
+
+    private static func frameView(_ w: NSWindow) -> NSView? { w.contentView?.superview ?? w.contentView }
+
+    /// A short name for `--window`: the SwiftUI scene id ("main", "chat", "settings", ...), the menu bar picker as "menubar".
+    private static func name(of w: NSWindow) -> String {
+        if w is NSPanel, w.level == .popUpMenu { return "menubar" }
+        let id = w.identifier?.rawValue.lowercased() ?? ""
+        if id.contains("main") || (id.isEmpty && w.title == "Dashy") { return "main" }
+        for known in ["chat", "terminal", "note", "widget", "board", "settings"] where id.contains(known) { return known }
+        return id.isEmpty ? (w.title.isEmpty ? "untitled" : w.title.lowercased()) : id
+    }
+
+    private static func window(_ args: JSONValue, model: AppModel) throws -> NSWindow {
+        let want = (args["window"]?.stringValue ?? "main").lowercased()
+        let all = NSApp.windows.filter { isReal($0) }
+        func find(_ n: String) -> NSWindow? { all.first { name(of: $0) == n } ?? all.first { name(of: $0).contains(n) || $0.title.lowercased().contains(n) } }
+        switch want {
+        case "quick":
+            // The quick-agent panel is an overlay of the main window (⌘K with no match), not a window of its own.
+            guard model.quickStartOpen, let w = find("main") else {
+                throw ControlError("The quick-agent panel isn't open. Open it first, e.g. `dashy-cli debug key cmd+k`, then type something that matches no agent.")
+            }
+            return w
+        case "review":
+            guard model.reviewOpen, let w = find("main") else {
+                throw ControlError("Review isn't open in the main window. Open one from an agent card first (the agent's Review button, or its palette entry).")
+            }
+            return w
+        default:
+            guard let w = find(want) else {
+                let open = all.map { name(of: $0) }.joined(separator: ", ")
+                throw ControlError("No open window matches \"\(want)\" (open: \(open.isEmpty ? "none" : open)). Try `dashy-cli debug windows`.")
+            }
+            return w
+        }
+    }
+
+    // MARK: Screenshot
+
+    private static func render(_ w: NSWindow) throws -> (Data, NSSize) {
+        guard let view = frameView(w) else { throw ControlError("The window has no content view") }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ControlError("Couldn't allocate a bitmap for the window") }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw ControlError("PNG encoding failed") }
+        return (png, NSSize(width: rep.pixelsWide, height: rep.pixelsHigh))
+    }
+
+    // MARK: Input
+
+    private static func settle(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// Make the window key without activating the app or raising it above the user's windows.
+    private static func prepare(_ w: NSWindow) {
+        if !w.isKeyWindow { w.makeKey() }
+    }
+
+    private static func describe(_ r: NSResponder?) -> String {
+        guard let r else { return "none" }
+        // SwiftUI's generic names run to hundreds of characters; the type before the first "<" is what matters.
+        return String(String(describing: type(of: r)).prefix { $0 != "<" })
+    }
+
+    private static var eventNumber = 1000
+
+    private static func mouse(_ type: NSEvent.EventType, _ p: NSPoint, _ w: NSWindow, clicks: Int) -> NSEvent? {
+        eventNumber += 1
+        return NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                  windowNumber: w.windowNumber, context: nil, eventNumber: eventNumber, clickCount: clicks,
+                                  pressure: type == .leftMouseUp ? 0 : 1)
+    }
+
+    private static func click(_ w: NSWindow, x: Double, y: Double) async throws -> String {
+        guard let frame = frameView(w) else { throw ControlError("The window has no content view") }
+        guard x >= 0, y >= 0, x <= frame.bounds.width, y <= frame.bounds.height else {
+            throw ControlError("(\(x), \(y)) is outside the window (\(Int(frame.bounds.width))x\(Int(frame.bounds.height)) points)")
+        }
+        // Window base coordinates have the origin at the bottom-left.
+        let p = NSPoint(x: x, y: frame.bounds.height - y)
+        let hit = frame.hitTest(frame.convert(p, from: nil)).map { describe($0) } ?? "nothing"
+        prepare(w)
+        guard let down = mouse(.leftMouseDown, p, w, clicks: 1), let up = mouse(.leftMouseUp, p, w, clicks: 1) else {
+            throw ControlError("Couldn't create the mouse events")
+        }
+        NSApp.sendEvent(down)
+        await settle(0.05)
+        NSApp.sendEvent(up)
+        await settle(0.3)
+        return hit
+    }
+
+    struct Key {
+        var code: UInt16 = 0
+        var chars = ""
+        var plain = ""
+        var flags: NSEvent.ModifierFlags = []
+
+        /// One character of typed text.
+        init(char: Character) {
+            let s = String(char)
+            chars = s
+            plain = s.lowercased()
+            if s != plain { flags.insert(.shift) }
+            switch char {
+            case "\n": code = 36; chars = "\r"; plain = "\r"
+            case "\t": code = 48
+            default: code = Self.codes[plain] ?? 0
+            }
+        }
+
+        /// "cmd+shift+p", "escape", "return", "ctrl+c", "alt+left".
+        init(spec: String) throws {
+            var parts = spec.lowercased().components(separatedBy: "+")
+            // "cmd++" is the plus key.
+            if parts.count > 1, parts.last == "" { parts.removeLast(); parts[parts.count - 1] = "+" }
+            guard let key = parts.last, !key.isEmpty else { throw ControlError("Empty key") }
+            for m in parts.dropLast() {
+                switch m {
+                case "cmd", "command", "meta", "super": flags.insert(.command)
+                case "shift": flags.insert(.shift)
+                case "ctrl", "control": flags.insert(.control)
+                case "alt", "opt", "option": flags.insert(.option)
+                default: throw ControlError("Unknown modifier \"\(m)\" in \"\(spec)\" (cmd, shift, ctrl, alt)")
+                }
+            }
+            if let s = Self.named[key] {
+                code = s.code
+                chars = s.chars
+                plain = s.chars
+                if s.arrow { flags.formUnion([.function, .numericPad]) }
+            } else if key.count == 1 {
+                code = Self.codes[key] ?? 0
+                plain = key
+                // ⇧ shows in the characters of a letter; ⌘ and ⌃ keep it lower case, as AppKit reports them.
+                let shifted = flags.contains(.shift) && key.first!.isLetter
+                chars = shifted && !flags.contains(.command) && !flags.contains(.control) ? key.uppercased() : key
+            } else {
+                throw ControlError("Unknown key \"\(key)\" in \"\(spec)\". Use a single character or one of: \(Self.named.keys.sorted().joined(separator: ", "))")
+            }
+        }
+
+        static let named: [String: (code: UInt16, chars: String, arrow: Bool)] = [
+            "return": (36, "\r", false), "enter": (36, "\r", false), "tab": (48, "\t", false), "space": (49, " ", false),
+            "delete": (51, "\u{7f}", false), "backspace": (51, "\u{7f}", false), "escape": (53, "\u{1b}", false), "esc": (53, "\u{1b}", false),
+            "left": (123, "\u{F702}", true), "right": (124, "\u{F703}", true), "down": (125, "\u{F701}", true), "up": (126, "\u{F700}", true),
+        ]
+
+        /// US ANSI virtual key codes.
+        static let codes: [String: UInt16] = [
+            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15,
+            "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "=": 24, "9": 25, "7": 26, "-": 27, "8": 28, "0": 29,
+            "]": 30, "o": 31, "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "'": 39, "k": 40, ";": 41, "\\": 42, ",": 43, "/": 44,
+            "n": 45, "m": 46, ".": 47, " ": 49, "`": 50,
+        ]
+    }
+
+    private static func send(key: Key, to w: NSWindow) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: key.flags,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+                                           characters: key.chars, charactersIgnoringModifiers: key.plain, isARepeat: false, keyCode: key.code)
+            else { continue }
+            NSApp.sendEvent(e)
+        }
+    }
+}

@@ -44,6 +44,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         awake = AwakeKeeper(store: store)
         super.init()
         control.attach(remote: remote)
+        let m = model
+        control.attach(debug: { cmd, args in try await DebugChannel.handle(model: m, cmd: cmd, args: args) })
         AppDelegate.shared = self
     }
 

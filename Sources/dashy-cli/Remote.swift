@@ -419,6 +419,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if json { printJSON(r) } else { out("\(cmd): \(r["title"]?.stringValue ?? r["deleted"]?.stringValue ?? r["archived"]?.stringValue ?? "ok")") }
         case "schedule":
             return await runScheduleRemote(a)
+        case "debug":
+            return await runDebugRemote(a)
         default:
             return nil
         }
@@ -491,6 +493,59 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
         return 1
     }
     return 0
+}
+
+/// `debug shot|click|type|key|windows`: the in-app debug channel of the Dashy Debug instance. It always talks
+/// to the debug socket (never the primary's), and the app refuses it anywhere else.
+func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
+    func usage() -> Int32 {
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug windows")
+        return 2
+    }
+    setenv("DASHY_DEBUG", "1", 1)
+    let window: JSONValue = .string(a.flag("window") ?? "main")
+    let rest = Array(a.positional.dropFirst())
+    do {
+        switch a.positional.first {
+        case "shot":
+            guard rest.count == 1 else { return usage() }
+            let path = URL(fileURLWithPath: (rest[0] as NSString).expandingTildeInPath).standardized.path
+            let r = try await debugCall("debug.shot", ["window": window, "out": .string(path)])
+            out("\(r["path"]?.stringValue ?? path) (\(r["width"]?.intValue ?? 0)x\(r["height"]?.intValue ?? 0) px, window \"\(r["title"]?.stringValue ?? "")\")")
+        case "click":
+            guard rest.count == 2, let x = Double(rest[0]), let y = Double(rest[1]) else { return usage() }
+            let r = try await debugCall("debug.click", ["window": window, "x": .double(x), "y": .double(y)])
+            out("clicked \(rest[0]),\(rest[1]) in \"\(r["title"]?.stringValue ?? "")\" on \(r["hit"]?.stringValue ?? "?")")
+        case "type":
+            guard rest.count == 1 else { return usage() }
+            let r = try await debugCall("debug.type", ["window": window, "text": .string(readText(rest[0]))])
+            out("typed \(r["chars"]?.intValue ?? 0) characters into \(r["target"]?.stringValue ?? "?")")
+        case "key":
+            guard rest.count == 1 else { return usage() }
+            let r = try await debugCall("debug.key", ["window": window, "key": .string(rest[0])])
+            out("sent \(rest[0]) to \"\(r["title"]?.stringValue ?? "")\" (first responder \(r["target"]?.stringValue ?? "?"))")
+        case "windows":
+            guard rest.isEmpty else { return usage() }
+            let r = try await debugCall("debug.windows", [:])
+            for w in r.arrayValue ?? [] {
+                out("\(w["name"]?.stringValue ?? "")\t\(w["key"]?.boolValue == true ? "key" : "   ")\t\(w["width"]?.intValue ?? 0)x\(w["height"]?.intValue ?? 0)\t\(w["title"]?.stringValue ?? "")")
+            }
+        default:
+            return usage()
+        }
+    } catch {
+        errOut("error: \((error as? ControlError)?.message ?? "\(error)")")
+        return 1
+    }
+    return 0
+}
+
+private func debugCall(_ cmd: String, _ args: JSONValue) async throws -> JSONValue {
+    do {
+        return try await ControlClient.call(cmd, args)
+    } catch let e as ControlError where e.message.hasPrefix("Dashy isn't running") {
+        throw ControlError("Dashy Debug isn't running (no control socket at \(DashyPaths.controlSocket)). Start it with `make debug-open`, then retry.")
+    }
 }
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
