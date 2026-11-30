@@ -50,3 +50,4 @@ Supporting files follow the repo rules: HTML mockups are light mode, images go t
 ## Proposals
 
 - [reply-to-selection](reply-to-selection/proposal.md): quote one or several selections from the transcript and reply to them (deferred)
+- [popup-terminal](popup-terminal/proposal.md): a hotkey-summoned shell not tied to any agent or project, for one-off tasks (deferred)
