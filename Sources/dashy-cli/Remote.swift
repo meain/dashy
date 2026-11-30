@@ -174,7 +174,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             var args: JSONValue = ["prompt": .string(a.positional.first.map(readText) ?? ""), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan")), "afterFree": .bool(a.has("after-free"))]
-            for k in ["isolation", "model", "mode", "effort", "title", "resume"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            for k in ["isolation", "model", "mode", "effort", "title", "resume", "at"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             if let v = a.flag("budget") { args = args.setting("budget", .string(v)) }
             if let v = a.flag("budget-minutes") { args = args.setting("budgetMinutes", .string(v)) }
             let r = try await ControlClient.call("start", args)
