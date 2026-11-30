@@ -4,15 +4,32 @@ import DashyCore
 import SwiftUI
 import WebKit
 
-/// Renders ```mermaid blocks to a vector picture (a PDF of the SVG, so it stays sharp at any zoom) with the mermaid.js that `make mermaid` installs (`scripts/install-mermaid.sh`).
+/// Renders ```mermaid blocks to a vector picture (a PDF of the SVG, so it stays sharp at any zoom) with pele, the
+/// mermaid-to-SVG library vendored in `Vendor/pele` and bundled into the app (`scripts/bundle.sh`).
 /// One hidden web view does all the work, one diagram at a time, and the result is cached by source.
 @MainActor
 final class MermaidRenderer: NSObject, WKNavigationDelegate {
     static let shared = MermaidRenderer()
 
-    static var dir: URL { DashyPaths.primaryAppSupport.appendingPathComponent("mermaid", isDirectory: true) }
-    /// Checked once per launch: installing mermaid takes a restart, and blocks must not hit the disk on every redraw.
-    static let isInstalled = FileManager.default.fileExists(atPath: dir.appendingPathComponent("mermaid.min.js").path)
+    /// Part of the disk cache key: bump it when `Vendor/pele` is upgraded so old diagrams are drawn again.
+    static let engine = "pele-1.13.0"
+
+    /// The bundled script: `Contents/Resources/pele.js` in the app, else `Vendor/pele` found above the executable
+    /// (`.build/debug/dashy` for snapshots and `make dev`). Read once per launch so blocks never hit the disk on a redraw.
+    private static let script: String? = {
+        var candidates: [URL] = []
+        if let bundled = Bundle.main.url(forResource: "pele", withExtension: "js") { candidates.append(bundled) }
+        var dir = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+        for _ in 0..<6 {
+            candidates.append(dir.appendingPathComponent("Vendor/pele/pele.global.js"))
+            dir.deleteLastPathComponent()
+        }
+        for url in candidates {
+            if let text = try? String(contentsOf: url, encoding: .utf8) { return text }
+        }
+        return nil
+    }()
+    static let isInstalled = script != nil
 
     private static let width: CGFloat = 1200
 
@@ -31,12 +48,12 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         Task { _ = try? await page() }
     }
 
-    private static var diskDir: URL { dir.appendingPathComponent("cache", isDirectory: true) }
+    private static var diskDir: URL { DashyPaths.primaryAppSupport.appendingPathComponent("diagrams", isDirectory: true) }
 
-    /// Finished diagrams are kept as PDFs named by the source's hash and the size in points, so a diagram that was
-    /// drawn once shows at once after a restart too.
+    /// Finished diagrams are kept as PDFs named by the hash of the engine version and source, and the size in points,
+    /// so a diagram that was drawn once shows at once after a restart too.
     private func diskKey(_ code: String) -> String {
-        SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
+        SHA256.hash(data: Data((Self.engine + "\n" + code).utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private func fromDisk(_ code: String) -> NSImage? {
@@ -78,7 +95,9 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
 
     private func page() async throws -> WKWebView {
         if let web { return web }
+        guard let script = Self.script else { throw Failure(errorDescription: "The diagram renderer is missing from the app") }
         let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: Self.width, height: 800), configuration: config)
         view.navigationDelegate = self
         view.setValue(false, forKey: "drawsBackground")
@@ -93,7 +112,11 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         web = view
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             loading = c
-            view.loadFileURL(Self.dir.appendingPathComponent("page.html"), allowingReadAccessTo: Self.dir)
+            view.loadHTMLString("""
+                <!doctype html><html><head><meta charset="utf-8">
+                <style>html,body{margin:0;background:#fff}body{display:inline-block;padding:12px}</style>
+                </head><body></body></html>
+                """, baseURL: nil)
         }
         return view
     }
@@ -116,18 +139,22 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
         let size: Any?
         do {
             size = try await view.callAsyncJavaScript("""
-                const r = await mermaid.render('d' + Date.now(), code);
+                const r = pele.render(code, {
+                    fontFamily: "-apple-system, 'Helvetica Neue', Helvetica, sans-serif",
+                    fontFamilyMono: "ui-monospace, Menlo, monospace",
+                    links: false, images: false });
                 document.body.innerHTML = r.svg;
+                document.body.firstElementChild.style.maxWidth = 'none';
                 const b = document.body.getBoundingClientRect();
                 return [Math.ceil(b.width), Math.ceil(b.height)];
                 """, arguments: ["code": code], contentWorld: .page)
         } catch {
-            // Mermaid leaves its error bubble in the page; the message is what the author needs.
+            // Pele throws a PeleError whose message names the line and what it expected.
             let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
             throw Failure(errorDescription: message)
         }
         guard let dims = size as? [Double], dims.count == 2, dims[0] > 0, dims[1] > 0 else {
-            throw Failure(errorDescription: "Mermaid produced an empty diagram")
+            throw Failure(errorDescription: "The diagram came out empty")
         }
         let rect = CGRect(x: 0, y: 0, width: dims[0], height: dims[1])
         view.setFrameSize(CGSize(width: Self.width, height: max(800, rect.height)))

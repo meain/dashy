@@ -20,7 +20,7 @@ help:
 	@echo "make snapshots    render every scene"
 	@echo "make e2e          real-agent end-to-end check through AgentStore (costs a few cents, haiku)"
 	@echo "make adapter      install the pinned claude-agent-acp"
-	@echo "make mermaid      install the pinned mermaid.js so mermaid blocks render as diagrams"
+	@echo "make mermaid      install the pinned mermaid.js for the Android build (the Mac app renders diagrams with the bundled pele)"
 	@echo "make clean        remove .build and build/"
 
 build:
