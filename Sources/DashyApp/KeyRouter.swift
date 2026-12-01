@@ -65,8 +65,13 @@ final class KeyRouter {
         return w.isSheet || id.contains("terminal") || id.contains("note") || id.contains("widget") || id.contains("settings") || w.attachedSheet != nil
     }
 
+    /// The window the debug channel is sending keys to right now (see DebugChannel.send); nil otherwise.
+    static weak var debugTarget: NSWindow?
+
     static var textInputFocused: Bool {
-        guard let r = NSApp.keyWindow?.firstResponder else { return false }
+        // `keyWindow` is nil while the app isn't active (the debug channel types into a window without activating
+        // Dashy), and then bare keys would be taken from a focused text field.
+        guard let r = (NSApp.keyWindow ?? debugTarget)?.firstResponder else { return false }
         return r is NSText || r is TerminalView
     }
 

@@ -34,7 +34,7 @@ struct ShellCard: View {
 
     private var meta: String {
         var parts = [run.timedOut ? "timed out" : "exit \(run.exitCode)", Format.duration(run.seconds)]
-        if run.totalLines > 0 { parts.append("\(run.totalLines) lines") }
+        if run.totalLines > 0 { parts.append(run.totalLines == 1 ? "1 line" : "\(run.totalLines) lines") }
         if contextOnly { parts.append("added to context") }
         return parts.joined(separator: " · ")
     }

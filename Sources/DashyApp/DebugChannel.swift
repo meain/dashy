@@ -221,6 +221,8 @@ enum DebugChannel {
     }
 
     private static func send(key: Key, to w: NSWindow) {
+        KeyRouter.debugTarget = w
+        defer { KeyRouter.debugTarget = nil }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let e = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: key.flags,
                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
