@@ -419,3 +419,13 @@ final class FakeOptionsAdapter: @unchecked Sendable {
         #expect(AgentSession.reapplyPlan(opts, model: "Haiku", mode: nil, effort: "low").map { "\($0.0)=\($0.1)" } == ["model=haiku"])
     }
 }
+
+@MainActor
+@Test func markUnreadRoundTrip() {
+    let s = AgentSession.fixture(record: rec(), updates: [])
+    #expect(s.state == .idle)
+    s.markUnread()
+    #expect(s.state == .unread)
+    s.markRead()
+    #expect(s.state == .idle)
+}
