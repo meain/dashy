@@ -25,6 +25,8 @@ cp "$(dirname "$bin")/dashy-cli" "$app/Contents/MacOS/dashy-cli"
 cp scripts/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 # pele renders ```mermaid blocks (see MermaidView.swift).
 cp Vendor/pele/pele.global.js "$app/Contents/Resources/pele.js"
+# The plugin every agent loads (the `dashy` skill); DashyMCP.pluginPath passes it to each session.
+cp -R Plugin "$app/Contents/Resources/dashy-plugin"
 # The iroh sidecar (phone remote away from the local network). Skipped with a warning when cargo is missing.
 if command -v cargo >/dev/null 2>&1; then
   profile_flag=(); [ "$config" = release ] && profile_flag=(--release)

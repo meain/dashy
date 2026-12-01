@@ -338,6 +338,20 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         #expect(t.meta?["jetbrains"]?["air"]?["customInstructions"]?.stringValue?.contains("set_status") == true)
         #expect(DashyMCP.tools(agentId: id, cli: nil).servers.isEmpty)
     }
+
+    @Test func sessionsLoadTheBundledPluginAndKeepEnv() throws {
+        // `swift test` runs from the repo root, so Plugin/ is found from the working directory.
+        let path = try #require(DashyMCP.pluginPath())
+        #expect(FileManager.default.fileExists(atPath: path + "/skills/dashy/SKILL.md"))
+        let t = DashyMCP.tools(agentId: UUID(), cli: "/x/dashy-cli", socket: "/tmp/s.sock")
+        let plugin = t.meta?["claudeCode"]?["options"]?["plugins"]?[0]
+        #expect(plugin?["type"]?.stringValue == "local" && plugin?["path"]?.stringValue == path)
+        // The project env is added next to the plugin, not over it.
+        let out = ProjectEnv.apply(["FOO": "1"], to: t)
+        #expect(out.meta?["claudeCode"]?["options"]?["env"]?["FOO"]?.stringValue == "1")
+        #expect(out.meta?["claudeCode"]?["options"]?["plugins"]?[0]?["path"]?.stringValue == path)
+        #expect(out.meta?["jetbrains"]?["air"]?["customInstructions"]?.stringValue?.contains("dashy` skill") == true)
+    }
 }
 
 private final class LockedLog: @unchecked Sendable {
