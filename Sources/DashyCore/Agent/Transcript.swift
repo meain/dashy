@@ -24,9 +24,13 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
     public var compactionId: String?
     /// Images sent with a user message, shown instead of a "📎 name" line.
     public var images: [EntryImage] = []
+    /// A `!command` the user ran: drawn as an output card. On a `.user` entry the output went to the agent as the
+    /// turn; on a `.notice` it is waiting to go with the next message.
+    public var shell: ShellRun?
 
     public init(id: String = UUID().uuidString, kind: Kind, text: String = "", messageId: String? = nil,
-                date: Date = Date(), turn: Int = 0, compactionId: String? = nil, images: [EntryImage] = [])
+                date: Date = Date(), turn: Int = 0, compactionId: String? = nil, images: [EntryImage] = [],
+                shell: ShellRun? = nil)
     {
         self.id = id
         self.kind = kind
@@ -36,6 +40,7 @@ public struct TranscriptEntry: Identifiable, Sendable, Hashable {
         self.turn = turn
         self.compactionId = compactionId
         self.images = images
+        self.shell = shell
     }
 
     public var toolCallId: String? {

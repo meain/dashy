@@ -179,6 +179,12 @@ public final class AgentSession: Identifiable {
     public private(set) var turnSummary: String?
     /// Short replies the on-device model suggests after a turn ends.
     public private(set) var suggestedReplies: [String] = []
+    /// The `!command` being run for this agent, if any (the composer shows it until the output arrives).
+    public internal(set) var runningShell: String?
+    /// Output of `!commands` added to the context with ⌘↩: goes in front of the next message (see `takePromptBlocks`).
+    @ObservationIgnored var contextNotes: [String] = []
+    /// The run the next user message is the output of; the transcript draws it as a card (see `AgentStore.runShell`).
+    @ObservationIgnored var nextUserShell: ShellRun?
     /// Set by the store; the on-device model is only used while it returns true.
     @ObservationIgnored public var aiSummariesEnabled: () -> Bool = { false }
     /// Set by the store; suggested reply pills are only generated while it returns true.
@@ -701,6 +707,13 @@ public final class AgentSession: Identifiable {
         send(blocks: [.text(text)], display: text)
     }
 
+    /// A `!command`'s output the user wants the agent to know about without starting a turn: shown as a card now,
+    /// sent in front of the next message.
+    public func addShellContext(_ run: ShellRun) {
+        contextNotes.append(run.contextText)
+        entries.append(TranscriptEntry(kind: .notice(severity: "shell"), text: "$ \(run.command)", turn: turn, shell: run))
+    }
+
     /// `silent` is for prompts Dashy sends on its own (compaction): no user message, no turn number, no
     /// "finished" notification, and the agent's place in Overview doesn't change.
     public func send(blocks: [ContentBlock], display: String, after cancelling: Task<Void, Never>? = nil,
@@ -744,7 +757,8 @@ public final class AgentSession: Identifiable {
         var parts = carried
         if !silent {
             let userEntry = TranscriptEntry(kind: .user, text: display, turn: thisTurn,
-                                      images: (shown ?? blocks).compactMap(EntryImage.init(block:)))
+                                      images: (shown ?? blocks).compactMap(EntryImage.init(block:)), shell: nextUserShell)
+            nextUserShell = nil
             parts.append(QueuedPart(id: userEntry.id, blocks: blocks, display: display))
             if inFlightPrompts > 0 { queue.append(QueuedPrompt(parts: parts, summary: summary)) }
             entries.append(userEntry)
@@ -871,9 +885,16 @@ public final class AgentSession: Identifiable {
 
     /// The blocks to send: a summary the agent hasn't seen yet goes first, in a block of its own. It is used once.
     func takePromptBlocks(_ blocks: [ContentBlock]) -> [ContentBlock] {
-        guard let summary = record.pendingSummary else { return blocks }
-        record.pendingSummary = nil
-        return [.text(ConversationSummary.block(for: summary))] + blocks
+        var lead: [ContentBlock] = []
+        if let summary = record.pendingSummary {
+            record.pendingSummary = nil
+            lead.append(.text(ConversationSummary.block(for: summary)))
+        }
+        if !contextNotes.isEmpty {
+            lead.append(.text(contextNotes.joined(separator: "\n")))
+            contextNotes = []
+        }
+        return lead + blocks
     }
 
     /// Flag the env as out of date when a file direnv watches changed since it was loaded.

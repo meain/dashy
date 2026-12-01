@@ -23,6 +23,23 @@ extension Fixtures {
         return s
     }
 
+    /// `!command`s: a build that failed with a long scrolling output (sent to the agent), and a quick one added to the
+    /// context only (⌘↩).
+    static func shellRuns() -> AgentSession {
+        let r = record("Fix the failing composer test", project: "api-server", ago: 90, cost: 0.31)
+        let s = AgentSession.fixture(record: r, updates: [config(model: "opus", mode: "acceptEdits")], prompts: [])
+        let long = (1...60).map { "Compiling Module\($0) (\($0) of 60)" }.joined(separator: "\n") + "\n✗ ComposerTests.testBang\nExecuted 41 tests, 1 failure\n"
+        let failed = ShellRun(id: "a1", command: "make test", cwd: r.cwd, exitCode: 2, seconds: 14.2, output: long, totalLines: 63,
+                              path: "/tmp/dashy-bang/a1/out.txt", truncated: true, timedOut: false, contextText: "")
+        s.addFixtureEntry(TranscriptEntry(kind: .user, text: "$ make test", turn: 1, shell: failed))
+        s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "`testBang` expects the exit code in the card header. I'll fix `Composer.swift`.", turn: 1))
+        let quick = ShellRun(id: "b1", command: "git status -sb", cwd: r.cwd, exitCode: 0, seconds: 0.1,
+                             output: "## main...origin/main\n M Sources/DashyApp/Composer.swift\n", totalLines: 2,
+                             path: "/tmp/dashy-bang/b1/out.txt", truncated: false, timedOut: false, contextText: "")
+        s.addFixtureEntry(TranscriptEntry(kind: .notice(severity: "shell"), text: "$ git status -sb", turn: 1, shell: quick))
+        return s
+    }
+
     /// A turn cut short by an adapter crash (the Continue chip), then a message that failed because the API
     /// was overloaded (Retry on the banner).
     static func retryAndContinue() -> AgentSession {

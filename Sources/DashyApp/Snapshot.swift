@@ -120,6 +120,11 @@ enum SnapshotRunner {
             let a = scene == "queued" ? Fixtures.queuedAndQuiet() : Fixtures.retryAndContinue()
             model.store.load(fixtures: [a] + Fixtures.all())
             model.store.selectedId = a.id
+        case "shell":
+            // `!command` cards in a transcript: sent as a turn (scrolling output) and added to the context only.
+            let a = Fixtures.shellRuns()
+            model.store.load(fixtures: [a] + Fixtures.all())
+            model.store.selectedId = a.id
         case "afterfree":
             // The project queue: a message held (⌥↩) behind a working agent in the same folder, shown on its card
             // and above its composer, and a planned agent queued second.

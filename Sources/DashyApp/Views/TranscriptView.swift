@@ -530,6 +530,10 @@ struct EntryView: View, Equatable {
 
     var body: some View {
         switch entry.kind {
+        case .user where entry.shell != nil:
+            ShellCard(run: entry.shell!)
+        case .notice where entry.shell != nil:
+            ShellCard(run: entry.shell!, contextOnly: true)
         case .user:
             HStack {
                 Spacer(minLength: 80)

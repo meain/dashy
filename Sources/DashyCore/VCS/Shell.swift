@@ -130,7 +130,7 @@ public enum Shell {
         return stdout
     }
 
-    private static func makeProcess(_ tool: String, _ args: [String], cwd: String, env: [String: String]) throws -> Process {
+    static func makeProcess(_ tool: String, _ args: [String], cwd: String, env: [String: String]) throws -> Process {
         guard let exe = ShellEnvironment.shared.which(tool) else {
             throw ShellError(command: tool, status: 127, stderr: "\(tool) not found on PATH")
         }

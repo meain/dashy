@@ -997,6 +997,12 @@ struct QuickReply: View {
     private func send(interrupt: Bool) {
         let t = (model.drafts[agent.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        if t.hasPrefix("!") {
+            guard let command = BangShell.command(in: t), agent.runningShell == nil else { return }
+            model.store.runShell(command, in: agent, send: !interrupt)
+            model.drafts[agent.id] = nil
+            return
+        }
         model.store.send(t, to: agent, interrupt: interrupt)
         model.drafts[agent.id] = nil
     }

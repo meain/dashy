@@ -574,6 +574,24 @@ public final class AgentStore {
         send(blocks: [.text(text)], display: text, to: s, interrupt: interrupt)
     }
 
+    /// A `!command` from the composer: run it in the agent's working directory, then either send the output to the
+    /// agent as a turn (`send`) or keep it for the next message. The transcript shows the whole output either way.
+    public func runShell(_ command: String, in s: AgentSession, send: Bool) {
+        guard s.runningShell == nil else { return }
+        s.runningShell = command
+        let cwd = s.record.cwd
+        Task {
+            let run = await BangShell.run(command, cwd: cwd)
+            s.runningShell = nil
+            if send {
+                s.nextUserShell = run
+                self.send(blocks: [.text(run.contextText)], display: "$ \(command)", to: s)
+            } else {
+                s.addShellContext(run)
+            }
+        }
+    }
+
     /// `display` is what the transcript and a restored draft show; `blocks` is what goes to the agent.
     public func send(blocks: [ContentBlock], display: String, to s: AgentSession, interrupt: Bool = false) {
         onUserSend?(s)

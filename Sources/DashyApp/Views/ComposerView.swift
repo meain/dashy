@@ -105,8 +105,18 @@ struct ComposerView: View {
                     .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
                     IconButton("paperclip", help: "Attach images or files (or paste / drop them)") { pickFiles() }
-                    Text("↩ send · ⇧↩ newline · ⌘↩ interrupt · ⌥↩ queue").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                    if let running = agent.runningShell {
+                        Text("Running $ \(running)…").font(Typo.mono(size: 11)).foregroundStyle(Palette.need).lineLimit(1)
+                    } else if shellMode {
+                        Text("SHELL").font(Typo.ui(size: 10, weight: .bold)).foregroundStyle(Palette.need)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 4))
+                        Text("↩ run and send to agent · ⌘↩ run, add to context only · \\! for a literal !")
+                            .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
+                    } else {
+                        Text("↩ send · ⇧↩ newline · ⌘↩ interrupt · ⌥↩ queue").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
                     Spacer()
                     if agent.isWorking {
                         Button("Cancel turn") { agent.stopTurn() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
@@ -116,7 +126,8 @@ struct ComposerView: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isDropTargeted ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isDropTargeted ? 2 : 1))
+                .strokeBorder(isDropTargeted ? Color.accentColor : shellMode ? Palette.need : Color(nsColor: .separatorColor),
+                              lineWidth: isDropTargeted ? 2 : 1))
         }
         .padding(.horizontal, compact ? 14 : 20)
         .padding(.bottom, 14)
@@ -141,6 +152,9 @@ struct ComposerView: View {
 
     private var attached: [Attachment] { model.attachments[agent.id] ?? [] }
 
+    /// The draft starts with "!": ↩ runs it as a shell command.
+    private var shellMode: Bool { text.hasPrefix("!") }
+
     private func add(_ new: [Attachment]) {
         guard !new.isEmpty else { return }
         model.attachments[agent.id, default: []] += new
@@ -158,6 +172,14 @@ struct ComposerView: View {
     private func submit(_ interrupt: Bool) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty || !attached.isEmpty else { return }
+        // A leading "!" is a shell command: ↩ runs it and sends the output, ⌘↩ only adds it to the context.
+        if t.hasPrefix("!") {
+            guard let command = BangShell.command(in: t), agent.runningShell == nil else { return }
+            model.store.runShell(command, in: agent, send: !interrupt)
+            text = ""
+            recall.reset()
+            return
+        }
         if let q = Self.btwQuestion(t) {
             model.askSideQuestion(agent, q)
             text = ""
