@@ -236,7 +236,8 @@ final class RemoteSession {
             let from = max(0, total - limit)
             openId = s.id
             let list = RemoteJSON.entries(s, from: from, to: total)
-            cache = Dictionary(uniqueKeysWithValues: list.suffix(Self.window).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
+            cache = Dictionary(list.suffix(Self.window).compactMap { e in e["id"]?.stringValue.map { ($0, e) } },
+                               uniquingKeysWith: { _, new in new })
             lastTotal = total
             lastTailId = s.entries.last?.id
             armThread(s, total: total)
@@ -585,7 +586,8 @@ final class RemoteSession {
         if armedOn !== s {
             let total = s.entries.count
             armThread(s, total: total)
-            cache = Dictionary(uniqueKeysWithValues: RemoteJSON.entries(s, from: max(0, total - Self.window), to: total).compactMap { e in e["id"]?.stringValue.map { ($0, e) } })
+            cache = Dictionary(RemoteJSON.entries(s, from: max(0, total - Self.window), to: total).compactMap { e in e["id"]?.stringValue.map { ($0, e) } },
+                               uniquingKeysWith: { _, new in new })
             lastTotal = total
             lastTailId = s.entries.last?.id
             host.stats.threadFrames += 1
