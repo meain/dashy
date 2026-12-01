@@ -6,6 +6,15 @@ struct AgentContextMenu: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        if !agent.isSubagent && agent.record.plannedPrompt == nil {
+            if agent.state == .unread {
+                Button("Mark as Read") { agent.markRead() }
+                Divider()
+            } else if agent.state == .idle {
+                Button("Mark as Unread") { agent.markUnread() }
+                Divider()
+            }
+        }
         Button("Review Changes") { model.select(agent.id); model.toggleReview() }
         Button("Toggle Terminal") { model.select(agent.id); model.toggleTerminal(agent) }
         Button("Open in Terminal App") { model.openInTerminalApp(agent) }

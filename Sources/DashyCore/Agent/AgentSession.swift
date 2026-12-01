@@ -1269,6 +1269,8 @@ public final class AgentSession: Identifiable {
     }
 
     public func markRead() { unread = false }
+    /// Puts a card you opened too early back to Done, until the next time you look at it.
+    public func markUnread() { unread = true }
 
     // MARK: Rewind
 
