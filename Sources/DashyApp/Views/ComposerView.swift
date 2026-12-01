@@ -111,7 +111,7 @@ struct ComposerView: View {
                         Text("SHELL").font(Typo.ui(size: 10, weight: .bold)).foregroundStyle(Palette.need)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 4))
-                        Text("↩ run and send to agent · ⌘↩ run, add to context only · \\! for a literal !")
+                        Text("↩ run and send to agent · ⌘↩ run, context only")
                             .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
                     } else {
                         Text("↩ send · ⇧↩ newline · ⌘↩ interrupt · ⌥↩ queue").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
