@@ -47,6 +47,12 @@ public enum DashyMCP {
         return nil
     }
 
+    /// The `_meta.claudeCode` value that loads the bundled plugin; nil when the plugin folder can't be found.
+    public static func pluginMeta() -> JSONValue? {
+        guard let plugin = pluginPath() else { return nil }
+        return ["options": ["plugins": [["type": "local", "path": .string(plugin)]]]]
+    }
+
     /// The server entry and instructions for one agent; `.none` when the CLI can't be found.
     public static func tools(agentId: UUID, cli: String? = cliPath(), socket: String = DashyPaths.controlSocket) -> SessionTools {
         guard let cli else { return .none }
@@ -61,9 +67,7 @@ public enum DashyMCP {
         ]
         var meta: JSONValue = ["jetbrains": ["air": ["customInstructions": .string(instructions)]]]
         // The bundled plugin carries the `dashy` skill. `settingSources` stays the adapter's default, so the user's own skills load too.
-        if let plugin = pluginPath() {
-            meta = meta.setting("claudeCode", ["options": ["plugins": [["type": "local", "path": .string(plugin)]]]])
-        }
+        if let claudeCode = pluginMeta() { meta = meta.setting("claudeCode", claudeCode) }
         return SessionTools(servers: [server], meta: meta)
     }
 

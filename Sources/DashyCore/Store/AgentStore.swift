@@ -861,7 +861,7 @@ public final class AgentStore {
 
     /// Slash commands and skills Claude Code offers in `cwd`, asked of a throwaway session on the shared adapter
     /// (plugin and bundled skills included, which a disk scan misses). The session is never in `agents`, gets no
-    /// MCP servers or project env, and is never prompted, so it writes no session log. Cached for a minute per folder;
+    /// MCP servers or project env, and is never prompted, so it writes no session log. It loads the bundled plugin only. Cached for a minute per folder;
     /// returns nil when the adapter can't be reached or sends nothing within `timeout`.
     public func probeCommands(cwd: String, timeout: TimeInterval = 8) async -> [AvailableCommand]? {
         if let c = commandProbes[cwd], Date().timeIntervalSince(c.at) < 60 { return c.commands }
@@ -870,7 +870,8 @@ public final class AgentStore {
             defer { commandProbeTasks[cwd] = nil }
             guard let rt = try? await ensureHost() else { return nil }
             let s = AgentSession(record: AgentRecord(title: "Command probe", cwd: cwd, projectPath: cwd, model: "haiku"))
-            s.toolsOverride = SessionTools(servers: [], meta: .object([:]))
+            // The bundled plugin is loaded here too, so the list shows `dashy:dashy` like a real agent's does.
+            s.toolsOverride = SessionTools(servers: [], meta: DashyMCP.pluginMeta().map { ["claudeCode": $0] } ?? .object([:]))
             defer { s.stop(closing: true) }
             await s.start(runtime: rt)
             guard s.status == .ready else { return nil }
