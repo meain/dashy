@@ -6,9 +6,9 @@ import Testing
     private func parse(_ s: String) throws -> LinkAction { try LinkRouter.parse(URL(string: s)!) }
 
     @Test func newLinkCarriesEveryField() throws {
-        let a = try parse("dashy://new?project=%2FUsers%2Fme%2Fapp&isolation=jj&mode=plan&model=sonnet&effort=low&title=PR%20review&prompt=Review%20my%20PRs%20%26%20list%20blockers")
+        let a = try parse("dashy://new?project=%2FUsers%2Fme%2Fapp&isolation=jj&mode=plan&model=sonnet&effort=low&title=PR%20review&tag=oncall&prompt=Review%20my%20PRs%20%26%20list%20blockers")
         #expect(a == .new(LinkNew(prompt: "Review my PRs & list blockers", project: "/Users/me/app", isolation: .jjWorkspace,
-                                  mode: "plan", model: "sonnet", effort: "low", title: "PR review")))
+                                  mode: "plan", model: "sonnet", effort: "low", title: "PR review", tag: "oncall")))
     }
 
     @Test func newLinkNeedsOnlyAPrompt() throws {

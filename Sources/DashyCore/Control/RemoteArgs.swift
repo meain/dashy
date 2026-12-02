@@ -55,7 +55,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "env": return ["allow", "reload", "skip"]
         case "link":
             switch sub {
-            case "new": return ["project", "isolation", "mode", "model", "effort", "title"]
+            case "new": return ["project", "isolation", "mode", "model", "effort", "title", "tag"]
             case "open": return ["tab"]
             default: return []
             }
@@ -207,7 +207,7 @@ dashy-cli — control the running Dashy app
   note read ID  |  note create "text" [--language EXT]  |  note delete ID  |  note pin ID [--off]  |  note archive ID [--off]
   note edit ID (--text T | --find F --replace R | --append A) [--language EXT]   replace all, swap one unique piece, or add to the end
                                           ID is a note id or a unique prefix of 3+ characters; delete moves the file to the notes .trash
-  link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
+  link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]
   link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
                                           print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder), send fills the agent's message box; none acts until you press the key
   remote [pair]                           phone remote: status, or a fresh pairing code and link

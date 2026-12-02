@@ -809,6 +809,7 @@ struct NewAgentSheet: View {
                                   resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
                                   blocks: msg?.blocks, display: msg?.display)
         let star = starred
+        let linkTag = linkOptions?.tag
         // The sheet closes before the agent exists, so the text stays as the draft until it does: a failed start
         // shows its error and the next ⌘N still has the prompt. A link's sheet leaves the earlier draft alone.
         let keep: String? = linkOptions == nil && !text.isEmpty ? prompt : nil
@@ -819,6 +820,7 @@ struct NewAgentSheet: View {
             if let a = await model.store.create(req, keepSelection: true) {
                 if keep != nil, model.newAgentDraft == keep { model.newAgentDraft = nil }
                 if star { model.store.setBookmarked(a.id, true) }
+                if let tag = linkTag { model.store.setTag(a.id, tag) }
                 if whenFree { model.store.startWhenFree(a) }
                 // Only highlight it where its card is shown; elsewhere the cursor change would pull you to Agents.
                 if model.overviewMode == .agents, !model.reviewOpen, model.expandedId == nil { model.overviewCursor = a.id }

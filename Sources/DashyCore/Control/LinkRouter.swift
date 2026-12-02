@@ -19,11 +19,12 @@ public struct LinkNew: Equatable, Sendable {
     public var model: String?
     public var effort: String?
     public var title: String?
+    public var tag: String?
 
     public init(prompt: String, project: String? = nil, isolation: Isolation? = nil, mode: String? = nil,
-                model: String? = nil, effort: String? = nil, title: String? = nil) {
+                model: String? = nil, effort: String? = nil, title: String? = nil, tag: String? = nil) {
         self.prompt = prompt; self.project = project; self.isolation = isolation
-        self.mode = mode; self.model = model; self.effort = effort; self.title = title
+        self.mode = mode; self.model = model; self.effort = effort; self.title = title; self.tag = tag
     }
 }
 
@@ -76,7 +77,7 @@ public enum LinkRouter {
             }
             return .new(LinkNew(prompt: prompt, project: try text("project"), isolation: iso,
                                 mode: try choice("mode", modes), model: try choice("model", models),
-                                effort: try choice("effort", efforts), title: try text("title")))
+                                effort: try choice("effort", efforts), title: try text("title"), tag: try text("tag")))
         case "send":
             guard let agent = try text("agent") else { throw LinkError("This link has no agent") }
             guard let body = try text("text", limit: maxText) else { throw LinkError("This link has no text") }
@@ -103,7 +104,7 @@ public enum LinkRouter {
         case .new(let l):
             host = "new"
             items = [("project", l.project), ("isolation", l.isolation.map(isolationName)), ("mode", l.mode),
-                     ("model", l.model), ("effort", l.effort), ("title", l.title), ("prompt", l.prompt)]
+                     ("model", l.model), ("effort", l.effort), ("title", l.title), ("tag", l.tag), ("prompt", l.prompt)]
                 .compactMap { k, v in v.map { (k, $0) } }
         case .send(let agent, let text):
             host = "send"

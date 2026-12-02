@@ -165,7 +165,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
                 let iso = a.flag("isolation")
                 action = .new(LinkNew(prompt: readText(a.positional[1]).trimmingCharacters(in: .whitespacesAndNewlines), project: project,
                                       isolation: iso.flatMap { ["same": Isolation.sameDirectory, "jj": .jjWorkspace, "git": .gitWorktree][$0] },
-                                      mode: a.flag("mode"), model: a.flag("model"), effort: a.flag("effort"), title: a.flag("title")))
+                                      mode: a.flag("mode"), model: a.flag("model"), effort: a.flag("effort"), title: a.flag("title"), tag: a.flag("tag")))
                 if let iso, !["same", "jj", "git"].contains(iso) { return usage("link new: isolation is same, jj or git") }
             case "quick" where a.positional.count == 2:
                 action = .quick(prompt: readText(a.positional[1]).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -174,7 +174,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             case "open" where a.positional.count == 2:
                 action = .open(agent: a.positional[1], tab: a.flag("tab"))
             default:
-                return usage("link new \"prompt\" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]\n       dashy-cli link quick \"prompt\"\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
+                return usage("link new \"prompt\" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]\n       dashy-cli link quick \"prompt\"\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
             }
             out(try LinkRouter.url(for: action, scheme: scheme).absoluteString)
         case "ping":

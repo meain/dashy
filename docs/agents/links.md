@@ -4,7 +4,7 @@ Links that open Dashy and fill something in: a bookmark that opens a pre-filled 
 
 ## Grammar
 
-- **`dashy://new?prompt=…`**: opens the New Agent sheet pre-filled. Parameters: `prompt` (required), `project` (folder; `~` is expanded), `isolation` (`same`, `jj`, `git`), `mode` (`default`, `acceptEdits`, `plan`, `auto`), `model` (`default`, `opus`, `sonnet`, `haiku`), `effort` (`default`, `low`, `medium`, `high`, `xhigh`, `max`) and `title`.
+- **`dashy://new?prompt=…`**: opens the New Agent sheet pre-filled. Parameters: `prompt` (required), `project` (folder; `~` is expanded), `isolation` (`same`, `jj`, `git`), `mode` (`default`, `acceptEdits`, `plan`, `auto`), `model` (`default`, `opus`, `sonnet`, `haiku`), `effort` (`default`, `low`, `medium`, `high`, `xhigh`, `max`), `title` and `tag` (the card label, set when the agent starts).
   - With a `project` that exists, the sheet opens on the message step with that folder chosen. A missing folder opens the project step with the prompt kept, and the banner says the folder wasn't found.
   - A quiet strip across the top (`Views/LinkStrip.swift`) reads "Opened from a link · nothing has run yet". Only things worth a second look get an orange pill on its right, with the reason on hover: "new folder" (not one of your recents), "folder not found", and "no jj here" when the isolation asked for isn't possible in the folder (it is dropped). The permission mode is not flagged: it shows in the chips like any choice.
   - You start it yourself (⌘↩), or edit anything first. `title` becomes the agent's title.
@@ -23,7 +23,7 @@ Any web page, email or generated report can open a `dashy://` link, and an agent
 ## Building links: `dashy-cli link`
 
 ```sh
-dashy-cli link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T]
+dashy-cli link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]
 dashy-cli link quick "prompt"
 dashy-cli link send AGENT "text"
 dashy-cli link open AGENT [--tab thread|widgets|files]
