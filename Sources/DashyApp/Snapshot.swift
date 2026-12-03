@@ -680,9 +680,11 @@ enum SnapshotRunner {
                           PermissionOption(optionId: "reject", name: "No, and tell Claude what to do differently", kind: .rejectOnce)])), toolCallId: "c1")
             model.store.load(fixtures: [s] + model.store.agents)
             model.store.selectedId = s.id
-        case "empty":
+        case "empty", "welcome":
+            // empty is the plain empty state (welcome dismissed); welcome is a fresh install's first screen.
             model.store.load(fixtures: [])
             model.store.selectedId = nil
+            model.store.settings.welcomeDismissed = scene == "empty" ? true : nil
         case "switcher", "switcher-message":
             model.openSwitcher()
             if scene == "switcher-message", let a = model.switcherAgentRows.first {

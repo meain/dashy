@@ -149,6 +149,10 @@ public struct AppSettings: Codable, Sendable, Hashable {
         IdleCompaction.Config(enabled: idleCompaction ?? true, minTokens: max(20_000, idleCompactionMinTokens ?? 100_000),
                               countdown: idleCompactionCountdown ?? true)
     }
+    /// The welcome card on the empty Overview was dismissed, or the tour was taken (nil = not yet; an install that
+    /// already has agents, schedules or board entries counts as having seen it, see `AgentStore.settleWelcome`).
+    public var welcomeDismissed: Bool?
+    public var showsWelcome: Bool { !(welcomeDismissed ?? false) }
     public init() { notifications = true }
 }
 

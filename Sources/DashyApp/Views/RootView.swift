@@ -122,6 +122,9 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 0) {
             OverviewHeader().padding(.trailing, 22)
+            if model.store.settings.showsWelcome {
+                WelcomeView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             VStack(spacing: 14) {
                 Image(systemName: "sparkles.rectangle.stack").font(Typo.ui(size: 40)).foregroundStyle(.tertiary)
                 Text("No agents yet").font(Typo.ui(size: 16, weight: .semibold))
@@ -138,6 +141,7 @@ struct EmptyStateView: View {
             }
             .padding(.horizontal, 30)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             NotesLauncher()
         }
         .ignoresSafeArea(.container, edges: .top)

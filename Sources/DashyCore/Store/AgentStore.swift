@@ -158,10 +158,24 @@ public final class AgentStore {
             return makeSession(r)
         }
         restoring = false
+        settleWelcome()
         repairLeakedForkTitles()
         linkLegacyForks()
         watchQueue()
         loadPreviews()
+    }
+
+    /// An install that upgraded from before the welcome card existed already has its own things: it never sees the
+    /// card. Only a fresh install (nothing restored, flag unset) does.
+    public func settleWelcome() {
+        guard settings.welcomeDismissed == nil else { return }
+        if !agents.isEmpty || !archived.isEmpty || !schedules.isEmpty || !board.isEmpty { settings.welcomeDismissed = true }
+    }
+
+    /// Hide the welcome card for good ("Not now", or the tour started).
+    public func dismissWelcome() {
+        guard settings.welcomeDismissed != true else { return }
+        settings.welcomeDismissed = true
     }
 
     /// Cards the adapter renamed "X (fork)" once per fork get their own title back, from the first version.

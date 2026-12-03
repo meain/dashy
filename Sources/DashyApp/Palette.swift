@@ -295,6 +295,7 @@ extension AppModel {
         }
 
         add("new-agent", "New agent…", "Create", Shortcut.newAgent.label, keywords: "start session") { [self] in showNewAgent = true }
+        add("take-tour", "Take the tour", "Help", keywords: "welcome guide learn intro tutorial onboarding") { [self] in startTour() }
         add("quick-agent", "Start an agent…", "Create", Shortcut.goToAgent.label, keywords: "quick ask start helper task") { [self] in openQuickStart() }
         add("new-note", "New note", "Create", Shortcut.newNote.label, keywords: "jot write") { [self] in newNote(open: true) }
 
