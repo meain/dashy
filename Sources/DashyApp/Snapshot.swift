@@ -305,6 +305,38 @@ enum SnapshotRunner {
                 content = AnyView(BudgetPopover(agent: a, isPresented: .constant(true)).background(Palette.card))
                 size = NSSize(width: 340, height: 200)
             }
+        case "btw", "btw-past":
+            // The /btw card over the agent pane: a question answered with allowed tool rows, one that asked to change
+            // something (refused), and the "Past" list with earlier chats.
+            func rec(_ q: String, _ a: String, ago: TimeInterval, tools: [SideToolRecord] = []) -> SideChatRecord {
+                SideChatRecord(id: UUID(), sessionId: nil, createdAt: Date().addingTimeInterval(-ago), turns: [
+                    SideTurnRecord(question: q, answer: a, askedAt: Date().addingTimeInterval(-ago), error: nil, tools: tools),
+                ])
+            }
+            let read = SideToolRecord(id: "t1", kind: "read", name: "Read", title: "Read", subject: "internal/client/retry.go", failed: false, refused: false)
+            let grep = SideToolRecord(id: "t2", kind: "search", name: "Grep", title: "Grep", subject: "RetryPolicy", failed: false, refused: false)
+            let edit = SideToolRecord(id: "t3", kind: "edit", name: "Edit", title: "Edit", subject: "internal/client/retry.go", failed: false, refused: true)
+            let current = SideChatRecord(id: UUID(), sessionId: nil, createdAt: Date().addingTimeInterval(-300), turns: [
+                SideTurnRecord(question: "which file defines the retry policy?",
+                               answer: "It's `internal/client/retry.go:42`: 5 attempts, exponential backoff from 200ms, capped at 10s. Only 5xx and timeouts are retried.",
+                               askedAt: Date().addingTimeInterval(-300), error: nil, tools: [grep, read]),
+                SideTurnRecord(question: "raise it to 8 attempts",
+                               answer: "I can't change files from a side question. Ask in the main thread and I'll set `maxAttempts` to 8.",
+                               askedAt: Date().addingTimeInterval(-120), error: nil, tools: [edit]),
+            ])
+            let older = [rec("why does the test flake on CI?", "The clock isn't injected.", ago: 86400),
+                         rec("explain the outbox table", "It buffers events until the publisher acks them.", ago: 3 * 86400),
+                         rec("is the v1 endpoint still used?", "Only by the legacy importer.", ago: 6 * 86400)]
+            if let a = model.store.agents.first {
+                a.record.sideChats = [current] + older
+                model.store.selectedId = a.id
+                if scene == "btw" {
+                    model.sideChats[a.id] = model.store.makeSideChat(a, resuming: current, persist: false)
+                } else {
+                    content = AnyView(PastChats(agent: a, current: current.id, close: {}).background(Palette.card).environment(model))
+                    size = NSSize(width: 340, height: 230)
+                }
+            }
         case "context":
             // What fills the context window: the popover behind the header's "74% context".
             let a = Fixtures.contextHeavy()

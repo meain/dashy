@@ -233,7 +233,7 @@ private struct SideToolRow: View {
 }
 
 /// The popover behind "Past": earlier side chats of this agent, newest first. Picking one opens it in the card.
-private struct PastChats: View {
+struct PastChats: View {
     let agent: AgentSession
     let current: UUID
     let close: () -> Void
@@ -270,7 +270,7 @@ private struct PastChats: View {
     }
 }
 
-private struct PastRow: View {
+struct PastRow: View {
     let record: SideChatRecord
     let selected: Bool
     let open: () -> Void

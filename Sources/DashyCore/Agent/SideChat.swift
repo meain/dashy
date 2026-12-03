@@ -12,6 +12,11 @@ public struct SideToolRecord: Codable, Sendable, Hashable, Identifiable {
     public var failed: Bool
     /// Not run: a side chat only reads.
     public var refused: Bool
+
+    public init(id: String, kind: String, name: String?, title: String, subject: String, failed: Bool, refused: Bool) {
+        self.id = id; self.kind = kind; self.name = name; self.title = title; self.subject = subject
+        self.failed = failed; self.refused = refused
+    }
 }
 
 public struct SideTurnRecord: Codable, Sendable, Hashable {
@@ -20,6 +25,10 @@ public struct SideTurnRecord: Codable, Sendable, Hashable {
     public var askedAt: Date
     public var error: String?
     public var tools: [SideToolRecord]
+
+    public init(question: String, answer: String, askedAt: Date, error: String?, tools: [SideToolRecord]) {
+        self.question = question; self.answer = answer; self.askedAt = askedAt; self.error = error; self.tools = tools
+    }
 }
 
 /// A finished (or still open) side chat, saved on the agent so it can be read again and continued.
@@ -29,6 +38,10 @@ public struct SideChatRecord: Codable, Sendable, Hashable, Identifiable {
     public var sessionId: String?
     public var createdAt: Date
     public var turns: [SideTurnRecord]
+
+    public init(id: UUID, sessionId: String?, createdAt: Date, turns: [SideTurnRecord]) {
+        self.id = id; self.sessionId = sessionId; self.createdAt = createdAt; self.turns = turns
+    }
 
     public var title: String {
         let q = turns.first?.question.trimmingCharacters(in: .whitespacesAndNewlines) ?? "Side chat"
