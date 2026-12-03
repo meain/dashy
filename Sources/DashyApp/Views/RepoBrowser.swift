@@ -1129,6 +1129,11 @@ struct FilePopupSheet: View {
     var body: some View {
         RepoFileViewer(state: state, onClose: { model.filePopupState = nil },
                        onOpenInFiles: { model.openFilePopupInFiles() })
-        .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 760)
+        .frame(minWidth: 900, idealWidth: Self.screen.width * 0.94, minHeight: 600, idealHeight: Self.screen.height * 0.94)
+    }
+
+    /// Almost the full screen the window is on, so the sheet shows as much of the file as it can.
+    private static var screen: CGSize {
+        (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
     }
 }
