@@ -446,32 +446,26 @@ final class AppModel {
     /// Unsent attachments per agent, kept alongside the draft.
     var attachments: [UUID: [Attachment]] = [:]
 
-    /// Open /btw side chats by agent id, and the question of one that is still forking.
+    /// The /btw side chat open over each agent's pane (a new one, or an earlier one being read), by agent id.
     var sideChats: [UUID: SideChat] = [:]
-    var sideChatOpening: [UUID: String] = [:]
 
-    /// `/btw question`: ask a throwaway fork of the agent. Reuses the open chat for a follow-up.
+    /// `/btw question`: ask a throwaway fork of the agent. Reuses the open chat for a follow-up. A bare `/btw`
+    /// just opens the card (nothing is forked until a question is asked).
     func askSideQuestion(_ a: AgentSession, _ question: String) {
-        if let chat = sideChats[a.id] {
-            Task { await chat.ask(question) }
-            return
-        }
-        guard sideChatOpening[a.id] == nil else { return }
-        sideChatOpening[a.id] = question
-        Task {
-            defer { sideChatOpening[a.id] = nil }
-            do {
-                let chat = try await store.openSideChat(a)
-                sideChats[a.id] = chat
-                if !question.isEmpty { await chat.ask(question) }
-            } catch {
-                store.lastError = "Couldn't ask: \((error as? ControlError)?.message ?? "\(error)")"
-            }
-        }
+        let chat = sideChats[a.id] ?? openSideChat(a)
+        if !question.isEmpty { Task { await chat.ask(question) } }
+    }
+
+    /// The card with a new, empty chat. An open chat is saved and closed first.
+    @discardableResult
+    func openSideChat(_ a: AgentSession, resuming record: SideChatRecord? = nil) -> SideChat {
+        sideChats.removeValue(forKey: a.id)?.close()
+        let chat = store.makeSideChat(a, resuming: record)
+        sideChats[a.id] = chat
+        return chat
     }
 
     func closeSideChat(_ id: UUID) {
-        sideChatOpening[id] = nil
         sideChats.removeValue(forKey: id)?.close()
     }
 

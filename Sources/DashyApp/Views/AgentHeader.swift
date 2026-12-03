@@ -30,6 +30,7 @@ struct AgentHeader: View {
             if agent.record.scheduleId != nil { ScheduleBadge(scheduleId: agent.record.scheduleId) }
             if !agent.isSubagent { BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: true) }
             if !agent.isSubagent, agent.record.plannedPrompt == nil { VersionsButton(agent: agent) }
+            if !agent.isSubagent, agent.record.sideChats?.isEmpty == false { BtwButton(agent: agent) }
         }
     }
 }

@@ -3,18 +3,19 @@ import DashyCore
 import SwiftUI
 
 /// The /btw side chat: a card centered over the agent's pane. Questions go to a throwaway fork, so
-/// nothing said here reaches the agent unless "Send to agent" is pressed.
+/// nothing said here reaches the agent unless "Send to agent" is pressed. Earlier chats are listed under
+/// "Past" and open in the same card; asking a follow-up in one continues it.
 struct BtwOverlay: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.sideChats[agent.id] != nil || model.sideChatOpening[agent.id] != nil {
+        if let chat = model.sideChats[agent.id] {
             ZStack {
                 Color.black.opacity(0.18)
                     .contentShape(Rectangle())
                     .onTapGesture { model.closeSideChat(agent.id) }
-                BtwCard(agent: agent, chat: model.sideChats[agent.id], opening: model.sideChatOpening[agent.id])
+                BtwCard(agent: agent, chat: chat).id(chat.id)
                     .padding(24)
             }
             .transition(.opacity)
@@ -24,11 +25,11 @@ struct BtwOverlay: View {
 
 private struct BtwCard: View {
     let agent: AgentSession
-    let chat: SideChat?
-    let opening: String?
+    let chat: SideChat
     @Environment(AppModel.self) private var model
     @ViewState private var text = ""
     @ViewState private var height: CGFloat = 22
+    @ViewState private var pastOpen = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,10 +39,14 @@ private struct BtwCard: View {
             Divider()
             input
         }
-        .frame(maxWidth: 620, maxHeight: 520)
+        .frame(maxWidth: 680, maxHeight: 600)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+    }
+
+    private var past: [SideChatRecord] {
+        (agent.record.sideChats ?? []).sorted { $0.updatedAt > $1.updatedAt }
     }
 
     private var header: some View {
@@ -49,11 +54,23 @@ private struct BtwCard: View {
             Text("btw").font(Typo.ui(size: 12.5, weight: .semibold))
             Text("side question to \(agent.title)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
+            if !past.isEmpty {
+                Button { pastOpen.toggle() } label: {
+                    HStack(spacing: 4) {
+                        Text("Past (\(past.count))")
+                        Image(systemName: "chevron.down").font(Typo.ui(size: 8, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
+                .popover(isPresented: $pastOpen, arrowEdge: .bottom) {
+                    PastChats(agent: agent, current: chat.id, close: { pastOpen = false })
+                }
+            }
             IconButton("doc.on.doc", help: "Copy the thread") { copy() }
-                .disabled(chat?.transcript.isEmpty ?? true)
+                .disabled(chat.transcript.isEmpty)
             Button("Send to agent") { sendToAgent() }
                 .buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
-                .disabled(chat?.transcript.isEmpty ?? true)
+                .disabled(chat.transcript.isEmpty)
             Kbd("esc")
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -67,10 +84,12 @@ private struct BtwCard: View {
                         Text("The agent is still working. Answers come from its last saved context, so the newest steps may be missing.")
                             .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     }
-                    if let chat {
-                        ForEach(chat.turns) { t in turn(t).id(t.id) }
-                    } else if let opening {
-                        if !opening.isEmpty { question(opening) }
+                    if chat.turns.isEmpty {
+                        Text("Ask anything about the conversation so far. It can read files and search, but not change anything.")
+                            .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                    }
+                    ForEach(chat.turns) { t in turn(t).id(t.id) }
+                    if chat.isForking {
                         Text("Forking the conversation…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     }
                     Color.clear.frame(height: 1).id("end")
@@ -79,26 +98,32 @@ private struct BtwCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: 120)
-            .onChange(of: chat?.turns.last?.answer) { _, _ in proxy.scrollTo("end") }
-            .onChange(of: chat?.turns.count) { _, _ in proxy.scrollTo("end") }
+            .onAppear { proxy.scrollTo("end") }
+            .onChange(of: chat.turns.last?.answer) { _, _ in proxy.scrollTo("end") }
+            .onChange(of: chat.turns.last?.tools.count) { _, _ in proxy.scrollTo("end") }
+            .onChange(of: chat.turns.count) { _, _ in proxy.scrollTo("end") }
         }
     }
 
-    private func question(_ q: String) -> some View {
-        Text(q).font(Typo.ui(size: 12.5, weight: .semibold)).textSelection(.enabled)
-    }
-
     private func turn(_ t: SideChat.Turn) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            question(t.question)
-            if t.answer.isEmpty && !t.finished {
-                Text("Thinking…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-            } else {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 0) {
+                Spacer(minLength: 60)
+                Text(t.question)
+                    .font(Typo.ui(size: 12.5)).textSelection(.enabled)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 10))
+            }
+            ForEach(t.tools) { SideToolRow(tool: $0, cwd: agent.record.cwd) }
+            if t.answer.isEmpty && !t.finished && !chat.isForking {
+                Text(t.tools.isEmpty ? "Thinking…" : "Working…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            } else if !t.answer.isEmpty {
                 MarkdownText(text: t.answer).textSelection(.enabled)
             }
             if let e = t.error {
                 Text(e).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
             }
+            Text(t.askedAt, style: .time).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
         }
     }
 
@@ -109,14 +134,14 @@ private struct BtwCard: View {
                              focusToken: model.composerFocusToken,
                              onSubmit: { _ in submit() },
                              onEscape: {
-                                 if let chat, chat.isAnswering, text.isEmpty { chat.cancel(); return true }
+                                 if chat.isAnswering, text.isEmpty { chat.cancel(); return true }
                                  model.closeSideChat(agent.id)
                                  return true
                              },
                              autofocus: true)
                 .frame(height: min(110 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
-            if let chat, chat.turns.count >= SideChat.maxTurns {
-                Text("Thread limit reached. Close this and start a new /btw.")
+            if chat.turns.count >= SideChat.maxTurns {
+                Text("Thread limit reached. Open a new side chat from Past.")
                     .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
             }
         }
@@ -124,13 +149,12 @@ private struct BtwCard: View {
     }
 
     private var placeholder: String {
-        guard let chat else { return "Ask a follow-up…" }
         if chat.isAnswering { return "Answering… (esc stops it)" }
         return chat.turns.isEmpty ? "Ask a side question…" : "Ask a follow-up…"
     }
 
     private func submit() {
-        guard let chat, chat.canAsk else { return }
+        guard chat.canAsk else { return }
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
         text = ""
@@ -138,14 +162,162 @@ private struct BtwCard: View {
     }
 
     private func copy() {
-        guard let t = chat?.transcript, !t.isEmpty else { return }
+        let t = chat.transcript
+        guard !t.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(t, forType: .string)
     }
 
     private func sendToAgent() {
-        guard let t = chat?.transcript, !t.isEmpty else { return }
+        let t = chat.transcript
+        guard !t.isEmpty else { return }
         model.store.send("Side question thread (asked separately, for your information):\n\n\(t)", to: agent)
         model.closeSideChat(agent.id)
+    }
+}
+
+/// One tool call of a side chat: a compact row. Refused ones (anything that would change something) are red.
+private struct SideToolRow: View {
+    let tool: SideChat.Tool
+    let cwd: String
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).frame(width: 14).foregroundStyle(refused || failed ? Palette.error : Color.secondary)
+            Text(verb).foregroundStyle(.primary)
+            Text(subject).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 6)
+            if refused {
+                Text("not allowed: side chats only read").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
+            } else if failed {
+                Text("failed").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
+            } else if tool.status == .pending || tool.status == .inProgress {
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .font(Typo.ui(size: 12))
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private var refused: Bool { tool.refused }
+    private var failed: Bool { tool.status == .failed }
+
+    private var icon: String {
+        switch tool.kind {
+        case .read: return "doc.text.magnifyingglass"
+        case .edit: return "pencil"
+        case .delete: return "trash"
+        case .search: return "magnifyingglass"
+        case .execute: return "terminal"
+        case .fetch: return "globe"
+        default: return "wrench.and.screwdriver"
+        }
+    }
+
+    private var verb: String {
+        switch tool.kind {
+        case .read: return "Read"
+        case .edit: return tool.name ?? "Edit"
+        case .execute: return "Run"
+        case .search: return "Search"
+        case .fetch: return "Fetch"
+        default: return tool.name ?? "Tool"
+        }
+    }
+
+    private var subject: String {
+        tool.subject.hasPrefix("/") ? Format.relative(tool.subject, to: cwd) : tool.subject
+    }
+}
+
+/// The popover behind "Past": earlier side chats of this agent, newest first. Picking one opens it in the card.
+private struct PastChats: View {
+    let agent: AgentSession
+    let current: UUID
+    let close: () -> Void
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let list = (agent.record.sideChats ?? []).sorted { $0.updatedAt > $1.updatedAt }
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                model.openSideChat(agent)
+                close()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus").frame(width: 14)
+                    Text("New side chat")
+                    Spacer(minLength: 0)
+                }
+                .font(Typo.ui(size: 12)).padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Divider().padding(.vertical, 3)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(list) { r in
+                        PastRow(record: r, selected: r.id == current,
+                                open: { model.openSideChat(agent, resuming: r); close() },
+                                delete: { model.store.deleteSideChat(r.id, for: agent) })
+                    }
+                }
+            }
+            .frame(maxHeight: 320)
+        }
+        .padding(8).frame(width: 340)
+    }
+}
+
+private struct PastRow: View {
+    let record: SideChatRecord
+    let selected: Bool
+    let open: () -> Void
+    let delete: () -> Void
+    @ViewState private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(record.title).font(Typo.ui(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                    Text("\(record.updatedAt.formatted(.relative(presentation: .named))) · \(record.turns.count) question\(record.turns.count == 1 ? "" : "s")")
+                        .font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if hovering { IconButton("trash", help: "Delete this chat", action: delete) }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(selected ? Palette.accentSoft : Color.primary.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 6))
+        .onHover { hovering = $0 }
+    }
+}
+
+/// "btw 3" in the pane header, shown once the agent has saved side chats: opens the card (its Past list has them).
+struct BtwButton: View {
+    let agent: AgentSession
+    @Environment(AppModel.self) private var model
+    @ViewState private var hovering = false
+
+    var body: some View {
+        let count = agent.record.sideChats?.count ?? 0
+        Button {
+            if model.sideChats[agent.id] != nil { model.closeSideChat(agent.id) } else { model.openSideChat(agent) }
+        } label: {
+            HStack(spacing: 3) {
+                Text("btw").font(Typo.ui(size: 11, weight: .medium))
+                Text("\(count)").font(Typo.ui(size: 10.5, weight: .semibold))
+            }
+            .foregroundStyle(hovering ? Color.primary : Color.secondary)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color.primary.opacity(hovering ? 0.07 : 0.04), in: Capsule())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Side chats (\(count) saved)")
     }
 }

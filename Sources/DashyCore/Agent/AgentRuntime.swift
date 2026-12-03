@@ -155,20 +155,32 @@ final class AgentRuntime {
         await closing[sid]?.value
     }
 
-    /// Fork the agent's session into a side chat. It is registered before it can be prompted, so its
-    /// traffic never reaches the subagent fallback in `session(for:)`.
-    func openSideChat(for s: AgentSession) async throws -> SideChat {
-        guard let sid = s.record.sessionId else { throw ControlError("\(s.title) has no session yet") }
+    /// Fork a session (the agent's own, or an earlier side chat's) for a side chat. The chat registers itself
+    /// before it is prompted (`register(sideChat:)`), so its traffic never reaches the subagent fallback in `session(for:)`.
+    func forkForSideChat(from sid: String, for s: AgentSession) async throws -> String {
         let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
-        let chat = SideChat(agentId: s.record.id, agentTitle: s.title, sessionId: r.sessionId, runtime: self)
-        sideChats[r.sessionId] = chat
-        orphans[r.sessionId] = nil
-        return chat
+        // A fork starts in the main agent's mode, and in a mode like Auto or bypass nothing would ask before a
+        // write. Back to the default mode, where only reads run unasked and the rest comes to `SideChat.decide`.
+        // If that can't be done the chat doesn't run at all.
+        if r.modes?.currentModeId != "default" {
+            do { try await client.setMode(sessionId: r.sessionId, modeId: "default") } catch {
+                closeSession(r.sessionId, subagents: [])
+                throw ControlError("Couldn't make the side chat read-only: \(error)")
+            }
+        }
+        return r.sessionId
+    }
+
+    func register(sideChat chat: SideChat) {
+        guard let sid = chat.sessionId else { return }
+        sideChats[sid] = chat
+        orphans[sid] = nil
     }
 
     func closeSideChat(_ chat: SideChat) {
-        sideChats[chat.sessionId] = nil
-        closeSession(chat.sessionId, subagents: [])
+        guard let sid = chat.sessionId else { return }
+        sideChats[sid] = nil
+        closeSession(sid, subagents: [])
     }
 
     /// Agents that own a session here (subagents excluded).
@@ -261,7 +273,7 @@ final class AgentRuntime {
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
-        if sideChats[r.sessionId] != nil { return .cancelled }  // a side question never gets to act
+        if let side = sideChats[r.sessionId] { return side.decide(r) }  // reads go through, nothing else
         guard let s = await awaitSession(for: r.sessionId), sideChats[r.sessionId] == nil else { return .cancelled }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled

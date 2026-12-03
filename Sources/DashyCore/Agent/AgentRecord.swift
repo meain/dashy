@@ -108,6 +108,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var versions: [AgentVersion]?
     /// Set on a card made by forking another card, so it can say so and link back.
     public var forkedFrom: ForkOrigin?
+    /// Saved /btw side chats, newest first (`SideChat`).
+    public var sideChats: [SideChatRecord]?
 
     public init(id: UUID = UUID(), sessionId: String? = nil, title: String, cwd: String, projectPath: String,
                 isolation: Isolation = .sameDirectory, workspaceName: String? = nil, createdAt: Date = Date(),

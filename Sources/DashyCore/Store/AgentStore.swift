@@ -1121,13 +1121,45 @@ public final class AgentStore {
         return f
     }
 
-    /// Open a /btw side chat on this agent: a throwaway fork that answers from the conversation so far.
-    /// The agent is started first when it isn't running (the fork needs its session).
-    public func openSideChat(_ s: AgentSession) async throws -> SideChat {
-        guard !s.isSubagent else { throw ControlError("Can't ask a side question of a subagent") }
-        if s.status != .ready { await start(s, initialPrompt: nil, effort: nil) }
-        guard s.status == .ready else { throw ControlError("Couldn't start \(s.title) for a side question") }
-        return try await ensureHost().openSideChat(for: s)
+    /// How many side chats an agent keeps; the oldest go first.
+    public static let keptSideChats = 30
+
+    /// A /btw side chat on this agent. Nothing is forked until the first question: the fork answers from the
+    /// conversation so far (the agent is started first when it isn't running). Pass an earlier chat to read it
+    /// again and continue it. With `persist`, the chat is saved on the agent as it goes.
+    public func makeSideChat(_ s: AgentSession, resuming record: SideChatRecord? = nil, persist: Bool = true) -> SideChat {
+        let chat = SideChat(agentId: s.id, agentTitle: s.title, record: record) { [weak self, weak s] from in
+            guard let self, let s else { throw ControlError("The agent is gone") }
+            guard !s.isSubagent else { throw ControlError("Can't ask a side question of a subagent") }
+            if s.status != .ready { await self.start(s, initialPrompt: nil, effort: nil) }
+            guard s.status == .ready, let main = s.record.sessionId else {
+                throw ControlError("Couldn't start \(s.title) for a side question")
+            }
+            let rt = try await self.ensureHost()
+            return (rt, try await rt.forkForSideChat(from: from ?? main, for: s))
+        }
+        if persist {
+            chat.onChange = { [weak self, weak s] c in
+                guard let self, let s else { return }
+                self.saveSideChat(c.record, for: s)
+            }
+        }
+        return chat
+    }
+
+    /// Saves (or updates) a side chat on its agent. An empty one isn't kept.
+    func saveSideChat(_ r: SideChatRecord, for s: AgentSession) {
+        guard !r.turns.isEmpty else { return }
+        var list = s.record.sideChats ?? []
+        if let i = list.firstIndex(where: { $0.id == r.id }) { list[i] = r } else { list.insert(r, at: 0) }
+        s.record.sideChats = Array(list.prefix(Self.keptSideChats))
+        save()
+    }
+
+    public func deleteSideChat(_ id: UUID, for s: AgentSession) {
+        s.record.sideChats?.removeAll { $0.id == id }
+        if s.record.sideChats?.isEmpty == true { s.record.sideChats = nil }
+        save()
     }
 
     public func shutdown() {
