@@ -388,6 +388,9 @@ struct RepoFileViewer: View {
     /// Set in the popup: adds a Close button and an "Open in Files tab" entry to the ⋯ menu.
     var onClose: (() -> Void)? = nil
     var onOpenInFiles: (() -> Void)? = nil
+    /// Set in the popup: adds a button that toggles between the normal and the largest popup size.
+    var onToggleSize: (() -> Void)? = nil
+    var sizeExpanded = false
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
     @ViewState private var allowScripts = false
@@ -458,6 +461,11 @@ struct RepoFileViewer: View {
                         Button("Save") { Task { await state.saveEdit() } }
                             .buttonStyle(.dashyProminent).controlSize(.small)
                             .keyboardShortcut("s", modifiers: .command)
+                    }
+                    if let onToggleSize {
+                        Button(action: onToggleSize) { Text(sizeExpanded ? "Shrink" : "Expand") }
+                            .buttonStyle(.dashy).controlSize(.small)
+                            .help(sizeExpanded ? "Back to the normal popup size" : "Make the popup as large as the screen allows")
                     }
                     Button { moreOpen = true } label: { Text("⋯") }
                         .buttonStyle(.dashy).controlSize(.small)
@@ -1125,14 +1133,19 @@ private struct HTMLFileView: NSViewRepresentable {
 struct FilePopupSheet: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
+    /// Starts at the normal size; the Expand button grows it to almost the full screen.
+    @ViewState private var expanded = false
+    var startExpanded = false
 
     var body: some View {
         RepoFileViewer(state: state, onClose: { model.filePopupState = nil },
-                       onOpenInFiles: { model.openFilePopupInFiles() })
-        .frame(minWidth: 900, idealWidth: Self.screen.width * 0.94, minHeight: 600, idealHeight: Self.screen.height * 0.94)
+                       onOpenInFiles: { model.openFilePopupInFiles() },
+                       onToggleSize: { expanded.toggle() }, sizeExpanded: expanded)
+        .frame(width: expanded ? Self.screen.width * 0.94 : 1100, height: expanded ? Self.screen.height * 0.94 : 760)
+        .onAppear { if startExpanded { expanded = true } }
     }
 
-    /// Almost the full screen the window is on, so the sheet shows as much of the file as it can.
+    /// The screen the window is on, minus the menu bar and Dock.
     private static var screen: CGSize {
         (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
     }
