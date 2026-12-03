@@ -146,7 +146,7 @@ struct RemotePage: View {
     }
 }
 
-private struct QRView: View {
+struct QRView: View {
     let text: String
     var body: some View {
         if let img = Self.image(text) {

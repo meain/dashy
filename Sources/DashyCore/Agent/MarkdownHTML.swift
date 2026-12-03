@@ -22,26 +22,29 @@ public enum MarkdownHTML {
         return "<html><head><meta charset=\"utf-8\"></head><body>\(body)</body></html>"
     }
 
-    public static func html(_ markdown: String) -> String {
-        MarkdownParser.blocks(markdown).map(block).joined()
+    /// `web` is for a page served to a browser: mermaid blocks stay as `<pre class="mermaid">` for the page to
+    /// draw, and an image whose source is a `/f/…` path on the share server is kept.
+    public static func html(_ markdown: String, web: Bool = false) -> String {
+        MarkdownParser.blocks(markdown).map { block($0, web: web) }.joined()
     }
 
-    private static func block(_ b: MarkdownBlock) -> String {
+    private static func block(_ b: MarkdownBlock, web: Bool = false) -> String {
         switch b {
         case .paragraph(let p):
             return "<p>\(p.components(separatedBy: "\n").map(inline).joined(separator: "<br>"))</p>"
         case .heading(let level, let text):
             return "<h\(level)>\(inline(text))</h\(level)>"
-        case .code(_, let body):
+        case .code(let lang, let body):
+            if web, lang == "mermaid" { return "<pre class=\"mermaid\">\(escape(body))</pre>" }
             return "<pre style=\"\(preStyle)\"><code>\(escape(body))</code></pre>"
         case .rule:
             return "<hr>"
         case .image(let alt, let src):
             // Local files can't load from pasted HTML, so they stay as their alt text.
-            guard src.hasPrefix("http://") || src.hasPrefix("https://") else { return "<p>\(escape(alt.isEmpty ? src : alt))</p>" }
+            guard src.hasPrefix("http://") || src.hasPrefix("https://") || (web && src.hasPrefix("/f/")) else { return "<p>\(escape(alt.isEmpty ? src : alt))</p>" }
             return "<p><img src=\"\(escape(src))\" alt=\"\(escape(alt))\" style=\"max-width:100%;\"></p>"
         case .quote(let q):
-            return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q))</blockquote>"
+            return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q, web: web))</blockquote>"
         case .table(let header, let rows):
             var out = "<table style=\"border-collapse:collapse;\"><tr>"
             out += header.map { "<th style=\"\(cellStyle)background-color:#f4f4f6;text-align:left;\">\(inline($0))</th>" }.joined()

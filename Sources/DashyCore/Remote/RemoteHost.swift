@@ -191,6 +191,11 @@ public final class RemoteHost {
     /// listener is loopback only ("iroh only"), so no QR, link or status advertises an address that won't answer.
     public func urls() -> [String] {
         guard !loopbackOnly else { return [] }
+        return Self.localAddresses().map { "http://\($0.ip):\(port)" }
+    }
+
+    /// Every up, non-loopback IPv4 address of this Mac, Tailscale (100.64/10) first, link-local last.
+    nonisolated public static func localAddresses() -> [(ip: String, tailscale: Bool)] {
         var out: [(Int, String)] = []
         var ifa: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifa) == 0 else { return [] }
@@ -206,9 +211,9 @@ public final class RemoteHost {
             let parts = ip.split(separator: ".").compactMap { Int($0) }
             guard parts.count == 4 else { continue }
             let rank = (parts[0] == 100 && (64...127).contains(parts[1])) ? 0 : (ip.hasPrefix("169.254.") ? 9 : 1)
-            out.append((rank, "http://\(ip):\(port)"))
+            out.append((rank, ip))
         }
-        return out.sorted { $0.0 < $1.0 }.map(\.1)
+        return out.sorted { $0.0 < $1.0 }.map { ($0.1, $0.0 == 0) }
     }
 
     /// For `dashy-cli remote [pair]`.

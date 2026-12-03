@@ -16,7 +16,7 @@ final class MermaidRenderer: NSObject, WKNavigationDelegate {
 
     /// The bundled script: `Contents/Resources/pele.js` in the app, else `Vendor/pele` found above the executable
     /// (`.build/debug/dashy` for snapshots and `make dev`). Read once per launch so blocks never hit the disk on a redraw.
-    private static let script: String? = {
+    nonisolated static let script: String? = {
         var candidates: [URL] = []
         if let bundled = Bundle.main.url(forResource: "pele", withExtension: "js") { candidates.append(bundled) }
         var dir = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()

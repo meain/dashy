@@ -395,6 +395,7 @@ struct RepoFileViewer: View {
     @ViewState private var showSource = false
     @ViewState private var allowScripts = false
     @ViewState private var moreOpen = false
+    @ViewState private var shareOpen = false
 
     var body: some View {
         if let path = state.selectedRepoFile {
@@ -467,6 +468,15 @@ struct RepoFileViewer: View {
                             .buttonStyle(.dashy).controlSize(.small)
                             .help(sizeExpanded ? "Back to the normal popup size" : "Make the popup as large as the screen allows")
                     }
+                    Button {
+                        shareOpen = true
+                        Task { await model.fileShare.share(path: full) }
+                    } label: { Text("Share") }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help("Open this file on a phone or tablet on the same network")
+                        .popover(isPresented: $shareOpen, arrowEdge: .bottom) {
+                            FileSharePopover(share: model.fileShare, path: full) { shareOpen = false }
+                        }
                     Button { moreOpen = true } label: { Text("⋯") }
                         .buttonStyle(.dashy).controlSize(.small)
                         .help("Copy path, open in an external app" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
@@ -1148,5 +1158,42 @@ struct FilePopupSheet: View {
     /// The screen the window is on, minus the menu bar and Dock.
     private static var screen: CGSize {
         (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
+    }
+}
+
+
+/// The Share button's popover: a QR code for the file's link, when it expires, Copy link and Stop.
+struct FileSharePopover: View {
+    let share: FileShare
+    let path: String
+    var onDone: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if let link = share.link(for: path) {
+                Text("Open on your phone").font(Typo.ui(size: 13, weight: .semibold))
+                QRView(text: link.url).frame(width: 160, height: 160)
+                Text(link.url).font(Typo.mono(size: 10)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).textSelection(.enabled)
+                Text("Same network only. Expires \(link.expires.formatted(date: .omitted, time: .shortened)).")
+                    .font(Typo.ui(size: 11)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 8) {
+                    Button("Copy link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link.copyURL, forType: .string)
+                    }
+                    .buttonStyle(.dashy).controlSize(.small)
+                    .help(link.copyURL == link.url ? "Copy the link" : "Copy the Tailscale link, which also works away from home")
+                    Button("Stop") { share.stop(link.token); onDone() }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help("Turn the link off now")
+                }
+            } else if let err = share.error {
+                Text(err).font(Typo.ui(size: 12)).foregroundStyle(.red).frame(width: 190)
+            } else {
+                Text("Starting…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12).frame(width: 210).dashyControls()
     }
 }

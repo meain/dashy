@@ -36,6 +36,8 @@ final class AppModel {
     let store: AgentStore
     /// Reads one agent message aloud at a time (Listen on a reply, the voice preview in Settings).
     let narrator = Narrator()
+    /// Files shared to a phone or tablet through a QR code (the popup's Share button).
+    let fileShare = FileShare(peleScript: { MermaidRenderer.script })
     private var speechWarmed = false
     /// An agent opened full-window (double-click in Overview); nil shows Overview.
     var expandedId: UUID? {

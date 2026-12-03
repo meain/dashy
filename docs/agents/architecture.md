@@ -25,7 +25,7 @@ Sources/DashyCore/          no UI; testable headless
   Agent/Budget.swift        AgentBudget (dollar and minutes caps, thresholds, re-arm); Budget+Session.swift enforces it on an AgentSession (see remote-control.md "Budgets"); Views/BudgetViews.swift is the card label, bar, strip and popover
   Store/ScheduleDraft.swift The Repeat choices (once, hourly, daily, weekdays, custom) as a spec string, and back
   Control/                  Unix-socket server, client, the command handler (see remote-control.md) and LinkRouter (dashy:// links, see links.md)
-  Remote/                   phone remote server, devices and the `dashy-iroh` sidecar runner (see remote-protocol.md); the Rust sidecar lives in `iroh/`
+  Remote/                   phone remote server, devices and the `dashy-iroh` sidecar runner (see remote-protocol.md); the Rust sidecar lives in `iroh/`. `FileShare.swift` is the popup's Share: a second `RemoteServer` on a free port that exists only while a link is live, serving `/f/<token>` (rendered page), `/v` (version for live reload), `/raw`, `/a/<base64url path>` (images only) and `/pele.js` for mermaid in the browser
   Store/QuickStart.swift    the ⇧⌘N helper: repo candidates, prompts, reply checks, session options (see "Quick agent" below); `AgentStore.quickAsk` runs it
   Store/Environment.swift   login PATH, adapter/claude discovery, paths
   Store/ThreadStack.swift   another thread's call stack while it is suspended (pc, lr, frame pointers into a caller's buffer; no allocation), and symbolication afterwards: the freeze watchdog's capture
