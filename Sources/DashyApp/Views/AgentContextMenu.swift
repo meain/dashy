@@ -20,6 +20,12 @@ struct AgentContextMenu: View {
         Button("Open in Terminal App") { model.openInTerminalApp(agent) }
         Button("Reveal in Finder") { model.revealInFinder(agent.record.cwd) }
         Button(model.logTitle(agent)) { model.openLog(agent) }
+        Button("Copy Agent Details") {
+            let r = agent.record
+            let text = "Title: \(r.title)\nID: \(r.id.uuidString)\nSession ID: \(r.sessionId ?? "none")"
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
         Divider()
         if agent.isWorking { Button("Cancel Turn") { agent.stopTurn() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
