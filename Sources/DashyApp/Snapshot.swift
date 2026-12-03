@@ -470,7 +470,7 @@ enum SnapshotRunner {
             model.expandedId = a.id
             model.reviewOpen = true
             model.reviewTab = .review
-        case "review", "review-multi", "review-fold", "review-find", "review-cursor", "files", "files-peek":
+        case "review", "review-multi", "review-fold", "review-find", "review-cursor", "files", "files-peek", "filepopup":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]
             a.record.cwd = repo
@@ -486,6 +486,17 @@ enum SnapshotRunner {
             if scene == "review-cursor" { ReviewState.initialCursorCommit = "Switch consumers" }
             if scene == "files-peek" { ReviewState.initialFile = ("internal/audit/shim.go", 3, "AuditV2") }
             DemoRepo.seedComments(model.store, agent: a, repo: repo)
+            if scene == "filepopup" {
+                // The file popup at its real size (about 94% of the screen) over the window, as a sheet would sit.
+                size = NSScreen.main?.visibleFrame.size ?? size
+                let state = model.reviewState(for: a)
+                state.showFullFile(repo: repo, path: "internal/audit/shim.go", line: 3, endLine: nil)
+                content = AnyView(ZStack {
+                    RootView().environment(model).blur(radius: 2).opacity(0.6)
+                    FilePopupSheet(state: state).environment(model).dashyControls().fixedSize()
+                        .background(.background, in: RoundedRectangle(cornerRadius: 12)).shadow(radius: 30)
+                })
+            }
         case "terminal":
             if let a = model.store.agents.first(where: { $0.title.contains("e2e") }) {
                 a.record.cwd = DemoRepo.make()
@@ -737,7 +748,7 @@ enum SnapshotRunner {
         window.orderFrontRegardless()
 
         // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
-        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-cursor", "review-status", "files", "files-peek", "terminal", "chatcode"].contains(scene) ? 4 : 1.5)
+        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-cursor", "review-status", "files", "files-peek", "filepopup", "terminal", "chatcode"].contains(scene) ? 4 : 1.5)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
         let view = window.contentView?.superview ?? host
