@@ -512,7 +512,7 @@ enum SnapshotRunner {
             model.expandedId = a.id
             model.reviewOpen = true
             model.reviewTab = .review
-        case "review", "review-multi", "review-fold", "review-find", "review-cursor", "files", "files-peek", "filepopup", "filepopup-expanded":
+        case "review", "review-multi", "review-fold", "review-find", "review-cursor", "files", "files-peek", "filepopup", "filepopup-expanded", "filepopup-share":
             let repo = DemoRepo.make()
             let a = model.store.agents[0]
             a.record.cwd = repo
@@ -537,6 +537,13 @@ enum SnapshotRunner {
                     RootView().environment(model).blur(radius: 2).opacity(0.6)
                     FilePopupSheet(state: state, startExpanded: scene == "filepopup-expanded").environment(model).dashyControls().fixedSize()
                         .background(.background, in: RoundedRectangle(cornerRadius: 12)).shadow(radius: 30)
+                    if scene == "filepopup-share" {
+                        // The Share popover (a real link on this Mac's address) beside the popup's Share button.
+                        let full = repo + "/internal/audit/shim.go"
+                        SharePreview(share: model.fileShare, path: full)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 10)).shadow(radius: 12)
+                            .offset(x: 300, y: -250)
+                    }
                 })
             }
         case "terminal":
@@ -792,7 +799,7 @@ enum SnapshotRunner {
         window.orderFrontRegardless()
 
         // Let SwiftUI lay out, run onAppear/task (VCS loads) and settle animations.
-        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-cursor", "review-status", "files", "files-peek", "filepopup", "filepopup-expanded", "terminal", "chatcode"].contains(scene) ? 4 : 1.5)
+        let until = Date().addingTimeInterval(["review", "review-multi", "review-fold", "review-find", "review-cursor", "review-status", "files", "files-peek", "filepopup", "filepopup-expanded", "filepopup-share", "terminal", "chatcode"].contains(scene) ? 4 : 1.5)
         while Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
         let view = window.contentView?.superview ?? host
@@ -845,5 +852,16 @@ struct IconGallery: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.card)
+    }
+}
+
+
+/// Snapshot only: starts a share for `path` and shows its popover.
+private struct SharePreview: View {
+    let share: FileShare
+    let path: String
+    var body: some View {
+        FileSharePopover(share: share, path: path, onDone: {})
+            .task { await share.share(path: path) }
     }
 }

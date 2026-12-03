@@ -94,4 +94,39 @@ import Testing
         let (_, miss) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/nope")!)
         #expect((miss as? HTTPURLResponse)?.statusCode == 404)
     }
+
+    @MainActor @Test func shareOverTheLANAddressThenStop() async throws {
+        let p = tmp("live.md", "# Live share\n\n![pic](pic.png)\n")
+        let pic = (p as NSString).deletingLastPathComponent + "/pic.png"
+        try Data([0x89, 0x50, 0x4e, 0x47]).write(to: URL(fileURLWithPath: pic))
+        let share = FileShare(peleScript: { "/* pele */" })
+        let link = try #require(await share.share(path: p))
+        // The same file shared twice reuses the live link.
+        #expect(await share.share(path: p) == link)
+        #expect(link.url.hasPrefix("http://"))
+        let (data, resp) = try await URLSession.shared.data(from: URL(string: link.url)!)
+        #expect((resp as? HTTPURLResponse)?.statusCode == 200)
+        let html = String(decoding: data, as: UTF8.self)
+        #expect(html.contains("Live share"))
+        // The page's own image URL is served, from the same token.
+        let imgPath = try #require(html.range(of: "/f/\(link.token)/a/").map { String(html[$0.lowerBound...].prefix { $0 != "\"" }) })
+        let base = link.url.components(separatedBy: "/f/")[0]
+        let (img, imgResp) = try await URLSession.shared.data(from: URL(string: base + imgPath)!)
+        #expect((imgResp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("image/png") == true)
+        #expect(img.count == 4)
+        // A new version shows when the file changes.
+        let v1 = String(decoding: try await URLSession.shared.data(from: URL(string: link.url + "/v")!).0, as: UTF8.self)
+        try "# Changed, longer".write(toFile: p, atomically: true, encoding: .utf8)
+        let v2 = String(decoding: try await URLSession.shared.data(from: URL(string: link.url + "/v")!).0, as: UTF8.self)
+        #expect(v1 != v2)
+        // Stop: the link answers "expired" and the server is gone once nothing is shared.
+        share.stop(link.token)
+        #expect(share.links.isEmpty)
+        var req = URLRequest(url: URL(string: link.url)!)
+        req.timeoutInterval = 3
+        var goneErr: Error?
+        let gone: (Data, URLResponse)? = await { do { return try await URLSession.shared.data(for: req) } catch { goneErr = error; return nil } }()
+        _ = goneErr
+        #expect(gone == nil)
+    }
 }
