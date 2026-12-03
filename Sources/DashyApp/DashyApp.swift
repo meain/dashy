@@ -45,6 +45,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
         control.attach(remote: remote)
         let m = model
+        // A `dashy://` link clicked in rendered markdown (board entry, widget, chat) goes to the same handler as
+        // one opened from outside, so it only pre-fills a sheet or a message box.
+        MarkdownText.dashyLinkHandler = { m.handleLink($0) }
         control.attach(debug: { cmd, args in try await DebugChannel.handle(model: m, cmd: cmd, args: args) })
         AppDelegate.shared = self
     }

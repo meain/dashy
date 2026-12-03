@@ -103,6 +103,16 @@ struct CopyButton: View {
 /// A code block with a copy icon in its corner on hover. Copies only the code, as plain text.
 /// With a fence language the highlighter knows, the code is coloured off the main thread (plain until then; same
 /// font, so nothing moves). While a block streams in, colouring waits until the code stops changing for a moment.
+/// Horizontal scroll state of a code block: where it is and how much it overflows.
+struct CodeScrollMetrics: Equatable {
+    var offset: CGFloat = 0
+    var content: CGFloat = 0
+    var container: CGFloat = 0
+    var overflows: Bool { content > container + 1 }
+    var canScrollBack: Bool { offset > 1 }
+    var canScrollForward: Bool { offset < content - container - 1 }
+}
+
 struct CodeBlockView: View {
     let code: String
     /// The fence's info string ("swift", "ts {1,3}"); empty for none.
@@ -113,10 +123,37 @@ struct CodeBlockView: View {
     @ViewState private var coloredKey: ChatCodeColors.Key?
     /// The code this view last asked colours for, to tell a block that is streaming in from one drawn once.
     @ViewState private var askedCode: String?
+    @ViewState private var scrollPos = ScrollPosition()
+    @ViewState private var xMetrics = CodeScrollMetrics()
     @Environment(\.colorScheme) private var scheme
 
     private var key: ChatCodeColors.Key? {
         CodeFence.highlightPath(language).map { ChatCodeColors.Key(path: $0, dark: scheme == .dark, code: code) }
+    }
+
+    /// A thin bar along the bottom edge while the pointer is over a block that overflows; drag it to scroll.
+    @ViewBuilder private var scrollBar: some View {
+        if xMetrics.overflows {
+            GeometryReader { geo in
+                let track = max(1, geo.size.width - 20)
+                let thumb = max(24, track * xMetrics.container / xMetrics.content)
+                let maxOffset = max(1, xMetrics.content - xMetrics.container)
+                let x = 10 + (track - thumb) * min(1, max(0, xMetrics.offset / maxOffset))
+                Capsule()
+                    .fill(Color.primary.opacity(0.35))
+                    .frame(width: thumb, height: 4)
+                    .offset(x: x, y: geo.size.height - 7)
+                    .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("codebar"))
+                        .onChanged { g in
+                            let frac = (g.location.x - 10 - thumb / 2) / max(1, track - thumb)
+                            scrollPos.scrollTo(x: min(1, max(0, frac)) * maxOffset)
+                        })
+            }
+            .coordinateSpace(name: "codebar")
+            .opacity(hovering ? 1 : 0)
+            .allowsHitTesting(hovering)
+            .animation(.easeOut(duration: 0.15), value: hovering)
+        }
     }
 
     var body: some View {
@@ -141,6 +178,21 @@ struct CodeBlockView: View {
                 .textSelection(.enabled)
                 .padding(10)
             }
+            .scrollPosition($scrollPos)
+            .onScrollGeometryChange(for: CodeScrollMetrics.self) {
+                CodeScrollMetrics(offset: $0.contentOffset.x, content: $0.contentSize.width, container: $0.containerSize.width)
+            } action: { _, m in xMetrics = m }
+            // A fade on each clipped edge says there is more that way.
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(xMetrics.canScrollBack ? 0 : 1), .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 22)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .black.opacity(xMetrics.canScrollForward ? 0 : 1)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 22)
+                }
+            }
+            .overlay(alignment: .bottom) { scrollBar }
         }
         .task(id: k) {
             guard let k, coloredKey != k else { return }

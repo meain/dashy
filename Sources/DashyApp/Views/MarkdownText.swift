@@ -227,8 +227,16 @@ struct MarkdownText: View {
     /// (relative paths, odd schemes) is dropped instead of being handed to the system, which does nothing.
     static func open(_ url: URL) -> OpenURLAction.Result { launch(url) ? .handled : .discarded }
 
+    /// Set at launch: where a clicked `dashy://` link goes (`AppModel.handleLink`). Without it such links are dropped.
+    nonisolated(unsafe) static var dashyLinkHandler: ((URL) -> Void)?
+
     static func launch(_ url: URL) -> Bool {
         if let scheme = url.scheme?.lowercased() {
+            if LinkRouter.schemes.contains(scheme) {
+                guard let h = dashyLinkHandler else { return false }
+                h(url)
+                return true
+            }
             guard ["http", "https", "mailto", "file"].contains(scheme) else { return false }
             NSWorkspace.shared.open(URL(string: LinkLookup.openTarget(url.absoluteString)) ?? url)
             return true

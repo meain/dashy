@@ -49,5 +49,6 @@ dashy-cli link open AGENT [--tab thread|widgets|files]
 
 - **Bookmarks:** `- [Start DP ticket](dashy://new?…DP-%s…) #dashy #work @st` in the user's bookmarks file.
 - **HTML reports:** `<a href="dashy://send?agent=<own id>&text=…">`. An agent gets its own id from the `whoami` MCP tool. The html-picker skill does this for its "Send to agent" button (`agent` field in its options JSON, `scheme` for Dashy Debug), with copying as the fallback, and its text is capped well under 8000 characters.
+- **Rendered markdown in Dashy:** a `[text](dashy://…)` link in a board entry, widget or chat opens the same way (`MarkdownText.launch` hands it to `AppModel.handleLink` through `dashyLinkHandler`), so a scheduled agent can put action links in its board post. They still only pre-fill.
 - **Skills:** the dashy skill tells agents to build every link with `dashy-cli link` instead of hand-encoding.
 - GitHub and Jira strip unknown schemes in rendered markdown. Links work in local HTML, Obsidian, Emacs and launchers.
