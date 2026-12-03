@@ -208,7 +208,8 @@ struct OverviewView: View {
                     ForEach(later) { a in card(a, current: current) }
                 }
             } else {
-                HStack(spacing: 12) {
+                // Wraps onto as many lines as needed, so nothing is clipped; a very long title still truncates.
+                FlowRow(spacing: 10) {
                     ForEach(later) { a in
                         Button { model.laterOpen = true; cursor = a.id; paneAgent = true } label: {
                             HStack(spacing: 5) {
@@ -216,10 +217,10 @@ struct OverviewView: View {
                                 Text(a.title).font(Typo.ui(size: 11.5)).lineLimit(1)
                                 Text(StartAtText.note(a)).font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1)
                             }
+                            .frame(maxWidth: 420, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                     }
-                    Spacer(minLength: 0)
                 }
             }
         }

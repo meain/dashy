@@ -275,7 +275,7 @@ enum SnapshotRunner {
             model.store.load(fixtures: planned + Fixtures.all())
             model.store.selectedId = planned[0].id
             model.editingPlannedId = planned[0].id
-        case "later", "later-open":
+        case "later", "later-open", "later-many":
             // Planned agents with start times: one inside the last five minutes (shown in Agents with a countdown),
             // one a few hours out (hidden, listed in Snoozed), one with no time. `later-open` opens the Later section under the grid.
             var r1 = Fixtures.record("Re-check PR #482", project: "dashy", ago: 60, cost: 0)
@@ -289,6 +289,16 @@ enum SnapshotRunner {
             model.store.setStartTime(planned[0], at: Date().addingTimeInterval(252))
             model.store.setStartTime(planned[1], at: SnoozeUntil.tomorrow())
             model.store.selectedId = planned[0].id
+            if scene == "later-many" {
+                // Enough waiting agents that the folded chips must wrap onto several lines.
+                for (i, t) in ["Rotate the staging certs", "Review the notification retry-policy PR and answer every open comment", "Migrate audit events", "Fix flaky TestCache", "Check the weekly cost report"].enumerated() {
+                    var r = Fixtures.record(t, project: "dashy", ago: Double(200 + i), cost: 0)
+                    r.plannedPrompt = t
+                    let a = AgentSession(record: r)
+                    model.store.load(fixtures: model.store.agents + [a])
+                    model.store.setStartTime(a, at: Date().addingTimeInterval(Double(7 + i * 9) * 3600))
+                }
+            }
             model.laterOpen = scene == "later-open"
         case "budget", "budget-edit":
             // Budgets on four cards: under the cap, near it, over the dollar cap, over the time cap.
