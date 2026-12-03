@@ -295,29 +295,3 @@ struct PastRow: View {
         .onHover { hovering = $0 }
     }
 }
-
-/// "btw 3" in the pane header, shown once the agent has saved side chats: opens the card (its Past list has them).
-struct BtwButton: View {
-    let agent: AgentSession
-    @Environment(AppModel.self) private var model
-    @ViewState private var hovering = false
-
-    var body: some View {
-        let count = agent.record.sideChats?.count ?? 0
-        Button {
-            if model.sideChats[agent.id] != nil { model.closeSideChat(agent.id) } else { model.openSideChat(agent) }
-        } label: {
-            HStack(spacing: 3) {
-                Text("btw").font(Typo.ui(size: 11, weight: .medium))
-                Text("\(count)").font(Typo.ui(size: 10.5, weight: .semibold))
-            }
-            .foregroundStyle(hovering ? Color.primary : Color.secondary)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Color.primary.opacity(hovering ? 0.07 : 0.04), in: Capsule())
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("Side chats (\(count) saved)")
-    }
-}
