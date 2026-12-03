@@ -54,6 +54,8 @@ struct AgentContextMenu: View {
                 Menu("Snooze") {
                     Button("Until Next Message") { model.store.snooze(agent.id, until: .nextMessage) }
                     Button("Until Done") { model.store.snooze(agent.id, until: .done) }
+                    Button("For 15 Minutes") { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(15 * 60))) }
+                    Button("For 30 Minutes") { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(30 * 60))) }
                     Button("For 1 Hour") { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3600))) }
                     Button("For 3 Hours") { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3 * 3600))) }
                     Button("Until Tomorrow") { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) }

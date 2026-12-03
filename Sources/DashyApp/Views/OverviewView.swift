@@ -1288,6 +1288,8 @@ struct OverviewCard: View {
                 Section("Snooze until") {
                     Button { model.store.snooze(agent.id, until: .nextMessage) } label: { Text("Next message") }
                     Button { model.store.snooze(agent.id, until: .done) } label: { Text("Until done") }
+                    Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(15 * 60))) } label: { Text("15 minutes") }
+                    Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(30 * 60))) } label: { Text("30 minutes") }
                     Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3600))) } label: { Text("1 hour") }
                     Button { model.store.snooze(agent.id, until: .date(Date().addingTimeInterval(3 * 3600))) } label: { Text("3 hours") }
                     Button { model.store.snooze(agent.id, until: .date(SnoozeUntil.tomorrow())) } label: {
