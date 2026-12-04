@@ -157,10 +157,10 @@ final class AgentRuntime {
 
     /// Fork a session (the agent's own, or an earlier side chat's) for a side chat. The chat registers itself
     /// before it is prompted (`register(sideChat:)`), so its traffic never reaches the subagent fallback in `session(for:)`.
-    func forkForSideChat(from sid: String, for s: AgentSession) async throws -> String {
+    func forkForSideChat(from sid: String, for s: AgentSession) async throws -> (sessionId: String, mode: String?) {
         let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
         // The fork keeps the parent's mode: in Auto or bypass nothing asks, otherwise the asks come to `permission`.
-        return r.sessionId
+        return (r.sessionId, r.modes?.currentModeId)
     }
 
     func register(sideChat chat: SideChat) {

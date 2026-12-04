@@ -1136,7 +1136,8 @@ public final class AgentStore {
                 throw ControlError("Couldn't start \(s.title) for a side question")
             }
             let rt = try await self.ensureHost()
-            return (rt, try await rt.forkForSideChat(from: from ?? main, for: s))
+            let f = try await rt.forkForSideChat(from: from ?? main, for: s)
+            return (rt, f.sessionId, f.mode)
         }
         if persist {
             chat.onChange = { [weak self, weak s] c in

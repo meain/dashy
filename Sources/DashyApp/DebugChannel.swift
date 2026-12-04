@@ -35,12 +35,52 @@ enum DebugChannel {
             guard let text = args["text"]?.stringValue else { throw ControlError("Missing \"text\"") }
             prepare(w)
             let target = describe(w.firstResponder)
+            // The debug app usually isn't the active one, and then AppKit doesn't run key events through the text
+            // input system, so typed characters vanish. A text view gets the text inserted directly (the same call
+            // the input system makes); newlines and anything else still go as key events.
             for ch in text {
-                send(key: Key(char: ch), to: w)
+                if ch != "\n", ch != "\t", let tv = w.firstResponder as? NSTextView {
+                    tv.insertText(String(ch), replacementRange: tv.selectedRange())
+                } else {
+                    send(key: Key(char: ch), to: w)
+                }
                 await settle(0.01)
             }
             await settle(0.15)
             return ["chars": .int(text.count), "target": .string(target)]
+        case "debug.text":
+            // What the focused text field holds: proves typing landed (a shot can't show a field the app didn't redraw).
+            let w = try window(args, model: model)
+            let r = w.firstResponder
+            return ["target": .string(describe(r)), "text": .string((r as? NSTextView)?.string ?? "")]
+        case "debug.btw":
+            // Opens the /btw card over an agent and asks (the same call the composer's /btw makes), so a test can
+            // reach the card without typing. Without a question it only opens the card.
+            let a = try agent(args, model: model)
+            model.store.selectedId = a.id
+            model.askSideQuestion(a, args["question"]?.stringValue ?? "")
+            return ["agent": .string(a.title), "open": .bool(model.sideChats[a.id] != nil)]
+        case "debug.sidechat":
+            // The open side chat's state: the mode its fork runs in against the agent's own, a pending approval, tool rows.
+            let a = try agent(args, model: model)
+            guard let c = model.sideChats[a.id] else { return ["open": .bool(false), "agentMode": .string(a.currentModeId ?? "")] }
+            // `answer` is "allow" or "deny": picks the pending ask's allow-once / reject-once option, like the card's buttons.
+            if let want = args["answer"]?.stringValue, let r = c.pendingAsk {
+                let kind: PermissionOption.Kind = want == "allow" ? .allowOnce : .rejectOnce
+                guard let o = r.options.first(where: { $0.kind == kind }) else { throw ControlError("The ask has no \(want) option") }
+                c.answerAsk(optionId: o.optionId)
+            }
+            var ask: JSONValue = .null
+            if let r = c.pendingAsk {
+                ask = ["tool": .string(r.toolCall.title ?? ""), "command": .string(r.toolCall.rawInput?["command"]?.stringValue ?? ""),
+                       "options": .array(r.options.map { .string($0.name) })]
+            }
+            return ["open": .bool(true), "agentMode": .string(a.currentModeId ?? ""), "forkMode": .string(c.forkMode ?? ""),
+                    "forking": .bool(c.isForking), "answering": .bool(c.isAnswering), "pendingAsk": ask,
+                    "turns": .array(c.turns.map { t in
+                        ["question": .string(t.question), "answer": .string(t.answer), "error": t.error.map { .string($0) } ?? .null,
+                         "tools": .array(t.tools.map { .string("\($0.title) \($0.subject)") })]
+                    })]
         case "debug.key":
             let w = try window(args, model: model)
             guard let spec = args["key"]?.stringValue else { throw ControlError("Missing \"key\"") }
@@ -54,6 +94,16 @@ enum DebugChannel {
         }
     }
 
+    private static func agent(_ args: JSONValue, model: AppModel) throws -> AgentSession {
+        guard let ref = args["agent"]?.stringValue, !ref.isEmpty else { throw ControlError("Missing agent") }
+        let roots = model.store.agents.filter { !$0.isSubagent }
+        let lower = ref.lowercased()
+        if let a = roots.first(where: { $0.id.uuidString.lowercased().hasPrefix(lower) && lower.count >= 4 }) ?? roots.first(where: { $0.title.lowercased() == lower })
+            ?? roots.first(where: { $0.title.lowercased().contains(lower) }) { return a }
+        throw ControlError("No agent matches \"\(ref)\"")
+    }
+
+    /// Elements in the accessibility tree that are buttons whose label (or title) contains `label`.
     // MARK: Windows
 
     private static func isReal(_ w: NSWindow) -> Bool {
@@ -148,8 +198,11 @@ enum DebugChannel {
         guard let down = mouse(.leftMouseDown, p, w, clicks: 1), let up = mouse(.leftMouseUp, p, w, clicks: 1) else {
             throw ControlError("Couldn't create the mouse events")
         }
+        // SwiftUI buttons only react once the pointer has been seen over them: move there first, then press.
+        if let move = mouse(.mouseMoved, p, w, clicks: 0) { NSApp.sendEvent(move) }
+        await settle(0.1)
         NSApp.sendEvent(down)
-        await settle(0.05)
+        await settle(0.1)
         NSApp.sendEvent(up)
         await settle(0.3)
         return hit

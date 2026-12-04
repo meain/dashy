@@ -499,7 +499,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -524,6 +524,17 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
             guard rest.count == 1 else { return usage() }
             let r = try await debugCall("debug.key", ["window": window, "key": .string(rest[0])])
             out("sent \(rest[0]) to \"\(r["title"]?.stringValue ?? "")\" (first responder \(r["target"]?.stringValue ?? "?"))")
+        case "text":
+            let r = try await debugCall("debug.text", ["window": window])
+            out("\(r["target"]?.stringValue ?? "?"): \(r["text"]?.stringValue ?? "")")
+        case "btw":
+            guard rest.count >= 1 else { return usage() }
+            let r = try await debugCall("debug.btw", ["agent": .string(rest[0]), "question": .string(rest.count > 1 ? rest[1] : "")])
+            out("btw card \(r["open"]?.boolValue == true ? "open" : "not open") on \(r["agent"]?.stringValue ?? "?")")
+        case "sidechat":
+            guard rest.count >= 1 else { return usage() }
+            let r = try await debugCall("debug.sidechat", ["agent": .string(rest[0]), "answer": rest.count > 1 ? .string(rest[1]) : .null])
+            out(r.prettyString)
         case "windows":
             guard rest.isEmpty else { return usage() }
             let r = try await debugCall("debug.windows", [:])

@@ -90,8 +90,10 @@ public final class SideChat: Identifiable {
     public private(set) var isClosed = false
 
     /// Makes a fork to ask in: from the given session (an earlier chat's) or, with nil, from the agent's own.
-    typealias Forker = @MainActor (_ from: String?) async throws -> (runtime: AgentRuntime, sessionId: String)
+    typealias Forker = @MainActor (_ from: String?) async throws -> (runtime: AgentRuntime, sessionId: String, mode: String?)
 
+    /// The mode the fork runs in, as the adapter reported it when the fork was made (the parent's).
+    public private(set) var forkMode: String?
     @ObservationIgnored private(set) var sessionId: String?
     @ObservationIgnored private weak var runtime: AgentRuntime?
     @ObservationIgnored private let fork: Forker
@@ -155,7 +157,7 @@ public final class SideChat: Identifiable {
         if !registered {
             isForking = true
             do {
-                let r: (runtime: AgentRuntime, sessionId: String)
+                let r: (runtime: AgentRuntime, sessionId: String, mode: String?)
                 do { r = try await fork(sessionId) } catch {
                     // The earlier fork may be gone; the chat carries on from the agent's own conversation.
                     guard sessionId != nil else { throw error }
@@ -163,6 +165,7 @@ public final class SideChat: Identifiable {
                 }
                 runtime = r.runtime
                 sessionId = r.sessionId
+                forkMode = r.mode
                 promptedHere = false
                 r.runtime.register(sideChat: self)
                 registered = true

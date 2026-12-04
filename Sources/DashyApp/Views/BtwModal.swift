@@ -192,6 +192,14 @@ private struct SideAskCard: View {
         return ask.options.sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 
+    private static func keyHint(_ o: PermissionOption) -> String? {
+        switch o.kind {
+        case .allowOnce: return "⇧⌘↩"
+        case .rejectOnce: return "⇧⌘⌫"
+        default: return nil
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -206,7 +214,14 @@ private struct SideAskCard: View {
             }
             HStack(spacing: 8) {
                 ForEach(options) { o in
-                    Button { chat.answerAsk(optionId: o.optionId) } label: { Text(o.name) }
+                    Button { chat.answerAsk(optionId: o.optionId) } label: {
+                        HStack(spacing: 5) {
+                            Text(o.name)
+                            if let k = Self.keyHint(o) { Kbd(k) }
+                        }
+                    }
+                        // The same chords as a permission card on an agent: ⇧⌘↩ allows once, ⇧⌘⌫ denies once.
+                        .modifier(PermissionShortcut(kind: o.kind, enabled: o.kind == .allowOnce || o.kind == .rejectOnce))
                         .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
                         .controlSize(.small)
                 }
