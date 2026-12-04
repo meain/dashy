@@ -446,10 +446,12 @@ import Testing
         try sh(dir, "init", "-q", "-b", "main")
         try sh(dir, "config", "user.email", "t@t"); try sh(dir, "config", "user.name", "t")
         try "one\ntwo\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
+        try "let t = 3\n".write(toFile: dir + "/c.txt", atomically: true, encoding: .utf8)
         try sh(dir, "add", "."); try sh(dir, "commit", "-q", "-m", "first")
         try sh(dir, "checkout", "-q", "-b", "feature")
         try "one\ntwo\nthree\n".write(toFile: dir + "/a.txt", atomically: true, encoding: .utf8)
         try "new\n".write(toFile: dir + "/b.txt", atomically: true, encoding: .utf8)
+        try "let t =  3 \n".write(toFile: dir + "/c.txt", atomically: true, encoding: .utf8)
         try sh(dir, "add", "."); try sh(dir, "commit", "-q", "-m", "second")
 
         let store = AgentStore(persistence: nil)
@@ -480,9 +482,17 @@ import Testing
         let root = try #require(repo["root"]?.stringValue)
 
         let files = try await c.call("review.commit", with(["repo": .string(root), "commit": .string(cid)]))
-        #expect(Set(files["files"]?.arrayValue?.compactMap { $0["path"]?.stringValue } ?? []) == ["a.txt", "b.txt"])
+        #expect(Set(files["files"]?.arrayValue?.compactMap { $0["path"]?.stringValue } ?? []) == ["a.txt", "b.txt", "c.txt"])
         let diff = try await c.call("review.diff", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt"]))
         #expect(diff["lines"]?.arrayValue?.contains { $0["t"]?.stringValue == "+" && $0["text"]?.stringValue == "three" } == true)
+        #expect(diff["ignoresWhitespace"] == nil)
+        // Ignoring whitespace: a whitespace-only file shows nothing and says so; a real change still shows.
+        let ws = try await c.call("review.diff", with(["repo": .string(root), "commit": .string(cid), "path": "c.txt", "ignoreWhitespace": true]))
+        #expect(ws["whitespaceOnly"]?.boolValue == true && ws["lines"]?.arrayValue?.isEmpty == true && ws["added"]?.intValue == 0)
+        let full = try await c.call("review.diff", with(["repo": .string(root), "commit": .string(cid), "path": "c.txt"]))
+        #expect(full["added"]?.intValue == 1)
+        let wsA = try await c.call("review.diff", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt", "ignoreWhitespace": true]))
+        #expect(wsA["whitespaceOnly"]?.boolValue == false && wsA["added"]?.intValue == 1)
 
         _ = try await c.call("review.mark", with(["repo": .string(root), "commit": .string(cid), "path": "a.txt", "reviewed": true]))
         let again = try await c.call("review.commit", with(["repo": .string(root), "commit": .string(cid)]))

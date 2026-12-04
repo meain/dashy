@@ -15,4 +15,16 @@ class PhoneGapsTest {
         assertEquals("e9", meta.continueEntry)
         assertEquals(true, meta.canRetry)
     }
+
+    @Test fun findInDiffSkipsHunkHeadersAndStepsRound() {
+        val lines = listOf(RvLine(t = "@", text = "@@ retry @@"), RvLine(t = "+", text = "func Retry()"), RvLine(t = " ", text = "x"), RvLine(t = "-", text = "retry = 3"))
+        assertEquals(listOf(1, 3), findLines(lines, "RETRY"))
+        assertEquals(emptyList<Int>(), findLines(lines, "  "))
+        assertEquals(1, stepMatch(0, 2, back = false))
+        assertEquals(0, stepMatch(1, 2, back = false))
+        assertEquals(1, stepMatch(0, 2, back = true))
+        assertEquals(0, stepMatch(0, 0, back = true))
+        val d = ProtoJson.parseToJsonElement("""{"path":"a","ignoresWhitespace":true,"whitespaceOnly":true}""").jsonObject.decode<RvDiff>()
+        assertEquals(true, d.whitespaceOnly)
+    }
 }

@@ -59,6 +59,14 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     var diff by mutableStateOf<RvDiff?>(null); private set
     var diffLoading by mutableStateOf(false); private set
     var marking by mutableStateOf(false); private set
+    /** The diff's ⋯ menu: leave out whitespace-only changes (the Mac re-diffs with `-w`); kept across files. */
+    var ignoreWhitespace by mutableStateOf(false); private set
+
+    fun changeIgnoreWhitespace(on: Boolean) {
+        if (ignoreWhitespace == on) return
+        ignoreWhitespace = on
+        diffPath?.let { openFile(it) }
+    }
 
     val repo: RvRepo? get() = repos.firstOrNull { it.root == repoRoot } ?: repos.firstOrNull()
 
@@ -146,7 +154,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         diffLoading = true
         viewModelScope.launch {
             try {
-                val d = client.reviewDiff(id, root, c.id, path)
+                val d = client.reviewDiff(id, root, c.id, path, ignoreWhitespace)
                 if (diffPath == path) diff = d
             } catch (e: Exception) {
                 say(e.message)

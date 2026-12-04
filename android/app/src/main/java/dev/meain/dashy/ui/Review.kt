@@ -19,6 +19,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import dev.meain.dashy.findLines
+import dev.meain.dashy.stepMatch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -328,19 +340,55 @@ private fun DiffView(rv: ReviewViewModel, sel: Selection?, onTap: (Int) -> Unit)
     }
     val mine = commentsForFile(rv.comments, rv.repo?.root, d.path, rv.commit)
     val byLine = remember(d, mine) { commentsByLine(d.lines, mine) }
+    var finding by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var at by remember { mutableStateOf(0) }
+    var menu by remember { mutableStateOf(false) }
+    val matches = remember(d.lines, query) { findLines(d.lines, query) }
+    val list = rememberLazyListState()
+    LaunchedEffect(matches, at) { matches.getOrNull(at)?.let { list.animateScrollToItem(maxOf(0, it - 4)) } }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("+${d.added}", fontFamily = Mono, fontSize = 12.sp, color = DC.work)
             Text("  -${d.removed}", fontFamily = Mono, fontSize = 12.sp, color = DC.err)
+            if (d.ignoresWhitespace) Text("  whitespace hidden", fontSize = 11.sp, color = DC.muted)
             Spacer(Modifier.weight(1f))
             if (d.reviewed) Pill("reviewed", DC.work)
+            IconButton({ finding = !finding; if (!finding) query = "" }) { Icon(Icons.Default.Search, "Find in diff", tint = if (finding) DC.accent else DC.muted) }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Diff options", tint = DC.muted) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Ignore whitespace") },
+                        leadingIcon = { Icon(if (rv.ignoreWhitespace) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank, null, tint = DC.accent) },
+                        onClick = { menu = false; rv.changeIgnoreWhitespace(!rv.ignoreWhitespace) },
+                    )
+                }
+            }
+        }
+        if (finding) Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth().card().padding(start = 10.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlainField(query, { query = it; at = 0 }, Modifier.weight(1f), placeholder = "Find in diff", clearable = true)
+            Text(
+                when { query.isBlank() -> ""; matches.isEmpty() -> "No matches"; else -> "${at + 1} of ${matches.size}" },
+                fontSize = 12.sp, color = DC.muted, modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            IconButton({ at = stepMatch(at, matches.size, back = true) }, enabled = matches.isNotEmpty()) { Icon(Icons.Default.KeyboardArrowUp, "Previous match") }
+            IconButton({ at = stepMatch(at, matches.size, back = false) }, enabled = matches.isNotEmpty()) { Icon(Icons.Default.KeyboardArrowDown, "Next match") }
         }
         if (d.isBinary) {
             Text("Binary file, no diff to show.", color = DC.muted, modifier = Modifier.padding(12.dp))
             return@Column
         }
+        if (d.whitespaceOnly) {
+            Text("No changes besides whitespace.", color = DC.muted, modifier = Modifier.padding(12.dp))
+            return@Column
+        }
         CodeView(
             d.lines, twoGutters = true, comments = byLine, sel = sel, onTap = onTap, modifier = Modifier.weight(1f).fillMaxWidth(),
+            listState = list, found = matches.toSet(), current = matches.getOrNull(at),
             footer = {
                 if (d.truncated) item { Text("Diff truncated at 3000 lines.", color = DC.need, fontSize = 12.sp, modifier = Modifier.padding(12.dp)) }
             },
@@ -375,6 +423,7 @@ private fun DiffBottomBar(rv: ReviewViewModel, reviewed: Boolean, sel: Selection
 internal fun CodeView(
     lines: List<RvLine>, twoGutters: Boolean, comments: Map<Int, List<ReviewComment>>, sel: Selection?, onTap: (Int) -> Unit,
     modifier: Modifier = Modifier, footer: LazyListScope.() -> Unit = {},
+    listState: LazyListState? = null, found: Set<Int> = emptySet(), current: Int? = null,
 ) {
     val maxChars = remember(lines) { minOf(lines.maxOfOrNull { it.text.length } ?: 0, MAX_LINE_CHARS) }
     val charW = with(LocalDensity.current) { 11.sp.toDp() * 0.62f }
@@ -383,7 +432,7 @@ internal fun CodeView(
     val width = maxOf(charW * (maxChars + gutterChars + 2) + 12.dp, screen)
     val range = sel?.range
     Box(modifier.background(DC.codeBg).horizontalScroll(rememberScrollState())) {
-        LazyColumn(Modifier.width(width).fillMaxSize()) {
+        LazyColumn(Modifier.width(width).fillMaxSize(), state = listState ?: rememberLazyListState()) {
             items(lines.size) { i ->
                 val l = lines[i]
                 val (bg, fg) = when (l.t) {
@@ -403,7 +452,14 @@ internal fun CodeView(
                 Text(
                     gutter + prefix + clipLine(l.text), color = fg, fontFamily = Mono, fontSize = 11.sp, softWrap = false, maxLines = 1,
                     modifier = Modifier.fillMaxWidth()
-                        .background(if (picked) DC.accent.copy(alpha = 0.35f) else bg)
+                        .background(
+                            when {
+                                picked -> DC.accent.copy(alpha = 0.35f)
+                                i == current -> Color(0x88F59A3C)
+                                i in found -> Color(0x40F59A3C)
+                                else -> bg
+                            },
+                        )
                         .let { if (l.t != "@") it.clickable { onTap(i) } else it }
                         .padding(horizontal = 6.dp),
                 )

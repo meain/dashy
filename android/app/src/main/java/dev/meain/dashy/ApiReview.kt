@@ -57,6 +57,10 @@ data class RvDiff(
     val reviewed: Boolean = false,
     val truncated: Boolean = false,
     val lines: List<RvLine> = emptyList(),
+    /** Asked with ignoreWhitespace: lines that only change whitespace are left out. */
+    val ignoresWhitespace: Boolean = false,
+    /** Every change in this file is whitespace, so nothing is shown. */
+    val whitespaceOnly: Boolean = false,
 )
 
 @Serializable
@@ -118,8 +122,11 @@ suspend fun RemoteClient.reviewRepos(agent: String): List<RvRepo> =
 suspend fun RemoteClient.reviewCommit(agent: String, repo: String, commit: String): RvCommitFiles =
     call("review.commit", buildJsonObject { put("agent", agent); put("repo", repo); put("commit", commit) }, 30_000).decode()
 
-suspend fun RemoteClient.reviewDiff(agent: String, repo: String, commit: String, path: String): RvDiff =
-    call("review.diff", buildJsonObject { put("agent", agent); put("repo", repo); put("commit", commit); put("path", path) }, 30_000).decode()
+suspend fun RemoteClient.reviewDiff(agent: String, repo: String, commit: String, path: String, ignoreWhitespace: Boolean = false): RvDiff =
+    call("review.diff", buildJsonObject {
+        put("agent", agent); put("repo", repo); put("commit", commit); put("path", path)
+        if (ignoreWhitespace) put("ignoreWhitespace", true)
+    }, 30_000).decode()
 
 /** A file mark, or the whole commit when [path] is null. */
 suspend fun RemoteClient.reviewMark(agent: String, repo: String, commit: String, path: String?, reviewed: Boolean) {

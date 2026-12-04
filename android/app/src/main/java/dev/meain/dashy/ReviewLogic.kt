@@ -24,6 +24,22 @@ fun nextCommit(commits: List<RvCommit>, currentId: String): RvCommit? {
     return if (i < 0) null else commits.getOrNull(i + 1)
 }
 
+// Finding in a diff
+
+/** The lines whose text contains [query], ignoring case; hunk headers are skipped. Blank finds nothing. */
+fun findLines(lines: List<RvLine>, query: String): List<Int> {
+    val q = query.trim()
+    if (q.isEmpty()) return emptyList()
+    return lines.indices.filter { lines[it].t != "@" && lines[it].text.contains(q, ignoreCase = true) }
+}
+
+/** The match after (or before, [back]) [at] in [count] matches, wrapping round. */
+fun stepMatch(at: Int, count: Int, back: Boolean): Int = when {
+    count == 0 -> 0
+    back -> (at - 1 + count) % count
+    else -> (at + 1) % count
+}
+
 fun progressText(files: List<RvFile>): String = "${files.count { it.reviewed }} / ${files.size} files reviewed"
 
 fun commitCounts(c: RvCommit): String? = if (c.files != null) "${c.done ?: 0}/${c.files}" else null

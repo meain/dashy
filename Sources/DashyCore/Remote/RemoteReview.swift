@@ -10,6 +10,8 @@ final class RemoteReview {
         let vcs: (any VCS)?
         var commits: [Commit] = []
         var diffs: [String: [FileDiff]] = [:]
+        /// The same diffs with whitespace-only changes left out (`review.diff {ignoreWhitespace}`).
+        var wsDiffs: [String: [FileDiff]] = [:]
         var error: String?
         init(root: String, vcs: (any VCS)?) { self.root = root; self.vcs = vcs }
         func key(_ c: Commit) -> String { c.id + "@" + c.commitId }
@@ -102,6 +104,14 @@ final class RemoteReview {
         return d
     }
 
+    private func whitespaceFiles(_ r: Repo, _ c: Commit) async throws -> [FileDiff]? {
+        if let d = r.wsDiffs[r.key(c)] { return d }
+        guard let vcs = r.vcs else { return nil }
+        let d = try await DiffOptions.ignoringWhitespace(vcs, true).diff(.commit(c.id))
+        r.wsDiffs[r.key(c)] = d
+        return d
+    }
+
     private func commit(_ r: Repo, _ id: String?) throws -> Commit {
         guard let c = r.commits.first(where: { $0.id == id }) else { throw ControlError("That commit is gone. Refresh.") }
         return c
@@ -171,9 +181,16 @@ final class RemoteReview {
         guard let path = args["path"]?.stringValue, let f = try await files(r, c).first(where: { $0.path == path }) else {
             throw ControlError("No such file in that commit")
         }
+        // Ignoring whitespace changes what is shown, never the review mark (it keeps the full diff's fingerprint),
+        // as on the Mac. git drops a whitespace-only file from `-w` output, jj keeps it with no hunks.
+        let ignoreWS = args["ignoreWhitespace"]?.boolValue == true && r.vcs != nil
+        var shown = f
+        if ignoreWS, let ws = try await whitespaceFiles(r, c) {
+            if let w = ws.first(where: { $0.path == path }) { shown = w } else { shown.hunks = [] }
+        }
         var lines: [JSONValue] = []
         var truncated = false
-        outer: for h in f.hunks {
+        outer: for h in shown.hunks {
             lines.append(["t": "@", "text": .string(h.header)])
             for l in h.lines {
                 if lines.count >= 3000 { truncated = true; break outer }
@@ -183,9 +200,16 @@ final class RemoteReview {
                 lines.append(.object(d))
             }
         }
-        return ["path": .string(f.path), "status": .string(f.status.rawValue), "added": .int(f.added), "removed": .int(f.removed),
-                "isBinary": .bool(f.isBinary), "reviewed": .bool(fileReviewed(s, r, c, f)), "truncated": .bool(truncated),
-                "lines": .array(lines)]
+        var o: [String: JSONValue] = [
+            "path": .string(f.path), "status": .string(f.status.rawValue), "added": .int(shown.added), "removed": .int(shown.removed),
+            "isBinary": .bool(f.isBinary), "reviewed": .bool(fileReviewed(s, r, c, f)), "truncated": .bool(truncated),
+            "lines": .array(lines),
+        ]
+        if ignoreWS {
+            o["ignoresWhitespace"] = true
+            o["whitespaceOnly"] = .bool(shown.hunks.isEmpty && !f.hunks.isEmpty)
+        }
+        return .object(o)
     }
 
     func mark(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
