@@ -332,7 +332,8 @@ enum SnapshotRunner {
                                askedAt: Date().addingTimeInterval(-300), error: nil, tools: [grep, read]),
                 SideTurnRecord(question: "raise it to 8 attempts",
                                answer: "I can't change files from a side question. Ask in the main thread and I'll set `maxAttempts` to 8.",
-                               askedAt: Date().addingTimeInterval(-120), error: nil, tools: [edit]),
+                               askedAt: Date().addingTimeInterval(-120), error: nil,
+                               tools: [edit] + (scene == "btw-ask" ? [SideToolRecord(id: "ask1", kind: "execute", name: "Bash", title: "Bash", subject: "kargo get stage", failed: false, refused: false)] : [])),
             ])
             let older = [rec("why does the test flake on CI?", "The clock isn't injected.", ago: 86400),
                          rec("explain the outbox table", "It buffers events until the publisher acks them.", ago: 3 * 86400),

@@ -12,7 +12,7 @@ struct BtwOverlay: View {
     var body: some View {
         if let chat = model.sideChats[agent.id] {
             ZStack {
-                Color.black.opacity(0.18)
+                Color.black.opacity(0.08)
                     .contentShape(Rectangle())
                     .onTapGesture { model.closeSideChat(agent.id) }
                 BtwCard(agent: agent, chat: chat).id(chat.id)
@@ -36,17 +36,12 @@ private struct BtwCard: View {
             header
             Divider()
             thread
-            if let ask = chat.pendingAsk {
-                Divider()
-                SideAskCard(chat: chat, ask: ask, cwd: agent.record.cwd)
-            }
             Divider()
             input
         }
         .frame(maxWidth: 680, maxHeight: 600)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
-        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
     }
 
     private var past: [SideChatRecord] {
@@ -118,7 +113,18 @@ private struct BtwCard: View {
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 10))
             }
-            ForEach(t.tools) { SideToolRow(tool: $0, cwd: agent.record.cwd) }
+            // An approval sits in the row of the tool it is about, so the question and its answer stay together.
+            let ask = t.id == chat.turns.last?.id ? chat.pendingAsk : nil
+            ForEach(t.tools) { tool in
+                if let ask, ask.toolCall.toolCallId == tool.id {
+                    SideAskRow(chat: chat, ask: ask, cwd: agent.record.cwd)
+                } else {
+                    SideToolRow(tool: tool, cwd: agent.record.cwd)
+                }
+            }
+            if let ask, !t.tools.contains(where: { $0.id == ask.toolCall.toolCallId }) {
+                SideAskRow(chat: chat, ask: ask, cwd: agent.record.cwd)
+            }
             if t.answer.isEmpty && !t.finished && !chat.isForking {
                 Text(t.tools.isEmpty ? "Thinking…" : "Working…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
             } else if !t.answer.isEmpty {
@@ -180,8 +186,8 @@ private struct BtwCard: View {
     }
 }
 
-/// The approval card of a side chat: what the fork wants to run, with the permission options.
-private struct SideAskCard: View {
+/// A tool call that waits for approval: its row, tinted, with the command and the permission options under it.
+private struct SideAskRow: View {
     let chat: SideChat
     let ask: RequestPermissionRequest
     let cwd: String
@@ -192,34 +198,32 @@ private struct SideAskCard: View {
         return ask.options.sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 
-    private static func keyHint(_ o: PermissionOption) -> String? {
+    /// The same short words as a compact permission card on an agent.
+    private func label(_ o: PermissionOption) -> String {
         switch o.kind {
-        case .allowOnce: return "⇧⌘↩"
-        case .rejectOnce: return "⇧⌘⌫"
-        default: return nil
+        case .allowOnce: return "Allow"
+        case .allowAlways: return "Always"
+        case .rejectOnce: return "Deny"
+        case .rejectAlways: return "Never"
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
                 StateDot(state: .needsYou)
-                Text(command != nil ? "Allow Claude to run this command?" : "Allow \(ask.toolCall.title ?? "this action")?")
-                    .font(Typo.ui(size: 12.5, weight: .semibold))
-                Spacer()
+                Text(command != nil ? "Run" : (ask.toolCall.title ?? "Tool")).font(Typo.ui(size: 12, weight: .semibold))
+                if let command {
+                    Text(command).font(Typo.ui(size: 11.5, design: .monospaced)).lineLimit(3).textSelection(.enabled)
+                } else if let p = ask.toolCall.locations?.first?.path {
+                    Text(Format.relative(p, to: cwd)).font(Typo.ui(size: 11.5, design: .monospaced)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            if let command { CommandBlock(command: command, clampLines: 6, background: Palette.card) }
-            else if let p = ask.toolCall.locations?.first?.path {
-                Text(Format.relative(p, to: cwd)).font(Typo.ui(size: 12, design: .monospaced))
-            }
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach(options) { o in
-                    Button { chat.answerAsk(optionId: o.optionId) } label: {
-                        HStack(spacing: 5) {
-                            Text(o.name)
-                            if let k = Self.keyHint(o) { Kbd(k) }
-                        }
-                    }
+                    Button { chat.answerAsk(optionId: o.optionId) } label: { Text(label(o)) }
+                        .help(o.name)
                         // The same chords as a permission card on an agent: ⇧⌘↩ allows once, ⇧⌘⌫ denies once.
                         .modifier(PermissionShortcut(kind: o.kind, enabled: o.kind == .allowOnce || o.kind == .rejectOnce))
                         .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
@@ -228,8 +232,8 @@ private struct SideAskCard: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(12)
-        .background(Palette.needBackground)
+        .padding(.horizontal, 9).padding(.vertical, 7)
+        .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
