@@ -240,7 +240,7 @@ public final class SideChat: Identifiable {
         lastWasTool = true
     }
 
-    /// The runtime asks before the fork runs a tool: the user asked the question, so everything is allowed.
+    /// The runtime asks before the fork runs a tool: used only when the parent agent can't be found to ask.
     func decide(_ r: RequestPermissionRequest) -> PermissionOutcome {
         if let o = r.options.first(where: { $0.kind == .allowOnce }) { return .selected(o.optionId) }
         return .cancelled

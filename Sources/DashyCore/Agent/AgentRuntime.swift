@@ -159,15 +159,7 @@ final class AgentRuntime {
     /// before it is prompted (`register(sideChat:)`), so its traffic never reaches the subagent fallback in `session(for:)`.
     func forkForSideChat(from sid: String, for s: AgentSession) async throws -> String {
         let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
-        // A fork starts in the main agent's mode, and in a mode like Auto or bypass nothing would ask before a
-        // write. Back to the default mode, where every ask comes to `SideChat.decide`, which allows it.
-        // If that can't be done the chat doesn't run at all.
-        if r.modes?.currentModeId != "default" {
-            do { try await client.setMode(sessionId: r.sessionId, modeId: "default") } catch {
-                closeSession(r.sessionId, subagents: [])
-                throw ControlError("Couldn't make the side chat read-only: \(error)")
-            }
-        }
+        // The fork keeps the parent's mode: in Auto or bypass nothing asks, otherwise the asks come to `permission`.
         return r.sessionId
     }
 
@@ -273,7 +265,12 @@ final class AgentRuntime {
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
-        if let side = sideChats[r.sessionId] { return side.decide(r) }  // reads go through, nothing else
+        if let side = sideChats[r.sessionId] {
+            // Same rules as the parent: an ask shows up as an approval card on the agent the chat belongs to.
+            guard let parent = rootSessions.first(where: { $0.id == side.agentId }) else { return side.decide(r) }
+            if case .permission(let o) = await parent.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
+            return .cancelled
+        }
         guard let s = await awaitSession(for: r.sessionId), sideChats[r.sessionId] == nil else { return .cancelled }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled
