@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+@testable import DashyCore
+
+/// The control commands the phone's newer screens use (`RemoteSession` checks and audits, then runs these).
+@MainActor
+@Suite struct PhoneGapsCommands {
+    private func live(_ title: String = "Fix", prompts: [String] = ["hi"]) -> (AgentStore, AgentSession, ControlHandler) {
+        var r = AgentRecord(title: title, cwd: "/tmp", projectPath: "/tmp")
+        r.sessionId = "s-\(UUID().uuidString)"
+        let s = AgentSession.fixture(record: r, updates: [], prompts: prompts)
+        s.runtime = AgentRuntime(config: AdapterConfig(adapterPath: "/usr/bin/false", claudePath: nil, cwd: "/tmp", logName: "phone-gaps-test"))
+        let store = AgentStore(persistence: nil)
+        store.load(fixtures: [s])
+        return (store, s, ControlHandler(store: store))
+    }
+
+    private func args(_ s: AgentSession, _ extra: [String: JSONValue] = [:]) -> JSONValue {
+        var o: [String: JSONValue] = ["agent": .string(s.id.uuidString)]
+        for (k, v) in extra { o[k] = v }
+        return .object(o)
+    }
+
+    @Test func retrySendsTheFailedMessageOnceAndMetaSaysSo() async throws {
+        let (_, s, h) = live()
+        await #expect(throws: ControlError.self) { _ = try await h.handle("retry", args(s)) }
+        s.setFixtureRetry(error: "API Error: 529 Overloaded", display: "do the thing")
+        #expect(RemoteJSON.meta(s, handler: h)["canRetry"]?.boolValue == true)
+        _ = try await h.handle("retry", args(s))
+        #expect(s.entries.last { $0.kind == .user }?.text == "do the thing")
+        #expect(RemoteJSON.meta(s, handler: h)["canRetry"]?.boolValue == false)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("retry", args(s)) }
+    }
+
+    @Test func continueOnlyOnAnInterruptedRow() async throws {
+        let (_, s, h) = live()
+        await #expect(throws: ControlError.self) { _ = try await h.handle("continue", args(s)) }
+        let row = TranscriptEntry(kind: .error, text: "Adapter exited: boom. The running turn was interrupted.", turn: 1)
+        s.addFixtureEntry(row)
+        #expect(RemoteJSON.meta(s, handler: h)["continueEntry"]?.stringValue == row.id)
+        _ = try await h.handle("continue", args(s))
+        #expect(s.entries.last?.text == AgentSession.continuePrompt)
+        #expect(RemoteJSON.meta(s, handler: h)["continueEntry"] == nil)
+    }
+}

@@ -102,6 +102,7 @@ The same hidden haiku helper as the Mac's quick-agent panel (`QuickStart.prepare
 - `begin {agent, mode?}`: starts a planned agent. `rename {agent, title}`, `tag {agent, tag}`, `unarchive {id}`, `delete {id}` (archived and not bookmarked only).
 - `versions {agent}` → the agent summary plus `versions` (outline order: `id`, `label`, `kind`, `depth`, `current`, `turns`, `parent`, `gone`, `activity` and `detail` for a version that is running), `switch {agent, version}` and `branch {agent}` (both return the same shape). `rewind {agent, entry, kind: "fork"}` makes a new version at a message and leaves the current one running; `fork {agent, entry?}` copies the conversation (up to `entry`) into a new card. The thread `meta` carries `versionCount` and `versionsActivity` (what the background versions are doing: working, needs you, finished, error) for the versions icon. When another version of the card comes on screen (a switch, rewind or fork, from the phone or the Mac) the open thread is re-sent whole (`reset: true`) and the phone keeps getting updates for the new one. The Android app has the versions sheet and the message actions; the web client doesn't use them yet.
 - `rewind {agent, entry}` → `{text}` (the user text that was cut) and `summarize {agent, entry}`; `entry` is an Entry `id`. Both change the conversation, so the phone asks first. `set`, `rename`, `unarchive`, `rewind` and `summarize` check and audit here, then run the control command of the same name (`Control/AgentManageCommands.swift`), the one `dashy-cli` uses.
+- `retry {agent}`: the error banner's Retry, which resends the messages whose prompt failed with a transient error (overloaded, rate limit, network), once; `meta.canRetry` says it is offered and the phone puts the button on the newest `error` entry. `continue {agent}`: the Continue chip, which sends "Continue from where you were interrupted." while `meta.continueEntry` (the id of the "Adapter exited… interrupted" row) is set. Both are audited and run the control commands of the same name (`AgentStore.retryFailedPrompt`, `continueInterrupted`); each fails when nothing is offered, so a double tap sends once.
 - `schedule.add`, `schedule.edit`, `schedule.rm`, `schedule.runs`: the same arguments as `dashy-cli schedule` (name, prompt, when, project, isolation, model, mode, effort, catch-up); `project` must come from `projects`.
 
 ## Events
@@ -165,7 +166,8 @@ wakeups: [{id, kind: wakeup|cron, state: pending|fired|cancelled|expired, title,
 subagents: [{id, label, state}], paused (bool), sessionId, changedFiles: [string], pendingRequests: [Request],
 suggestedReplies: [string], commands: [{name, description}] (slash commands),
 config: [{id, name, category, current, options: [{value, name}]}],
-links: [{url, title?, count}]
+links: [{url, title?, count}],
+canRetry (bool: `retry` would resend the last failed message), continueEntry? (the interrupted row that offers `continue`)
 ```
 
 Widget (`RemoteJSON.widget`; optional fields are left out when unset)

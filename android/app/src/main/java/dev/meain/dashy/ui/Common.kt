@@ -333,6 +333,19 @@ fun rememberBuzz(): () -> Unit {
 fun Modifier.card(border: Color = DC.line, width: Int = 1): Modifier =
     this.clip(RoundedCornerShape(14.dp)).background(DC.card).border(width.dp, border, RoundedCornerShape(14.dp))
 
+/** A small inline button (Retry, Continue, Edit, Remove): outlined, or filled accent when [primary]. */
+@Composable
+fun MiniButton(label: String, enabled: Boolean = true, primary: Boolean = false, color: Color? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
+    val bg = if (primary) DC.accent else DC.card
+    val fg = when { !enabled -> DC.faint; primary -> DC.onAccent; else -> color ?: DC.text }
+    Text(
+        label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = fg,
+        modifier = Modifier.clip(shape).background(bg).border(1.dp, if (primary) DC.accent else DC.line, shape)
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
+    )
+}
+
 /**
  * The app's text field: no outline box, a hairline under it that turns accent while it has focus, 15sp text and
  * about 40dp tall when it is one line. A small label sits above it when [label] is given, and a search field gets

@@ -58,6 +58,16 @@ extension ControlHandler {
             let entry = try summarizeAnchor(s, args)
             do { try await store.summarize(s, from: entry) } catch { throw Self.controlError(error) }
             return summary(s)
+        case "retry":
+            // The error banner's Retry: only a transient failure that nothing was sent after.
+            let s = try resolveLive(args)
+            guard store.retryFailedPrompt(s) else { throw ControlError("Nothing to retry on \(s.title)") }
+            return summary(s)
+        case "continue":
+            // The Continue chip on an "Adapter exited… interrupted" row.
+            let s = try resolveLive(args)
+            guard store.continueInterrupted(s) else { throw ControlError("Nothing to continue on \(s.title)") }
+            return summary(s)
         case "forks":
             return try forks(args)
         case "versions":

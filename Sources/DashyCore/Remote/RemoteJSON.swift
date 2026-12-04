@@ -237,6 +237,9 @@ enum RemoteJSON {
         ]
         if let m = s.record.mode { o["mode"] = .string(m) }
         if let m = s.record.model { o["model"] = .string(m) }
+        // Retry on the latest error row (a transient failure) and Continue on an "Adapter exited" row, as on the Mac.
+        o["canRetry"] = .bool(s.canRetry)
+        if let c = s.continueEntryId { o["continueEntry"] = .string(c) }
         // The versions icon: how many the card has and what the ones in the background are doing.
         if s.record.hasVersions {
             o["versionCount"] = .int(s.record.shownVersions.count)

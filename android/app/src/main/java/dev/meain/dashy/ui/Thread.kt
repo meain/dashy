@@ -240,6 +240,7 @@ fun ThreadScreen(
     val shownTab = ThreadTab.Thread
     var diffPath by remember { mutableStateOf<String?>(null) }
     val items = remember(thread.entries) { buildItems(thread.entries) }
+    val retryId = remember(thread.entries, meta.canRetry) { dev.meain.dashy.retryEntryId(thread.entries, meta) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var nearBottom by remember { mutableStateOf(true) }
@@ -364,7 +365,12 @@ fun ThreadScreen(
                 }
                 items(items.size, key = { items[it].key }) { idx ->
                     when (val it = items[idx]) {
-                        is Item.E -> EntryView(it.e, entryActions, widgetActions)
+                        is Item.E -> EntryView(it.e, entryActions, widgetActions, when {
+                            readOnly || !enabled -> null
+                            it.e.id == retryId -> "Retry" to { vm.retryFailed(agentId) }
+                            it.e.id == meta.continueEntry -> "Continue" to { vm.continueTurn(agentId) }
+                            else -> null
+                        })
                         is Item.Divider -> TurnDivider(it.label)
                         is Item.Run -> FoldedRun(it)
                     }
@@ -782,7 +788,7 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
 }
 
 @Composable
-private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetActions) {
+private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetActions, rowAction: Pair<String, () -> Unit>? = null) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
             EntryMenu(e, actions) { press ->
@@ -800,10 +806,14 @@ private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetAct
         "compaction" -> CompactionRow(e)
         "summary" -> EntryMenu(e, actions) { press -> SummaryBlock(e, press) }
         "tool" -> e.tool?.let { t -> t.widget?.let { InlineWidget(it, widgetActions) } ?: ToolRow(t, dense = false) }
-        "error" -> Text(
-            e.text, color = DC.err, fontSize = 13.sp,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp),
-        )
+        "error" -> Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(DC.errBg).padding(10.dp)) {
+            Text(e.text, color = DC.err, fontSize = 13.sp)
+            // Retry resends the failed message (transient errors only); Continue picks an interrupted turn back up.
+            rowAction?.let { (label, act) ->
+                Spacer(Modifier.height(6.dp))
+                MiniButton(label, primary = label == "Retry", onClick = act)
+            }
+        }
         // Where a wakeup fired, so the reply below doesn't look unprompted.
         "notice" -> if (e.wakeup) Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(1.dp).background(DC.bgy.copy(alpha = 0.5f)))

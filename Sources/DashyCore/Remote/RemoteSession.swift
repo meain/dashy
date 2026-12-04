@@ -458,6 +458,11 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             host.audit(who, "branch \(name(s))")
             return try await host.handler.handle("branch", ["agent": .string(s.id.uuidString)])
+        case "retry", "continue":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "\(cmd) \(name(s))")
+            _ = try await host.handler.handle(cmd, ["agent": .string(s.id.uuidString)])
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "summarize":
             let s = try host.handler.resolve(args)
             guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }

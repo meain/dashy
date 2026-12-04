@@ -343,6 +343,12 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun stop(agent: String) = act("stop", buildJsonObject { put("agent", agent) })
 
+    /** The error row's Retry: the Mac resends the failed message once (only for transient errors). */
+    fun retryFailed(agent: String) = act("retry", buildJsonObject { put("agent", agent) })
+
+    /** The interrupted row's Continue: a short prompt to pick the turn back up. */
+    fun continueTurn(agent: String) = act("continue", buildJsonObject { put("agent", agent) })
+
     /** [request] is always sent: the Mac rejects it with "That request is gone" if it was already answered (shown as a toast). */
     fun approve(agent: String, request: String, option: String? = null) =
         act("approve", buildJsonObject {

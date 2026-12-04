@@ -184,7 +184,15 @@ data class Meta(
     val versionCount: Int = 0,
     /** What the versions in the background are doing, most urgent first: working, needs you, finished, error. */
     val versionsActivity: String = "",
+    /** The latest failure was transient (overloaded, rate limit, network): its error row offers Retry. */
+    val canRetry: Boolean = false,
+    /** The "Adapter exited… interrupted" row that offers Continue. */
+    val continueEntry: String? = null,
 )
+
+/** Which error row gets Retry: the newest one, while the Mac still has the failed message to resend. */
+fun retryEntryId(entries: List<Entry>, meta: Meta): String? =
+    if (!meta.canRetry) null else entries.lastOrNull { it.kind == "error" }?.id
 
 @Serializable data class SlashCommand(val name: String = "", val description: String = "")
 
