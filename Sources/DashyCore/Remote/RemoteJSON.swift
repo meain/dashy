@@ -15,6 +15,41 @@ enum RemoteJSON {
             o["nextWakeup"] = ["title": .string(w.title), "due": w.due.map { .string(iso.string(from: $0)) } ?? .null]
         }
         if let h = widgetSummary(s.record) { o["widgetSummary"] = h }
+        if let c = compaction(s) { o["compaction"] = c }
+        return .object(o)
+    }
+
+    /// The card's compaction chip (`CompactionChipState`): `compacting`, `soon` with the time (the phone counts
+    /// down on its own clock and shows it in the last 10 minutes), `undo` or `redo` with the mark's id.
+    static func compaction(_ s: AgentSession) -> JSONValue? {
+        switch s.compactionChip(window: nil) {
+        case nil: return nil
+        case .compacting: return ["kind": "compacting"]
+        case .soon(let at): return ["kind": "soon", "at": .string(iso.string(from: at))]
+        case .undo(let id): return ["kind": "undo", "id": .string(id)]
+        case .redo(let id): return ["kind": "redo", "id": .string(id)]
+        }
+    }
+
+    /// `context.breakdown`: the Context row's sheet. Everything but `used` and `size` is the Mac's estimate (shown
+    /// with "≈"). `suggestion` is "Summarize from before <label>" and is only there when the Mac would offer it now.
+    static func contextBreakdown(_ s: AgentSession) -> JSONValue {
+        guard let b = s.contextBreakdown else { return ["canCompact": .bool(s.canCompactNow)] }
+        return contextBreakdown(b, canSummarize: { s.canSummarize(from: $0) }, canCompact: s.canCompactNow)
+    }
+
+    static func contextBreakdown(_ b: ContextBreakdown, canSummarize: (String) -> Bool, canCompact: Bool) -> JSONValue {
+        var o: [String: JSONValue] = [
+            "used": .int(b.used), "size": .int(b.size), "canCompact": .bool(canCompact),
+            "rows": .array(b.rows.map { r in
+                var ro: [String: JSONValue] = ["kind": .string(r.kind.rawValue), "title": .string(r.kind.title), "tokens": .int(r.tokens), "count": .int(r.count)]
+                if let t = r.top { ro["top"] = ["label": .string(t.label), "tokens": .int(t.tokens), "count": .int(t.count)] }
+                return .object(ro)
+            }),
+        ]
+        if let g = b.suggestion, canSummarize(g.entryId) {
+            o["suggestion"] = ["entry": .string(g.entryId), "label": .string(g.label)]
+        }
         return .object(o)
     }
 

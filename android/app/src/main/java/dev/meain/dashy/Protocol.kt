@@ -54,6 +54,10 @@ data class Request(
 @Serializable
 data class Snoozed(val kind: String = "message", val until: String? = null)
 
+/** The card's compaction chip: `compacting`, `soon` (idle compaction at [at]), `undo` or `redo` (the mark [id]). */
+@Serializable
+data class CompactionChip(val kind: String = "", val at: String? = null, val id: String? = null)
+
 @Serializable
 data class AgentCard(
     @Serializable(LString::class) val id: String = "",
@@ -69,6 +73,7 @@ data class AgentCard(
     val pinned: Boolean = false,
     /** Snoozed (folded into Later) until a time, its next message or the end of its turn. */
     val snoozed: Snoozed? = null,
+    val compaction: CompactionChip? = null,
     val updated: String = "",
     val tag: String? = null,
     val model: String? = null,

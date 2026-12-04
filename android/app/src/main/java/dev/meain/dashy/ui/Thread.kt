@@ -212,6 +212,7 @@ fun ThreadScreen(
     var inject by remember { mutableStateOf<String?>(null) }
     var versionsOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    var contextOpen by remember { mutableStateOf(false) }
     val widgetActions = WidgetActions(
         enabled && !readOnly,
         check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
@@ -411,8 +412,9 @@ fun ThreadScreen(
         DetailSheet(d, meta, thread.files.ifEmpty { meta.changedFiles.map { FileChange(it) } }, thread.widgets, widgetActions, card, agentId, readOnly, drafts, enabled, { detail = it }, { detail = null },
             onReview = { detail = null; onReview() }, onBrowse = { detail = null; onBrowse() }, onOpenFile = { detail = null; onOpenFile(it) },
             onOpenSub = { detail = null; onOpenSub(it) }, onStop = { vm.stopProcess(agentId, it) },
-            onCancelWakeup = { vm.cancelWakeup(agentId, it) }) { diffPath = it }
+            onCancelWakeup = { vm.cancelWakeup(agentId, it) }, onContext = { contextOpen = true }) { diffPath = it }
     }
+    if (contextOpen) ContextSheet(card, agentId, (meta.context * 100).toInt(), vm, enabled && !readOnly) { contextOpen = false }
     diffPath?.let { p -> DiffSheet(vm, agentId, p) { diffPath = null } }
     if (renaming) TextDialog("Rename agent", meta.title.ifBlank { card?.title.orEmpty() }, "Rename", { renaming = false }, singleLine = true) {
         renaming = false
@@ -491,7 +493,7 @@ private fun DetailSheet(
     current: ThreadTab, meta: Meta, files: List<FileChange>, widgets: List<dev.meain.dashy.AgentWidget>, widgetActions: WidgetActions,
     card: AgentCard?, agentId: String, readOnly: Boolean, drafts: Int, enabled: Boolean,
     onSwitch: (ThreadTab) -> Unit, onClose: () -> Unit, onReview: () -> Unit, onBrowse: () -> Unit, onOpenFile: (String) -> Unit,
-    onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onCancelWakeup: (String) -> Unit, onDiff: (String) -> Unit,
+    onOpenSub: (String) -> Unit, onStop: (String) -> Unit, onCancelWakeup: (String) -> Unit, onContext: () -> Unit, onDiff: (String) -> Unit,
 ) {
     val available = buildList {
         if (widgets.isNotEmpty()) add(ThreadTab.Widgets)
@@ -514,7 +516,7 @@ private fun DetailSheet(
                     ThreadTab.Background -> BackgroundTab(meta.background, enabled, onStop)
                     ThreadTab.Subagents -> SubagentsTab(meta.subagents, enabled, onOpenSub)
                     ThreadTab.Wakeups -> WakeupsTab(meta.wakeups, enabled, onCancelWakeup)
-                    ThreadTab.Session -> SessionTab(meta, card, agentId)
+                    ThreadTab.Session -> SessionTab(meta, card, agentId, onContext)
                     ThreadTab.Thread -> Unit
                 }
             }
@@ -645,7 +647,7 @@ private fun WakeupsTab(rows: List<Wakeup>, enabled: Boolean, onCancel: (String) 
 private fun EmptyTab(text: String) = Text(text, color = DC.muted, fontSize = 14.sp, modifier = Modifier.padding(12.dp))
 
 @Composable
-private fun SessionTab(meta: Meta, card: AgentCard?, agentId: String) {
+private fun SessionTab(meta: Meta, card: AgentCard?, agentId: String, onContext: () -> Unit) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val rows = buildList {
         add("State" to (meta.state.ifBlank { card?.state.orEmpty() } + if (meta.paused) " (paused)" else ""))
@@ -660,9 +662,11 @@ private fun SessionTab(meta: Meta, card: AgentCard?, agentId: String) {
     }
     TabList(gap = 0.dp) {
         items(rows, key = { it.first }) { (k, v) ->
-            Row(Modifier.fillMaxWidth().clickable { clipboard.setText(androidx.compose.ui.text.AnnotatedString(v)) }.padding(vertical = 4.dp)) {
+            val isContext = k == "Context"
+            Row(Modifier.fillMaxWidth().clickable { if (isContext) onContext() else clipboard.setText(androidx.compose.ui.text.AnnotatedString(v)) }.padding(vertical = 4.dp)) {
                 Text(k, fontSize = 12.sp, color = DC.muted, modifier = Modifier.width(84.dp))
                 Text(v, fontFamily = Mono, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (isContext) Text("what fills it ›", fontSize = 12.sp, color = DC.accent)
             }
         }
         if (meta.plan.isNotEmpty()) {

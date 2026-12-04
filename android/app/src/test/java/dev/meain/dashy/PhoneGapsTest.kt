@@ -79,4 +79,46 @@ class PhoneGapsTest {
         assertEquals("back", draftWithBack("  ", "back"))
         assertEquals("back\n\nnotes", draftWithBack("notes", "back"))
     }
+
+    @Test fun breakdownDecodesAndSummarizeIsOfferedFromEightPercent() {
+        val json = """{"used":740,"size":1000,"canCompact":true,"rows":[
+            {"kind":"rest","title":"System prompt, tools and the rest","tokens":180,"count":0},
+            {"kind":"files","title":"Files read","tokens":240,"count":3,"top":{"label":"schema.sql","tokens":120,"count":1}}],
+            "suggestion":{"entry":"m4","label":"schema.sql"}}"""
+        val b = ProtoJson.parseToJsonElement(json).jsonObject.decode<ContextBreakdown>()
+        assertEquals(2, b.rows.size)
+        assertEquals("schema.sql", summarizeOffer(b)?.label)
+        assertEquals("m4", summarizeOffer(b)?.entry)
+        // 79 of 1000 is under 8%: no offer even when the Mac suggested it.
+        val small = b.copy(rows = listOf(BreakdownRow("files", "Files read", 240, 3, BreakdownTop("schema.sql", 79, 1))))
+        assertNull(summarizeOffer(small))
+        assertNull(summarizeOffer(b.copy(suggestion = null)))
+        // Before any usage the Mac sends no rows.
+        assertEquals(emptyList<BreakdownRow>(), ProtoJson.parseToJsonElement("""{"canCompact":false}""").jsonObject.decode<ContextBreakdown>().rows)
+    }
+
+    @Test fun tokenAndShareLabelsMatchTheMac() {
+        assertEquals("152K", tokensLabel(152_300))
+        assertEquals("1.2M", tokensLabel(1_240_000))
+        assertEquals("900", tokensLabel(900))
+        assertEquals(0.24, windowShare(240, 1000), 0.0001)
+        assertEquals(0.0, windowShare(5, 0), 0.0)
+        assertEquals(1.0, windowShare(5000, 1000), 0.0)
+    }
+
+    @Test fun theCardChipCountsDownInTheLastTenMinutesOnly() {
+        val now = java.time.Instant.parse("2026-12-04T10:00:00Z")
+        fun soon(secs: Long) = CompactionChip("soon", at = now.plusSeconds(secs).toString())
+        assertEquals("compacts in 2m", compactionChipText(soon(100), now))
+        assertEquals("compacts in 1m", compactionChipText(soon(5), now))
+        assertEquals("compacts in 10m", compactionChipText(soon(600), now))
+        assertNull(compactionChipText(soon(601), now))
+        assertNull(compactionChipText(soon(-5), now))
+        assertEquals("compacting…", compactionChipText(CompactionChip("compacting"), now))
+        assertEquals("compacted", compactionChipText(CompactionChip("undo", id = "c1"), now))
+        assertEquals("restored", compactionChipText(CompactionChip("redo", id = "c1"), now))
+        assertNull(compactionChipText(null, now))
+        val card = ProtoJson.parseToJsonElement("""{"id":"a","compaction":{"kind":"undo","id":"c1"}}""").jsonObject.decode<AgentCard>()
+        assertEquals("c1", card.compaction?.id)
+    }
 }

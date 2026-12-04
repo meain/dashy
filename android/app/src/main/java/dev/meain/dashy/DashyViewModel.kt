@@ -390,6 +390,17 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         r?.decode<AgentResult>()?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
     }
 
+    /** The context sheet's data (null on failure, which says why). */
+    fun contextBreakdown(agent: String, done: (ContextBreakdown?) -> Unit) = remote({ c -> c.contextBreakdown(agent) }, done)
+
+    private fun replaceCard(r: AgentResult?) {
+        r?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
+    }
+
+    fun compact(agent: String) = remote({ c -> c.compact(agent) }) { if (it != null) { replaceCard(it); say("Compacting") } }
+
+    fun compactUndo(agent: String, id: String, redo: Boolean) = remote({ c -> c.compactUndo(agent, id, redo) }) { replaceCard(it) }
+
     fun fork(agent: String) = act("fork", buildJsonObject { put("agent", agent) }) { if (it != null) say("Forked") }
 
     /** Starts an agent; shared images are sent as a first follow-up since `start` only takes text. */

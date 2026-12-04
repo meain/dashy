@@ -104,6 +104,38 @@ fun snoozeLabel(s: Snoozed, zone: java.time.ZoneId = java.time.ZoneId.systemDefa
 /** An edited queued message goes back in front of whatever is already drafted, as on the Mac. */
 fun draftWithBack(existing: String, back: String): String = if (existing.isBlank()) back else back + "\n\n" + existing
 
+/** A "Summarize from before ..." is offered when the largest item holds this share of the window. */
+const val SUMMARIZE_SHARE = 0.08
+
+/** The Mac's suggestion, only when the item it names holds 8% or more of the window. */
+fun summarizeOffer(b: ContextBreakdown): BreakdownSuggestion? {
+    val s = b.suggestion ?: return null
+    val top = b.rows.mapNotNull { it.top }.firstOrNull { it.label == s.label } ?: return null
+    return if (b.size > 0 && top.tokens.toDouble() / b.size >= SUMMARIZE_SHARE) s else null
+}
+
+/** 152_300 -> "152K", 1_240_000 -> "1.2M", as on the Mac. */
+fun tokensLabel(n: Int): String = when {
+    n >= 1_000_000 -> "%.1fM".format(Locale.ENGLISH, n / 1_000_000.0)
+    n >= 1000 -> "${Math.round(n / 1000.0)}K"
+    else -> "$n"
+}
+
+/** A row's share of the window, as a 0..1 fraction (zero when the size is unknown). */
+fun windowShare(tokens: Int, size: Int): Double = if (size > 0) (tokens.toDouble() / size).coerceIn(0.0, 1.0) else 0.0
+
+/** What the card's compaction chip says now, or null when it is hidden. The countdown shows in the last 10 minutes only. */
+fun compactionChipText(c: CompactionChip?, now: Instant = Instant.now()): String? = when (c?.kind) {
+    "compacting" -> "compacting…"
+    "undo" -> "compacted"
+    "redo" -> "restored"
+    "soon" -> parseIso(c.at)?.let { at ->
+        val left = Duration.between(now, at).seconds
+        if (left in 0..600) "compacts in ${maxOf(1, Math.ceil(left / 60.0).toInt())}m" else null
+    }
+    else -> null
+}
+
 const val PINNED_SECTION = "📌 Pinned"
 
 private fun sectionUnpinned(list: List<AgentCard>, sort: AgentSort, recent: Comparator<AgentCard>): List<Pair<String, List<AgentCard>>> {

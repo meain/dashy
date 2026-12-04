@@ -113,4 +113,54 @@ import Testing
         await #expect(throws: ControlError.self) { _ = try await h.handle("unqueue", args(s, ["entry": .string(run.id)])) }
         await #expect(throws: ControlError.self) { _ = try await h.handle("unqueue", args(s)) }
     }
+
+    @Test func theBreakdownSheetGetsRowsTheLargestItemAndOnlyAnOfferableSummary() {
+        let b = ContextBreakdown(
+            used: 740, size: 1000,
+            rows: [.init(kind: .rest, tokens: 180, count: 0, top: nil),
+                   .init(kind: .files, tokens: 240, count: 3, top: .init(label: "schema.sql", tokens: 120, count: 1, entryId: "e5"))],
+            suggestion: .init(entryId: "m4", label: "schema.sql"))
+        let j = RemoteJSON.contextBreakdown(b, canSummarize: { $0 == "m4" }, canCompact: true)
+        #expect(j["used"]?.intValue == 740 && j["size"]?.intValue == 1000 && j["canCompact"]?.boolValue == true)
+        let rows = j["rows"]?.arrayValue ?? []
+        #expect(rows.map { $0["kind"]?.stringValue } == ["rest", "files"])
+        #expect(rows[0]["top"] == nil && rows[1]["top"]?["label"]?.stringValue == "schema.sql" && rows[1]["top"]?["tokens"]?.intValue == 120)
+        #expect(j["suggestion"]?["entry"]?.stringValue == "m4" && j["suggestion"]?["label"]?.stringValue == "schema.sql")
+        // The Mac wouldn't offer it right now (a turn is running): the phone doesn't either.
+        #expect(RemoteJSON.contextBreakdown(b, canSummarize: { _ in false }, canCompact: false)["suggestion"] == nil)
+    }
+
+    @Test func aSessionWithoutUsageHasNoBreakdownButStillSaysIfItCanCompact() {
+        let (_, s, h) = live()
+        let j = RemoteJSON.contextBreakdown(s)
+        #expect(j["rows"] == nil && j["canCompact"] != nil)
+        _ = h
+    }
+
+    @Test func theCardCarriesTheIdleCompactionChipForThePhoneToCountDown() {
+        let (_, s, h) = live()
+        #expect(RemoteJSON.card(s, handler: h)["compaction"] == nil)
+        s.handle(.usage(UsageInfo(used: 150_000, size: 1_000_000, cost: nil)))
+        s.idleCompactionConfig = { IdleCompaction.Config(enabled: true, minTokens: 100_000, countdown: true) }
+        s.setCacheClock(CacheClock(lastRequestAt: Date().addingTimeInterval(-600), ttl: 3600))
+        // 44 minutes out: the Mac's own chip is still hidden, the phone gets the time and decides itself.
+        #expect(s.compactionChip() == nil)
+        guard case .soon(let at)? = s.compactionChip(window: nil) else { Issue.record("no countdown"); return }
+        #expect(abs(at.timeIntervalSinceNow - 44 * 60) < 5)
+        let c = RemoteJSON.card(s, handler: h)["compaction"]
+        #expect(c?["kind"]?.stringValue == "soon" && c?["at"]?.stringValue != nil)
+        // The countdown is a setting: off, no chip.
+        s.idleCompactionConfig = { IdleCompaction.Config(enabled: true, minTokens: 100_000, countdown: false) }
+        #expect(RemoteJSON.card(s, handler: h)["compaction"] == nil)
+    }
+
+    @Test func aFreshCompactionOffersUndoUntilTheNextMessage() {
+        let (_, s, h) = live(prompts: [])
+        let mark = CompactionMark(id: "c1", at: Date(), trigger: .manual, sessionId: s.record.sessionId ?? "", lastMessageId: "msg_1")
+        s.updateCard { $0.compactions = [mark]; $0.lastActivityAt = Date().addingTimeInterval(-60) }
+        guard case .undo(let id)? = s.compactionChip() else { Issue.record("no undo chip"); return }
+        #expect(id == "c1")
+        let c = RemoteJSON.card(s, handler: h)["compaction"]
+        #expect(c?["kind"]?.stringValue == "undo" && c?["id"]?.stringValue == "c1")
+    }
 }

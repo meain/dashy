@@ -472,6 +472,30 @@ final class RemoteSession {
             host.audit(who, "\(cmd) \(name(s))")
             _ = try await host.handler.handle(cmd, ["agent": .string(s.id.uuidString), "until": args["until"] ?? .null])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "context.breakdown":
+            // Reads the files the agent read to size them, so only when the sheet opens.
+            let s = try host.handler.resolve(args)
+            return RemoteJSON.contextBreakdown(s)
+        case "compact":
+            // Starts the compaction and answers at once (it can take minutes); the card's chip says "compacting…"
+            // and the Mac's chat shows the row. A failure lands in the Mac's error banner as for its own button.
+            let s = try host.handler.resolve(args)
+            guard s.canCompactNow || s.status == .notStarted || s.status == .stopped else { throw ControlError("Can't compact right now") }
+            host.audit(who, "compact \(name(s))")
+            let store = host.handler.store
+            Task { @MainActor in
+                do { try await store.compact(s) } catch {
+                    store.lastError = "Couldn't compact: \((error as? ACPError)?.message ?? "\(error)")"
+                }
+            }
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "compact.undo", "compact.redo":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "\(cmd) \(name(s))")
+            var ca: [String: JSONValue] = ["agent": .string(s.id.uuidString), "action": .string(cmd == "compact.undo" ? "undo" : "redo")]
+            if let id = args["id"]?.stringValue { ca["id"] = .string(id) }
+            _ = try await host.handler.handle("compact", .object(ca))
+            return ["agent": RemoteJSON.card(host.handler.store.agent(s.id) ?? s, handler: host.handler)]
         case "pin", "unread":
             let s = try host.handler.resolve(args)
             let on = args["on"]?.boolValue ?? true

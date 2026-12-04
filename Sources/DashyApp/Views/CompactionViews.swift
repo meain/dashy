@@ -93,40 +93,30 @@ struct CompactionChip: View {
     }
 
     @ViewBuilder private func chip(now: Date) -> some View {
-        if agent.isCompacting {
+        switch agent.compactionChip(now: now) {
+        case nil:
+            EmptyView()
+        case .compacting:
             label("compacting…", tint: Color.accentColor)
-        } else if let mark = agent.record.compactions?.last, let kind = after(mark) {
-            switch kind {
-            case .undo:
-                HStack(spacing: 3) {
-                    Text("compacted ·")
-                    Button("Undo") { model.undoCompaction(agent, id: mark.id) }.buttonStyle(.plain).underline()
-                }
-                .modifier(ChipStyle(tint: Palette.done))
-                .help("Compacted \(mark.triggerLabel), \(CompactionText.sizes(before: mark.tokensBefore, after: mark.tokensAfter) ?? ""). Undo brings the full conversation back in a new session.")
-            case .redo:
-                HStack(spacing: 3) {
-                    Text("restored ·")
-                    Button("Redo") { model.redoCompaction(agent, id: mark.id) }.buttonStyle(.plain).underline()
-                }
-                .modifier(ChipStyle(tint: Color.accentColor))
+        case .undo(let id):
+            let mark = agent.compactionMark(id)
+            HStack(spacing: 3) {
+                Text("compacted ·")
+                Button("Undo") { model.undoCompaction(agent, id: id) }.buttonStyle(.plain).underline()
             }
-        } else if agent.idleCompactionConfig().countdown, case .wait(let at) = agent.idleCompactionVerdict(now: now),
-                  at.timeIntervalSince(now) <= IdleCompaction.countdownWindow
-        {
+            .modifier(ChipStyle(tint: Palette.done))
+            .help("Compacted \(mark?.triggerLabel ?? ""), \(CompactionText.sizes(before: mark?.tokensBefore, after: mark?.tokensAfter) ?? ""). Undo brings the full conversation back in a new session.")
+        case .redo(let id):
+            HStack(spacing: 3) {
+                Text("restored ·")
+                Button("Redo") { model.redoCompaction(agent, id: id) }.buttonStyle(.plain).underline()
+            }
+            .modifier(ChipStyle(tint: Color.accentColor))
+        case .soon(let at):
             let left = max(1, Int((at.timeIntervalSince(now) / 60).rounded(.up)))
             label("compacts in \(left)m", tint: Color.accentColor)
                 .help("This agent's prompt cache expires soon. Dashy compacts it first so your next message is cheaper. Undo is available. Turn it off for this agent in its menu.")
         }
-    }
-
-    private enum After { case undo, redo }
-
-    /// A compaction only shows until the next message: a silent one doesn't move `lastActivityAt`, a message does.
-    private func after(_ mark: CompactionMark) -> After? {
-        if mark.isRestored { return agent.canRedoCompaction(mark.id) ? .redo : nil }
-        guard mark.at > agent.record.lastActivityAt, agent.canUndoCompaction(mark.id) else { return nil }
-        return .undo
     }
 
     private func label(_ text: String, tint: Color) -> some View {

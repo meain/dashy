@@ -262,3 +262,31 @@ suspend fun RemoteClient.exportChat(agent: String, c: ExportChoice): ExportResul
 /** Takes a queued message back: Edit returns its text for the composer, Remove drops it. Both cancel the running turn. */
 suspend fun RemoteClient.unqueue(agent: String, entry: String, edit: Boolean): String =
     call(if (edit) "queue.edit" else "queue.remove", buildJsonObject { put("agent", agent); put("entry", entry) }, 60_000).decode<TextResult>().text
+
+// Context breakdown and compaction
+
+@Serializable data class BreakdownTop(val label: String = "", val tokens: Int = 0, val count: Int = 1)
+
+@Serializable
+data class BreakdownRow(val kind: String = "", val title: String = "", val tokens: Int = 0, val count: Int = 0, val top: BreakdownTop? = null)
+
+@Serializable data class BreakdownSuggestion(val entry: String = "", val label: String = "")
+
+/** The Mac's `context.breakdown`: [used] and [size] are the adapter's, the rows are an estimate. No rows before any usage. */
+@Serializable
+data class ContextBreakdown(
+    val used: Int = 0,
+    val size: Int = 0,
+    val canCompact: Boolean = false,
+    val rows: List<BreakdownRow> = emptyList(),
+    val suggestion: BreakdownSuggestion? = null,
+)
+
+suspend fun RemoteClient.contextBreakdown(agent: String): ContextBreakdown =
+    call("context.breakdown", buildJsonObject { put("agent", agent) }, 30_000).decode()
+
+/** Starts the compaction and returns at once; the card's chip says "compacting…" until it is done. */
+suspend fun RemoteClient.compact(agent: String): AgentResult = call("compact", buildJsonObject { put("agent", agent) }, 30_000).decode()
+
+suspend fun RemoteClient.compactUndo(agent: String, id: String, redo: Boolean): AgentResult =
+    call(if (redo) "compact.redo" else "compact.undo", buildJsonObject { put("agent", agent); put("id", id) }, 120_000).decode()

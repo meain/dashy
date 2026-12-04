@@ -495,6 +495,7 @@ internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, on
             )
             a.widgetSummary?.let { WidgetLineView(it) }
             MetaLine(a)
+            CompactionChipView(a, vm, enabled)
         }
     }
 }
