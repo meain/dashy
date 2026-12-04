@@ -265,12 +265,7 @@ final class AgentRuntime {
     }
 
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
-        if let side = sideChats[r.sessionId] {
-            // Same rules as the parent: an ask shows up as an approval card on the agent the chat belongs to.
-            guard let parent = rootSessions.first(where: { $0.id == side.agentId }) else { return side.decide(r) }
-            if case .permission(let o) = await parent.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
-            return .cancelled
-        }
+        if let side = sideChats[r.sessionId] { return await side.decide(r) }  // answered on the side chat's own card
         guard let s = await awaitSession(for: r.sessionId), sideChats[r.sessionId] == nil else { return .cancelled }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled

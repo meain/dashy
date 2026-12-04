@@ -191,6 +191,7 @@ public final class SideChat: Identifiable {
 
     /// Stops a running answer, keeping what has streamed so far.
     public func cancel() {
+        resolveAsk(.cancelled)
         guard isAnswering, let rt = runtime, let sid = sessionId else { return }
         Task { await rt.client.cancel(sessionId: sid) }
     }
@@ -240,10 +241,26 @@ public final class SideChat: Identifiable {
         lastWasTool = true
     }
 
-    /// The runtime asks before the fork runs a tool: used only when the parent agent can't be found to ask.
-    func decide(_ r: RequestPermissionRequest) -> PermissionOutcome {
-        if let o = r.options.first(where: { $0.kind == .allowOnce }) { return .selected(o.optionId) }
-        return .cancelled
+    /// A tool the fork wants to run that needs approval (its mode is the parent's), shown on the chat's own card.
+    public private(set) var pendingAsk: RequestPermissionRequest?
+    @ObservationIgnored private var askContinuation: CheckedContinuation<PermissionOutcome, Never>?
+
+    /// The runtime asks before the fork runs a tool; the answer comes from the card in the chat.
+    func decide(_ r: RequestPermissionRequest) async -> PermissionOutcome {
+        resolveAsk(.cancelled)
+        return await withCheckedContinuation { cont in
+            askContinuation = cont
+            pendingAsk = r
+        }
+    }
+
+    public func answerAsk(optionId: String) { resolveAsk(.selected(optionId)) }
+
+    private func resolveAsk(_ o: PermissionOutcome) {
+        pendingAsk = nil
+        let c = askContinuation
+        askContinuation = nil
+        c?.resume(returning: o)
     }
 
     private func finishLast(error: String?) {

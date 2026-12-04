@@ -36,6 +36,10 @@ private struct BtwCard: View {
             header
             Divider()
             thread
+            if let ask = chat.pendingAsk {
+                Divider()
+                SideAskCard(chat: chat, ask: ask, cwd: agent.record.cwd)
+            }
             Divider()
             input
         }
@@ -85,7 +89,7 @@ private struct BtwCard: View {
                             .font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                     }
                     if chat.turns.isEmpty {
-                        Text("Ask anything about the conversation so far. It can read files and search, but not change anything.")
+                        Text("Ask anything about the conversation so far. It can use tools the way this agent can.")
                             .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     }
                     ForEach(chat.turns) { t in turn(t).id(t.id) }
@@ -173,6 +177,44 @@ private struct BtwCard: View {
         guard !t.isEmpty else { return }
         model.store.send("Side question thread (asked separately, for your information):\n\n\(t)", to: agent)
         model.closeSideChat(agent.id)
+    }
+}
+
+/// The approval card of a side chat: what the fork wants to run, with the permission options.
+private struct SideAskCard: View {
+    let chat: SideChat
+    let ask: RequestPermissionRequest
+    let cwd: String
+
+    private var command: String? { ask.toolCall.rawInput?["command"]?.stringValue }
+    private var options: [PermissionOption] {
+        let rank: [PermissionOption.Kind: Int] = [.allowOnce: 0, .allowAlways: 1, .rejectOnce: 2, .rejectAlways: 3]
+        return ask.options.sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                StateDot(state: .needsYou)
+                Text(command != nil ? "Allow Claude to run this command?" : "Allow \(ask.toolCall.title ?? "this action")?")
+                    .font(Typo.ui(size: 12.5, weight: .semibold))
+                Spacer()
+            }
+            if let command { CommandBlock(command: command, clampLines: 6, background: Palette.card) }
+            else if let p = ask.toolCall.locations?.first?.path {
+                Text(Format.relative(p, to: cwd)).font(Typo.ui(size: 12, design: .monospaced))
+            }
+            HStack(spacing: 8) {
+                ForEach(options) { o in
+                    Button { chat.answerAsk(optionId: o.optionId) } label: { Text(o.name) }
+                        .buttonStyle(DashyButtonStyle(o.kind == .allowOnce ? .prominent : .standard))
+                        .controlSize(.small)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(12)
+        .background(Palette.needBackground)
     }
 }
 
