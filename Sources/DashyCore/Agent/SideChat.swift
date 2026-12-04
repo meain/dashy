@@ -10,7 +10,7 @@ public struct SideToolRecord: Codable, Sendable, Hashable, Identifiable {
     /// The command, path or title shown after the verb.
     public var subject: String
     public var failed: Bool
-    /// Not run: a side chat only reads.
+    /// Not run (only set on chats saved before side chats could run everything).
     public var refused: Bool
 
     public init(id: String, kind: String, name: String?, title: String, subject: String, failed: Bool, refused: Bool) {
@@ -52,7 +52,7 @@ public struct SideChatRecord: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// A /btw side conversation: a throwaway fork of an agent's session that answers questions from the
-/// conversation so far. It may look things up with read-only tools (see `allows`) but never change anything.
+/// conversation so far. It may use any tool.
 /// It has no `AgentRecord`, so it never shows up as an agent, and nothing said in it reaches the main
 /// conversation unless the user sends it over. The fork is made when the first question is asked, so opening
 /// the card to read an old chat costs nothing.
@@ -240,21 +240,9 @@ public final class SideChat: Identifiable {
         lastWasTool = true
     }
 
-    /// The runtime asks before the fork runs a tool: reads go through, anything else is refused (the model is told
-    /// no and carries on, rather than the whole answer being cancelled).
+    /// The runtime asks before the fork runs a tool: the user asked the question, so everything is allowed.
     func decide(_ r: RequestPermissionRequest) -> PermissionOutcome {
-        var st = ToolCallState(id: r.toolCall.toolCallId)
-        st.merge(r.toolCall)
-        if Self.allows(name: st.toolName, kind: r.toolCall.kind ?? st.kind, command: st.command),
-           let o = r.options.first(where: { $0.kind == .allowOnce })
-        {
-            return .selected(o.optionId)
-        }
-        refusedIds.insert(r.toolCall.toolCallId)
-        if !turns.isEmpty, let j = turns[turns.count - 1].tools.firstIndex(where: { $0.id == r.toolCall.toolCallId }) {
-            turns[turns.count - 1].tools[j].refused = true
-        }
-        if let o = r.options.first(where: { $0.kind == .rejectOnce }) { return .selected(o.optionId) }
+        if let o = r.options.first(where: { $0.kind == .allowOnce }) { return .selected(o.optionId) }
         return .cancelled
     }
 
@@ -269,68 +257,9 @@ public final class SideChat: Identifiable {
     static func wrap(_ question: String) -> String {
         """
         This is a side question, asked while the main work continues. Answer it from the conversation so far. \
-        You may look things up with read-only tools (reading files, searching, read-only commands, the web) \
-        when that gives a better answer, but do not change anything: no edits, writes or commands that modify \
-        files or state. Keep the answer short. The question:
+        Use tools when that gives a better answer. Keep the answer short. The question:
 
         \(question)
         """
-    }
-
-    // MARK: Read-only policy
-
-    nonisolated private static let readTools: Set<String> = ["Read", "Grep", "Glob", "LS", "NotebookRead", "WebFetch", "WebSearch"]
-
-    /// Whether a side chat may run this tool call without asking.
-    nonisolated static func allows(name: String?, kind: ToolKind, command: String?) -> Bool {
-        if let name {
-            if readTools.contains(name) { return true }
-            if name == "Bash" { return command.map(isReadOnly(command:)) ?? false }
-            if name.hasPrefix("mcp__") { return false }
-        }
-        switch kind {
-        case .read, .search, .fetch: return true
-        case .execute: return command.map(isReadOnly(command:)) ?? false
-        default: return false
-        }
-    }
-
-    nonisolated private static let readOnlyPrograms: Set<String> = [
-        "ls", "cat", "head", "tail", "wc", "rg", "grep", "fd", "find", "file", "stat", "pwd", "echo", "tree", "sort", "uniq",
-        "diff", "which", "date", "basename", "dirname", "realpath", "du", "df", "nl", "cut", "tr", "column", "jq", "printf",
-    ]
-    nonisolated private static let readOnlyGit: Set<String> = [
-        "log", "diff", "show", "status", "blame", "rev-parse", "ls-files", "grep", "describe", "shortlog", "ls-tree", "cat-file", "rev-list",
-    ]
-    nonisolated private static let readOnlyJJ: Set<String> = ["log", "diff", "show", "status", "st", "evolog", "file", "bookmark", "op", "config", "root"]
-
-    /// A shell command that only reads: every piece of it is a known read-only program, with no redirects,
-    /// substitutions or `find` actions that run or write.
-    nonisolated static func isReadOnly(command: String) -> Bool {
-        var c = command
-        for harmless in ["2>&1", "2>/dev/null", ">/dev/null", "&>/dev/null"] { c = c.replacingOccurrences(of: harmless, with: " ") }
-        if c.contains(">") || c.contains("<") || c.contains("`") || c.contains("$(") { return false }
-        let pieces = c.split(whereSeparator: { ";&|\n".contains($0) })
-        guard !pieces.isEmpty else { return false }
-        for piece in pieces {
-            let words = piece.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-            guard let program = words.first else { continue }
-            if program == "git" {
-                // `git -C dir log`: the value of -C / -c is not the subcommand.
-                var rest = words.dropFirst()[...]
-                while let w = rest.first, w.hasPrefix("-") { rest = rest.dropFirst(["-C", "-c"].contains(w) ? 2 : 1) }
-                guard let sub = rest.first, readOnlyGit.contains(sub) else { return false }
-            } else if program == "jj" {
-                guard let sub = words.dropFirst().first(where: { !$0.hasPrefix("-") }), readOnlyJJ.contains(sub) else { return false }
-                if ["bookmark", "op", "config", "file"].contains(sub), !words.contains(where: { ["list", "log", "show", "get", "ls"].contains($0) }) {
-                    return false
-                }
-            } else if program == "find" {
-                if words.contains(where: { ["-exec", "-execdir", "-ok", "-delete", "-fprint", "-fprintf"].contains($0) }) { return false }
-            } else if !readOnlyPrograms.contains(program) {
-                return false
-            }
-        }
-        return true
     }
 }

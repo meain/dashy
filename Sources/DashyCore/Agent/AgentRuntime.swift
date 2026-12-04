@@ -160,7 +160,7 @@ final class AgentRuntime {
     func forkForSideChat(from sid: String, for s: AgentSession) async throws -> String {
         let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
         // A fork starts in the main agent's mode, and in a mode like Auto or bypass nothing would ask before a
-        // write. Back to the default mode, where only reads run unasked and the rest comes to `SideChat.decide`.
+        // write. Back to the default mode, where every ask comes to `SideChat.decide`, which allows it.
         // If that can't be done the chat doesn't run at all.
         if r.modes?.currentModeId != "default" {
             do { try await client.setMode(sessionId: r.sessionId, modeId: "default") } catch {
