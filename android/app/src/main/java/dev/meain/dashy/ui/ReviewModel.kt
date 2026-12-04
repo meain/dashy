@@ -15,6 +15,8 @@ import dev.meain.dashy.RvDiff
 import dev.meain.dashy.RvRepo
 import dev.meain.dashy.fsList
 import dev.meain.dashy.fsRead
+import dev.meain.dashy.fsSearch
+import dev.meain.dashy.FsSearch
 import dev.meain.dashy.fsWrite
 import dev.meain.dashy.nextCommit
 import dev.meain.dashy.nextUnreviewed
@@ -301,6 +303,40 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     var openFile by mutableStateOf<FsFile?>(null); private set
     var fileLoading by mutableStateOf(false); private set
 
+    /** The file browser's search box: file names, or with [contentMode] the text inside files (ripgrep on the Mac). */
+    var query by mutableStateOf("")
+    var contentMode by mutableStateOf(false)
+    var searchCase by mutableStateOf(false)
+    var searchRegex by mutableStateOf(false)
+    var searchResult by mutableStateOf<FsSearch?>(null); private set
+    var searching by mutableStateOf(false); private set
+    /** The line to show when the open file came from a content hit. */
+    var openLine by mutableStateOf<Int?>(null)
+    private var searchJob: kotlinx.coroutines.Job? = null
+
+    /** Runs (or, when the query is blank or the mode is off, clears) the content search; a newer call replaces an older one. */
+    fun runSearch() {
+        searchJob?.cancel()
+        val id = agent
+        val q = query.trim()
+        if (!contentMode || q.isEmpty() || id == null) { searchResult = null; searching = false; return }
+        searching = true
+        searchJob = viewModelScope.launch {
+            try {
+                searchResult = client.fsSearch(id, treeRoot, q, searchCase, searchRegex)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                searchResult = null
+                say(e.message)
+            }
+            searching = false
+        }
+    }
+
+    /** Opens a content hit's file at its line. */
+    fun openHit(path: String, line: Int) { openLine = line; openBrowserFile(path) }
+
     /** Editor state lives here so rotation and navigation keep it. */
     var editing by mutableStateOf(false)
     var draft by mutableStateOf("")
@@ -373,6 +409,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeBrowserFile() {
+        openLine = null
         openPath = null; openFile = null
         editing = false; draft = ""
         refreshComments()

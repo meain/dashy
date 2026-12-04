@@ -492,3 +492,34 @@ fun toolDetail(t: Tool): String? = when (t.kind) {
     "read", "edit" -> t.paths.firstOrNull()?.takeIf { '/' in it }?.substringBeforeLast('/')?.let { if (it.length > 40) "…" + it.takeLast(39) else it }
     else -> null
 }
+
+/** The count line over content-search results: "2 files · 3 matches", or the cap notice when the Mac cut the list short. */
+fun searchSummary(r: FsSearch): String {
+    if (r.hits.isEmpty()) return "No matches."
+    val files = if (r.files == 1) "1 file" else "${r.files} files"
+    val n = r.hits.size
+    return if (r.truncated) "$files · first $n matches, narrow the search" else "$files · $n ${if (n == 1) "match" else "matches"}"
+}
+
+/** The matched spans of a hit's text as clamped, ordered [start, end) pairs; malformed ranges are dropped. */
+fun hitRanges(h: SearchHit): List<IntRange> =
+    h.ranges.mapNotNull { r ->
+        val s = r.getOrNull(0) ?: return@mapNotNull null
+        val e = minOf(r.getOrNull(1) ?: return@mapNotNull null, h.text.length)
+        if (s in 0 until e) s until e else null
+    }.sortedBy { it.first }
+
+/** Leading indentation is cut so a hit is readable on a narrow screen; ranges shift with the text. */
+fun trimHit(h: SearchHit): SearchHit {
+    val cut = h.text.length - h.text.trimStart().length
+    if (cut == 0) return h
+    return h.copy(text = h.text.substring(cut), ranges = h.ranges.mapNotNull { r ->
+        val s = r.getOrNull(0) ?: return@mapNotNull null
+        val e = r.getOrNull(1) ?: return@mapNotNull null
+        if (e <= cut) null else listOf(maxOf(s - cut, 0), e - cut)
+    })
+}
+
+/** Hits grouped by file, in the order the files first appear. */
+fun groupHits(hits: List<SearchHit>): List<Pair<String, List<SearchHit>>> =
+    hits.groupBy { it.path }.toList()

@@ -152,4 +152,21 @@ class PhoneGapsTest {
         assertFalse(btwContinues(done.copy(turns = List(BTW_MAX_TURNS) { chat.turns[0] })))
         assertEquals(emptyList<BtwChat>(), ProtoJson.parseToJsonElement("""{}""").jsonObject.decode<BtwList>().chats)
     }
+
+    @Test fun contentSearchResultsDecodeSummariseAndHighlight() {
+        val r = ProtoJson.parseToJsonElement(
+            """{"repo":"/r","files":2,"truncated":false,"hits":[{"path":"a.go","line":3,"text":"    retry(3)","ranges":[[4,9]]},{"path":"a.go","line":9,"text":"x := Retry","ranges":[[5,10],[99,120],[2,2]]},{"path":"b.go","line":1,"text":"retry","ranges":[[0,5]]}]}""",
+        ).jsonObject.decode<FsSearch>()
+        assertEquals("2 files · 3 matches", searchSummary(r))
+        assertEquals("1 file · 1 match", searchSummary(FsSearch(hits = listOf(r.hits[0]), files = 1)))
+        assertEquals("No matches.", searchSummary(FsSearch()))
+        assertTrue(searchSummary(r.copy(truncated = true)).contains("first 3 matches"))
+        assertEquals(listOf(5 until 10), hitRanges(r.hits[1]).filter { it.first == 5 })
+        assertEquals(listOf(5 until 10), hitRanges(r.hits[1]))
+        val t = trimHit(r.hits[0])
+        assertEquals("retry(3)", t.text)
+        assertEquals(listOf(0 until 5), hitRanges(t))
+        assertEquals(listOf("a.go", "b.go"), groupHits(r.hits).map { it.first })
+        assertEquals(2, groupHits(r.hits)[0].second.size)
+    }
 }

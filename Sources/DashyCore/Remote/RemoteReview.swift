@@ -335,6 +335,34 @@ final class RemoteReview {
         return ["repo": .string(r.root), "files": .array(found.paths.map { .string($0) }), "truncated": .bool(found.truncated)]
     }
 
+    static let searchCap = 200
+
+    /// `fs.search {agent, repo?, query, case?, regex?}`: the Files tab's content search (ripgrep, `grep` without it),
+    /// run in the repository's real folder with the query as an argument, never through a shell. Read-only.
+    func search(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
+        let (r, real) = try await realRoot(s, args["repo"]?.stringValue)
+        let query = args["query"]?.stringValue ?? ""
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { throw ControlError("Missing query") }
+        let found = try await ContentSearch.search(root: real, query: query, caseSensitive: args["case"]?.boolValue == true, regex: args["regex"]?.boolValue == true)
+        return Self.searchJSON(found, repo: r.root)
+    }
+
+    static func searchJSON(_ found: ContentSearchResult, repo: String) -> JSONValue {
+        let hits = Array(found.hits.prefix(searchCap))
+        let files = Set(hits.map(\.path)).count
+        return [
+            "repo": .string(repo),
+            "hits": .array(hits.map { h in
+                [
+                    "path": .string(h.path), "line": .int(h.line), "text": .string(String(h.text.prefix(300))),
+                    "ranges": .array(h.ranges.filter { $0.lowerBound < 300 }.map { .array([.int($0.lowerBound), .int(min($0.upperBound, 300))]) }),
+                ]
+            }),
+            "files": .int(files),
+            "truncated": .bool(found.truncated || found.hits.count > searchCap),
+        ]
+    }
+
     private static func etag(_ data: Data) -> String {
         SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
     }

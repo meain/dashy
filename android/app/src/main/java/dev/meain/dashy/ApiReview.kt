@@ -114,6 +114,11 @@ data class FsFile(
     val data: String? = null,
 )
 
+@Serializable data class SearchHit(val path: String = "", val line: Int = 0, val text: String = "", val ranges: List<List<Int>> = emptyList())
+
+@Serializable
+data class FsSearch(val repo: String = "", val hits: List<SearchHit> = emptyList(), val files: Int = 0, val truncated: Boolean = false)
+
 @Serializable data class FsWritten(val etag: String = "")
 
 suspend fun RemoteClient.reviewRepos(agent: String): List<RvRepo> =
@@ -179,6 +184,13 @@ suspend fun RemoteClient.fsList(agent: String, repo: String? = null): FsList =
 
 suspend fun RemoteClient.fsRead(agent: String, repo: String?, path: String, raw: Boolean = false): FsFile =
     call("fs.read", buildJsonObject { put("agent", agent); repo?.let { put("repo", it) }; put("path", path); if (raw) put("raw", true) }, if (raw) 120_000 else 30_000).decode()
+
+suspend fun RemoteClient.fsSearch(agent: String, repo: String?, query: String, caseSensitive: Boolean, regex: Boolean): FsSearch =
+    call("fs.search", buildJsonObject {
+        put("agent", agent); repo?.let { put("repo", it) }; put("query", query)
+        if (caseSensitive) put("case", true)
+        if (regex) put("regex", true)
+    }, 60_000).decode()
 
 /** An image file anywhere on the Mac (absolute or `~/` path), for markdown images outside the agent's repositories. */
 suspend fun RemoteClient.fsImage(path: String): FsFile =

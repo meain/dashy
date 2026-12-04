@@ -201,4 +201,36 @@ import Testing
         #expect(j["answering"]?.boolValue == true)
         #expect(j["turns"]?.arrayValue?.first?["error"]?.stringValue == "boom")
     }
+
+    @Test func contentSearchResultIsCappedAndCountsFiles() {
+        let many = (1...250).map { ContentHit(path: "f\($0 % 3).go", line: $0, text: "let x = retry", ranges: [8..<13]) }
+        let j = RemoteReview.searchJSON(ContentSearchResult(hits: many, truncated: false), repo: "/r")
+        #expect(j["hits"]?.arrayValue?.count == RemoteReview.searchCap)
+        #expect(j["truncated"]?.boolValue == true)
+        #expect(j["files"]?.intValue == 3)
+        #expect(j["hits"]?.arrayValue?.first?["ranges"]?.arrayValue?.first?.arrayValue?.map { $0.intValue } == [8, 13])
+        let few = RemoteReview.searchJSON(ContentSearchResult(hits: Array(many.prefix(2))), repo: "/r")
+        #expect(few["truncated"]?.boolValue == false)
+    }
+
+    @Test func contentSearchTakesTheQueryAsAnArgumentAndSkipsVCSFolders() async throws {
+        let dir = NSTemporaryDirectory() + "dashy-fs-search-\(UUID().uuidString)"
+        let fm = FileManager.default
+        for d in ["", "/.git", "/node_modules/x", "/src"] { try fm.createDirectory(atPath: dir + d, withIntermediateDirectories: true) }
+        try "Needle here\nneedle again\n".write(toFile: dir + "/src/a.txt", atomically: true, encoding: .utf8)
+        try "needle".write(toFile: dir + "/.git/config", atomically: true, encoding: .utf8)
+        try "needle".write(toFile: dir + "/node_modules/x/i.js", atomically: true, encoding: .utf8)
+        try "--files; $(touch pwned)".write(toFile: dir + "/src/b.txt", atomically: true, encoding: .utf8)
+        defer { try? fm.removeItem(atPath: dir) }
+        let any = try await ContentSearch.search(root: dir, query: "needle", caseSensitive: false, regex: false)
+        #expect(any.hits.map(\.path) == ["src/a.txt", "src/a.txt"])
+        let exact = try await ContentSearch.search(root: dir, query: "needle", caseSensitive: true, regex: false)
+        #expect(exact.hits.map(\.line) == [2])
+        let re = try await ContentSearch.search(root: dir, query: "^N.e+dle", caseSensitive: true, regex: true)
+        #expect(re.hits.map(\.line) == [1])
+        // A query that looks like a flag or a shell command is just text.
+        let odd = try await ContentSearch.search(root: dir, query: "--files; $(touch pwned)", caseSensitive: true, regex: false)
+        #expect(odd.hits.map(\.path) == ["src/b.txt"])
+        #expect(!fm.fileExists(atPath: dir + "/pwned"))
+    }
 }

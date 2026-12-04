@@ -67,6 +67,10 @@ import dev.meain.dashy.buildTreeRows
 import dev.meain.dashy.commentsByLine
 import dev.meain.dashy.commentsForFile
 import dev.meain.dashy.draftCount
+import dev.meain.dashy.groupHits
+import dev.meain.dashy.hitRanges
+import dev.meain.dashy.searchSummary
+import dev.meain.dashy.trimHit
 import dev.meain.dashy.humanSize
 import dev.meain.dashy.lineAnchor
 import dev.meain.dashy.tapLine
@@ -151,14 +155,28 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
 
 @Composable
 private fun TreeView(rv: ReviewViewModel, enabled: Boolean) {
-    var filter by remember { mutableStateOf("") }
+    val filter = rv.query
     var expanded by remember { mutableStateOf(setOf<String>()) }
-    val rows = remember(rv.tree, expanded, filter) { buildTreeRows(rv.tree, expanded, filter) }
+    val content = rv.contentMode
+    val rows = remember(rv.tree, expanded, filter) { buildTreeRows(rv.tree, expanded, if (content) "" else filter) }
+    // Typing, Case, Regex and the repo all search again, after a short pause.
+    LaunchedEffect(rv.query, rv.contentMode, rv.searchCase, rv.searchRegex, rv.treeRoot) {
+        if (rv.contentMode && rv.query.isNotBlank()) kotlinx.coroutines.delay(350)
+        rv.runSearch()
+    }
     Column(Modifier.fillMaxSize()) {
         PlainField(
-            filter, { filter = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = "Filter files",
+            filter, { rv.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = if (content) "Search inside files" else "Filter files",
             icon = Icons.Default.Search, clearable = true,
         )
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = content, onClick = { rv.contentMode = !content }, label = { Text("Content") })
+            if (content) {
+                FilterChip(selected = rv.searchCase, onClick = { rv.searchCase = !rv.searchCase }, label = { Text("Case") })
+                FilterChip(selected = rv.searchRegex, onClick = { rv.searchRegex = !rv.searchRegex }, label = { Text("Regex") })
+            }
+        }
         if (rv.repos.size > 1) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 rv.repos.forEach { r ->
@@ -166,6 +184,7 @@ private fun TreeView(rv: ReviewViewModel, enabled: Boolean) {
                 }
             }
         }
+        if (content) { SearchResults(rv); return@Column }
         if (rv.treeTruncated) Text("Only the first files are listed.", fontSize = 12.sp, color = DC.need, modifier = Modifier.padding(horizontal = 12.dp))
         LazyColumn(Modifier.fillMaxSize()) {
             if (rows.isEmpty()) item {
@@ -197,6 +216,45 @@ private fun TreeView(rv: ReviewViewModel, enabled: Boolean) {
 }
 
 @Composable
+private fun SearchResults(rv: ReviewViewModel) {
+    val r = rv.searchResult
+    val groups = remember(r) { r?.let { groupHits(it.hits) }.orEmpty() }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                when {
+                    rv.query.isBlank() -> "Type to search inside the files."
+                    rv.searching -> "Searching…"
+                    r == null -> ""
+                    else -> searchSummary(r)
+                },
+                fontSize = 12.sp, color = if (r?.truncated == true && !rv.searching) DC.need else DC.muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        groups.forEach { (path, hits) ->
+            item(key = "p:$path") {
+                Text(path, fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DC.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp))
+            }
+            items(hits, key = { "h:${it.path}:${it.line}" }) { h0 ->
+                val h = remember(h0) { trimHit(h0) }
+                val spans = remember(h) { hitRanges(h) }
+                val styled = remember(h) {
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        append(h.text)
+                        spans.forEach { addStyle(androidx.compose.ui.text.SpanStyle(background = androidx.compose.ui.graphics.Color(0x66F59A3C), fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().clickable { rv.openHit(h.path, h.line) }.padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.Top) {
+                    Text(h.line.toString(), fontFamily = Mono, fontSize = 11.sp, color = DC.faint, modifier = Modifier.width(40.dp))
+                    Text(styled, fontFamily = Mono, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSource: Boolean) {
     var sel by remember(path) { mutableStateOf<Selection?>(null) }
     var composing by remember(path) { mutableStateOf(false) }
@@ -213,8 +271,15 @@ private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSourc
             val mine = commentsForFile(rv.comments, rv.treeRoot, path, null)
             val byLine = remember(lines, mine) { commentsByLine(lines, mine) }
             val anchor = sel?.let { lineAnchor(lines, it.range) }
+            val list = androidx.compose.foundation.lazy.rememberLazyListState()
+            // Arrived from a content hit: scroll to its line (one-based) and mark it.
+            val hitLine = rv.openLine?.minus(1)?.takeIf { it in lines.indices }
+            LaunchedEffect(file.text, hitLine) { if (hitLine != null) list.scrollToItem(maxOf(hitLine - 3, 0)) }
             Column(Modifier.fillMaxSize()) {
-                CodeView(lines, twoGutters = false, comments = byLine, sel = sel, onTap = { sel = tapLine(sel, it) }, modifier = Modifier.weight(1f).fillMaxWidth())
+                CodeView(
+                    lines, twoGutters = false, comments = byLine, sel = sel, onTap = { sel = tapLine(sel, it) }, modifier = Modifier.weight(1f).fillMaxWidth(),
+                    listState = list, current = hitLine,
+                )
                 if (anchor != null) Row(Modifier.fillMaxWidth().background(DC.card).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ composing = true }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(12.dp)) {
                         Text(if (anchor.end > anchor.start) "Comment on lines ${anchor.start}–${anchor.end}" else "Comment on line ${anchor.start}")
