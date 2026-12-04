@@ -52,6 +52,9 @@ data class Request(
 )
 
 @Serializable
+data class Snoozed(val kind: String = "message", val until: String? = null)
+
+@Serializable
 data class AgentCard(
     @Serializable(LString::class) val id: String = "",
     val title: String = "",
@@ -64,6 +67,8 @@ data class AgentCard(
     val bookmarked: Boolean = false,
     /** Pinned to the top of the list (the Mac's Pin to Top). */
     val pinned: Boolean = false,
+    /** Snoozed (folded into Later) until a time, its next message or the end of its turn. */
+    val snoozed: Snoozed? = null,
     val updated: String = "",
     val tag: String? = null,
     val model: String? = null,

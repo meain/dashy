@@ -227,6 +227,13 @@ public final class ControlHandler {
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let t = s.record.tag { o["tag"] = .string(t) }
+        if s.record.isSnoozed {
+            // Hidden from Agents until then: a time, its next message, or the end of its turn.
+            var so: [String: JSONValue] = [:]
+            if let d = s.record.snoozedUntil { so["until"] = .string(Self.iso.string(from: d)) }
+            so["kind"] = .string(s.record.snoozedUntil != nil ? "date" : (s.record.snoozedUntilDone == true ? "done" : "message"))
+            o["snoozed"] = .object(so)
+        }
         if let f = s.record.forkedFrom {
             var fo: [String: JSONValue] = ["id": .string(f.agentId.uuidString), "title": .string(f.title)]
             if let t = f.turn { fo["turn"] = .int(t) }

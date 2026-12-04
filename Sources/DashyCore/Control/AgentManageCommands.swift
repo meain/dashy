@@ -68,6 +68,14 @@ extension ControlHandler {
             let s = try resolveLive(args)
             guard store.continueInterrupted(s) else { throw ControlError("Nothing to continue on \(s.title)") }
             return summary(s)
+        case "snooze":
+            let s = try resolveLive(args)
+            store.snooze(s.id, until: try Self.snoozeUntil(args["until"]?.stringValue ?? ""))
+            return summary(s)
+        case "unsnooze":
+            let s = try resolveLive(args)
+            store.unsnooze(s.id)
+            return summary(s)
         case "unread":
             // The context menu's Mark as Unread (a finished card you opened too early) and Mark as Read.
             let s = try resolveLive(args)
@@ -102,6 +110,27 @@ extension ControlHandler {
         default:
             return nil
         }
+    }
+
+    /// `snooze`'s `until`: `message` (its next message), `done` (the end of its turn), `1h`/`3h` (or any `<n>m`/`<n>h`),
+    /// `tomorrow` and `monday` (9:00 on the Mac's clock, as in its Snooze menu), or an ISO 8601 time in the future.
+    static func snoozeUntil(_ raw: String, now: Date = Date()) throws -> SnoozeUntil {
+        let v = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        switch v {
+        case "message", "next", "nextmessage": return .nextMessage
+        case "done": return .done
+        case "tomorrow": return .date(SnoozeUntil.tomorrow(from: now))
+        case "monday": return .date(SnoozeUntil.nextMonday(from: now))
+        default: break
+        }
+        if let unit = v.last, unit == "m" || unit == "h", let n = Double(v.dropLast()), n > 0, n <= 24 * 60 * 14 {
+            return .date(now.addingTimeInterval(n * (unit == "h" ? 3600 : 60)))
+        }
+        if let d = ISO8601DateFormatter().date(from: raw.trimmingCharacters(in: .whitespaces)) {
+            guard d > now else { throw ControlError("That time has passed") }
+            return .date(d)
+        }
+        throw ControlError("Snooze until message, done, 1h, 3h, tomorrow, monday or an ISO time")
     }
 
     /// A live agent, like `resolve`, but a reference that only matches an archived agent says so and how to

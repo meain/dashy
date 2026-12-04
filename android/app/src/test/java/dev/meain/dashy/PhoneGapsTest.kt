@@ -51,4 +51,24 @@ class PhoneGapsTest {
         }
         assertEquals(listOf("Needs you"), sectionAgents(all.map { it.copy(pinned = false) }.take(1), AgentSort.NEEDS).map { it.first })
     }
+
+    @Test fun snoozedAgentsLeaveTheSectionsForLaterSoonestFirst() {
+        val a = ProtoJson.parseToJsonElement("""{"id":"x","snoozed":{"kind":"date","until":"2026-12-05T09:00:00Z"}}""").jsonObject.decode<AgentCard>()
+        assertEquals("date", a.snoozed?.kind)
+        val all = listOf(
+            AgentCard(id = "w", state = "idle"),
+            AgentCard(id = "m", snoozed = Snoozed("message"), updated = "2026-01-02T00:00:00Z"),
+            AgentCard(id = "t2", snoozed = Snoozed("date", "2026-12-06T09:00:00Z")),
+            AgentCard(id = "t1", snoozed = Snoozed("date", "2026-12-05T09:00:00Z")),
+        )
+        val (now, later) = splitLater(all)
+        assertEquals(listOf("w"), now.map { it.id })
+        assertEquals(listOf("t1", "t2", "m"), later.map { it.id })
+        val utc = java.time.ZoneOffset.UTC
+        val at = java.time.Instant.parse("2026-12-04T08:00:00Z")
+        assertEquals("until 09:00", snoozeLabel(Snoozed("date", "2026-12-04T09:00:00Z"), utc, at))
+        assertEquals("until Sat 09:00", snoozeLabel(Snoozed("date", "2026-12-05T09:00:00Z"), utc, at))
+        assertEquals("until its next message", snoozeLabel(Snoozed("message")))
+        assertEquals("until it's done", snoozeLabel(Snoozed("done")))
+    }
 }

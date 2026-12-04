@@ -80,6 +80,27 @@ fun sectionAgents(list: List<AgentCard>, sort: AgentSort): List<Pair<String, Lis
     return top + sectionUnpinned(rest, sort, recent)
 }
 
+/** What the snooze sheet offers: the label and the `until` the Mac reads. */
+val SNOOZE_CHOICES = listOf(
+    "Its next message" to "message", "Until it's done" to "done", "1 hour" to "1h", "3 hours" to "3h",
+    "Tomorrow 9:00" to "tomorrow", "Monday 9:00" to "monday",
+)
+
+/** Awake agents for the sections, and the snoozed ones for the Later row (soonest to wake first, then the rest by recency). */
+fun splitLater(list: List<AgentCard>): Pair<List<AgentCard>, List<AgentCard>> {
+    val (later, now) = list.partition { it.snoozed != null }
+    val far = java.time.Instant.MAX
+    return now to later.sortedWith(compareBy<AgentCard> { parseIso(it.snoozed?.until) ?: far }.thenByDescending { parseIso(it.updated) ?: java.time.Instant.EPOCH })
+}
+
+/** "until 09:00" style text for a Later row. */
+fun snoozeLabel(s: Snoozed, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), now: java.time.Instant = java.time.Instant.now()): String {
+    val at = parseIso(s.until) ?: return if (s.kind == "done") "until it's done" else "until its next message"
+    val t = at.atZone(zone)
+    val day = if (t.toLocalDate() == now.atZone(zone).toLocalDate()) "" else t.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH) + " "
+    return "until $day%02d:%02d".format(t.hour, t.minute)
+}
+
 const val PINNED_SECTION = "📌 Pinned"
 
 private fun sectionUnpinned(list: List<AgentCard>, sort: AgentSort, recent: Comparator<AgentCard>): List<Pair<String, List<AgentCard>>> {

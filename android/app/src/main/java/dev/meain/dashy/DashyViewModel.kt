@@ -381,6 +381,15 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         r?.decode<AgentResult>()?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
     }
 
+    /** Snooze into Later (`until`: message, done, 1h, 3h, tomorrow, monday); the Mac's reply carries the card. */
+    fun snooze(agent: String, until: String) = act("snooze", buildJsonObject { put("agent", agent); put("until", until) }) { r ->
+        r?.decode<AgentResult>()?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
+    }
+
+    fun unsnooze(agent: String) = act("unsnooze", buildJsonObject { put("agent", agent) }) { r ->
+        r?.decode<AgentResult>()?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
+    }
+
     fun fork(agent: String) = act("fork", buildJsonObject { put("agent", agent) }) { if (it != null) say("Forked") }
 
     /** Starts an agent; shared images are sent as a first follow-up since `start` only takes text. */

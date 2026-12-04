@@ -86,6 +86,7 @@ import dev.meain.dashy.AgentSort
 import dev.meain.dashy.agentBucket
 import dev.meain.dashy.filterAgents
 import dev.meain.dashy.sectionAgents
+import dev.meain.dashy.splitLater
 import dev.meain.dashy.startOptions
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -291,7 +292,9 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
     // Counts on the state chips follow the other filters, so they add up to what the list shows.
     val scoped = filterAgents(all, query, "all", project, tag)
     val agents = filterAgents(all, query, filter, project, tag)
-    val sections = sectionAgents(agents, sort)
+    val (awake, later) = splitLater(agents)
+    var laterOpen by rememberSaveable { mutableStateOf(false) }
+    val sections = sectionAgents(awake, sort)
     val count = { k: String -> filterAgents(scoped, "", k).size }
 
     Column(Modifier.fillMaxSize()) {
@@ -336,6 +339,7 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
                     }
                 }
             }
+            if (later.isNotEmpty()) item(key = "later") { LaterRow(later, laterOpen, { laterOpen = !laterOpen }, vm, enabled, onOpen) }
         }
         }
     }
@@ -354,6 +358,8 @@ private fun AgentMenu(a: AgentCard, vm: DashyViewModel, enabled: Boolean) {
         tagging = false
         vm.tag(a.id, it)
     }
+    var snoozing by remember { mutableStateOf(false) }
+    if (snoozing) SnoozeSheet(a, vm) { snoozing = false }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Default.MoreVert, "More", tint = DC.faint)
@@ -364,6 +370,7 @@ private fun AgentMenu(a: AgentCard, vm: DashyViewModel, enabled: Boolean) {
                 "idle" -> DropdownMenuItem(text = { Text("Mark as unread") }, enabled = enabled, onClick = { open = false; vm.markUnread(a.id, true) })
                 "done" -> DropdownMenuItem(text = { Text("Mark as read") }, enabled = enabled, onClick = { open = false; vm.markUnread(a.id, false) })
             }
+            DropdownMenuItem(text = { Text("Snooze…") }, enabled = enabled, onClick = { open = false; snoozing = true })
             DropdownMenuItem(text = { Text("Tag…") }, enabled = enabled, onClick = { open = false; tagging = true })
             DropdownMenuItem(text = { Text(if (a.bookmarked) "Remove bookmark" else "Bookmark") }, enabled = enabled, onClick = { open = false; vm.bookmark(a.id, !a.bookmarked) })
             DropdownMenuItem(text = { Text("Fork") }, enabled = enabled, onClick = { open = false; vm.fork(a.id) })

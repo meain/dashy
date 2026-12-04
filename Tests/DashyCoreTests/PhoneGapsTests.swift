@@ -72,4 +72,25 @@ import Testing
         s.send("busy now")
         await #expect(throws: ControlError.self) { _ = try await h.handle("unread", args(s, ["on": true])) }
     }
+
+    @Test func snoozeHidesTheCardUntilAPresetAndUnsnoozeWakesIt() async throws {
+        let (store, s, h) = live()
+        let m = try await h.handle("snooze", args(s, ["until": "message"]))
+        #expect(m["snoozed"]?["kind"]?.stringValue == "message" && store.snoozed.count == 1)
+        let t = try await h.handle("snooze", args(s, ["until": "tomorrow"]))
+        #expect(t["snoozed"]?["kind"]?.stringValue == "date" && t["snoozed"]?["until"]?.stringValue != nil)
+        _ = try await h.handle("unsnooze", args(s))
+        #expect(store.snoozed.isEmpty && RemoteJSON.card(s, handler: h)["snoozed"] == nil)
+        await #expect(throws: ControlError.self) { _ = try await h.handle("snooze", args(s, ["until": "whenever"])) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("snooze", args(s, ["until": "2001-01-01T00:00:00Z"])) }
+    }
+
+    @Test func snoozeUntilReadsPresetsAndDurations() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(try ControlHandler.snoozeUntil("1h", now: now) == .date(now.addingTimeInterval(3600)))
+        #expect(try ControlHandler.snoozeUntil("90m", now: now) == .date(now.addingTimeInterval(5400)))
+        #expect(try ControlHandler.snoozeUntil("done", now: now) == .done)
+        #expect(try ControlHandler.snoozeUntil("monday", now: now) == .date(SnoozeUntil.nextMonday(from: now)))
+        #expect(throws: ControlError.self) { try ControlHandler.snoozeUntil("0h", now: now) }
+    }
 }
