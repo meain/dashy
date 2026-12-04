@@ -55,4 +55,21 @@ import Testing
         #expect(html["name"]?.stringValue?.hasSuffix(".html") == true)
         #expect(html["text"]?.stringValue?.contains("secret thinking") == true)
     }
+
+    @Test func pinAndUnreadChangeTheCard() async throws {
+        let (store, s, h) = live()
+        let pinned = try await h.handle("pin", args(s, ["on": true]))
+        #expect(pinned["pinned"]?.boolValue == true && store.agents[0].record.isPinned)
+        #expect(RemoteJSON.card(s, handler: h)["pinned"]?.boolValue == true)
+        _ = try await h.handle("pin", args(s, ["on": false]))
+        #expect(!s.record.isPinned)
+
+        #expect(s.state == .idle)
+        let u = try await h.handle("unread", args(s, ["on": true]))
+        #expect(u["state"]?.stringValue == "done")
+        let r = try await h.handle("unread", args(s, ["on": false]))
+        #expect(r["state"]?.stringValue == "idle")
+        s.send("busy now")
+        await #expect(throws: ControlError.self) { _ = try await h.handle("unread", args(s, ["on": true])) }
+    }
 }

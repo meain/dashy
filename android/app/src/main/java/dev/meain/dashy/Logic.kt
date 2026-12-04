@@ -74,6 +74,15 @@ private val SECTION_ORDER = listOf("need" to "Needs you", "work" to "Working", "
 /** The list in sections (a blank title means no header). Needs-you agents stay first within a project. */
 fun sectionAgents(list: List<AgentCard>, sort: AgentSort): List<Pair<String, List<AgentCard>>> {
     val recent = compareByDescending<AgentCard> { parseIso(it.updated) ?: java.time.Instant.EPOCH }
+    // Pinned agents come first in every sort, in a section of their own.
+    val (pinned, rest) = list.partition { it.pinned }
+    val top = if (pinned.isEmpty()) emptyList() else listOf(PINNED_SECTION to pinned.sortedWith(recent))
+    return top + sectionUnpinned(rest, sort, recent)
+}
+
+const val PINNED_SECTION = "📌 Pinned"
+
+private fun sectionUnpinned(list: List<AgentCard>, sort: AgentSort, recent: Comparator<AgentCard>): List<Pair<String, List<AgentCard>>> {
     return when (sort) {
         AgentSort.NEEDS -> SECTION_ORDER.mapNotNull { (k, title) -> list.filter { agentBucket(it) == k }.takeIf { it.isNotEmpty() }?.let { title to it } }
         AgentSort.RECENT -> listOf("" to list.sortedWith(recent)).filter { it.second.isNotEmpty() }

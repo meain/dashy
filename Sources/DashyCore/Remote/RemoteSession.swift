@@ -458,6 +458,11 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             host.audit(who, "branch \(name(s))")
             return try await host.handler.handle("branch", ["agent": .string(s.id.uuidString)])
+        case "pin", "unread":
+            let s = try host.handler.resolve(args)
+            let on = args["on"]?.boolValue ?? true
+            _ = try await host.handler.handle(cmd, ["agent": .string(s.id.uuidString), "on": .bool(on)])
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "export":
             let s = try host.handler.resolve(args)
             host.audit(who, "export \(name(s))")

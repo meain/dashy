@@ -62,6 +62,8 @@ data class AgentCard(
     val cost: Double = 0.0,
     val pending: Int = 0,
     val bookmarked: Boolean = false,
+    /** Pinned to the top of the list (the Mac's Pin to Top). */
+    val pinned: Boolean = false,
     val updated: String = "",
     val tag: String? = null,
     val model: String? = null,

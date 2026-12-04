@@ -370,6 +370,17 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         act("bookmark", buildJsonObject { put("agent", agent); put("on", on) }) { if (archivedLoaded) refreshArchived() }
     }
 
+    /** Pin to top (or unpin); the list moves the card at once, the Mac's agents event confirms it. */
+    fun pin(agent: String, on: Boolean) {
+        _agents.update { l -> l.map { if (it.id == agent) it.copy(pinned = on) else it } }
+        act("pin", buildJsonObject { put("agent", agent); put("on", on) })
+    }
+
+    /** Mark as unread (an idle card back to Done) or as read. */
+    fun markUnread(agent: String, on: Boolean) = act("unread", buildJsonObject { put("agent", agent); put("on", on) }) { r ->
+        r?.decode<AgentResult>()?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
+    }
+
     fun fork(agent: String) = act("fork", buildJsonObject { put("agent", agent) }) { if (it != null) say("Forked") }
 
     /** Starts an agent; shared images are sent as a first follow-up since `start` only takes text. */

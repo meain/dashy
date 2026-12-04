@@ -349,11 +349,22 @@ internal fun Section(title: String) {
 @Composable
 private fun AgentMenu(a: AgentCard, vm: DashyViewModel, enabled: Boolean) {
     var open by remember { mutableStateOf(false) }
+    var tagging by remember { mutableStateOf(false) }
+    if (tagging) TextDialog("Tag", a.tag.orEmpty(), "Save", { tagging = false }, singleLine = true) {
+        tagging = false
+        vm.tag(a.id, it)
+    }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.size(32.dp)) {
             Icon(Icons.Default.MoreVert, "More", tint = DC.faint)
         }
         DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text(if (a.pinned) "Unpin" else "Pin to top") }, enabled = enabled, onClick = { open = false; vm.pin(a.id, !a.pinned) })
+            when (a.state) {
+                "idle" -> DropdownMenuItem(text = { Text("Mark as unread") }, enabled = enabled, onClick = { open = false; vm.markUnread(a.id, true) })
+                "done" -> DropdownMenuItem(text = { Text("Mark as read") }, enabled = enabled, onClick = { open = false; vm.markUnread(a.id, false) })
+            }
+            DropdownMenuItem(text = { Text("Tag…") }, enabled = enabled, onClick = { open = false; tagging = true })
             DropdownMenuItem(text = { Text(if (a.bookmarked) "Remove bookmark" else "Bookmark") }, enabled = enabled, onClick = { open = false; vm.bookmark(a.id, !a.bookmarked) })
             DropdownMenuItem(text = { Text("Fork") }, enabled = enabled, onClick = { open = false; vm.fork(a.id) })
             DropdownMenuItem(text = { Text("Archive") }, enabled = enabled, onClick = { open = false; vm.archive(a.id) })

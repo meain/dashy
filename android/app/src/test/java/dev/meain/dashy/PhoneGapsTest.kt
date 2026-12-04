@@ -36,4 +36,19 @@ class PhoneGapsTest {
         assertEquals("true", a["redact"].toString())
         assertEquals("markdown", exportArgs("ag", ExportChoice())["format"]?.toString()?.trim('"'))
     }
+
+    @Test fun pinnedAgentsGetTheirOwnFirstSectionInEverySort() {
+        val all = listOf(
+            AgentCard(id = "a", state = "needs-you", updated = "2026-01-01T00:00:00Z"),
+            AgentCard(id = "b", state = "idle", pinned = true, updated = "2026-01-02T00:00:00Z"),
+            AgentCard(id = "c", state = "working", pinned = true, updated = "2026-01-03T00:00:00Z"),
+        )
+        for (sort in AgentSort.entries) {
+            val s = sectionAgents(all, sort)
+            assertEquals(PINNED_SECTION, s.first().first)
+            assertEquals(listOf("c", "b"), s.first().second.map { it.id })
+            assertEquals(listOf("a"), s.drop(1).flatMap { it.second }.map { it.id })
+        }
+        assertEquals(listOf("Needs you"), sectionAgents(all.map { it.copy(pinned = false) }.take(1), AgentSort.NEEDS).map { it.first })
+    }
 }

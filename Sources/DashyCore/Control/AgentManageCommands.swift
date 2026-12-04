@@ -68,6 +68,16 @@ extension ControlHandler {
             let s = try resolveLive(args)
             guard store.continueInterrupted(s) else { throw ControlError("Nothing to continue on \(s.title)") }
             return summary(s)
+        case "unread":
+            // The context menu's Mark as Unread (a finished card you opened too early) and Mark as Read.
+            let s = try resolveLive(args)
+            if args["on"]?.boolValue ?? true {
+                guard s.state == .idle || s.state == .unread else { throw ControlError("Only an idle agent can be marked unread") }
+                s.markUnread()
+            } else {
+                s.markRead()
+            }
+            return summary(s)
         case "export":
             // The chat as one markdown or HTML file, with the Mac's export switches (`ChatExport`).
             let s = try resolveLive(args)
