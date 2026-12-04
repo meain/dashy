@@ -52,6 +52,17 @@ fun openInOtherApp(context: Context, path: String, bytes: ByteArray) {
     context.startActivity(Intent.createChooser(view, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
+/** Writes text to the app cache and opens the share sheet for it as a file. */
+fun shareTextFile(context: Context, name: String, text: String, mime: String) {
+    val dir = File(context.cacheDir, "shared").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
+    val f = File(dir, name.substringAfterLast('/').ifBlank { "chat.md" })
+    f.writeText(text)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+    val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_SUBJECT, f.name)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, "Share chat").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 fun fileBytes(f: FsFile): ByteArray? = f.data?.let { Base64.decode(it, Base64.DEFAULT) } ?: f.text?.toByteArray()
 
 @Composable

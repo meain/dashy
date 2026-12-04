@@ -27,4 +27,13 @@ class PhoneGapsTest {
         val d = ProtoJson.parseToJsonElement("""{"path":"a","ignoresWhitespace":true,"whitespaceOnly":true}""").jsonObject.decode<RvDiff>()
         assertEquals(true, d.whitespaceOnly)
     }
+
+    @Test fun exportSendsEverySwitchAndTheFormat() {
+        val a = exportArgs("ag", ExportChoice(markdown = false, thinking = true))
+        assertEquals("html", a["format"]?.toString()?.trim('"'))
+        assertEquals("true", a["thinking"].toString())
+        assertEquals("false", a["subagents"].toString())
+        assertEquals("true", a["redact"].toString())
+        assertEquals("markdown", exportArgs("ag", ExportChoice())["format"]?.toString()?.trim('"'))
+    }
 }

@@ -458,6 +458,12 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             host.audit(who, "branch \(name(s))")
             return try await host.handler.handle("branch", ["agent": .string(s.id.uuidString)])
+        case "export":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "export \(name(s))")
+            var a = args.objectValue ?? [:]
+            a["agent"] = .string(s.id.uuidString)
+            return try await host.handler.handle("export", .object(a))
         case "retry", "continue":
             let s = try host.handler.resolve(args)
             host.audit(who, "\(cmd) \(name(s))")

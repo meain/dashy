@@ -68,6 +68,14 @@ extension ControlHandler {
             let s = try resolveLive(args)
             guard store.continueInterrupted(s) else { throw ControlError("Nothing to continue on \(s.title)") }
             return summary(s)
+        case "export":
+            // The chat as one markdown or HTML file, with the Mac's export switches (`ChatExport`).
+            let s = try resolveLive(args)
+            let o = ChatExport.options(args)
+            let text = ChatExport.render(s, options: o)
+            guard text.utf8.count <= 12 << 20 else { throw ControlError("The export is over 12 MB. Turn off tool calls or subagents.") }
+            let ext = o.format == .html ? "html" : "md"
+            return ["text": .string(text), "format": .string(o.format.rawValue), "name": .string(ChatExport.fileName(s.title) + "." + ext)]
         case "forks":
             return try forks(args)
         case "versions":

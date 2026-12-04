@@ -526,6 +526,9 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun branch(agent: String, done: (List<VersionItem>?) -> Unit) = remote({ c -> c.branch(agent) }, done)
 
+    /** The chat rendered by the Mac as one markdown or HTML file. */
+    fun exportChat(agent: String, choice: ExportChoice, done: (ExportResult?) -> Unit) = remote({ c -> c.exportChat(agent, choice) }, done)
+
     fun summarize(agent: String, entry: String) = remote({ c -> c.summarize(agent, entry) }) { if (it != null) say("Summarizing") }
 
     fun saveSchedule(originalName: String?, draft: ScheduleDraft, done: (Boolean) -> Unit) {

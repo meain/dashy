@@ -210,6 +210,7 @@ fun ThreadScreen(
     var confirm by remember { mutableStateOf<Pair<Boolean, Entry>?>(null) } // true = rewind, false = summarize
     var inject by remember { mutableStateOf<String?>(null) }
     var versionsOpen by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     val widgetActions = WidgetActions(
         enabled && !readOnly,
         check = { w, b, i, on -> vm.checkWidget(agentId, w, b, i, on) },
@@ -307,6 +308,7 @@ fun ThreadScreen(
                                 DropdownMenuItem(text = { Text("Rename") }, enabled = enabled, onClick = { menu = false; renaming = true })
                                 DropdownMenuItem(text = { Text("Tag") }, enabled = enabled, onClick = { menu = false; tagging = true })
                                 DropdownMenuItem(text = { Text("Session info") }, onClick = { menu = false; detail = ThreadTab.Session })
+                                DropdownMenuItem(text = { Text("Export…") }, enabled = enabled, onClick = { menu = false; exporting = true })
                                 DropdownMenuItem(text = { Text("Fork") }, enabled = enabled, onClick = { menu = false; vm.fork(agentId) })
                                 DropdownMenuItem(text = { Text("Archive") }, enabled = enabled, onClick = { menu = false; vm.archive(agentId); onBack() })
                             }
@@ -419,6 +421,7 @@ fun ThreadScreen(
         vm.tag(agentId, it)
     }
     if (versionsOpen) VersionsSheet(vm, agentId, enabled) { versionsOpen = false }
+    if (exporting) ExportSheet(vm, agentId, enabled) { exporting = false }
     confirm?.let { (isRewind, entry) ->
         AlertDialog(
             onDismissRequest = { confirm = null },

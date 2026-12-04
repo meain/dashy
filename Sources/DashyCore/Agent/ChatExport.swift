@@ -70,6 +70,27 @@ public enum ChatExport {
         }
     }
 
+    /// A file name for the export (no extension): the title without path or shell-unfriendly characters.
+    public static func fileName(_ title: String) -> String {
+        let bad = CharacterSet(charactersIn: "/:\\?%*|\"<>").union(.controlCharacters)
+        let clean = title.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean.isEmpty ? "chat" : String(clean.prefix(80))
+    }
+
+    /// Options from a control command's arguments (`export`): each switch left out keeps its default.
+    public static func options(_ args: JSONValue) -> Options {
+        var o = Options()
+        if let f = args["format"]?.stringValue.flatMap(Format.init(rawValue:)) { o.format = f }
+        if args["format"]?.stringValue == "md" { o.format = .markdown }
+        if let b = args["tools"]?.boolValue { o.tools = b }
+        if let b = args["truncateOutput"]?.boolValue { o.truncateOutput = b }
+        if let b = args["subagents"]?.boolValue { o.subagents = b }
+        if let b = args["thinking"]?.boolValue { o.thinking = b }
+        if let b = args["diffs"]?.boolValue { o.diffs = b }
+        if let b = args["redact"]?.boolValue { o.redact = b }
+        return o
+    }
+
     // MARK: Building blocks from an agent
 
     @MainActor public static func render(_ agent: AgentSession, options: Options) -> String {

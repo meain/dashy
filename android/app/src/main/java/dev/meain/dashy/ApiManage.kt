@@ -232,3 +232,29 @@ suspend fun RemoteClient.scheduleRuns(name: String): List<ScheduleRun> {
     val r = callRaw("schedule.runs", buildJsonObject { put("name", name) })
     return (r as? JsonArray)?.map { it.decode<ScheduleRun>() } ?: emptyList()
 }
+
+// Chat export (the Mac's export popover)
+
+/** The export sheet's switches; the defaults are the phone's (a readable chat to share, secrets redacted). */
+data class ExportChoice(
+    val markdown: Boolean = true,
+    val tools: Boolean = true,
+    val subagents: Boolean = false,
+    val thinking: Boolean = false,
+    val diffs: Boolean = true,
+    val redact: Boolean = true,
+)
+
+fun exportArgs(agent: String, c: ExportChoice): JsonObject = buildJsonObject {
+    put("agent", agent)
+    put("format", if (c.markdown) "markdown" else "html")
+    put("tools", c.tools)
+    put("subagents", c.subagents)
+    put("thinking", c.thinking)
+    put("diffs", c.diffs)
+    put("redact", c.redact)
+}
+
+@Serializable data class ExportResult(val text: String = "", val format: String = "markdown", val name: String = "chat.md")
+
+suspend fun RemoteClient.exportChat(agent: String, c: ExportChoice): ExportResult = call("export", exportArgs(agent, c), 60_000).decode()

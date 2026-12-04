@@ -42,4 +42,17 @@ import Testing
         #expect(s.entries.last?.text == AgentSession.continuePrompt)
         #expect(RemoteJSON.meta(s, handler: h)["continueEntry"] == nil)
     }
+
+    @Test func exportRendersTheChatWithTheMacsSwitches() async throws {
+        let (_, s, h) = live("Fix: login/out", prompts: ["hello there"])
+        s.addFixtureEntry(TranscriptEntry(kind: .thought, text: "secret thinking", turn: 1))
+        let md = try await h.handle("export", args(s, ["format": "markdown", "thinking": false]))
+        #expect(md["format"]?.stringValue == "markdown")
+        #expect(md["name"]?.stringValue == "Fix  login out.md")
+        let text = try #require(md["text"]?.stringValue)
+        #expect(text.contains("hello there") && !text.contains("secret thinking"))
+        let html = try await h.handle("export", args(s))
+        #expect(html["name"]?.stringValue?.hasSuffix(".html") == true)
+        #expect(html["text"]?.stringValue?.contains("secret thinking") == true)
+    }
 }

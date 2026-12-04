@@ -86,9 +86,5 @@ struct ChatExportPopover: View {
         note = options.format == .html ? "Copied HTML source" : "Copied markdown"
     }
 
-    static func fileName(_ title: String) -> String {
-        let bad = CharacterSet(charactersIn: "/:\\?%*|\"<>").union(.controlCharacters)
-        let clean = title.components(separatedBy: bad).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return clean.isEmpty ? "chat" : String(clean.prefix(80))
-    }
+    static func fileName(_ title: String) -> String { ChatExport.fileName(title) }
 }
