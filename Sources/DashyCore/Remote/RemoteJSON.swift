@@ -144,7 +144,7 @@ enum RemoteJSON {
     }
 
     static func entry(_ i: Int, _ e: TranscriptEntry, in s: AgentSession) -> JSONValue {
-        guard let id = e.toolCallId, let t = s.tools[id] else { return entry(i, e, tool: nil, child: nil) }
+        guard let id = e.toolCallId, let t = s.tools[id] else { return entry(i, e, tool: nil, child: nil, queued: e.kind == .user && s.queuedEntryIds.contains(e.id)) }
         return entry(i, e, tool: t, child: subagent(for: t, callId: id, in: s))
     }
 
@@ -162,7 +162,7 @@ enum RemoteJSON {
     }
 
     /// An entry from its inputs: the entry, its tool call (if any) and the subagent that tool opens.
-    static func entry(_ i: Int, _ e: TranscriptEntry, tool t: ToolCallState?, child: String?) -> JSONValue {
+    static func entry(_ i: Int, _ e: TranscriptEntry, tool t: ToolCallState?, child: String?, queued: Bool = false) -> JSONValue {
         let kind: String
         var text = e.text
         switch e.kind {
@@ -180,6 +180,8 @@ enum RemoteJSON {
             "i": .int(i), "id": .string(e.id), "kind": .string(kind), "text": .string(text),
             "turn": .int(e.turn), "date": .string(iso.string(from: e.date)),
         ]
+        // Sent while the agent works and not taken in yet: the phone dims it with Edit and Remove.
+        if queued { o["queued"] = .bool(true) }
         // The divider where a wakeup fired (see Wakeups.swift).
         if case .notice(let severity) = e.kind, severity == "wakeup" { o["wakeup"] = .bool(true) }
         if let t {

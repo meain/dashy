@@ -68,6 +68,16 @@ extension ControlHandler {
             let s = try resolveLive(args)
             guard store.continueInterrupted(s) else { throw ControlError("Nothing to continue on \(s.title)") }
             return summary(s)
+        case "unqueue":
+            // A queued message's Edit and Remove (`AgentSession.withdrawQueued`): cancels the running turn and
+            // returns what the message said, for the phone's composer.
+            let s = try resolveLive(args)
+            guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }
+            guard let taken = s.withdrawQueued(entry) else { throw ControlError("That message is no longer queued") }
+            store.save()
+            var o = summary(s).objectValue ?? [:]
+            o["text"] = .string(taken.display)
+            return .object(o)
         case "snooze":
             let s = try resolveLive(args)
             store.snooze(s.id, until: try Self.snoozeUntil(args["until"]?.stringValue ?? ""))

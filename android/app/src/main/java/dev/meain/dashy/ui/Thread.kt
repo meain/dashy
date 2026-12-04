@@ -120,6 +120,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -220,6 +221,7 @@ fun ThreadScreen(
         EntryActions(
             { confirm = true to it }, { confirm = false to it },
             { vm.forkHere(agentId, it.id) }, { vm.forkToCard(agentId, it.id) },
+            { e, edit -> vm.unqueue(agentId, e.id, edit) { text -> if (edit && !text.isNullOrBlank()) inject = text } },
         )
     }
 
@@ -758,6 +760,8 @@ private class EntryActions(
     val onSummarize: (Entry) -> Unit,
     val onForkHere: (Entry) -> Unit,
     val onForkToCard: (Entry) -> Unit,
+    /** A queued message back: true = Edit (into the composer), false = Remove. */
+    val onUnqueue: (Entry, Boolean) -> Unit,
 )
 
 /** Long press opens a menu: copy the message, and on live threads rewind or summarize from it. */
@@ -794,11 +798,15 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
 private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetActions, rowAction: Pair<String, () -> Unit>? = null) {
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
-            EntryMenu(e, actions) { press ->
-                Text(
-                    e.text, color = Color.White, fontSize = 15.sp,
-                    modifier = Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).then(press).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+            Column(horizontalAlignment = Alignment.End) {
+                EntryMenu(e, actions) { press ->
+                    Text(
+                        e.text, color = Color.White, fontSize = 15.sp,
+                        modifier = Modifier.widthIn(max = 320.dp).alpha(if (e.queued) 0.55f else 1f)
+                            .clip(RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)).background(DC.accent).then(press).padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                if (e.queued) QueuedRow(e, actions)
             }
         }
         // Agent text is plain, full width; only the user's messages sit in a bubble.
@@ -830,6 +838,25 @@ private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetAct
             e.text.ifBlank { e.kind }, color = DC.muted, fontSize = 12.sp, fontStyle = FontStyle.Italic,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), maxLines = 6, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** The "queued" chip under a message the agent hasn't taken in, with Edit and a Remove that asks twice (it cancels the running turn). */
+@Composable
+private fun QueuedRow(e: Entry, actions: EntryActions?) {
+    var armed by remember(e.id) { mutableStateOf(false) }
+    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("queued", fontSize = 11.sp, color = DC.muted, modifier = Modifier.clip(RoundedCornerShape(50)).border(1.dp, DC.line, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp))
+        if (actions != null) {
+            if (armed) {
+                Text("Cancels the running turn", fontSize = 11.sp, color = DC.muted)
+                MiniButton("Cancel") { armed = false }
+                MiniButton("Remove", color = DC.err) { armed = false; actions.onUnqueue(e, false) }
+            } else {
+                MiniButton("Edit") { actions.onUnqueue(e, true) }
+                MiniButton("Remove", color = DC.err) { armed = true }
+            }
+        }
     }
 }
 
@@ -1095,7 +1122,7 @@ private fun Composer(
 ) {
     var text by rememberSaveable(agentId) { mutableStateOf("") }
     var fromLink by rememberSaveable(agentId) { mutableStateOf(false) }
-    LaunchedEffect(inject) { if (inject != null) { text = inject; onInjected() } }
+    LaunchedEffect(inject) { if (inject != null) { text = dev.meain.dashy.draftWithBack(text, inject); onInjected() } }
     // A dashy://send link only fills the box (on a new line after a draft); sending stays the user's tap.
     LaunchedEffect(linkText) {
         if (linkText != null) {

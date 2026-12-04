@@ -101,6 +101,9 @@ fun snoozeLabel(s: Snoozed, zone: java.time.ZoneId = java.time.ZoneId.systemDefa
     return "until $day%02d:%02d".format(t.hour, t.minute)
 }
 
+/** An edited queued message goes back in front of whatever is already drafted, as on the Mac. */
+fun draftWithBack(existing: String, back: String): String = if (existing.isBlank()) back else back + "\n\n" + existing
+
 const val PINNED_SECTION = "📌 Pinned"
 
 private fun sectionUnpinned(list: List<AgentCard>, sort: AgentSort, recent: Comparator<AgentCard>): List<Pair<String, List<AgentCard>>> {

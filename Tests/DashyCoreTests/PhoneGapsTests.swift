@@ -93,4 +93,24 @@ import Testing
         #expect(try ControlHandler.snoozeUntil("monday", now: now) == .date(SnoozeUntil.nextMonday(from: now)))
         #expect(throws: ControlError.self) { try ControlHandler.snoozeUntil("0h", now: now) }
     }
+
+    @Test func queuedMessagesAreFlaggedAndUnqueueTakesOneBack() async throws {
+        let (_, s, h) = live()
+        s.send("running")
+        s.send("a")
+        s.send("b")
+        let a = try #require(s.entries.last { $0.kind == .user && $0.text == "a" })
+        let b = try #require(s.entries.last { $0.kind == .user && $0.text == "b" })
+        let run = try #require(s.entries.first { $0.kind == .user && $0.text == "running" })
+        #expect(RemoteJSON.entry(0, a, in: s)["queued"]?.boolValue == true)
+        #expect(RemoteJSON.entry(0, run, in: s)["queued"] == nil)
+        // Edit/Remove hand back the text and leave the other one queued.
+        let r = try await h.handle("unqueue", args(s, ["entry": .string(a.id)]))
+        #expect(r["text"]?.stringValue == "a")
+        #expect(!s.entries.contains { $0.id == a.id } && s.queuedEntryIds == [b.id])
+        // Gone already, or never queued: refused.
+        await #expect(throws: ControlError.self) { _ = try await h.handle("unqueue", args(s, ["entry": .string(a.id)])) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("unqueue", args(s, ["entry": .string(run.id)])) }
+        await #expect(throws: ControlError.self) { _ = try await h.handle("unqueue", args(s)) }
+    }
 }

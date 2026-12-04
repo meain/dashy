@@ -71,4 +71,12 @@ class PhoneGapsTest {
         assertEquals("until its next message", snoozeLabel(Snoozed("message")))
         assertEquals("until it's done", snoozeLabel(Snoozed("done")))
     }
+
+    @Test fun queuedEntriesDecodeAndAnEditedMessageGoesInFrontOfTheDraft() {
+        val e = ProtoJson.parseToJsonElement("""{"i":3,"id":"u1","kind":"user","text":"later","queued":true}""").jsonObject.decode<Entry>()
+        assertEquals(true, e.queued)
+        assertEquals(false, Entry(kind = "user").queued)
+        assertEquals("back", draftWithBack("  ", "back"))
+        assertEquals("back\n\nnotes", draftWithBack("notes", "back"))
+    }
 }

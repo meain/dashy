@@ -258,3 +258,7 @@ fun exportArgs(agent: String, c: ExportChoice): JsonObject = buildJsonObject {
 @Serializable data class ExportResult(val text: String = "", val format: String = "markdown", val name: String = "chat.md")
 
 suspend fun RemoteClient.exportChat(agent: String, c: ExportChoice): ExportResult = call("export", exportArgs(agent, c), 60_000).decode()
+
+/** Takes a queued message back: Edit returns its text for the composer, Remove drops it. Both cancel the running turn. */
+suspend fun RemoteClient.unqueue(agent: String, entry: String, edit: Boolean): String =
+    call(if (edit) "queue.edit" else "queue.remove", buildJsonObject { put("agent", agent); put("entry", entry) }, 60_000).decode<TextResult>().text

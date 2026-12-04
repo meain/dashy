@@ -46,6 +46,8 @@ final class RemoteSession {
         let entry: TranscriptEntry
         let tool: ToolCallState?
         let child: String?
+        /// A user message the adapter still holds behind the running turn (Edit and Remove apply).
+        var queued = false
     }
 
     private static let window = 60
@@ -458,6 +460,13 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             host.audit(who, "branch \(name(s))")
             return try await host.handler.handle("branch", ["agent": .string(s.id.uuidString)])
+        case "queue.edit", "queue.remove":
+            // Edit takes the message back for the composer, Remove drops it; both cancel the running turn (as on the Mac).
+            let s = try host.handler.resolve(args)
+            guard let entry = args["entry"]?.stringValue, !entry.isEmpty else { throw ControlError("Missing entry") }
+            host.audit(who, "\(cmd) \(name(s))")
+            let r = try await host.handler.handle("unqueue", ["agent": .string(s.id.uuidString), "entry": .string(entry)])
+            return cmd == "queue.edit" ? ["text": r["text"] ?? ""] : [:]
         case "snooze", "unsnooze":
             let s = try host.handler.resolve(args)
             host.audit(who, "\(cmd) \(name(s))")
@@ -591,9 +600,10 @@ final class RemoteSession {
         let hi = min(total, all.count)
         let lo = max(0, hi - Self.window)
         guard lo < hi else { return [] }
+        let queued = s.queuedEntryIds
         return (lo..<hi).map { i in
             let e = all[i]
-            guard let cid = e.toolCallId, let t = s.tools[cid] else { return EntryInput(i: i, entry: e, tool: nil, child: nil) }
+            guard let cid = e.toolCallId, let t = s.tools[cid] else { return EntryInput(i: i, entry: e, tool: nil, child: nil, queued: queued.contains(e.id)) }
             return EntryInput(i: i, entry: e, tool: t, child: RemoteJSON.subagent(for: t, callId: cid, in: s))
         }
     }
@@ -652,7 +662,7 @@ final class RemoteSession {
                 } else {
                     for w in window where inputs[w.entry.id] != w {
                         newInputs[w.entry.id] = w
-                        let e = RemoteJSON.entry(w.i, w.entry, tool: w.tool, child: w.child)
+                        let e = RemoteJSON.entry(w.i, w.entry, tool: w.tool, child: w.child, queued: w.queued)
                         if cache[w.entry.id] != e { upserts.append(e) }
                     }
                 }

@@ -533,6 +533,10 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     /** Cuts the conversation back to [entry]; [done] gets the user's text that was cut. */
     fun rewind(agent: String, entry: String, done: (String?) -> Unit) = remote({ c -> c.rewind(agent, entry) }, done)
 
+    /** Edit ([edit]) or Remove a queued message; [done] gets the text to put back in the composer (Edit). */
+    fun unqueue(agent: String, entry: String, edit: Boolean, done: (String?) -> Unit) =
+        remote({ c -> c.unqueue(agent, entry, edit) }, done)
+
     fun forkHere(agent: String, entry: String) = remote({ c -> c.forkVersion(agent, entry) }) { if (it != null) say("Forked into a new version") }
 
     fun forkToCard(agent: String, entry: String?, done: () -> Unit = {}) = remote({ c -> c.forkCard(agent, entry) }) {

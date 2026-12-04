@@ -147,6 +147,8 @@ data class Entry(
     val tool: Tool? = null,
     /** A notice that marks where a wakeup fired. */
     val wakeup: Boolean = false,
+    /** A message of yours the agent hasn't taken in yet (sent while it works): shown dimmed with Edit and Remove. */
+    val queued: Boolean = false,
 )
 
 @Serializable data class PlanItem(val content: String = "", val status: String = "")
