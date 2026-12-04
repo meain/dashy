@@ -473,6 +473,11 @@ final class RemoteSession {
             host.audit(who, "\(cmd) \(name(s))")
             _ = try await host.handler.handle(cmd, ["agent": .string(s.id.uuidString), "until": args["until"] ?? .null])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "shell.status":
+            return ["enabled": .bool(host.devices.all.first { $0.id == d.id }?.shellEnabled == true)]
+        case "shell":
+            let s = try host.handler.resolve(args)
+            return try host.shell(s, args, device: d)
         case "btw", "btw.get", "btw.list":
             let s = try host.handler.resolve(args)
             if cmd == "btw" { host.audit(who, "btw \(name(s))") }

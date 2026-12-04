@@ -802,6 +802,7 @@ private fun EntryMenu(e: Entry, actions: EntryActions?, content: @Composable (Mo
 
 @Composable
 private fun EntryView(e: Entry, actions: EntryActions?, widgetActions: WidgetActions, rowAction: Pair<String, () -> Unit>? = null) {
+    if (e.shell != null) return ShellCard(e.shell)
     when (e.kind) {
         "user" -> Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) {
             Column(horizontalAlignment = Alignment.End) {
@@ -1141,6 +1142,12 @@ private fun Composer(
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
     val slash = slashMatches(text, dev.meain.dashy.withBtw(meta.commands))
+    // A prompt that starts with "!" is a shell command for the Mac: amber, run on Send. Off unless the Mac allows this phone.
+    val shellMode = dev.meain.dashy.isShellText(text)
+    val shellOn by vm.shellEnabled.collectAsState()
+    LaunchedEffect(shellMode) { if (shellMode) vm.refreshShell() }
+    val shellAllowed = shellOn == true
+    var runMenu by remember { mutableStateOf(false) }
     // A photo carries its thumbnail; a picked file has none and shows its name.
     val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap?>>() }
     val scope = rememberCoroutineScope()
@@ -1195,8 +1202,19 @@ private fun Composer(
                     }
                 }
             }
+            if (shellMode) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "SHELL", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (shellAllowed) Color.White else DC.muted,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (shellAllowed) DC.need else DC.chip).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                Text(
+                    if (shellAllowed) "Send runs it and tells the agent" else dev.meain.dashy.SHELL_OFF_HINT,
+                    fontSize = 12.sp, color = if (shellAllowed) DC.muted else DC.err, modifier = Modifier.padding(start = 8.dp),
+                )
+            }
             androidx.compose.foundation.text.BasicTextField(
-                text, { text = it }, Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 24.dp, max = 190.dp),
+                text, { text = it }, Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 24.dp, max = 190.dp)
+                    .then(if (shellMode && shellAllowed) Modifier.clip(RoundedCornerShape(8.dp)).background(DC.needBg).padding(6.dp) else Modifier),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = DC.text, lineHeight = 22.sp),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent), maxLines = 8,
                 decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message", fontSize = 16.sp, color = DC.faint); inner() } },
@@ -1217,12 +1235,24 @@ private fun Composer(
                 if (working) IconButton(onClick = { vm.stop(agentId) }, enabled = enabled) {
                     Icon(Icons.Default.Stop, "Stop", tint = if (enabled) DC.err else DC.faint)
                 }
-                val canSend = enabled && (text.isNotBlank() || (atts.isNotEmpty() && dev.meain.dashy.btwQuestion(text) == null))
+                if (shellMode && shellAllowed) Box {
+                    IconButton({ runMenu = true }) { Icon(Icons.Default.MoreVert, "More ways to run", tint = DC.muted) }
+                    DropdownMenu(runMenu, { runMenu = false }) {
+                        DropdownMenuItem(text = { Text("Run, keep output for next message") }, enabled = dev.meain.dashy.shellCommand(text) != null, onClick = {
+                            runMenu = false
+                            buzz()
+                            vm.shell(agentId, text.trim(), keep = true) { ok -> if (ok) text = "" }
+                        })
+                    }
+                }
+                val canSend = enabled && (text.isNotBlank() || (atts.isNotEmpty() && dev.meain.dashy.btwQuestion(text) == null)) &&
+                    (!shellMode || (shellAllowed && dev.meain.dashy.shellCommand(text) != null))
                 IconButton(
                     onClick = {
                         buzz()
                         val btwQ = dev.meain.dashy.btwQuestion(text)
-                        if (btwQ == null) vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
+                        if (shellMode) vm.shell(agentId, text.trim(), keep = false) { ok -> if (ok) { text = ""; fromLink = false } }
+                        else if (btwQ == null) vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
                         else if (btwQ.isEmpty()) { vm.btwOpen(agentId); text = "" }
                         else vm.btwAsk(agentId, btwQ) { ok -> if (ok) { text = ""; fromLink = false } }
                     },
@@ -1230,5 +1260,20 @@ private fun Composer(
                 ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }
             }
         }
+    }
+}
+
+/** A `!command` run: the command, exit code and time, and the output scrolling in a box (the Mac's card). */
+@Composable
+private fun ShellCard(s: dev.meain.dashy.ShellInfo) {
+    val failed = s.exitCode != 0 || s.timedOut
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DC.card).border(1.dp, if (failed) DC.err else DC.need, RoundedCornerShape(12.dp)).padding(10.dp)) {
+        Text(dev.meain.dashy.shellSummary(s) + if (s.kept) " · kept" else "", fontFamily = Mono, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (failed) DC.err else DC.muted)
+        if (s.output.isNotBlank()) Text(
+            s.output.trimEnd(), fontFamily = Mono, fontSize = 12.sp, color = DC.codeFg, lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 6.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DC.codeBg).padding(8.dp)
+                .heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+        )
+        if (s.truncated) Text("The agent got the start and end of ${s.totalLines} lines.", fontSize = 11.sp, color = DC.faint, modifier = Modifier.padding(top = 4.dp))
     }
 }

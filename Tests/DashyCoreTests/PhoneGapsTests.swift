@@ -234,3 +234,97 @@ import Testing
         #expect(!fm.fileExists(atPath: dir + "/pwned"))
     }
 }
+
+@MainActor
+@Suite struct PhoneShell {
+    private func setup(cwd: String = "/tmp") -> (RemoteHost, AgentSession, RemoteDevices, URL) {
+        var r = AgentRecord(title: "Fix", cwd: cwd, projectPath: cwd)
+        r.sessionId = "s-\(UUID().uuidString)"
+        let s = AgentSession.fixture(record: r, updates: [], prompts: ["hi"])
+        let store = AgentStore(persistence: nil)
+        store.load(fixtures: [s])
+        let devices = RemoteDevices(url: nil)
+        let host = RemoteHost(store: store, devices: devices)
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("audit-\(UUID().uuidString).log")
+        host.auditURL = log
+        return (host, s, devices, log)
+    }
+
+    private func args(_ s: AgentSession, _ text: String, keep: Bool = true) -> JSONValue {
+        ["agent": .string(s.id.uuidString), "text": .string(text), "keep": .bool(keep)]
+    }
+
+    @Test func offByDefaultAndRefusalsAreAudited() throws {
+        let (host, s, devices, log) = setup()
+        let d = devices.addForPreview(name: "Pixel")
+        #expect(d.shellEnabled == nil)
+        #expect(throws: ControlError.self) { _ = try host.shell(s, args(s, "! rm -rf x"), device: d) }
+        #expect(s.runningShell == nil)
+        let text = try String(contentsOf: log, encoding: .utf8)
+        #expect(text.contains("[Pixel]") && text.contains("REFUSED") && text.contains("rm -rf x"))
+    }
+
+    @Test func aStaleDeviceCopyCannotBypassTheSwitch() throws {
+        let (host, s, devices, _) = setup()
+        let d = devices.addForPreview(name: "Pixel")
+        devices.setShell(id: d.id, enabled: true)
+        devices.setShell(id: d.id, enabled: false)
+        var forged = d
+        forged.shellEnabled = true  // what a connection's copy might say
+        #expect(throws: ControlError.self) { _ = try host.shell(s, args(s, "! echo hi"), device: forged) }
+    }
+
+    @Test func enabledRunsKeepsOutputAndWritesTheFullCommandToTheAudit() async throws {
+        let (host, s, devices, log) = setup()
+        let d = devices.addForPreview(name: "Pixel")
+        host.setShell(d.id, enabled: true)
+        host.auditURL = log
+        let r = try host.shell(s, args(s, "!  echo phone-ran-this"), device: devices.all[0])
+        #expect(r["running"]?.boolValue == true)
+        for _ in 0..<100 where s.runningShell != nil { try await Task.sleep(for: .milliseconds(50)) }
+        let run = try #require(s.entries.last { $0.shell != nil }?.shell)
+        #expect(run.command == "echo phone-ran-this" && run.exitCode == 0 && run.output.contains("phone-ran-this"))
+        let text = try String(contentsOf: log, encoding: .utf8)
+        #expect(text.contains("[Pixel] shell (keep)") && text.contains("echo phone-ran-this") && text.contains("[/tmp]"))
+        let longCmd = "echo " + String(repeating: "x", count: 1000)
+        _ = try host.shell(s, args(s, "! " + longCmd), device: devices.all[0])
+        #expect(try String(contentsOf: log, encoding: .utf8).contains(longCmd))
+        for _ in 0..<100 where s.runningShell != nil { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    @Test func subagentsFolderlessAgentsAndLiteralBangsAreRefused() throws {
+        let (host, s, devices, _) = setup()
+        let d = devices.addForPreview(name: "Pixel")
+        devices.setShell(id: d.id, enabled: true)
+        let dev = devices.all[0]
+        #expect(throws: ControlError.self) { _ = try host.shell(s, args(s, "\\! echo hi"), device: dev) }
+        #expect(throws: ControlError.self) { _ = try host.shell(s, args(s, "!"), device: dev) }
+        #expect(throws: ControlError.self) { _ = try host.shell(s, args(s, "echo hi"), device: dev) }
+        let (host2, none, devices2, _) = setup(cwd: "")
+        let d2 = devices2.addForPreview(name: "Pixel")
+        devices2.setShell(id: d2.id, enabled: true)
+        #expect(throws: ControlError.self) { _ = try host2.shell(none, args(none, "! ls"), device: devices2.all[0]) }
+        let (host3, gone, devices3, _) = setup(cwd: "/tmp/definitely-not-here-\(UUID().uuidString)")
+        let d3 = devices3.addForPreview(name: "Pixel")
+        devices3.setShell(id: d3.id, enabled: true)
+        #expect(throws: ControlError.self) { _ = try host3.shell(gone, args(gone, "! ls"), device: devices3.all[0]) }
+        // A read-only subagent thread of an agent that is otherwise allowed.
+        var r = AgentRecord(title: "Parent", cwd: "/tmp", projectPath: "/tmp")
+        r.sessionId = "s-\(UUID().uuidString)"
+        let parent = AgentSession.fixture(record: r, updates: [
+            SessionUpdate(json: ["sessionUpdate": "subagent_spawned", "subagentSessionId": "child-1", "name": "Explore", "task": "find"]),
+        ])
+        let child = try #require(parent.children.first)
+        #expect(throws: ControlError.self) { _ = try host.shell(child, args(child, "! echo hi"), device: dev) }
+        #expect(child.runningShell == nil)
+    }
+
+    @Test func theSwitchPersistsPerDevice() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("remote-\(UUID().uuidString).json")
+        let devices = RemoteDevices(url: url)
+        let a = devices.addForPreview(name: "A"), b = devices.addForPreview(name: "B")
+        devices.setShell(id: a.id, enabled: true)
+        #expect(devices.all.first { $0.id == a.id }?.shellEnabled == true)
+        #expect(devices.all.first { $0.id == b.id }?.shellEnabled == nil)
+    }
+}

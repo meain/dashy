@@ -523,3 +523,21 @@ fun trimHit(h: SearchHit): SearchHit {
 /** Hits grouped by file, in the order the files first appear. */
 fun groupHits(hits: List<SearchHit>): List<Pair<String, List<SearchHit>>> =
     hits.groupBy { it.path }.toList()
+
+/** The command in a prompt that starts with `!`; null for anything else, including `\\!` (a literal bang) and a bare `!`. */
+fun shellCommand(text: String): String? {
+    if (!text.startsWith("!")) return null
+    return text.drop(1).trim().ifEmpty { null }
+}
+
+/** The composer is in shell mode while the text starts with `!` (a `\\!` message is plain text). */
+fun isShellText(text: String) = text.startsWith("!")
+
+/** The header of a shell card: "! make test · exit 0 · 12s", "timed out" in place of the exit code when it did. */
+fun shellSummary(s: ShellInfo): String {
+    val secs = if (s.seconds < 10) "%.1fs".format(java.util.Locale.US, s.seconds) else "${s.seconds.toInt()}s"
+    val status = if (s.timedOut) "timed out" else "exit ${s.exitCode}"
+    return "! ${s.command} · $status · $secs"
+}
+
+const val SHELL_OFF_HINT = "Shell commands are off for this phone. Turn them on for it in Settings → Remote on the Mac."

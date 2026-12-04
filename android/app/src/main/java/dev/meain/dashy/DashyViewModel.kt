@@ -465,6 +465,30 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         _btw.update { it - agent }
     }
 
+    /** Whether the Mac lets this phone run `!` commands; null until asked. Only the Mac's Settings can change it. */
+    private val _shellEnabled = MutableStateFlow<Boolean?>(null)
+    val shellEnabled: StateFlow<Boolean?> = _shellEnabled
+
+    fun refreshShell() {
+        if (!connected) return
+        viewModelScope.launch { _shellEnabled.value = try { client.shellStatus().enabled } catch (e: Exception) { _shellEnabled.value } }
+    }
+
+    /** Runs a `!command` on the Mac; [keep] holds the output for the next message instead of sending it as a turn. */
+    fun shell(agent: String, text: String, keep: Boolean, done: (Boolean) -> Unit = {}) {
+        if (!connected) return say("Not connected to the Mac").also { done(false) }
+        viewModelScope.launch {
+            try {
+                client.shell(agent, text, keep)
+                done(true)
+            } catch (e: Exception) {
+                if (e.message?.contains("off for this phone") == true) _shellEnabled.value = false
+                say(e.message)
+                done(false)
+            }
+        }
+    }
+
     fun compact(agent: String) = remote({ c -> c.compact(agent) }) { if (it != null) { replaceCard(it); say("Compacting") } }
 
     fun compactUndo(agent: String, id: String, redo: Boolean) = remote({ c -> c.compactUndo(agent, id, redo) }) { replaceCard(it) }

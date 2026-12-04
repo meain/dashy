@@ -690,12 +690,15 @@ enum SnapshotRunner {
         case "settings-remote":
             // Settings → Remote with "iroh only" on (remote off, so no live addresses), and Agents → Project roots
             // with a second root and a missing one.
-            size = NSSize(width: 760, height: 900)
+            size = NSSize(width: 760, height: 1300)
             model.store.settings.remoteIrohOnly = true
             model.store.settings.projectRoots = ["~/dev", "~/worksapces", "/Volumes/gone/repos"]
-            let host = RemoteHost(store: model.store, devices: RemoteDevices(url: nil))
+            let devices = RemoteDevices(url: nil)
+            devices.setShell(id: devices.addForPreview(name: "Pixel 9").id, enabled: true)
+            _ = devices.addForPreview(name: "Galaxy S25")
+            let host = RemoteHost(store: model.store, devices: devices)
             content = AnyView(VStack(spacing: 0) {
-                RemotePage(host: host)
+                RemotePage(host: host).frame(height: 560)
                 Form { ProjectRootsSection() }.formStyle(.grouped)
             }.environment(model).dashyControls().background(.background))
         case "settings-debugging":

@@ -219,6 +219,14 @@ enum RemoteJSON {
         if queued { o["queued"] = .bool(true) }
         // The divider where a wakeup fired (see Wakeups.swift).
         if case .notice(let severity) = e.kind, severity == "wakeup" { o["wakeup"] = .bool(true) }
+        // A `!command` run (a user turn carrying its output, or a note kept for the next message): the phone draws the card.
+        if let r = e.shell {
+            o["shell"] = [
+                "command": .string(r.command), "cwd": .string(r.cwd), "exitCode": .int(Int(r.exitCode)), "seconds": .double(r.seconds),
+                "output": .string(String(r.output.suffix(20_000))), "totalLines": .int(r.totalLines), "truncated": .bool(r.truncated),
+                "timedOut": .bool(r.timedOut), "kept": .bool(kind == "notice"),
+            ]
+        }
         if let t {
             var tj = tool(t)
             // The thread's row for a subagent opens it.

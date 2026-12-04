@@ -71,6 +71,7 @@ struct RemotePage: View {
                 }
             }
             Section("Paired phones") {
+                let _ = remote.shellVersion  // redraw when a switch changes
                 let list = remote.devices.all
                 if list.isEmpty {
                     Text("None yet.").foregroundStyle(.secondary)
@@ -83,8 +84,14 @@ struct RemotePage: View {
                             Text(detail(d)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Toggle("Shell commands", isOn: Binding(get: { d.shellEnabled == true }, set: { remote.setShell(d.id, enabled: $0) }))
+                            .toggleStyle(DashyCheckboxStyle())
                         Button("Revoke") { remote.revoke(d.id) }.buttonStyle(.dashy)
                     }
+                }
+                if !list.isEmpty {
+                    Text("Shell commands lets that phone run `!command` from its composer: arbitrary code on this Mac, in the agent's folder, as you. Off unless you turn it on here; a phone can't turn it on itself. Each run is written to remote-audit.log with the command.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

@@ -16,6 +16,8 @@ public final class RemoteHost {
     @ObservationIgnored lazy var quickAsks = RemoteQuickAsks(host: self)
     /// /btw side chats a phone is waiting on (see RemoteBtw.swift), by chat id.
     @ObservationIgnored var btwRuns: [UUID: SideChat] = [:]
+    /// Where `audit` appends (a test points it elsewhere).
+    @ObservationIgnored var auditURL = DashyPaths.appSupport.appendingPathComponent("remote-audit.log")
     public private(set) var isRunning = false
     public private(set) var error: String?
     public private(set) var port = RemoteHost.defaultPort
@@ -184,6 +186,14 @@ public final class RemoteHost {
         }
     }
     public func clearPairCode() { devices.cancelPairing(); pairCode = nil }
+    /// Settings → Remote: allow or refuse `!` shell commands from one phone.
+    public func setShell(_ id: String, enabled: Bool) {
+        devices.setShell(id: id, enabled: enabled)
+        audit("Mac", "shell commands \(enabled ? "enabled" : "disabled") for \(devices.all.first { $0.id == id }?.name ?? id)")
+        shellVersion += 1
+    }
+    /// Bumped when a device's shell switch changes, so Settings redraws.
+    public private(set) var shellVersion = 0
     public func revoke(_ id: String) {
         devices.revoke(id: id)
         for s in sessions.values where s.device?.id == id { s.channel.close() }
@@ -277,14 +287,14 @@ public final class RemoteHost {
         return paths
     }
 
-    func audit(_ device: String, _ line: String) {
-        let url = DashyPaths.appSupport.appendingPathComponent("remote-audit.log")
+    func audit(_ device: String, _ line: String, limit: Int = 300) {
+        let url = auditURL
         let stamp = ISO8601DateFormatter().string(from: Date())
         // One line per event: no newline or other control character from a name or a prompt can forge another.
         func clean(_ s: String) -> String {
             String(String.UnicodeScalarView(s.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || $0 == "\u{2028}" || $0 == "\u{2029}" || $0 == "\u{85}" ? " " : $0 }))
         }
-        let text = "\(stamp) [\(clean(device).prefix(60))] \(clean(line).prefix(300))\n"
+        let text = "\(stamp) [\(clean(device).prefix(60))] \(clean(line).prefix(limit))\n"
         // Keep it from growing without end: one older file is enough.
         if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, size > 1 << 20 {
             let old = url.appendingPathExtension("1")

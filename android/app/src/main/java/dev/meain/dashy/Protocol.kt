@@ -154,6 +154,14 @@ data class Entry(
     val wakeup: Boolean = false,
     /** A message of yours the agent hasn't taken in yet (sent while it works): shown dimmed with Edit and Remove. */
     val queued: Boolean = false,
+    /** A `!command` run on the Mac (a turn that carries its output, or [ShellInfo.kept] for the next message). */
+    val shell: ShellInfo? = null,
+)
+
+@Serializable
+data class ShellInfo(
+    val command: String = "", val cwd: String = "", val exitCode: Int = 0, val seconds: Double = 0.0, val output: String = "",
+    val totalLines: Int = 0, val truncated: Boolean = false, val timedOut: Boolean = false, val kept: Boolean = false,
 )
 
 @Serializable data class PlanItem(val content: String = "", val status: String = "")

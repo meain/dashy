@@ -8,6 +8,8 @@ public struct RemoteDevice: Codable, Sendable, Hashable, Identifiable {
     public var tokenHash: String
     public var pairedAt: Date
     public var lastSeen: Date?
+    /// The Mac's own switch for `!` shell commands from this phone (Settings → Remote). Nil is off: a phone can't enable it.
+    public var shellEnabled: Bool?
 }
 
 /// Paired devices (`remote.json`) and the one-time pairing code shown in Settings → Remote.
@@ -89,6 +91,19 @@ public final class RemoteDevices: @unchecked Sendable {
         }
         if found != nil { save() }
         return found
+    }
+
+    /// A paired device without the pairing dance (snapshot scenes and tests).
+    public func addForPreview(name: String) -> RemoteDevice {
+        let d = RemoteDevice(id: UUID().uuidString, name: name, tokenHash: "", pairedAt: Date(), lastSeen: Date())
+        lock.withLock { devices.append(d) }
+        return d
+    }
+
+    /// Turns `!` shell commands on or off for one phone. Only the Mac's Settings call this, never a phone command.
+    public func setShell(id: String, enabled: Bool) {
+        lock.withLock { if let i = devices.firstIndex(where: { $0.id == id }) { devices[i].shellEnabled = enabled ? true : nil } }
+        save()
     }
 
     public func revoke(id: String) {

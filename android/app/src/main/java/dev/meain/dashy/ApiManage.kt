@@ -316,3 +316,14 @@ suspend fun RemoteClient.btwGet(agent: String, chat: String): BtwResult =
     call("btw.get", buildJsonObject { put("agent", agent); put("chat", chat) }, 30_000).decode()
 
 suspend fun RemoteClient.btwList(agent: String): BtwList = call("btw.list", buildJsonObject { put("agent", agent) }, 30_000).decode()
+
+// `!` shell commands from the composer (off unless the Mac's Settings turned them on for this phone)
+
+@Serializable data class ShellStatus(val enabled: Boolean = false)
+
+suspend fun RemoteClient.shellStatus(): ShellStatus = call("shell.status", buildJsonObject {}, 15_000).decode()
+
+/** Runs [text] (the whole prompt, with its leading `!`) on the Mac and returns at once; the card arrives in the thread when it finishes. */
+suspend fun RemoteClient.shell(agent: String, text: String, keep: Boolean) {
+    call("shell", buildJsonObject { put("agent", agent); put("text", text); put("keep", keep) }, 30_000)
+}

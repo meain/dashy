@@ -169,4 +169,25 @@ class PhoneGapsTest {
         assertEquals(listOf("a.go", "b.go"), groupHits(r.hits).map { it.first })
         assertEquals(2, groupHits(r.hits)[0].second.size)
     }
+
+    @Test fun shellCommandNeedsABangAndACommandAndALiteralBangIsPlainText() {
+        assertEquals("make test", shellCommand("! make test"))
+        assertEquals("ls", shellCommand("!ls"))
+        assertNull(shellCommand("!"))
+        assertNull(shellCommand("!   "))
+        assertNull(shellCommand("\\! not a command"))
+        assertNull(shellCommand("make test"))
+        assertTrue(isShellText("! x"))
+        assertFalse(isShellText("\\!x"))
+    }
+
+    @Test fun shellCardHeaderShowsExitCodeAndTime() {
+        assertEquals("! make test · exit 0 · 12s", shellSummary(ShellInfo(command = "make test", exitCode = 0, seconds = 12.4)))
+        assertEquals("! ls · exit 2 · 0.1s", shellSummary(ShellInfo(command = "ls", exitCode = 2, seconds = 0.14)))
+        assertEquals("! sleep 500 · timed out · 120s", shellSummary(ShellInfo(command = "sleep 500", exitCode = 143, seconds = 120.0, timedOut = true)))
+        val e = ProtoJson.parseToJsonElement("""{"id":"a","kind":"notice","text":"$ ls","shell":{"command":"ls","exitCode":1,"output":"x","kept":true}}""").jsonObject.decode<Entry>()
+        assertEquals("ls", e.shell?.command)
+        assertTrue(e.shell?.kept == true)
+        assertNull(Entry(id = "b").shell)
+    }
 }
