@@ -346,6 +346,8 @@ fun ThreadScreen(
                         more = requests.size - 1,
                     )
                 }
+                val btw by vm.btw.collectAsState()
+                btw[agentId]?.let { BtwCard(agentId, it, vm, enabled) }
                 val linkDrafts by vm.linkDrafts.collectAsState()
                 Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject, linkDrafts[agentId], { vm.takeLinkDraft(agentId) }) { inject = null }
             }
@@ -1138,7 +1140,7 @@ private fun Composer(
     val buzz = rememberBuzz()
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
-    val slash = slashMatches(text, meta.commands)
+    val slash = slashMatches(text, dev.meain.dashy.withBtw(meta.commands))
     // A photo carries its thumbnail; a picked file has none and shows its name.
     val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap?>>() }
     val scope = rememberCoroutineScope()
@@ -1208,18 +1210,21 @@ private fun Composer(
                     Icon(Icons.Default.AttachFile, "Attach file", tint = DC.muted)
                 }
                 // A "/" key: slash commands are hard to type on a phone keyboard.
-                IconButton({ if (!text.startsWith("/")) text = "/" + text }, enabled = meta.commands.isNotEmpty()) {
-                    Text("/", fontFamily = Mono, fontSize = 18.sp, color = if (meta.commands.isNotEmpty()) DC.muted else DC.faint)
+                IconButton({ if (!text.startsWith("/")) text = "/" + text }, enabled = true) {
+                    Text("/", fontFamily = Mono, fontSize = 18.sp, color = DC.muted)
                 }
                 Spacer(Modifier.weight(1f))
                 if (working) IconButton(onClick = { vm.stop(agentId) }, enabled = enabled) {
                     Icon(Icons.Default.Stop, "Stop", tint = if (enabled) DC.err else DC.faint)
                 }
-                val canSend = enabled && (text.isNotBlank() || atts.isNotEmpty())
+                val canSend = enabled && (text.isNotBlank() || (atts.isNotEmpty() && dev.meain.dashy.btwQuestion(text) == null))
                 IconButton(
                     onClick = {
                         buzz()
-                        vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
+                        val btwQ = dev.meain.dashy.btwQuestion(text)
+                        if (btwQ == null) vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
+                        else if (btwQ.isEmpty()) { vm.btwOpen(agentId); text = "" }
+                        else vm.btwAsk(agentId, btwQ) { ok -> if (ok) { text = ""; fromLink = false } }
                     },
                     enabled = canSend,
                 ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }

@@ -163,4 +163,42 @@ import Testing
         let c = RemoteJSON.card(s, handler: h)["compaction"]
         #expect(c?["kind"]?.stringValue == "undo" && c?["id"]?.stringValue == "c1")
     }
+
+    @Test func btwListsAndReadsSavedChatsAndRefusesBadAsks() throws {
+        let (store, s, _) = live()
+        let host = RemoteHost(store: store, devices: RemoteDevices(url: nil))
+        let tool = SideToolRecord(id: "t1", kind: "read", name: "Read", title: "Read net/client.go", subject: "net/client.go", failed: false, refused: false)
+        let turn = SideTurnRecord(question: "where is the retry logic?", answer: "In net/client.go:88", askedAt: Date(), error: nil, tools: [tool])
+        let old = SideChatRecord(id: UUID(), sessionId: nil, createdAt: Date().addingTimeInterval(-60), turns: [turn])
+        s.updateCard { $0.sideChats = [old] }
+
+        let list = try host.btw("btw.list", s, args(s))
+        let c = try #require(list["chats"]?.arrayValue?.first)
+        #expect(c["id"]?.stringValue == old.id.uuidString && c["title"]?.stringValue == "where is the retry logic?")
+        #expect(c["answering"]?.boolValue == false)
+        let t0 = try #require(c["turns"]?.arrayValue?.first)
+        #expect(t0["answer"]?.stringValue == "In net/client.go:88")
+        #expect(t0["tools"]?.arrayValue?.first?["subject"]?.stringValue == "net/client.go")
+        #expect(t0["error"] == nil)
+
+        let got = try host.btw("btw.get", s, args(s, ["chat": .string(old.id.uuidString)]))
+        #expect(got["chat"]?["id"]?.stringValue == old.id.uuidString)
+        #expect(throws: ControlError.self) { _ = try host.btw("btw.get", s, args(s, ["chat": .string(UUID().uuidString)])) }
+        #expect(throws: ControlError.self) { _ = try host.btw("btw.get", s, args(s)) }
+        #expect(throws: ControlError.self) { _ = try host.btw("btw", s, args(s, ["text": "  "])) }
+        #expect(throws: ControlError.self) { _ = try host.btw("btw", s, args(s, ["text": "hi", "chat": .string(UUID().uuidString)])) }
+        // A chat at the question cap can't be continued.
+        let full = SideChatRecord(id: UUID(), sessionId: nil, createdAt: Date(), turns: Array(repeating: turn, count: SideChat.maxTurns))
+        s.updateCard { $0.sideChats = [full] }
+        #expect(throws: ControlError.self) { _ = try host.btw("btw", s, args(s, ["text": "more", "chat": .string(full.id.uuidString)])) }
+    }
+
+    @Test func aFailedSideTurnCarriesItsError() {
+        let r = SideChatRecord(id: UUID(), sessionId: nil, createdAt: Date(), turns: [
+            SideTurnRecord(question: "q", answer: "", askedAt: Date(), error: "boom", tools: []),
+        ])
+        let j = RemoteJSON.sideChat(r, answering: true)
+        #expect(j["answering"]?.boolValue == true)
+        #expect(j["turns"]?.arrayValue?.first?["error"]?.stringValue == "boom")
+    }
 }

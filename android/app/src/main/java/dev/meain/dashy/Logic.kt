@@ -23,6 +23,30 @@ fun slashMatches(text: String, commands: List<SlashCommand>, limit: Int = 6): Li
     return (pre + rest).distinctBy { commandName(it) }.take(limit)
 }
 
+/** The agent's commands plus Dashy's own `/btw` (a side question), which the agent doesn't list. */
+fun withBtw(commands: List<SlashCommand>): List<SlashCommand> =
+    if (commands.any { commandName(it) == "btw" }) commands else commands + SlashCommand("btw", "ask a side question, read-only")
+
+/** The question after `/btw` ("" for a bare `/btw`, which only opens the card), or null when [text] isn't a /btw message. */
+fun btwQuestion(text: String): String? {
+    val t = text.trim()
+    if (t == "/btw") return ""
+    if (!t.startsWith("/btw") || !t[4].isWhitespace()) return null
+    return t.drop(4).trim()
+}
+
+/** A side chat holds this many questions on the Mac; past it a follow-up starts a new chat. */
+const val BTW_MAX_TURNS = 12
+
+/** Whether the next /btw question continues [chat] (it is open, idle and has room) rather than starting a new chat. */
+fun btwContinues(chat: BtwChat?) = chat != null && !chat.answering && chat.turns.size < BTW_MAX_TURNS
+
+/** A tool row of a side answer: "Read net/client.go", with a marker when it failed. */
+fun btwToolLine(t: BtwTool): String {
+    val s = if (t.subject.isBlank() || t.title.contains(t.subject)) t.title else "${t.title} ${t.subject}"
+    return if (t.failed) "$s (failed)" else s
+}
+
 data class Chip(val label: String, val prompt: String)
 
 /** The agent's own suggestions first, then the Mac's chips that fit the state ("while working" or "when finished or idle"). */

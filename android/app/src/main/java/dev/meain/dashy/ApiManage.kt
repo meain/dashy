@@ -290,3 +290,29 @@ suspend fun RemoteClient.compact(agent: String): AgentResult = call("compact", b
 
 suspend fun RemoteClient.compactUndo(agent: String, id: String, redo: Boolean): AgentResult =
     call(if (redo) "compact.redo" else "compact.undo", buildJsonObject { put("agent", agent); put("id", id) }, 120_000).decode()
+
+// /btw side questions
+
+@Serializable data class BtwTool(val id: String = "", val kind: String = "", val title: String = "", val subject: String = "", val failed: Boolean = false)
+
+@Serializable
+data class BtwTurn(val question: String = "", val answer: String = "", val askedAt: String = "", val error: String? = null, val tools: List<BtwTool> = emptyList())
+
+/** A side chat as the Mac keeps it; [answering] while its fork is still working on the last question. */
+@Serializable
+data class BtwChat(
+    val id: String = "", val title: String = "", val createdAt: String = "", val updatedAt: String = "",
+    val answering: Boolean = false, val turns: List<BtwTurn> = emptyList(),
+)
+
+@Serializable data class BtwResult(val chat: BtwChat? = null)
+@Serializable data class BtwList(val chats: List<BtwChat> = emptyList())
+
+/** Starts a question (a follow-up in [chat], else a new chat) and returns at once; read the answer with [btwGet]. */
+suspend fun RemoteClient.btw(agent: String, text: String, chat: String?): BtwResult =
+    call("btw", buildJsonObject { put("agent", agent); put("text", text); chat?.let { put("chat", it) } }, 60_000).decode()
+
+suspend fun RemoteClient.btwGet(agent: String, chat: String): BtwResult =
+    call("btw.get", buildJsonObject { put("agent", agent); put("chat", chat) }, 30_000).decode()
+
+suspend fun RemoteClient.btwList(agent: String): BtwList = call("btw.list", buildJsonObject { put("agent", agent) }, 30_000).decode()

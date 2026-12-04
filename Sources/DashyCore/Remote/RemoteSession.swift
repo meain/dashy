@@ -472,6 +472,10 @@ final class RemoteSession {
             host.audit(who, "\(cmd) \(name(s))")
             _ = try await host.handler.handle(cmd, ["agent": .string(s.id.uuidString), "until": args["until"] ?? .null])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "btw", "btw.get", "btw.list":
+            let s = try host.handler.resolve(args)
+            if cmd == "btw" { host.audit(who, "btw \(name(s))") }
+            return try host.btw(cmd, s, args)
         case "context.breakdown":
             // Reads the files the agent read to size them, so only when the sheet opens.
             let s = try host.handler.resolve(args)

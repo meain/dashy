@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -395,6 +397,72 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun replaceCard(r: AgentResult?) {
         r?.agent?.let { c -> _agents.update { l -> l.map { if (it.id == c.id) c else it } } }
+    }
+
+    // /btw side questions: one card per agent, open until closed.
+    data class BtwUi(val chat: BtwChat? = null, val past: List<BtwChat> = emptyList(), val showPast: Boolean = false)
+
+    private val _btw = MutableStateFlow<Map<String, BtwUi>>(emptyMap())
+    val btw: StateFlow<Map<String, BtwUi>> = _btw
+    private val btwJobs = mutableMapOf<String, Job>()
+
+    private fun btwUpdate(agent: String, f: (BtwUi) -> BtwUi) = _btw.update { m -> if (agent in m) m + (agent to f(m.getValue(agent))) else m }
+
+    /** `/btw question`: continues the open chat while it has room, else starts a new one. The answer is polled in while it streams. */
+    fun btwAsk(agent: String, text: String, done: (Boolean) -> Unit = {}) {
+        val cur = _btw.value[agent]?.chat?.takeIf { btwContinues(it) }
+        if (agent !in _btw.value) _btw.update { it + (agent to BtwUi()) }
+        remote({ c -> c.btw(agent, text, cur?.id) }) { r ->
+            val chat = r?.chat
+            done(chat != null)
+            if (chat != null) {
+                btwUpdate(agent) { it.copy(chat = chat, showPast = false) }
+                if (chat.answering) btwPoll(agent, chat.id)
+            }
+        }
+    }
+
+    private fun btwPoll(agent: String, id: String) {
+        btwJobs[agent]?.cancel()
+        btwJobs[agent] = viewModelScope.launch {
+            var misses = 0
+            while (true) {
+                delay(1200)
+                val c = try { client.btwGet(agent, id).chat } catch (e: Exception) { null }
+                if (c == null) { if (++misses >= 5) { say("Lost the side answer"); break } else continue }
+                misses = 0
+                btwUpdate(agent) { if (it.chat?.id == id) it.copy(chat = c) else it }
+                if (!c.answering) break
+            }
+        }
+    }
+
+    /** Opens the card (a bare `/btw`) with the agent's past chats. */
+    fun btwOpen(agent: String) {
+        if (agent !in _btw.value) _btw.update { it + (agent to BtwUi()) }
+        btwPast(agent, show = _btw.value[agent]?.chat == null)
+    }
+
+    fun btwPast(agent: String, show: Boolean = true) = remote({ c -> c.btwList(agent) }) { r ->
+        if (r != null) btwUpdate(agent) { it.copy(past = r.chats, showPast = show) }
+    }
+
+    fun btwShowPast(agent: String, show: Boolean) = btwUpdate(agent) { it.copy(showPast = show) }
+
+    /** Reads an earlier chat; the next `/btw question` continues it. */
+    fun btwPick(agent: String, chat: BtwChat) {
+        btwUpdate(agent) { it.copy(chat = chat, showPast = false) }
+        if (chat.answering) btwPoll(agent, chat.id)
+    }
+
+    fun btwNew(agent: String) {
+        btwJobs.remove(agent)?.cancel()
+        btwUpdate(agent) { it.copy(chat = null, showPast = false) }
+    }
+
+    fun btwClose(agent: String) {
+        btwJobs.remove(agent)?.cancel()
+        _btw.update { it - agent }
     }
 
     fun compact(agent: String) = remote({ c -> c.compact(agent) }) { if (it != null) { replaceCard(it); say("Compacting") } }

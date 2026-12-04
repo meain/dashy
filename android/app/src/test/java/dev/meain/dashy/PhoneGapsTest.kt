@@ -2,7 +2,9 @@ package dev.meain.dashy
 
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneGapsTest {
@@ -120,5 +122,34 @@ class PhoneGapsTest {
         assertNull(compactionChipText(null, now))
         val card = ProtoJson.parseToJsonElement("""{"id":"a","compaction":{"kind":"undo","id":"c1"}}""").jsonObject.decode<AgentCard>()
         assertEquals("c1", card.compaction?.id)
+    }
+
+    @Test fun btwIsOfferedAndParsedFromTheComposer() {
+        val cmds = withBtw(listOf(SlashCommand("/compact", "compact")))
+        assertEquals(listOf("btw"), slashMatches("/bt", cmds).map { commandName(it) })
+        assertEquals(1, withBtw(cmds).count { commandName(it) == "btw" })
+        assertEquals("where is the retry logic?", btwQuestion("/btw where is the retry logic? "))
+        assertEquals("a\nb", btwQuestion("/btw a\nb"))
+        assertEquals("", btwQuestion("/btw"))
+        assertEquals("", btwQuestion("/btw   "))
+        assertNull(btwQuestion("/btwx hi"))
+        assertNull(btwQuestion("hello /btw"))
+        assertNull(btwQuestion("/compact"))
+    }
+
+    @Test fun btwChatsDecodeAndFollowUpsRespectTheCap() {
+        val chat = ProtoJson.parseToJsonElement(
+            """{"chat":{"id":"c1","title":"q","answering":true,"turns":[{"question":"q","answer":"a","tools":[{"id":"t","kind":"read","title":"Read net/client.go","subject":"net/client.go","failed":false},{"id":"u","title":"Bash","subject":"ls","failed":true}]}]}}""",
+        ).jsonObject.decode<BtwResult>().chat!!
+        assertTrue(chat.answering)
+        assertEquals("Read net/client.go", btwToolLine(chat.turns[0].tools[0]))
+        assertEquals("Bash ls (failed)", btwToolLine(chat.turns[0].tools[1]))
+        assertEquals(null, chat.turns[0].error)
+        assertFalse(btwContinues(null))
+        assertFalse(btwContinues(chat))
+        val done = chat.copy(answering = false)
+        assertTrue(btwContinues(done))
+        assertFalse(btwContinues(done.copy(turns = List(BTW_MAX_TURNS) { chat.turns[0] })))
+        assertEquals(emptyList<BtwChat>(), ProtoJson.parseToJsonElement("""{}""").jsonObject.decode<BtwList>().chats)
     }
 }

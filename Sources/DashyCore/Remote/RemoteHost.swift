@@ -14,6 +14,8 @@ public final class RemoteHost {
     let handler: ControlHandler
     let review: RemoteReview
     @ObservationIgnored lazy var quickAsks = RemoteQuickAsks(host: self)
+    /// /btw side chats a phone is waiting on (see RemoteBtw.swift), by chat id.
+    @ObservationIgnored var btwRuns: [UUID: SideChat] = [:]
     public private(set) var isRunning = false
     public private(set) var error: String?
     public private(set) var port = RemoteHost.defaultPort
