@@ -73,6 +73,7 @@ public final class ControlHandler {
             let questions = (args["questions"]?.arrayValue ?? []).compactMap(\.stringValue)
             guard !questions.isEmpty else { throw ControlError("btw needs a question") }
             let chat = store.makeSideChat(s, persist: false)
+            chat.headless = true
             defer { chat.close() }
             for q in questions { await chat.ask(q) }
             if let t = chat.turns.first, t.answer.isEmpty, let e = t.error { throw ControlError("Couldn't ask: \(e)") }

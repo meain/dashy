@@ -26,3 +26,21 @@ import Testing
     #expect(chat.transcript == "Q: q\nA: a")
     #expect(chat.record == rec)
 }
+
+@MainActor
+@Test func sideChatAskWaitsForItsOwnCard() async {
+    let chat = SideChat(agentId: UUID(), agentTitle: "t") { _ in throw ControlError("no fork") }
+    let call = ToolCallFields(toolCallId: "c1", title: "Bash", kind: .execute)
+    let opts = [PermissionOption(optionId: "a", name: "Yes", kind: .allowOnce), PermissionOption(optionId: "n", name: "No", kind: .rejectOnce)]
+    let req = RequestPermissionRequest(sessionId: "s", toolCall: call, options: opts)
+    let task = Task { await chat.decide(req) }
+    while chat.pendingAsk == nil { await Task.yield() }
+    #expect(chat.pendingAsk?.toolCall.toolCallId == "c1")
+    chat.answerAsk(optionId: "n")
+    #expect(await task.value == .selected("n"))
+    #expect(chat.pendingAsk == nil)
+
+    chat.headless = true
+    #expect(await chat.decide(req) == .selected("a"))
+    #expect(chat.pendingAsk == nil)
+}

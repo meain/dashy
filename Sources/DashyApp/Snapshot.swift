@@ -315,7 +315,7 @@ enum SnapshotRunner {
                 content = AnyView(BudgetPopover(agent: a, isPresented: .constant(true)).background(Palette.card))
                 size = NSSize(width: 340, height: 200)
             }
-        case "btw", "btw-past":
+        case "btw", "btw-past", "btw-ask":
             // The /btw card over the agent pane: a question answered with allowed tool rows, one that asked to change
             // something (refused), and the "Past" list with earlier chats.
             func rec(_ q: String, _ a: String, ago: TimeInterval, tools: [SideToolRecord] = []) -> SideChatRecord {
@@ -340,8 +340,18 @@ enum SnapshotRunner {
             if let a = model.store.agents.first {
                 a.record.sideChats = [current] + older
                 model.store.selectedId = a.id
-                if scene == "btw" {
-                    model.sideChats[a.id] = model.store.makeSideChat(a, resuming: current, persist: false)
+                if scene == "btw" || scene == "btw-ask" {
+                    let chat = model.store.makeSideChat(a, resuming: current, persist: false)
+                    model.sideChats[a.id] = chat
+                    if scene == "btw-ask" {
+                        // The fork wants to run a command in the parent's mode: the approval card inside the chat.
+                        let call = ToolCallFields(toolCallId: "ask1", title: "Bash", kind: .execute, status: nil, content: nil, locations: nil,
+                                                  rawInput: .object(["command": .string("kargo get stage queue-access-proxy -o yaml")]))
+                        let opts = [PermissionOption(optionId: "a", name: "Yes", kind: .allowOnce),
+                                    PermissionOption(optionId: "b", name: "Yes, and don't ask again for kargo commands", kind: .allowAlways),
+                                    PermissionOption(optionId: "c", name: "No", kind: .rejectOnce)]
+                        Task { _ = await chat.decide(RequestPermissionRequest(sessionId: "x", toolCall: call, options: opts)) }
+                    }
                 } else {
                     content = AnyView(PastChats(agent: a, current: current.id, close: {}).background(Palette.card).environment(model))
                     size = NSSize(width: 340, height: 230)

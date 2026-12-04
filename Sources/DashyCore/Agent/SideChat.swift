@@ -242,11 +242,14 @@ public final class SideChat: Identifiable {
     }
 
     /// A tool the fork wants to run that needs approval (its mode is the parent's), shown on the chat's own card.
+    /// No card to answer on (`dashy-cli btw`): asks are allowed, so the call can't hang.
+    @ObservationIgnored public var headless = false
     public private(set) var pendingAsk: RequestPermissionRequest?
     @ObservationIgnored private var askContinuation: CheckedContinuation<PermissionOutcome, Never>?
 
     /// The runtime asks before the fork runs a tool; the answer comes from the card in the chat.
-    func decide(_ r: RequestPermissionRequest) async -> PermissionOutcome {
+    public func decide(_ r: RequestPermissionRequest) async -> PermissionOutcome {
+        if headless, let o = r.options.first(where: { $0.kind == .allowOnce }) { return .selected(o.optionId) }
         resolveAsk(.cancelled)
         return await withCheckedContinuation { cont in
             askContinuation = cont

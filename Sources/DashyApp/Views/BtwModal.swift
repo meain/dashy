@@ -231,7 +231,7 @@ private struct SideToolRow: View {
                 .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             if refused {
-                Text("not allowed: side chats only read").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
+                Text("not run").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
             } else if failed {
                 Text("failed").font(Typo.ui(size: 11)).foregroundStyle(Palette.error)
             } else if tool.status == .pending || tool.status == .inProgress {
