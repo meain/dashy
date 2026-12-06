@@ -393,6 +393,12 @@ final class FakeOptionsAdapter: @unchecked Sendable {
         #expect(fake.current(fork) == ["model": "haiku", "mode": "default", "effort": "low"])
         #expect(now.record.model == "haiku" && now.modelOption?.currentString == "haiku")
         #expect(now.record.versions?.count == 2)
+        // The rewound session is the card's first version; what was cut is its fork, and it is not kept running.
+        let top = try #require(now.record.currentVersion)
+        #expect(top.parentId == nil && top.kind == .original)
+        let cut = try #require(now.record.versions?.first { $0.id != top.id })
+        #expect(cut.parentId == top.id && cut.kind == .fork && cut.label == "Before rewind")
+        #expect(store.detachedSessions(of: s.id).isEmpty)
     }
 
     @Test func settingOneOptionLeavesTheOthersInTheRecord() async throws {

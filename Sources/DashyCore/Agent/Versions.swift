@@ -155,6 +155,34 @@ extension AgentRecord {
         return child
     }
 
+    /// Record a rewind or an edit: the new session takes the old one's place in the card (its parent, name and kind, so
+    /// a card's first version stays first and the title keeps naming it) and what was cut moves under it as a fork,
+    /// "Before rewind". Versions that were cut from the old one stay with it.
+    @discardableResult
+    public mutating func recordReplacement(from oldSessionId: String, to newSessionId: String, kind: AgentVersion.Kind,
+                                           leavingTurns: Int, now: Date = Date()) -> AgentVersion
+    {
+        var list = versions ?? []
+        if !list.contains(where: { $0.sessionId == oldSessionId }) {
+            list.append(AgentVersion(sessionId: oldSessionId, label: title, labelSource: .placeholder, kind: .original,
+                                     createdAt: createdAt, lastActiveAt: now))
+        }
+        let i = list.firstIndex { $0.sessionId == oldSessionId }!
+        let old = list[i]
+        let fresh = AgentVersion(sessionId: newSessionId, parentId: old.parentId, label: old.label, labelSource: old.labelSource,
+                                 kind: old.kind, createdAt: old.createdAt, lastActiveAt: now)
+        list[i].parentId = fresh.id
+        list[i].kind = .fork
+        list[i].label = "Before rewind"
+        list[i].labelSource = .fixed
+        list[i].createdAt = now
+        list[i].lastActiveAt = now
+        list[i].turns = leavingTurns
+        list.insert(fresh, at: i)
+        versions = list
+        return fresh
+    }
+
     /// Note that the version on screen is being left: its turn count, cost and time are kept for the list.
     public mutating func noteLeavingCurrentVersion(turns: Int, cost: Double? = nil, now: Date = Date()) {
         guard let i = versions?.firstIndex(where: { $0.sessionId == sessionId }) else { return }

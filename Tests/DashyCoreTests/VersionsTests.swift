@@ -18,6 +18,31 @@ private func record(session: String = "s1") -> AgentRecord {
     #expect(child.label == "Rewound" && child.labelSource == .placeholder)
 }
 
+@Test func aRewindPutsTheNewSessionFirstAndKeepsWhatWasCutAsItsFork() {
+    var r = record()
+    let fresh = r.recordReplacement(from: "s1", to: "s2", kind: .rewind, leavingTurns: 4)
+    r.sessionId = "s2"
+    let old = r.versions!.first { $0.sessionId == "s1" }!
+    #expect(r.versions?.count == 2)
+    #expect(fresh.parentId == nil && fresh.kind == .original && r.currentVersion?.id == fresh.id)
+    #expect(r.displayLabel(fresh) == "Fix importer")
+    #expect(old.parentId == fresh.id && old.kind == .fork && old.label == "Before rewind" && old.labelSource == .fixed && old.turns == 4)
+    #expect(r.versionOutline().map(\.version.sessionId) == ["s2", "s1"])
+    #expect(r.versionOutline().map(\.depth) == [0, 1])
+}
+
+@Test func aSecondRewindStaysAtTheTopAndKeepsEarlierForksUnderIt() {
+    var r = record()
+    r.recordReplacement(from: "s1", to: "s2", kind: .rewind, leavingTurns: 4)
+    r.sessionId = "s2"
+    r.recordReplacement(from: "s2", to: "s3", kind: .edit, leavingTurns: 2)
+    r.sessionId = "s3"
+    let rows = r.versionOutline()
+    #expect(rows.map(\.version.sessionId) == ["s3", "s2", "s1"])
+    #expect(rows.map(\.depth) == [0, 1, 2])
+    #expect(rows[1].version.label == "Before rewind")
+}
+
 @Test func aBranchOfABranchNestsAndTheOutlineIsDepthFirst() {
     var r = record()
     let t0 = Date(timeIntervalSince1970: 1000)

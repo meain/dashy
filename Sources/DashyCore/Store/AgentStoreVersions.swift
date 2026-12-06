@@ -131,10 +131,16 @@ extension AgentStore {
             throw ACPError(code: ACPError.internalError, message: "Couldn't start the new version: \(why)")
         }
         n.syncTurnFromTranscript()
-        let forkName = f.claudeForkName(for: plan.kind)
-        f.record.recordBranch(from: old, to: newId, kind: plan.kind, leavingTurns: plan.leavingTurns,
-                              label: forkName, labelSource: forkName == nil ? nil : .fixed)
-        putOnScreen(n, replacing: f, keepOutgoing: f.isActiveForParallel)
+        // A rewind or an edit replaces the version: the new session takes its place and the cut one becomes its fork.
+        let replaces = plan.kind == .rewind || plan.kind == .edit
+        if replaces {
+            f.record.recordReplacement(from: old, to: newId, kind: plan.kind, leavingTurns: plan.leavingTurns)
+        } else {
+            let forkName = f.claudeForkName(for: plan.kind)
+            f.record.recordBranch(from: old, to: newId, kind: plan.kind, leavingTurns: plan.leavingTurns,
+                                  label: forkName, labelSource: forkName == nil ? nil : .fixed)
+        }
+        putOnScreen(n, replacing: f, keepOutgoing: !replaces && f.isActiveForParallel)
         return n
     }
 
