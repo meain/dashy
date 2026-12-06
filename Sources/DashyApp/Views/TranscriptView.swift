@@ -318,6 +318,9 @@ struct TranscriptView: View {
                     position.scrollTo(y: y)
                 }
             }
+            .overlay(alignment: .trailing) {
+                if ChatRail.shows(all) { ChatRail(agent: agent, entries: all) }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom, pendingRestore == nil {
                     LatestPill(hasNew: all.count > (countWhenLeft ?? all.count)) {

@@ -100,6 +100,12 @@ enum SnapshotRunner {
                 model.agentTabs[id] = ["tabs-background": .background, "tabs-subagents": .subagents, "tabs-links": .links, "tabs-files": .files,
                                        "tabs-wakeups": .wakeups][scene] ?? .thread
             }
+        case "chatrail":
+            // The chat rail: ticks for six prompts and an error on the thread's right edge.
+            let a = Fixtures.chatRail()
+            model.store.load(fixtures: [a] + Fixtures.all())
+            model.store.selectedId = a.id
+            model.agentTabs[a.id] = .thread
         case "widgets", "widgets-open", "widgets-gallery":
             // The Widgets tab: pinned first, the newest open and the rest folded; widgets-open has every card open,
             // widgets-gallery shows only the card with the kv, chips, log, code and links blocks.

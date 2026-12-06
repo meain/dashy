@@ -2241,6 +2241,17 @@ public final class AgentSession: Identifiable {
         return s
     }
 
+    /// Add one more prompt and the replies to it, after the ones already there (fixtures only).
+    public func appendFixtureTurn(prompt: String, updates: [SessionUpdate]) {
+        turn += 1
+        entries.append(TranscriptEntry(kind: .user, text: prompt, turn: turn))
+        buildingFixture = true
+        for u in updates { handle(u) }
+        buildingFixture = false
+        flushChunks()
+        refreshCardText()
+    }
+
     /// Attach a fake pending request (fixtures only; never resolved by an agent).
     public func addFixturePending(_ kind: PendingRequest.Kind, toolCallId: String? = nil) {
         pending.append(PendingRequest(kind: kind, toolCallId: toolCallId))

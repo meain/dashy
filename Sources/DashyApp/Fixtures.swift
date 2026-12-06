@@ -421,6 +421,20 @@ enum Fixtures {
         ], prompts: ["Run the e2e suite and fix what breaks."])
     }
 
+    /// A long chat with six prompts and one error, for the chat rail (`chatrail` scene).
+    static func chatRail() -> AgentSession {
+        let r = record("Fix token refresh race", project: "api-server", ws: "token-refresh", iso: .jjWorkspace, ago: 30, cost: 1.2)
+        let session = AgentSession.fixture(record: r, updates: [config(model: "sonnet"), usage(60_000, 1.2)])
+        let asks = ["Find the race in the refresh middleware.", "Add a test that fails without the fix.", "The test is flaky, run it 50 times.",
+                    "Also update the changelog.", "Why did CI fail on windows?", "Summarise what changed for the PR."]
+        for (i, a) in asks.enumerated() {
+            var u = (0..<(2 + i % 3)).map { text("agent_message_chunk", "Step \($0 + 1) of \(a.lowercased())") }
+            if i == 2 { u.append(SessionUpdate(json: ["sessionUpdate": "notice", "severity": "error", "title": "Request failed: overloaded"])) }
+            session.appendFixtureTurn(prompt: a, updates: u)
+        }
+        return session
+    }
+
     static func all() -> [AgentSession] {
         [tokenRefresh(), adxPlan(), auditV2(), flakyE2E(), dashySkeleton(), goBump(), eglot()]
     }
