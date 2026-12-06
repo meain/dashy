@@ -58,10 +58,16 @@ struct ChatRail: View {
                 RailMouse(move: { hoverY = $0 }, click: { y in
                     if let t = Self.nearest(ticks, y: y, height: h) { model.jumpInChat(agent, to: t.id) }
                 })
+            }
+            // Anchored to the strip's trailing edge, so the tooltip grows leftwards over the chat.
+            .overlay(alignment: .topTrailing) {
                 if let y = hoverY, let t = Self.nearest(ticks, y: y, height: h) {
-                    Text(Self.preview(t.text, kind: t.kind))
+                    let text = Self.preview(t.text, kind: t.kind)
+                    let width: CGFloat = min(200, CGFloat(text.count) * 6.5 + 4)
+                    Text(text)
                         .font(Typo.ui(size: 11.5)).foregroundStyle(.white)
-                        .lineLimit(2).frame(maxWidth: 220, alignment: .leading)
+                        // An explicit width: the strip is 18 pt wide, so a flexible frame would wrap the text to nothing.
+                        .lineLimit(3).frame(width: width, alignment: .leading)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 6))
                         .offset(x: -22, y: min(max(4 + t.y * (h - 8) - 12, 0), max(h - 30, 0)))
@@ -73,11 +79,11 @@ struct ChatRail: View {
         .padding(.vertical, 8).padding(.trailing, 2)
     }
 
-    /// Nearest prompt or error to a pointer at `y` points, with the 4-point inset the drawing uses.
+    /// The tick nearest a pointer at `y` points (with the 4-point inset the drawing uses), within a few points.
+    /// Replies are the faint ticks between your prompts, so a prompt or error wins a near tie.
     private static func nearest(_ ticks: [Tick], y: CGFloat, height: CGFloat) -> Tick? {
-        ticks.filter { $0.kind != .reply }
-            .min { abs(4 + $0.y * (height - 8) - y) < abs(4 + $1.y * (height - 8) - y) }
-            .flatMap { abs(4 + $0.y * (height - 8) - y) <= 10 ? $0 : nil }
+        func distance(_ t: Tick) -> CGFloat { abs(4 + t.y * (height - 8) - y) + (t.kind == .reply ? 3 : 0) }
+        return ticks.min { distance($0) < distance($1) }.flatMap { distance($0) <= 10 ? $0 : nil }
     }
 
     private static func preview(_ text: String, kind: Kind) -> String {
@@ -103,13 +109,17 @@ private struct RailMouse: NSViewRepresentable {
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                            owner: self, userInfo: nil))
         }
         override func mouseMoved(with e: NSEvent) { move(convert(e.locationInWindow, from: nil).y) }
         override func mouseEntered(with e: NSEvent) { move(convert(e.locationInWindow, from: nil).y) }
         override func mouseExited(with e: NSEvent) { move(nil) }
-        override func mouseDown(with e: NSEvent) { click(convert(e.locationInWindow, from: nil).y) }
+        override func mouseDown(with e: NSEvent) {
+            let y = convert(e.locationInWindow, from: nil).y
+            move(y) // the pointer is over the rail: show its tooltip too
+            click(y)
+        }
         override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     }
 }
