@@ -1,4 +1,5 @@
 import DashyCore
+import AppKit
 import SwiftUI
 
 /// A thin rail on the chat's right edge: one tick per message, long accent ticks for your prompts, red for
@@ -53,16 +54,10 @@ struct ChatRail: View {
                                       cornerRadius: 1.5), with: .color(color))
                     }
                 }
-                .contentShape(Rectangle())
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let p): hoverY = p.y
-                    case .ended: hoverY = nil
-                    }
-                }
-                .onTapGesture { p in
-                    if let t = Self.nearest(ticks, y: p.y, height: h) { model.jumpInChat(agent, to: t.id) }
-                }
+                .allowsHitTesting(false)
+                RailMouse(move: { hoverY = $0 }, click: { y in
+                    if let t = Self.nearest(ticks, y: y, height: h) { model.jumpInChat(agent, to: t.id) }
+                })
                 if let y = hoverY, let t = Self.nearest(ticks, y: y, height: h) {
                     Text(Self.preview(t.text, kind: t.kind))
                         .font(Typo.ui(size: 11.5)).foregroundStyle(.white)
@@ -75,7 +70,7 @@ struct ChatRail: View {
             }
         }
         .frame(width: 18)
-        .padding(.vertical, 8).padding(.trailing, 3)
+        .padding(.vertical, 8).padding(.trailing, 2)
     }
 
     /// Nearest prompt or error to a pointer at `y` points, with the 4-point inset the drawing uses.
@@ -89,5 +84,32 @@ struct ChatRail: View {
         let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
         let s = line.trimmingCharacters(in: .whitespaces)
         return s.isEmpty ? (kind == .error ? "Error" : "(attachment)") : s
+    }
+}
+
+/// The rail's pointer handling as a plain AppKit view: SwiftUI's hover and tap gestures never reached the thin
+/// strip beside the transcript's scroll view. Reports the pointer's y from the top, nil when it leaves.
+private struct RailMouse: NSViewRepresentable {
+    var move: (CGFloat?) -> Void
+    var click: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ v: View, context: Context) { v.move = move; v.click = click }
+
+    final class View: NSView {
+        var move: (CGFloat?) -> Void = { _ in }
+        var click: (CGFloat) -> Void = { _ in }
+        override var isFlipped: Bool { true }
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+        override func mouseMoved(with e: NSEvent) { move(convert(e.locationInWindow, from: nil).y) }
+        override func mouseEntered(with e: NSEvent) { move(convert(e.locationInWindow, from: nil).y) }
+        override func mouseExited(with e: NSEvent) { move(nil) }
+        override func mouseDown(with e: NSEvent) { click(convert(e.locationInWindow, from: nil).y) }
+        override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
     }
 }

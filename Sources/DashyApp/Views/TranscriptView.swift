@@ -318,7 +318,7 @@ struct TranscriptView: View {
                     position.scrollTo(y: y)
                 }
             }
-            .overlay(alignment: .trailing) {
+            .safeAreaInset(edge: .trailing, spacing: 0) {
                 if ChatRail.shows(all) { ChatRail(agent: agent, entries: all) }
             }
             .overlay(alignment: .bottomTrailing) {
