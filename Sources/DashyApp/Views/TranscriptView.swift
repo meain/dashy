@@ -33,6 +33,9 @@ struct TranscriptView: View {
     @ViewState private var pendingRestore: CGFloat?
     /// Entries in the chat when you scrolled up; more than that puts a dot on "↓ Latest".
     @ViewState private var countWhenLeft: Int?
+    /// The chat was scrolled a moment ago: the chat rail shows in full colour for a second after.
+    @ViewState private var railAwake = false
+    @ViewState private var railWakeToken = 0
 
     init(agent: AgentSession, compact: Bool = false) {
         self.agent = agent
@@ -319,7 +322,7 @@ struct TranscriptView: View {
                 }
             }
             .safeAreaInset(edge: .trailing, spacing: 0) {
-                if ChatRail.shows(all) { ChatRail(agent: agent, entries: all) }
+                if ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom, pendingRestore == nil {
@@ -352,6 +355,13 @@ struct TranscriptView: View {
             .onChange(of: model.narrator.messageId) { _, _ in followPaused = false }
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting, model.narrator.ownerId == agent.id { followPaused = true }
+                railWakeToken += 1
+                if phase != .idle {
+                    railAwake = true
+                } else {
+                    let token = railWakeToken
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if railWakeToken == token { railAwake = false } }
+                }
             }
             .onChange(of: model.chatJump?.token) { _, _ in
                 guard let jump = model.chatJump, jump.agent == agent.id else { return }
