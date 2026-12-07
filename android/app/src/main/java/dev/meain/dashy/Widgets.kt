@@ -89,6 +89,26 @@ private val TASK_LINE = Regex("""^\s*[-*+]\s+\[([ xX])]\s?(.*)$""")
 fun markdownTask(line: String): Pair<String, Boolean>? =
     TASK_LINE.matchEntire(line)?.let { m -> m.groupValues[2] to (m.groupValues[1] != " ") }
 
+/** [list] with one row ticked or unticked, as the Mac will show it: a checklist item or a markdown "- [ ]" line. Anything else is unchanged. */
+fun tickedWidgets(list: List<AgentWidget>, widget: String, block: Int, index: Int, on: Boolean): List<AgentWidget> =
+    list.map { w ->
+        if (w.id != widget) return@map w
+        w.copy(blocks = w.blocks.mapIndexed { bi, b ->
+            if (bi != block && b.index != block) return@mapIndexed b
+            when (b.type) {
+                "checklist" -> b.copy(items = b.items.mapIndexed { i, it -> if (i == index) it.copy(done = on) else it })
+                "markdown" -> b.copy(text = b.text?.split("\n")?.mapIndexed { i, l ->
+                    if (i == index && markdownTask(l) != null) l.replaceFirst(Regex("\\[[ xX]]"), if (on) "[x]" else "[ ]") else l
+                }?.joinToString("\n"))
+                else -> b
+            }
+        })
+    }
+
+/** Columns for a table in [availableDp]: each at least [minDp] wide, stretched to fill; scrolls only when [minDp] * n overflows. */
+fun tableColumnDp(n: Int, availableDp: Float, minDp: Float = 110f): Float =
+    if (n <= 0) minDp else maxOf(minDp, availableDp / n)
+
 /** A markdown block split into runs of plain text and tickable lines (with their 0-based line number). */
 sealed interface MdPart {
     data class Text(val text: String) : MdPart

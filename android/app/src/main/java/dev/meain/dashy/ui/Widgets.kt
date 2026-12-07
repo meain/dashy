@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -56,6 +58,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.meain.dashy.AgentWidget
@@ -71,6 +74,7 @@ import dev.meain.dashy.markdownParts
 import dev.meain.dashy.orderedWidgets
 import dev.meain.dashy.pressButton
 import dev.meain.dashy.relPast
+import dev.meain.dashy.tableColumnDp
 
 /** ok, warn and error as the Mac colours them; null when the block didn't say. */
 internal fun toneColor(tone: String?): Color? = when (tone) {
@@ -257,9 +261,9 @@ private fun BlockView(widget: String, b: WidgetBlock, actions: WidgetActions, pr
         }
         "stats" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             b.items.forEach { it ->
-                Column(Modifier.clip(RoundedCornerShape(10.dp)).background(DC.quietBg).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                    Text(it.value.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 17.sp, color = toneColor(it.tone) ?: DC.text)
-                    Text(it.text, fontSize = 11.sp, color = DC.muted)
+                Column(Modifier.clip(RoundedCornerShape(10.dp)).background(DC.quietBg).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(it.value.orEmpty(), fontWeight = FontWeight.Bold, fontSize = 22.sp, color = toneColor(it.tone) ?: DC.text)
+                    Text(it.text, fontSize = 13.sp, color = DC.muted)
                 }
             }
         }
@@ -301,11 +305,12 @@ private fun BlockView(widget: String, b: WidgetBlock, actions: WidgetActions, pr
 
 @Composable
 private fun CheckRow(text: String, done: Boolean, note: String?, enabled: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled) { onToggle(!done) }, verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(done, { onToggle(it) }, enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = DC.accent), modifier = Modifier.size(36.dp))
-        Column(Modifier.weight(1f)) {
-            Text(text, fontSize = 13.sp, color = if (done) DC.muted else DC.text, textDecoration = if (done) TextDecoration.LineThrough else null)
-            note?.let { Text(it, fontSize = 11.sp, color = DC.muted) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled) { onToggle(!done) }, verticalAlignment = Alignment.CenterVertically) {
+        // The row takes the tap, so the box itself isn't a second target; it is 48dp wide for the eye as much as the thumb.
+        Checkbox(done, null, enabled = enabled, colors = CheckboxDefaults.colors(checkedColor = DC.accent), modifier = Modifier.size(48.dp))
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(text, fontSize = 15.sp, color = if (done) DC.muted else DC.text, textDecoration = if (done) TextDecoration.LineThrough else null)
+            note?.let { Text(it, fontSize = 12.sp, color = DC.muted) }
         }
     }
 }
@@ -314,9 +319,9 @@ private fun CheckRow(text: String, done: Boolean, note: String?, enabled: Boolea
 private fun LinkRow(it: WidgetItem) {
     val ctx = LocalContext.current
     val url = it.url?.takeIf { u -> u.startsWith("http://") || u.startsWith("https://") }
-    Column(Modifier.fillMaxWidth().clickable(enabled = url != null) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = url != null) {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }.padding(vertical = 2.dp)) {
+    }.padding(vertical = 4.dp), verticalArrangement = Arrangement.Center) {
         Text(it.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (url != null) DC.accent else DC.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         (it.note ?: it.url)?.let { n -> Text(n, fontSize = 11.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
@@ -329,8 +334,8 @@ private fun Buttons(buttons: List<WidgetButton>, enabled: Boolean, press: (Widge
         buttons.forEach { b ->
             // Links and copies need no Mac, so they work while offline; a send doesn't.
             val on = buttonRoute(b).let { it != ButtonRoute.None && (enabled || it !is ButtonRoute.Send) }
-            if (b.primary) Button({ press(b) }, enabled = on, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(38.dp)) { Text(b.label) }
-            else OutlinedButton({ press(b) }, enabled = on, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(38.dp)) { Text(b.label) }
+            if (b.primary) Button({ press(b) }, enabled = on, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text(b.label) }
+            else OutlinedButton({ press(b) }, enabled = on, shape = RoundedCornerShape(12.dp), modifier = Modifier.heightIn(min = 48.dp)) { Text(b.label) }
         }
     }
 }
@@ -339,20 +344,24 @@ private fun Buttons(buttons: List<WidgetButton>, enabled: Boolean, press: (Widge
 private fun TableView(columns: List<String>, rows: List<List<String>>, firstBold: Boolean) {
     val n = maxOf(columns.size, rows.maxOfOrNull { it.size } ?: 0)
     if (n == 0) return
-    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-        if (columns.isNotEmpty()) Row(Modifier.background(DC.quietBg)) {
-            (0 until n).forEach { i -> Cell(columns.getOrElse(i) { "" }, bold = true, color = DC.muted) }
-        }
-        rows.forEach { r ->
-            Row { (0 until n).forEach { i -> Cell(r.getOrElse(i) { "" }, bold = firstBold && i == 0) } }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Columns share the full width; only when they can't fit at their minimum does the table scroll sideways.
+        val w = tableColumnDp(n, maxWidth.value).dp
+        Column(Modifier.horizontalScroll(rememberScrollState())) {
+            if (columns.isNotEmpty()) Row(Modifier.background(DC.quietBg)) {
+                (0 until n).forEach { i -> Cell(columns.getOrElse(i) { "" }, w, bold = true, color = DC.muted) }
+            }
+            rows.forEach { r ->
+                Row { (0 until n).forEach { i -> Cell(r.getOrElse(i) { "" }, w, bold = firstBold && i == 0) } }
+            }
         }
     }
 }
 
 @Composable
-private fun Cell(text: String, bold: Boolean, color: Color = DC.text) =
-    Text(text, fontSize = 12.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = color,
-        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(110.dp).padding(horizontal = 6.dp, vertical = 4.dp))
+private fun Cell(text: String, width: Dp, bold: Boolean, color: Color = DC.text) =
+    Text(text, fontSize = 14.sp, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal, color = color,
+        maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(width).padding(horizontal = 8.dp, vertical = 8.dp))
 
 @Composable
 private fun Sparkline(values: List<Double>, color: Color) {

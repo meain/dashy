@@ -297,10 +297,15 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
     fun stopProcess(agent: String, id: String) = act("stop-process", buildJsonObject { put("agent", agent); put("id", id) })
 
     /** Ticks or unticks a checklist item (or a markdown "- [ ]" line); the Mac answers with the new list. */
-    fun checkWidget(agent: String, widget: String, block: Int, index: Int, on: Boolean) =
+    fun checkWidget(agent: String, widget: String, block: Int, index: Int, on: Boolean) {
+        // Tick at once so a tap shows; the Mac's answer replaces it, and a failure puts the old list back.
+        val before = _thread.value.widgets
+        if (_thread.value.agentId == agent) _thread.update { it.copy(widgets = tickedWidgets(it.widgets, widget, block, index, on)) }
         remote({ c -> c.checkWidget(agent, widget, block, index, on) }) { list ->
-            if (list != null && _thread.value.agentId == agent) _thread.update { it.copy(widgets = list) }
+            if (_thread.value.agentId != agent) return@remote
+            _thread.update { it.copy(widgets = list ?: before) }
         }
+    }
 
     fun cancelWakeup(agent: String, id: String) = act("wakeup-cancel", buildJsonObject { put("agent", agent); put("id", id) })
 

@@ -518,10 +518,15 @@ private fun DetailSheet(
         add(ThreadTab.Session)
     }
     val shown = if (current in available) current else available.first()
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card) {
+    // The default sheet is 640dp wide and centred; on a tablet let it span the screen and grow taller.
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    ModalBottomSheet(
+        onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card,
+        sheetMaxWidth = androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             if (available.size > 1) Segmented(available.map { it.label }, available.indexOf(shown)) { onSwitch(available[it]) }
-            Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 520.dp)) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = maxOf(520, screenH * 7 / 10).dp)) {
                 when (shown) {
                     ThreadTab.Widgets -> WidgetsTab(widgets, widgetActions)
                     ThreadTab.Files -> FilesTab(files, readOnly, drafts, onReview, onBrowse, onOpenFile, onDiff)
