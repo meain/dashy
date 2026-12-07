@@ -391,7 +391,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(a.project.takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 12.sp, color = DC.muted)
+                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 12.sp, color = DC.muted)
             }
             AgentMenu(a, vm, enabled)
         }
@@ -473,14 +473,19 @@ private fun MetaLine(a: AgentCard) {
 }
 
 /** A working, done or idle agent as the last exchange: your ask, the agent's reply (or what it is doing), a meta line. */
+/** The project's folder name; archived agents carry the full path. */
+internal fun shortProject(project: String): String = project.trimEnd('/').substringAfterLast('/')
+
 @Composable
 internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().card().clickable { onOpen(a.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StateDot(a.state)
             Spacer(Modifier.width(8.dp))
-            Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(relTime(a.updated).takeIf { it.isNotBlank() }, a.project.takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, color = DC.faint, maxLines = 1)
+            Column(Modifier.weight(1f)) {
+                Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, color = DC.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             AgentMenu(a, vm, enabled)
         }
         Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {

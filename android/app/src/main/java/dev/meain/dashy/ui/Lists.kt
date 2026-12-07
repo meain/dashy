@@ -149,7 +149,7 @@ private fun SavedRow(a: AgentCard, enabled: Boolean, onClick: () -> Unit, onTogg
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOf(a.project, relTime(a.updated)).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = DC.muted, maxLines = 1)
+            Text(listOf(shortProject(a.project), relTime(a.updated)).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 12.sp, color = DC.muted, maxLines = 1)
         }
         StarButton(a.bookmarked, enabled, onToggle)
     }
@@ -174,7 +174,7 @@ private fun ArchivedRow(a: AgentCard, enabled: Boolean, vm: DashyViewModel, onTo
         Column(Modifier.weight(1f)) {
             Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOf(a.project, shortDate(a.updated), formatCost(a.cost)).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(shortProject(a.project), shortDate(a.updated), formatCost(a.cost)).filter { it.isNotBlank() }.joinToString(" · "),
                 fontSize = 12.sp, color = DC.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
