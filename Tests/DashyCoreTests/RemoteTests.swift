@@ -561,5 +561,61 @@ import Testing
         for bad in [outside + "/.ssh/key.md", outside + "/../todo.md", "todo.md"] {
             await #expect(throws: ControlError.self) { _ = try await c.call("fs.file", ["path": .string(bad)]) }
         }
+        // fs.asset serves a report's relative files from the report's own folder, through the same channel.
+        try FileManager.default.createDirectory(atPath: outside + "/rep/img", withIntermediateDirectories: true)
+        try Data("<html></html>".utf8).write(to: URL(fileURLWithPath: outside + "/rep/r.html"))
+        try png.write(to: URL(fileURLWithPath: outside + "/rep/img/a b.png"))
+        let asset = try await c.call("fs.asset", ["base": .string(outside + "/rep/r.html"), "ref": "img/a%20b.png?v=1#x"])
+        #expect(asset["data"]?.stringValue == png.base64EncodedString() && asset["mime"]?.stringValue == "image/png")
+        await #expect(throws: ControlError.self) { _ = try await c.call("fs.asset", ["base": .string(outside + "/rep/r.html"), "ref": "../shot.png"]) }
+        // Over 10 MB (a sparse file) is reported as tooLarge, not sent.
+        let big = try FileHandle(forWritingTo: { FileManager.default.createFile(atPath: outside + "/rep/big.png", contents: nil); return URL(fileURLWithPath: outside + "/rep/big.png") }())
+        try big.truncate(atOffset: UInt64(10 << 20) + 1); try big.close()
+        let tooBig = try await c.call("fs.asset", ["base": .string(outside + "/rep/r.html"), "ref": "big.png"])
+        #expect(tooBig["tooLarge"]?.boolValue == true && tooBig["data"] == nil)
+    }
+}
+
+@Suite struct ReportAssetTests {
+    let root: String
+    let report: String
+    init() throws {
+        root = URL(fileURLWithPath: NSTemporaryDirectory() + "dashy-asset-\(UUID().uuidString)").resolvingSymlinksInPath().path
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: root + "/.martifacts/assets/.ssh", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: root + "/secret", withIntermediateDirectories: true)
+        report = root + "/.martifacts/r.html"
+        try Data("<html/>".utf8).write(to: URL(fileURLWithPath: report))
+        try Data("x".utf8).write(to: URL(fileURLWithPath: root + "/.martifacts/assets/a.png"))
+        try Data("k".utf8).write(to: URL(fileURLWithPath: root + "/.martifacts/assets/.ssh/k.png"))
+        try Data("s".utf8).write(to: URL(fileURLWithPath: root + "/secret/s.txt"))
+        try Data("s".utf8).write(to: URL(fileURLWithPath: root + "/.martifacts/top.txt"))
+        try fm.createSymbolicLink(atPath: root + "/.martifacts/out.txt", withDestinationPath: root + "/secret/s.txt")
+        try fm.createSymbolicLink(atPath: root + "/.martifacts/outdir", withDestinationPath: root + "/secret")
+        try fm.createSymbolicLink(atPath: root + "/.martifacts/inlink.txt", withDestinationPath: root + "/.martifacts/top.txt")
+    }
+
+    @Test func resolvesInsideTheReportFolder() throws {
+        #expect(try RemoteReview.assetPath(base: report, ref: "assets/a.png") == root + "/.martifacts/assets/a.png")
+        #expect(try RemoteReview.assetPath(base: report, ref: "./assets/a.png?x=1#y") == root + "/.martifacts/assets/a.png")
+        #expect(try RemoteReview.assetPath(base: report, ref: "inlink.txt") == root + "/.martifacts/top.txt")
+    }
+
+    @Test func refusesEscapesAndBadRefs() throws {
+        for ref in ["../secret/s.txt", "assets/../../secret/s.txt", "%2e%2e/secret/s.txt", "/etc/hosts", root + "/secret/s.txt",
+                    "out.txt", "outdir/s.txt", "assets/.ssh/k.png", "", "#frag", "?q", "assets/a\u{0}.png"] {
+            #expect(throws: ControlError.self, "\(ref)") { _ = try RemoteReview.assetPath(base: report, ref: ref) }
+        }
+        #expect(throws: ControlError.self) { _ = try RemoteReview.assetPath(base: root + "/.ssh/r.html", ref: "a.png") }
+        #expect(throws: ControlError.self) { _ = try RemoteReview.assetPath(base: "r.html", ref: "a.png") }
+    }
+
+    @Test func mimeTypes() {
+        #expect(RemoteReview.assetMime("a/b.PNG") == "image/png")
+        #expect(RemoteReview.assetMime("x.svg") == "image/svg+xml")
+        #expect(RemoteReview.assetMime("x.css") == "text/css")
+        #expect(RemoteReview.assetMime("x.js") == "text/javascript")
+        #expect(RemoteReview.assetMime("x.woff2") == "font/woff2")
+        #expect(RemoteReview.assetMime("x.unknown") == "application/octet-stream")
     }
 }
