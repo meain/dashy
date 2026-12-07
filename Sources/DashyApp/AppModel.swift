@@ -473,6 +473,7 @@ final class AppModel {
 
     init(store: AgentStore) {
         self.store = store
+        self.health = HealthModel(store: store)
         store.notes = notes
         store.onSendFailed = { [weak self] s, text in
             // Don't lose what you typed when the agent couldn't start.
@@ -1116,6 +1117,8 @@ final class AppModel {
     @ObservationIgnored var paletteReturnFocus: NSResponder?
     /// A Settings page to show the next time the Settings window appears or is already open.
     var settingsPageRequest: SettingsPage?
+    /// Settings → Health and the banner on Overview.
+    let health: HealthModel
 
     func toggleSwitcher() {
         if switcherOpen { closeSwitcher(restoreFocus: true) } else { openSwitcher() }

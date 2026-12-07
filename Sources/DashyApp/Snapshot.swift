@@ -707,6 +707,27 @@ enum SnapshotRunner {
                 RemotePage(host: host).frame(height: 560)
                 Form { ProjectRootsSection() }.formStyle(.grouped)
             }.environment(model).dashyControls().background(.background))
+        case "settings-health", "settings-health-problem":
+            // Settings → Health: calm (optional open, a few allowed) or with a signed-out claude and an unreadable root.
+            size = NSSize(width: 600, height: 1380)
+            var snap = HealthSnapshot()
+            snap.nodePath = "/opt/homebrew/bin/node"
+            snap.adapterPath = "/Users/you/Library/Application Support/dashy/adapter/node_modules/.bin/claude-agent-acp"
+            snap.adapterVersion = "0.94.0"
+            snap.claudePath = "/Users/you/.local/bin/claude"
+            snap.claudeSignedIn = scene != "settings-health-problem"
+            snap.hasJJ = true; snap.hasGit = true
+            snap.roots = [(NSHomeDirectory() + "/dev", .ok),
+                          (NSHomeDirectory() + "/Documents/work", scene == "settings-health-problem" ? .cannotRead : .ok)]
+            snap.permissions = [.notifications: .allowed, .calendar: .notAsked, .reminders: .notAsked, .contacts: .denied,
+                                .photos: .notAsked, .accessibility: .notAsked, .screenRecording: .notAsked,
+                                .fullDiskAccess: .denied, .appleIntelligence: .allowed]
+            snap.automation = [AutomationTarget(name: "Finder", bundleID: "com.apple.finder", state: .allowed, running: true),
+                               AutomationTarget(name: "System Events", bundleID: "com.apple.systemevents", state: .unknown, running: false)]
+            snap.remoteOn = true
+            model.health.load(fixture: snap)
+            model.health.automationOpen = true
+            content = AnyView(HealthPage(startOpen: true).environment(model).dashyControls().background(.background))
         case "settings-debugging":
             // Settings → Debugging with a recorded freeze.
             size = NSSize(width: 640, height: 380)

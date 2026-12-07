@@ -338,7 +338,7 @@ struct AppearanceSection: View {
 }
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case appearance, agents, ai, voice, links, notifications, shortcuts, remote, system, debugging
+    case appearance, agents, ai, voice, links, notifications, shortcuts, remote, system, health, debugging
     var id: String { rawValue }
 
     var title: String {
@@ -352,6 +352,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "Shortcuts"
         case .remote: "Remote"
         case .system: "System"
+        case .health: "Health"
         case .debugging: "Debugging"
         }
     }
@@ -367,6 +368,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "keyboard"
         case .remote: "iphone"
         case .system: "gearshape"
+        case .health: "checkmark.shield"
         case .debugging: "ladybug"
         }
     }
@@ -383,6 +385,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .shortcuts: "keyboard keys keybindings hotkeys cheat sheet notes review chat"
         case .remote: "phone android mobile pair qr tailscale port devices revoke"
         case .system: "menu bar hotkey shortcut keep awake power sleep notes vim"
+        case .health: "health doctor permissions calendar reminders contacts photos accessibility screen recording full disk access automation folders desktop documents downloads node adapter claude sign in login project roots local network notifications apple intelligence"
         case .debugging: "freeze hang stall slow watchdog debug logs sample agent instructions"
         }
     }
@@ -475,6 +478,7 @@ struct SettingsView: View {
         case .shortcuts: ShortcutsPage()
         case .remote: RemotePage()
         case .system: systemPage
+        case .health: HealthPage()
         case .debugging: DebuggingPage()
         }
     }

@@ -264,6 +264,7 @@ struct OverviewView: View {
         HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
         OverviewHeader().padding(.trailing, 22)
+        HealthBanner()
         VStack(alignment: .leading, spacing: 12) {
             filters
             ScrollViewReader { proxy in

@@ -55,6 +55,11 @@ struct RootView: View {
         .sheet(item: $model.viewedSubagent) { c in
             SubagentSheet(agent: c).environment(model).dashyControls()
         }
+        // The banner's check: at launch, and when coming back to Dashy at most every five minutes.
+        .task { model.health.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.health.refresh(minInterval: 300)
+        }
         .onAppear {
             // Esc (outside text inputs) leaves the full-window view.
             let app = self.model
@@ -122,6 +127,7 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 0) {
             OverviewHeader().padding(.trailing, 22)
+            HealthBanner()
             if model.store.settings.showsWelcome {
                 WelcomeView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {

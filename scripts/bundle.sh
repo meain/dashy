@@ -55,8 +55,16 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundleURLSchemes</key><array><string>${url_scheme}</string></array>
   </dict></array>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
-  <key>NSCalendarsUsageDescription</key><string>Agents started from Dashy read your calendar (icalBuddy) to plan your day.</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>Agents started from Dashy read your calendar (icalBuddy) to plan your day.</string>
+  <key>NSCalendarsUsageDescription</key><string>Lets agents started from Dashy read your calendar.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Lets agents started from Dashy read your calendar.</string>
+  <key>NSRemindersUsageDescription</key><string>Lets agents started from Dashy read and add reminders.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Lets agents started from Dashy read and add reminders.</string>
+  <key>NSContactsUsageDescription</key><string>Lets agents started from Dashy look up your contacts.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Lets agents started from Dashy read your photo library.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Lets agents started from Dashy control other apps, such as Finder or Mail.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Lets agents started from Dashy work in your Desktop folder.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Lets agents started from Dashy work in your Documents folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Lets agents started from Dashy work in your Downloads folder.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
