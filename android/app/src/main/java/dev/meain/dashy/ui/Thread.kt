@@ -1159,6 +1159,8 @@ private fun Composer(
             onLinkTaken()
         }
     }
+    // The field's cursor: the "/" button puts it after the slash; other outside changes (links, injects) put it at the end.
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
     val buzz = rememberBuzz()
     val quick by vm.quickReplies.collectAsState()
     val chips = if (showChips) quickChips(meta.suggestedReplies, quick, working) else emptyList()
@@ -1234,7 +1236,8 @@ private fun Composer(
                 )
             }
             androidx.compose.foundation.text.BasicTextField(
-                text, { text = it }, Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 24.dp, max = 190.dp)
+                if (field.text == text) field else androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length)),
+                { field = it; text = it.text }, Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 24.dp, max = 190.dp)
                     .then(if (shellMode && shellAllowed) Modifier.clip(RoundedCornerShape(8.dp)).background(DC.needBg).padding(6.dp) else Modifier),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = DC.text, lineHeight = 22.sp),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent), maxLines = 8,
@@ -1250,7 +1253,12 @@ private fun Composer(
                     Icon(Icons.Default.AttachFile, "Attach file", tint = DC.muted)
                 }
                 // A "/" key: slash commands are hard to type on a phone keyboard.
-                IconButton({ if (!text.startsWith("/")) text = "/" + text }, enabled = true) {
+                IconButton({
+                    if (!text.startsWith("/")) {
+                        text = "/" + text
+                        field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(1))
+                    }
+                }, enabled = true) {
                     Text("/", fontFamily = Mono, fontSize = 18.sp, color = DC.muted)
                 }
                 Spacer(Modifier.weight(1f))
