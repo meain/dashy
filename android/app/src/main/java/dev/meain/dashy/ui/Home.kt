@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -480,11 +481,12 @@ internal fun shortProject(project: String): String = project.trimEnd('/').substr
 internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().card().clickable { onOpen(a.id) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            StateDot(a.state)
+            // The dot sits beside the title line, not centred on the title and folder together.
+            Box(Modifier.align(Alignment.Top).padding(top = 8.dp)) { StateDot(a.state) }
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, color = DC.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, lineHeight = 12.sp, color = DC.faint, modifier = Modifier.offset(y = (-2).dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             AgentMenu(a, vm, enabled)
         }
