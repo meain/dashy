@@ -426,6 +426,7 @@ final class RemoteSession {
         case "fs.search": return try await host.review.search(try host.handler.resolve(args), args)
         case "fs.image": return try host.review.image(args)
         case "fs.file": return try host.review.file(args)
+        case "fs.asset": return try host.review.asset(args)
         case "fs.resolve": return await host.review.resolve(try host.handler.resolve(args), args)
         case "fs.write":
             let s = try host.handler.resolve(args)

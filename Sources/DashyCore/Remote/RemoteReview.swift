@@ -461,6 +461,63 @@ final class RemoteReview {
         return ["path": .string(path), "size": .int(data.count), "binary": false, "text": .string(String(decoding: data, as: UTF8.self))]
     }
 
+    static let assetLimit = 10 << 20
+
+    /// The real path of [ref], a relative URL a report (`base`, an absolute path to the report file) points at. The
+    /// asset must lie inside the report's own folder: no absolute path, no `..`, symlinks resolved (a link out of the
+    /// folder is refused), nothing inside a credentials folder. Query and fragment are dropped, `%xx` decoded.
+    nonisolated static func assetPath(base: String, ref: String) throws -> String {
+        let file = try anywherePath(base, allowHidden: true)
+        let dir = (file as NSString).deletingLastPathComponent
+        var rel = ref
+        if let i = rel.firstIndex(where: { $0 == "?" || $0 == "#" }) { rel = String(rel[..<i]) }
+        rel = rel.removingPercentEncoding ?? rel
+        let parts = rel.split(separator: "/", omittingEmptySubsequences: true).filter { $0 != "." }
+        guard !rel.isEmpty, !rel.hasPrefix("/"), !rel.contains("\0"), !parts.contains(".."), !parts.isEmpty else { throw ControlError("Bad path") }
+        let full = URL(fileURLWithPath: dir).appendingPathComponent(parts.joined(separator: "/")).resolvingSymlinksInPath().path
+        guard full.hasPrefix((dir == "/" ? "" : dir) + "/") else { throw ControlError("Outside the report's folder") }
+        guard !full.split(separator: "/").contains(where: { PathRef.sensitiveFolders.contains(String($0)) }) else { throw ControlError("Not inside a credentials folder") }
+        return full
+    }
+
+    /// The content type a report's asset is served as (the WebView needs one to run a stylesheet or draw an SVG).
+    nonisolated static func assetMime(_ path: String) -> String {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "png": "image/png"
+        case "jpg", "jpeg": "image/jpeg"
+        case "gif": "image/gif"
+        case "webp": "image/webp"
+        case "bmp": "image/bmp"
+        case "svg": "image/svg+xml"
+        case "ico": "image/x-icon"
+        case "css": "text/css"
+        case "js", "mjs": "text/javascript"
+        case "json", "map": "application/json"
+        case "html", "htm": "text/html"
+        case "txt", "md", "csv": "text/plain"
+        case "woff": "font/woff"
+        case "woff2": "font/woff2"
+        case "ttf": "font/ttf"
+        case "otf": "font/otf"
+        case "mp4": "video/mp4"
+        case "webm": "video/webm"
+        case "pdf": "application/pdf"
+        default: "application/octet-stream"
+        }
+    }
+
+    /// `fs.asset {base, ref}`: one file a report refers to by a relative URL, for the phone's HTML viewer (which only
+    /// fetched the HTML, so relative images and stylesheets broke). `base` is the report's absolute path; see
+    /// `assetPath` for the rules. At most 10 MB; returns `{size, mime, data}` (base64) or `tooLarge`.
+    func asset(_ args: JSONValue) throws -> JSONValue {
+        let full = try Self.assetPath(base: args["base"]?.stringValue ?? "", ref: args["ref"]?.stringValue ?? "")
+        let attrs = try Self.regularFile(full)
+        let mime = Self.assetMime(full)
+        guard attrs.size <= Self.assetLimit else { return ["size": .int(attrs.size), "mime": .string(mime), "tooLarge": true] }
+        guard let data = FileManager.default.contents(atPath: full) else { throw ControlError("Can't read that file") }
+        return ["size": .int(data.count), "mime": .string(mime), "data": .string(data.base64EncodedString())]
+    }
+
     func write(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
         let (_, real) = try await realRoot(s, args["repo"]?.stringValue)
         let full = try safePath(real, args["path"]?.stringValue ?? "", forWrite: true)
