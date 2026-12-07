@@ -275,7 +275,8 @@ private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSourc
     when {
         file == null -> Text(if (rv.fileLoading) "Loading…" else "Could not open the file.", color = DC.muted, modifier = Modifier.padding(24.dp))
         isImagePath(path) && file.data != null -> ImageFileView(file)
-        isHtmlPath(path) && !showSource && file.text != null -> HtmlFileView(file.text)
+        isHtmlPath(path) && !showSource && file.text != null ->
+            HtmlFileView(file.text, base = rv.reportBase(path), fetch = { b, r -> rv.fetchAsset(b, r) })
         isMarkdownPath(path) && !showSource && file.text != null ->
             Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { MarkdownText(file.text) }
         file.binary -> Text("Binary file (${humanSize(file.size)}), not shown.", color = DC.muted, modifier = Modifier.padding(24.dp))

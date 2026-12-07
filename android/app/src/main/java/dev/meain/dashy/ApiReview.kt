@@ -216,3 +216,11 @@ suspend fun RemoteClient.fsWrite(agent: String, repo: String?, path: String, tex
         put("path", path); put("text", text)
         etag?.let { put("etag", it) }
     }, 30_000).decode<FsWritten>().etag
+
+/** One file a report refers to by a relative URL, as `fs.asset` returns it (base64 [data], at most 10 MB). */
+@Serializable
+data class FsAsset(val size: Long = 0, val mime: String = "application/octet-stream", val tooLarge: Boolean = false, val data: String? = null)
+
+/** The file [ref] (a relative URL) names next to the report at [base] (its absolute path on the Mac). */
+suspend fun RemoteClient.fsAsset(base: String, ref: String): FsAsset =
+    call("fs.asset", buildJsonObject { put("base", base); put("ref", ref) }, 60_000).decode()

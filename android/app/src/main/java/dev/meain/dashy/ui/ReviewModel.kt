@@ -13,6 +13,7 @@ import dev.meain.dashy.RvCommit
 import dev.meain.dashy.RvCommitFiles
 import dev.meain.dashy.RvDiff
 import dev.meain.dashy.RvRepo
+import dev.meain.dashy.fsAsset
 import dev.meain.dashy.fsFile
 import dev.meain.dashy.fsImage
 import dev.meain.dashy.fsList
@@ -405,6 +406,12 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
             if (openPath == abs) fileLoading = false
         }
     }
+
+    /** The report's absolute path on the Mac, which `fs.asset` resolves its relative files against; null if unknown. */
+    fun reportBase(path: String): String? =
+        if (outside) path.takeIf { it.startsWith("/") || it.startsWith("~/") } else treeRoot?.let { it.trimEnd('/') + "/" + path }
+
+    suspend fun fetchAsset(base: String, ref: String) = client.fsAsset(base, ref)
 
     fun openBrowserFile(path: String) {
         val id = agent ?: return
