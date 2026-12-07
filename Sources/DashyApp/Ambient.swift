@@ -374,7 +374,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// Words the sidebar search matches besides the title.
     var keywords: String {
         switch self {
-        case .appearance: "font text size scale code terminal"
+        case .appearance: "font text size scale code terminal chat rail minimap ticks"
         case .agents: "adapter claude cli path mode model effort isolation workspace worktree folder compact compaction idle cache"
         case .ai: "quick reply chips prompts on-device summaries names apple intelligence"
         case .voice: "read aloud listen speak speech tts voice speed preview highlight follow samantha"
@@ -480,8 +480,16 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var appearancePage: some View {
+        @Bindable var store = model.store
         Form {
             AppearanceSection()
+            Section("Chat") {
+                Toggle("Show the chat rail (a tick per message on the chat's right edge)", isOn: Binding(
+                    get: { store.settings.showsChatRail }, set: { store.settings.chatRail = $0 ? nil : false }))
+                    .toggleStyle(DashyCheckboxStyle())
+                Text("Appears once a chat has three prompts. Faded until the pointer is near the edge or the chat scrolls.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

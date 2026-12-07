@@ -36,6 +36,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var keepScreenOnWhileWorking: Bool?
     /// Global focus mode: every agent, including ones started later, is in focus mode (nil = off). Per-agent toggles still override it until it changes.
     public var focusAll: Bool?
+    /// The chat rail (a tick per message on the chat's right edge) (nil = on).
+    public var chatRail: Bool?
+    public var showsChatRail: Bool { chatRail != false }
     /// Freeze watchdog: record what the main thread was doing when the UI stalls (nil = off).
     public var hangWatchdog: Bool?
     public var catchesFreezes: Bool { hangWatchdog ?? false }

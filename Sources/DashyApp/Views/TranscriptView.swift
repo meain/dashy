@@ -322,7 +322,7 @@ struct TranscriptView: View {
                 }
             }
             .safeAreaInset(edge: .trailing, spacing: 0) {
-                if ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
+                if model.store.settings.showsChatRail, ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom, pendingRestore == nil {
