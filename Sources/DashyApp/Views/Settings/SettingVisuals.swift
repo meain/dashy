@@ -159,8 +159,8 @@ struct SettingVisualView: View {
 
     private var workspaces: some View {
         panel("A workspace named “fix” for ~/dev/acme/api") {
-            HStack(spacing: 6) { Text("Folder set to").foregroundStyle(.secondary); mono("~/worksapces") }.font(Typo.ui(size: 11))
-            mono("  → ~/worksapces/acme/api-fix")
+            HStack(spacing: 6) { Text("Folder set to").foregroundStyle(.secondary); mono("~/workspaces") }.font(Typo.ui(size: 11))
+            mono("  → ~/workspaces/acme/api-fix")
             Text("Folder empty").font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(.top, 2)
             mono("  → ~/dev/acme/api-fix   (next to the repo)")
         }

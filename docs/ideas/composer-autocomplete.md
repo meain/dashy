@@ -9,13 +9,13 @@ Predict what the user is about to type in an agent's follow-up composer and show
 - Finish the sentence being typed, including a half-typed word.
 - With the box empty and the agent idle, offer a whole short reply before the first keystroke ("Use websocket", "Add dependency").
 
-The motivation was the inline prediction macOS shows in web text fields (gloss's comment popover), which the native composer doesn't get.
+The motivation was the inline prediction macOS shows in web text fields, which the native composer doesn't get.
 
 ## What we tried
 
 - System inline prediction on the composer's `NSTextView`: `inlinePredictionType = .yes`, plus `isAutomaticTextCompletionEnabled`, autocorrect and text replacement. Nothing appeared.
   - The composer measures its height through `tv.layoutManager`, which drops the view to TextKit 1. We guessed inline prediction needs TextKit 2 and measured through `textLayoutManager` instead. Still nothing, and it was never confirmed either way.
-  - What gloss does is not custom: it is WebKit's own text input in a `<textarea>`. `autocomplete="off"` doesn't switch it off.
+  - This is not custom: it is WebKit's own text input in a `<textarea>`. `autocomplete="off"` doesn't switch it off.
   - The system's predictor is private, so an app can't feed it suggestions.
 - Apple's on-device model (`FoundationModels`, macOS 26+) with our own ghost text drawn in `SubmitTextView`. Debounce 350 ms, cancel on keystroke, Tab accepts, Esc dismisses.
   - Works end to end and is quick once warm, about 0.5 to 0.7 s. The first call is slower, about 2.5 s, so prewarm on focus.

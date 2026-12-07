@@ -50,12 +50,6 @@ From Claude Code, run swift, make, npm, open and osascript with `dangerouslyDisa
 - [docs/design-proposals/index.md](docs/design-proposals/index.md): parked, mocked-up ideas, one folder each with a `proposal.md` (YAML status frontmatter) and supporting files. **Only change this folder after the user explicitly approves**; new proposals do not land there until asked (draft in `.martifacts`).
 - [docs/design/design.md](docs/design/design.md): product design and decisions. [docs/plan.md](docs/plan.md): the original milestones and what each test pass fixed.
 
-## Vaults
-
-- **Vault for agent notes:** `/Users/me/dev/src/aidb` (aka aidb, see its `AGENTS.md`). Agent research, memory and notes to keep go here, not in this repo.
-- **Vault for human notes:** `/Users/me/.local/share/sbdb` (sbdb), the user's own Obsidian notes, backlog and journal. Use the `/vault` skill; don't put agent research there.
-- Example: `research/2026-10-26-claude-you-should-know-plugin.md` covers how Claude Code's "You should know" side agent works and how to rebuild it in Dashy with a forked ACP session.
-
 ## Known gaps
 
 - Turns in progress stop when the app quits (no helper process). Sessions resume when you send a message.

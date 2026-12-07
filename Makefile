@@ -51,7 +51,7 @@ dev:
 open: app
 	open build/Dashy.app
 
-# Link the release bundle into /Applications and the CLI/app binaries into ~/.local/bin (like monica).
+# Link the release bundle into /Applications and the CLI/app binaries into ~/.local/bin.
 # The links point into build/Dashy.app, so `make app` updates what they run.
 link: app
 	ln -sfn "$(CURDIR)/build/Dashy.app" /Applications/Dashy.app

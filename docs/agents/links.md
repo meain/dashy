@@ -19,7 +19,7 @@ Links that open Dashy and fill something in: a bookmark that opens a pre-filled 
 
 ## Why it only pre-fills
 
-Any web page, email or generated report can open a `dashy://` link, and an agent runs tools on the Mac. A link that started or sent on its own would be a prompt-injection path (a PR comment rendered into a report could carry a hostile prompt). So `new` always goes through the sheet, `send` through the message box and `quick` through a card that waits for Start, with the full text visible and the risky bits flagged. Rejected alternatives: signed links, presets stored in Dashy, auto-start for plan mode, confirm cards and planned-agent cards. The mockups are in `.martifacts/url-scheme-options.html` and `url-confirm-options.html`.
+Any web page, email or generated report can open a `dashy://` link, and an agent runs tools on the Mac. A link that started or sent on its own would be a prompt-injection path (a PR comment rendered into a report could carry a hostile prompt). So `new` always goes through the sheet, `send` through the message box and `quick` through a card that waits for Start, with the full text visible and the risky bits flagged. Rejected alternatives: signed links, presets stored in Dashy, auto-start for plan mode, confirm cards and planned-agent cards.
 
 ## Building links: `dashy-cli link`
 

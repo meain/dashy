@@ -131,10 +131,10 @@ import Testing
         try fm.createDirectory(atPath: outDir + "/.ssh", withIntermediateDirectories: true)
         try "x".write(toFile: outDir + "/.ssh/id_x.pub", atomically: true, encoding: .utf8)
         #expect(PathRef.resolve(PathRef(path: outDir + "/.ssh/id_x.pub"), cwd: repoDir) == nil)
-        // Other hidden folders are fine (.martifacts).
-        try fm.createDirectory(atPath: outDir + "/.martifacts", withIntermediateDirectories: true)
-        try "x".write(toFile: outDir + "/.martifacts/p.html", atomically: true, encoding: .utf8)
-        #expect(PathRef.resolve(PathRef(path: outDir + "/.martifacts/p.html"), cwd: repoDir)?.path == "p.html")
+        // Other hidden folders are fine (.artifacts).
+        try fm.createDirectory(atPath: outDir + "/.artifacts", withIntermediateDirectories: true)
+        try "x".write(toFile: outDir + "/.artifacts/p.html", atomically: true, encoding: .utf8)
+        #expect(PathRef.resolve(PathRef(path: outDir + "/.artifacts/p.html"), cwd: repoDir)?.path == "p.html")
         #expect(PathRef.resolve(PathRef(path: outDir + "/x.html"), cwd: repoDir, allowOutside: false) == nil)
 
         // ~/ resolves to the home folder's file.

@@ -1541,7 +1541,7 @@ final class ReviewState {
         }
         guard let sel = selectedRepoFile else { fileText = nil; editText = nil; return }
         // A file that is gone closes, unless it has unsaved edits: those stay open (flagged as changed on disk).
-        // A file the listing leaves out but that exists (ignored, like .martifacts/ output) stays open too.
+        // A file the listing leaves out but that exists (ignored, like .artifacts/ output) stays open too.
         let onDisk = FileManager.default.fileExists(atPath: (repoRoot as NSString).appendingPathComponent(sel))
         if !repoFiles.contains(sel), !onDisk, !isDirtyEdit { selectedRepoFile = nil; fileText = nil; editText = nil; diskChanged = false; return }
         await loadFileText()

@@ -29,7 +29,7 @@ struct ProjectRootsRow: View {
                         .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 6) {
-                    FieldBox(prompt: "~/worksapces", text: $typed, mono: true)
+                    FieldBox(prompt: "~/workspaces", text: $typed, mono: true)
                         .onSubmit { add(typed) }
                     Button("Add") { add(typed) }
                         .buttonStyle(.dashy).controlSize(.small)

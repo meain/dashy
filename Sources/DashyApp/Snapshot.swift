@@ -214,7 +214,7 @@ enum SnapshotRunner {
         case "board", "board-away":
             // The Board tab: a few posts from background agents, one with a thread, one decision with buttons, one done.
             let now = Date()
-            let project = "\(Fixtures.home)/dev/src/aidb"
+            let project = "\(Fixtures.home)/dev/src/notes"
             let live = model.store.agents.first?.id ?? UUID()
             func entry(_ agent: String, _ title: String, _ summary: String, _ body: String, kind: String = "fyi", ago: Double, id: UUID = UUID()) -> BoardEntry {
                 BoardEntry(agentId: id, agentTitle: "\(agent) · Nov 11", scheduleId: nil, projectPath: project, key: nil, kind: kind, title: title,
@@ -690,7 +690,7 @@ enum SnapshotRunner {
             size = NSSize(width: 860, height: 640)
             model.store.settings.defaultMode = "plan"
             model.store.settings.idleCompactionMinTokens = 200_000
-            model.store.settings.projectRoots = ["~/dev", "~/worksapces"]
+            model.store.settings.projectRoots = ["~/dev", "~/workspaces"]
             let pages: [String: SettingsPage] = ["settings-defaults": .defaults, "settings-context": .context, "settings-env": .environment,
                                                   "settings-ai": .ai, "settings-links": .links, "settings-appearance": .appearance,
                                                   "settings-voice": .voice, "settings-nav": .defaults]
@@ -714,7 +714,7 @@ enum SnapshotRunner {
             // with a second root and a missing one.
             size = NSSize(width: 760, height: 1300)
             model.store.settings.remoteIrohOnly = true
-            model.store.settings.projectRoots = ["~/dev", "~/worksapces", "/Volumes/gone/repos"]
+            model.store.settings.projectRoots = ["~/dev", "~/workspaces", "/Volumes/gone/repos"]
             let devices = RemoteDevices(url: nil)
             devices.setShell(id: devices.addForPreview(name: "Pixel 9").id, enabled: true)
             _ = devices.addForPreview(name: "Galaxy S25")
@@ -826,7 +826,7 @@ enum SnapshotRunner {
                                     secondsLeft: 8)
         case "quickstart-link":
             // What a `dashy://quick` link does: the panel, filled in, with a note, waiting for ↩ or ⌘↩.
-            model.handleLink(URL(string: "dashy://quick?prompt=Review%20the%20PR%20locally%3A%20https%3A%2F%2Fgithub.com%2FVeeam-VDC%2Fcontrol-plane-platform%2Fpull%2F123%20%28a%20PR%20URL%29.%20Read-only%3A%20don%27t%20edit%20the%20code%20and%20don%27t%20post%20comments%20anywhere.")!)
+            model.handleLink(URL(string: "dashy://quick?prompt=Review%20the%20PR%20locally%3A%20https%3A%2F%2Fgithub.com%2Facme%2Fapi%2Fpull%2F123%20%28a%20PR%20URL%29.%20Read-only%3A%20don%27t%20edit%20the%20code%20and%20don%27t%20post%20comments%20anywhere.")!)
         case "settings-chat":
             // What the ⓘ beside "Chat rail" in Settings → Appearance opens (a popover, so drawn here on its own).
             size = NSSize(width: 330, height: 250)

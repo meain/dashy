@@ -19,8 +19,8 @@ private func makeRepos(_ names: [String]) throws -> String {
 }
 
 @Test func emptyQueryKeepsRecentsFirstThenTheRest() {
-    let rows = ProjectIndex.rank(query: "", recents: ["/a/dashy", "/a/pipeline"], scanned: ["/a/pipeline", "/a/aidb"])
-    #expect(rows.map(\.path) == ["/a/dashy", "/a/pipeline", "/a/aidb"])
+    let rows = ProjectIndex.rank(query: "", recents: ["/a/dashy", "/a/pipeline"], scanned: ["/a/pipeline", "/a/notes"])
+    #expect(rows.map(\.path) == ["/a/dashy", "/a/pipeline", "/a/notes"])
     #expect(rows.map(\.isRecent) == [true, true, false])
 }
 

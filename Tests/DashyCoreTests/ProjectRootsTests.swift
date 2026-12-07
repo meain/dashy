@@ -7,17 +7,17 @@ import Testing
     defer { try? FileManager.default.removeItem(atPath: base) }
     let fm = FileManager.default
     try fm.createDirectory(atPath: base + "/dev/src/dashy/.git", withIntermediateDirectories: true)
-    try fm.createDirectory(atPath: base + "/worksapces/src/dashy-review/.jj", withIntermediateDirectories: true)
-    try fm.createDirectory(atPath: base + "/worksapces/src/deeper/still/repo/.git", withIntermediateDirectories: true) // depth 4: not found
-    let found = ProjectIndex.scan(roots: [base + "/dev", base + "/nope", base + "/worksapces", base + "/dev"])
-    #expect(found == [base + "/dev/src/dashy", base + "/worksapces/src/dashy-review"])
+    try fm.createDirectory(atPath: base + "/workspaces/src/dashy-review/.jj", withIntermediateDirectories: true)
+    try fm.createDirectory(atPath: base + "/workspaces/src/deeper/still/repo/.git", withIntermediateDirectories: true) // depth 4: not found
+    let found = ProjectIndex.scan(roots: [base + "/dev", base + "/nope", base + "/workspaces", base + "/dev"])
+    #expect(found == [base + "/dev/src/dashy", base + "/workspaces/src/dashy-review"])
 }
 
 @Test func projectRootSettingExpandsTildesAndDefaultsToDev() {
     var s = AppSettings()
     #expect(s.projectRootPaths == [ProjectIndex.defaultRoot])
-    s.projectRoots = ["~/dev", " ~/worksapces/ ", "", "/opt/repos", "~/dev/"]
-    #expect(s.projectRootPaths == [NSHomeDirectory() + "/dev", NSHomeDirectory() + "/worksapces", "/opt/repos"])
+    s.projectRoots = ["~/dev", " ~/workspaces/ ", "", "/opt/repos", "~/dev/"]
+    #expect(s.projectRootPaths == [NSHomeDirectory() + "/dev", NSHomeDirectory() + "/workspaces", "/opt/repos"])
     s.projectRoots = []
     #expect(s.projectRootPaths.isEmpty)
 }
