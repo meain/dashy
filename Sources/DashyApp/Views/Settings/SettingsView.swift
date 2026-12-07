@@ -175,7 +175,7 @@ struct SettingsView: View {
 
     private func row(_ p: SettingsPage, count: Int, dim: Bool, badge: Int) -> some View {
         let on = page == p && !searching
-        return HStack(spacing: 7) {
+        return Button { go(p) } label: { HStack(spacing: 7) {
             Image(systemName: p.icon).font(Typo.ui(size: 11)).frame(width: 14)
             Text(p.title).font(Typo.ui(size: 12.5))
             Spacer(minLength: 0)
@@ -194,7 +194,8 @@ struct SettingsView: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.accentColor : Color.clear))
         .opacity(dim ? 0.35 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { go(p) }
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: Content
@@ -229,7 +230,8 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hits.isEmpty && pages.isEmpty ? "Nothing matches" : "\(hits.count) result\(hits.count == 1 ? "" : "s")")
                         .font(Typo.ui(size: 20, weight: .semibold))
-                    Text("Click a result to jump to it.").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                    Text(hits.isEmpty && pages.isEmpty ? "Try a shorter word, or a setting's name." : "Click a result to jump to it.")
+                        .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                 }
                 if !hits.isEmpty {
                     VStack(spacing: 0) {
