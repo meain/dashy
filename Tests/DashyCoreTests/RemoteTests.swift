@@ -545,5 +545,19 @@ import Testing
         for bad in [outside + "/notes.png", outside + "/.hidden/shot.png", outside + "/../shot.png", "shot.png", "/etc/hosts"] {
             await #expect(throws: ControlError.self) { _ = try await c.call("fs.image", ["path": .string(bad)]) }
         }
+
+        // fs.resolve: a repo file by its relative path and line, an outside file as read-only, and non-files left out.
+        try Data("note\n".utf8).write(to: URL(fileURLWithPath: outside + "/todo.md"))
+        let res = try await c.call("fs.resolve", with(["paths": ["b.txt:3", "nope.txt", "and/or", .string(outside + "/todo.md"), .string(outside + "/.hidden/shot.png")]]))
+        let got = try #require(res["resolved"]?.objectValue)
+        #expect(got["b.txt:3"]?["path"]?.stringValue == "b.txt" && got["b.txt:3"]?["line"]?.intValue == 3 && got["b.txt:3"]?["repo"]?.stringValue == root)
+        #expect(got[outside + "/todo.md"]?["outside"]?.boolValue == true)
+        #expect(got["nope.txt"] == nil && got["and/or"] == nil && got[outside + "/.hidden/shot.png"] == nil)
+        // fs.file reads that outside file as text, and refuses hidden folders, `..` and relative paths.
+        let ft = try await c.call("fs.file", ["path": .string(outside + "/todo.md")])
+        #expect(ft["text"]?.stringValue == "note\n")
+        for bad in [outside + "/.hidden/shot.png", outside + "/../todo.md", "todo.md"] {
+            await #expect(throws: ControlError.self) { _ = try await c.call("fs.file", ["path": .string(bad)]) }
+        }
     }
 }

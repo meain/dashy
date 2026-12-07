@@ -282,8 +282,22 @@ final class RemoteSession {
             text += try saveImages(args["images"], leading: text.isEmpty)
             guard !text.isEmpty else { throw ControlError("Missing text") }
             host.audit(who, "send to \(name(s)): \(text.prefix(120))")
-            host.store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
+            if args["afterFree"]?.boolValue == true {
+                host.store.sendWhenFree(blocks: [.text(text)], display: text, to: s)
+            } else {
+                host.store.send(text, to: s, interrupt: args["interrupt"]?.boolValue ?? false)
+            }
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "queue.release":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "send queued message now on \(name(s))")
+            host.store.releaseQueued(s)
+            return ["agent": RemoteJSON.card(s, handler: host.handler)]
+        case "queue.cancel":
+            let s = try host.handler.resolve(args)
+            host.audit(who, "cancel queued message on \(name(s))")
+            let text = host.store.cancelQueued(s)
+            return ["text": text.map { .string($0) } ?? .null, "agent": RemoteJSON.card(s, handler: host.handler)]
         case "resume":
             let s = try host.handler.resolve(args)
             host.audit(who, "resume \(name(s))")
@@ -356,15 +370,18 @@ final class RemoteSession {
             let iso = args["isolation"]?.stringValue.flatMap(Isolation.init(rawValue:))
                 ?? st.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
             let plan = args["plan"]?.boolValue ?? false
+            // `afterFree`: made as a planned agent and started once no other agent in its repo is busy.
+            let afterFree = args["afterFree"]?.boolValue ?? false
             try Self.checkMode(args["mode"]?.stringValue)
             let picked = Self.startChoices(args)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
             var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : picked.mode,
                                       model: picked.model, effort: picked.effort, resumeSessionId: args["resume"]?.stringValue,
-                                      title: args["title"]?.stringValue, planOnly: args["planOnly"]?.boolValue ?? false)
+                                      title: args["title"]?.stringValue, planOnly: (args["planOnly"]?.boolValue ?? false) || afterFree)
             if plan, req.planOnly { req.mode = nil }
             let created = await host.store.create(req, keepSelection: true)
             guard let s = created else { throw ControlError(host.store.lastError ?? "Couldn't start the agent") }
+            if afterFree { host.store.startWhenFree(s) }
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "archive":
             let s = try host.handler.resolve(args)
@@ -408,6 +425,8 @@ final class RemoteSession {
         case "fs.read": return try await host.review.read(try host.handler.resolve(args), args)
         case "fs.search": return try await host.review.search(try host.handler.resolve(args), args)
         case "fs.image": return try host.review.image(args)
+        case "fs.file": return try host.review.file(args)
+        case "fs.resolve": return await host.review.resolve(try host.handler.resolve(args), args)
         case "fs.write":
             let s = try host.handler.resolve(args)
             host.audit(who, "edit \(args["path"]?.stringValue ?? "") in \(name(s))")

@@ -397,15 +397,62 @@ final class RemoteReview {
     /// phone. Not tied to a repository, so it is narrow: an absolute or `~/` path, symlinks resolved, nothing inside a
     /// hidden folder, a regular file of at most `rawLimit`, and the bytes must be an image.
     func image(_ args: JSONValue) throws -> JSONValue {
-        var path = args["path"]?.stringValue ?? ""
-        if path.hasPrefix("~/") { path = NSHomeDirectory() + String(path.dropFirst(1)) }
-        guard path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { throw ControlError("Bad path") }
-        let full = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-        guard !full.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { throw ControlError("Not inside a hidden folder") }
+        let path = args["path"]?.stringValue ?? ""
+        let full = try Self.anywherePath(path)
         let attrs = try Self.regularFile(full)
         guard attrs.size <= Self.rawLimit else { return ["path": .string(path), "size": .int(attrs.size), "binary": true, "tooLarge": true] }
         guard let data = FileManager.default.contents(atPath: full), Self.looksLikeImage(data) else { throw ControlError("Not an image") }
         return ["path": .string(path), "size": .int(data.count), "binary": true, "data": .string(data.base64EncodedString())]
+    }
+
+    /// The real path of an absolute or `~/` path for the commands that read outside the repositories (`fs.image`,
+    /// `fs.file`): no `..`, symlinks resolved, nothing inside a hidden folder.
+    nonisolated static func anywherePath(_ given: String) throws -> String {
+        var path = given
+        if path.hasPrefix("~/") { path = NSHomeDirectory() + String(path.dropFirst(1)) }
+        guard path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { throw ControlError("Bad path") }
+        let full = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        guard !full.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { throw ControlError("Not inside a hidden folder") }
+        return full
+    }
+
+    /// `fs.resolve {agent, paths}`: which of the code spans a reply wrote are files, as the Mac's chat links decide it
+    /// (`PathRef`). A file in the agent's repository comes back as `{repo, path, abs, line?}`; an absolute or `~/` file
+    /// elsewhere as `{abs, line?, outside: true}` (read-only, through `fs.file`). Spans that aren't files are left out.
+    func resolve(_ s: AgentSession, _ args: JSONValue) async -> JSONValue {
+        let texts = Array((args["paths"]?.arrayValue?.compactMap(\.stringValue) ?? []).prefix(200))
+        let cwd = s.record.cwd
+        let found: [String: JSONValue] = await Task.detached {
+            var out: [String: JSONValue] = [:]
+            for t in texts {
+                guard let ref = PathRef.parse(t) else { continue }
+                var o: [String: JSONValue]
+                if let hit = PathRef.resolve(ref, cwd: cwd) {
+                    o = ["repo": .string(hit.root), "path": .string(hit.path), "abs": .string(hit.root + "/" + hit.path)]
+                } else if (ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")), let full = try? Self.anywherePath(ref.path),
+                          let a = try? FileManager.default.attributesOfItem(atPath: full), a[.type] as? FileAttributeType == .typeRegular {
+                    o = ["abs": .string(full), "outside": true]
+                } else { continue }
+                if let l = ref.line { o["line"] = .int(l) }
+                out[t] = .object(o)
+            }
+            return out
+        }.value
+        return ["resolved": .object(found)]
+    }
+
+    /// `fs.file {path}`: a text file anywhere on the Mac, read-only (the phone's chat link to a file outside the
+    /// repositories). The same path rules as `fs.image`; at most 1 MB.
+    func file(_ args: JSONValue) throws -> JSONValue {
+        let path = args["path"]?.stringValue ?? ""
+        let full = try Self.anywherePath(path)
+        let attrs = try Self.regularFile(full)
+        guard attrs.size <= 1 << 20 else { return ["path": .string(path), "size": .int(attrs.size), "binary": false, "tooLarge": true] }
+        guard let data = FileManager.default.contents(atPath: full) else { throw ControlError("Can't read that file") }
+        if data.prefix(8000).contains(0) || String(data: data, encoding: .utf8) == nil {
+            return ["path": .string(path), "size": .int(data.count), "binary": true]
+        }
+        return ["path": .string(path), "size": .int(data.count), "binary": false, "text": .string(String(decoding: data, as: UTF8.self))]
     }
 
     func write(_ s: AgentSession, _ args: JSONValue) async throws -> JSONValue {
