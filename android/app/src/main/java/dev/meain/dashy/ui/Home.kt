@@ -310,7 +310,7 @@ private fun AgentsTab(vm: DashyViewModel, enabled: Boolean, query: String, onOpe
             tags.forEach { t -> FilterChip(selected = tag == t, onClick = { tag = if (tag == t) null else t }, label = { Text("#$t") }) }
         }
         Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (projects.size > 1 || project != null) TextMenu("Project", project ?: "all", listOf("" to "All projects") + projects.map { it to it }) { project = it.ifBlank { null } }
+            if (projects.size > 1 || project != null) TextMenu("Project", project?.let { shortProject(it) } ?: "all", listOf("" to "All projects") + projects.map { p -> p to projectLabel(p, projects) }) { project = it.ifBlank { null } }
             TextMenu("Sort", sort.label, AgentSort.entries.map { it.name to it.label }) { sort = AgentSort.of(it); vm.prefs.agentSort = sort }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -425,7 +425,7 @@ private fun PlannedCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOp
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = a.lastMessage?.takeIf { it.isNotBlank() } ?: a.project
+                val sub = a.lastMessage?.takeIf { it.isNotBlank() } ?: shortProject(a.project)
                 if (sub.isNotBlank()) Text(sub.lines().first(), fontSize = 12.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Pill("planned", DC.faint)
@@ -476,6 +476,10 @@ private fun MetaLine(a: AgentCard) {
 /** A working, done or idle agent as the last exchange: your ask, the agent's reply (or what it is doing), a meta line. */
 /** The project's folder name; archived agents carry the full path. */
 internal fun shortProject(project: String): String = project.trimEnd('/').substringAfterLast('/')
+
+/** The folder name, or the full value when two projects share a name. */
+internal fun projectLabel(project: String, all: List<String>): String =
+    shortProject(project).takeIf { n -> all.count { shortProject(it) == n } == 1 } ?: project
 
 @Composable
 internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
