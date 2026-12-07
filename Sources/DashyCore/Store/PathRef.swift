@@ -68,7 +68,7 @@ public struct PathRef: Hashable, Sendable {
                                                  "procfile", "justfile", "containerfile", "jenkinsfile", "brewfile"]
 
     /// Folders whose files are never linked from outside the repo.
-    private static let sensitiveFolders: Set<String> = [".ssh", ".gnupg", ".aws", ".kube", ".azure", ".docker", ".password-store", "Keychains"]
+    static let sensitiveFolders: Set<String> = [".ssh", ".gnupg", ".aws", ".kube", ".azure", ".docker", ".password-store", "Keychains"]
 
     /// Where the reference points, given the agent's working directory: an existing regular file under `cwd` or
     /// under the repository that holds `cwd`. Returns the repository root (or `cwd`) and the path relative to it,

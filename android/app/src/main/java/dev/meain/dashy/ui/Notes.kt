@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -95,7 +96,10 @@ fun NotesTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
         val l = list
         LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (l == null) item { Text(if (enabled) "Loading…" else "Waiting for the Mac…", color = DC.muted, modifier = Modifier.padding(24.dp)) }
-            if (l != null && l.isEmpty()) item {
+            if (l != null && l.isEmpty() && query.isBlank() && !archived) item {
+                EmptyState(Icons.Default.Edit, "No notes", "Jot something down; it syncs with the Mac's notes drawer.")
+            }
+            if (l != null && l.isEmpty() && (query.isNotBlank() || archived)) item {
                 Text(
                     when { query.isNotBlank() -> "No notes match."; archived -> "Nothing archived."; else -> "No notes. Tap + to write one." },
                     color = DC.muted, modifier = Modifier.padding(24.dp),

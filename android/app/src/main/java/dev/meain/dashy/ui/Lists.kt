@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.foundation.layout.Box
@@ -59,6 +60,24 @@ import dev.meain.dashy.specWords
 @Composable
 private fun Empty(text: String) = Text(text, color = DC.muted, modifier = Modifier.padding(24.dp))
 
+/** An empty tab: an icon, what the tab is for, and (when there is one) the button that fills it. */
+@Composable
+internal fun EmptyState(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, hint: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(56.dp).clip(CircleShape).background(DC.card), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = DC.faint, modifier = Modifier.size(26.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(hint, color = DC.muted, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (action != null) {
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
 @Composable
 fun SchedulesTab(vm: DashyViewModel, enabled: Boolean, onEdit: (String?) -> Unit = {}) {
     val list by vm.schedules.collectAsState()
@@ -66,7 +85,10 @@ fun SchedulesTab(vm: DashyViewModel, enabled: Boolean, onEdit: (String?) -> Unit
     // One row per schedule; tapping opens its details and actions in place, one at a time.
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(0.dp, 4.dp, 0.dp, 88.dp)) {
-        if (list.isEmpty()) item { Empty(if (enabled) "No schedules. Tap + to create one." else "Waiting for the Mac…") }
+        if (list.isEmpty() && !enabled) item { Empty("Waiting for the Mac…") }
+        if (list.isEmpty() && enabled) item {
+            EmptyState(Icons.Default.Schedule, "Nothing scheduled", "Agents that run at a set time show up here.", "New schedule") { onEdit(null) }
+        }
         items(list, key = { it.id.ifBlank { it.name } }) { s ->
             ScheduleRow(s, vm, enabled, expanded = open == s.name, onToggle = { open = if (open == s.name) null else s.name }) { onEdit(s.name) }
         }
@@ -127,7 +149,9 @@ fun SavedTab(vm: DashyViewModel, enabled: Boolean, onOpen: (String) -> Unit) {
     val liveSaved = live.filter { it.bookmarked }
     val oldSaved = archived.filter { it.bookmarked }
     LazyColumn(contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (liveSaved.isEmpty() && oldSaved.isEmpty()) item { Empty("No saved agents. Bookmark one from the Agents list.") }
+        if (liveSaved.isEmpty() && oldSaved.isEmpty()) item {
+            EmptyState(Icons.Default.StarBorder, "No saved agents", "Tap the star on an agent in the Agents list to keep it here.")
+        }
         if (liveSaved.isNotEmpty()) {
             item { Section("Live") }
             items(liveSaved, key = { "l" + it.id }) { SavedRow(it, enabled, onClick = { onOpen(it.id) }) { vm.bookmark(it.id, false) } }

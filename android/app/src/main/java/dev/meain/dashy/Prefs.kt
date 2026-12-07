@@ -62,6 +62,13 @@ class Prefs(ctx: Context) : Credentials {
         get() = _instances.value.active?.node
         set(v) = change { it.withNode(v) }
 
+    override var lastRoute: String?
+        get() = _instances.value.activeId?.let { sp.getString("route:$it", null) }
+        set(v) {
+            val id = _instances.value.activeId ?: return
+            if (sp.getString("route:$id", null) != v) sp.edit().putString("route:$id", v).apply()
+        }
+
     override fun paired(host: String?, node: String?, token: String, name: String, hostName: String?, debug: Boolean) {
         deviceName = name
         change { it.paired(host, node, token, hostName, debug) { java.util.UUID.randomUUID().toString() } }

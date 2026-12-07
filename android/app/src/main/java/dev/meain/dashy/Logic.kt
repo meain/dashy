@@ -422,6 +422,23 @@ class AlertTracker {
 fun shortDate(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String =
     parseIso(iso)?.let { DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US).withZone(zone).format(it) }.orEmpty()
 
+/**
+ * The divider under a finished turn, worded like the Mac's: "Turn 3 done · 14:32". [stop] is the raw stop reason the
+ * Mac sends ("end_turn", "cancelled", ...); an unknown or blank one falls back to "Turn N".
+ */
+fun turnEndLabel(stop: String, turn: Int, iso: String?, zone: ZoneId = ZoneId.systemDefault()): String {
+    val base = when (stop) {
+        "end_turn" -> "Turn $turn done"
+        "cancelled" -> "Cancelled"
+        "max_tokens" -> "Stopped: max tokens"
+        "max_turn_requests" -> "Stopped: too many requests"
+        "refusal" -> "Refused"
+        else -> "Turn $turn"
+    }
+    val at = parseIso(iso)?.let { DateTimeFormatter.ofPattern("HH:mm", Locale.US).withZone(zone).format(it) }
+    return if (at == null) base else "$base · $at"
+}
+
 // Thread tool runs
 
 // An inline widget is a result, never folded into a run (as on the Mac).

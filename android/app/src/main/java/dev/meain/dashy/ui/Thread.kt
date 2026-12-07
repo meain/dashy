@@ -17,6 +17,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import dev.meain.dashy.Background
+import dev.meain.dashy.turnEndLabel
 import dev.meain.dashy.ConfigItem
 import dev.meain.dashy.DashyApp
 import dev.meain.dashy.Diff
@@ -174,7 +175,7 @@ private fun buildItems(entries: List<Entry>): List<Item> {
         val e = entries[j]
         val prev = entries.getOrNull(j - 1)
         if (e.kind == "turnEnd") {
-            out += Item.Divider("div-${e.id}", e.text.ifBlank { "Turn ${e.turn}" })
+            out += Item.Divider("div-${e.id}", turnEndLabel(e.text, e.turn, e.date))
         } else {
             if (prev != null && prev.turn != e.turn && prev.kind != "turnEnd" && e.turn > 0) out += Item.Divider("turn-${e.id}", "Turn ${e.turn}")
             val run = runs[j]

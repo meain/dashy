@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -44,6 +45,11 @@ interface Credentials {
     var deviceName: String
     /** The Mac's iroh endpoint id, when it was paired through one (reachable away from the LAN). */
     var node: String?
+        get() = null
+        set(_) {}
+
+    /** Which route reached the Mac last time ("lan" or "iroh") for the active instance, so the next start tries it first. */
+    var lastRoute: String?
         get() = null
         set(_) {}
 
@@ -106,11 +112,15 @@ class RemoteClient(
     private val tunnel: IrohTunnel? = null,
     private val lanTimeoutMs: Long = 3000,
     private val irohTimeoutMs: Long = 30_000,
+    /** How long the second route waits for the first before it also starts dialling. */
+    private val raceDelayMs: Long = 300,
+    /** Connect timings, for logcat (tag DashyConnect); silent by default. */
+    private val log: (String) -> Unit = {},
 ) {
     /** How the current (or last) connection reaches the Mac: "lan" or "iroh". */
     private val _route = MutableStateFlow<String?>(null)
     val route: StateFlow<String?> = _route
-    @Volatile private var preferIroh = false
+    @Volatile private var preferIroh = creds.lastRoute == "iroh"
 
     private val _state = MutableStateFlow<ConnectionState>(
         if (creds.token == null) ConnectionState.Unpaired else ConnectionState.Connecting,
@@ -206,33 +216,67 @@ class RemoteClient(
     private suspend fun Conn.becameOpen(timeoutMs: Long): Boolean =
         try { withTimeoutOrNull(timeoutMs) { opened.await() } != null } catch (e: IOException) { false }
 
+    /** Opens the socket and returns this [Conn], or closes it and returns null (also when cancelled mid-wait). */
+    private suspend fun Conn.openOrClose(timeoutMs: Long): Conn? {
+        var ok = false
+        try { ok = becameOpen(timeoutMs) } finally { if (!ok) close() }
+        return if (ok) this else null
+    }
+
     /**
-     * Opens a socket to the Mac: the LAN address first (quick to fail when away), then iroh through the local
-     * tunnel. The route that worked last time goes first.
+     * Opens a socket to the Mac. With only one route it just dials it. With both, the route that worked last goes
+     * first and the other joins after [raceDelayMs] (at once if the first fails), and the first to open wins, so
+     * a dead LAN address costs the head start instead of the whole LAN timeout.
      */
     private suspend fun open(dispatch: Boolean, base: String? = creds.host, node: String? = creds.node): Conn? {
         val hasIroh = tunnel != null && node != null
-        suspend fun lan(): Conn? {
+        val t0 = clock()
+        suspend fun dialLan(timeoutMs: Long): Conn? {
             val b = base ?: return null
-            val c = Conn(wsUrl(b), dispatch)
-            if (c.becameOpen(if (hasIroh) lanTimeoutMs else 8000)) { _route.value = "lan"; preferIroh = false; return c }
-            c.close()
-            return null
+            return Conn(wsUrl(b), dispatch).openOrClose(timeoutMs)
         }
-        suspend fun iroh(): Conn? {
+        suspend fun dialIroh(): Conn? {
             if (!hasIroh) return null
             val port = tunnel!!.ensure(node!!) ?: return null
-            val c = Conn("ws://127.0.0.1:$port/ws", dispatch)
-            if (c.becameOpen(irohTimeoutMs)) { _route.value = "iroh"; preferIroh = true; return c }
-            c.close()
-            return null
+            return Conn("ws://127.0.0.1:$port/ws", dispatch).openOrClose(irohTimeoutMs)
         }
-        return if (preferIroh) iroh() ?: lan() else lan() ?: iroh()
+        fun won(route: String, c: Conn): Conn {
+            _route.value = route
+            preferIroh = route == "iroh"
+            creds.lastRoute = route
+            log("route $route open after ${clock() - t0} ms")
+            return c
+        }
+        if (!hasIroh) return dialLan(8000)?.let { won("lan", it) }
+        if (base == null) return dialIroh()?.let { won("iroh", it) }
+        val order = if (preferIroh) listOf("iroh", "lan") else listOf("lan", "iroh")
+        val winner = CompletableDeferred<Pair<String, Conn>?>()
+        val firstFailed = CompletableDeferred<Unit>()
+        val failures = AtomicInteger()
+        val result = coroutineScope {
+            val jobs = order.mapIndexed { i, route ->
+                launch {
+                    if (i == 1) withTimeoutOrNull(raceDelayMs) { firstFailed.await() }
+                    val c = if (route == "lan") dialLan(lanTimeoutMs) else dialIroh()
+                    if (c != null) {
+                        if (!winner.complete(route to c)) c.close()
+                    } else {
+                        log("route $route failed after ${clock() - t0} ms")
+                        if (i == 0) firstFailed.complete(Unit)
+                        if (failures.incrementAndGet() == order.size) winner.complete(null)
+                    }
+                }
+            }
+            winner.await().also { jobs.forEach { it.cancel() } }
+        }
+        return result?.let { won(it.first, it.second) }
     }
 
     private suspend fun session(token: String): Outcome {
         if (creds.host == null && creds.node == null) return Outcome.FAILED
+        val t0 = clock()
         val c = open(dispatch = true) ?: return Outcome.FAILED
+        val t1 = clock()
         try {
             val r = try {
                 c.call("hello", buildJsonObject { put("protocol", PROTOCOL_VERSION); put("token", token) }, 8000)
@@ -240,6 +284,7 @@ class RemoteClient(
                 // Only the Mac's exact "Not paired" means the token is dead; anything else keeps it.
                 return if (e.message == NOT_PAIRED) Outcome.UNAUTHORIZED else Outcome.FAILED
             }
+            log("connected: socket ${t1 - t0} ms, hello ${clock() - t1} ms")
             _hostName.value = r["host"]?.jsonPrimitive?.contentOrNull
             creds.hostInfo(_hostName.value, r["debug"]?.jsonPrimitive?.booleanOrNull == true)
             lastSeen = clock()
@@ -379,7 +424,7 @@ class RemoteClient(
     private fun reset() {
         stop()
         tunnel?.stop()
-        preferIroh = false
+        preferIroh = creds.lastRoute == "iroh"
         _route.value = null
         _hostName.value = null
         lastSeen = null

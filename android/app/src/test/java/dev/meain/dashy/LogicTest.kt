@@ -202,6 +202,13 @@ class LogicTest {
         assertFalse(isUnencryptedExposed(null))
     }
 
+    @Test fun turnEndLabels() {
+        assertEquals("Turn 3 done · 14:32", turnEndLabel("end_turn", 3, "2026-12-07T14:32:10Z", ZoneOffset.UTC))
+        assertEquals("Cancelled · 09:05", turnEndLabel("cancelled", 1, "2026-12-07T09:05:00Z", ZoneOffset.UTC))
+        assertEquals("Stopped: max tokens", turnEndLabel("max_tokens", 2, "", ZoneOffset.UTC))
+        assertEquals("Turn 4", turnEndLabel("", 4, null, ZoneOffset.UTC))
+    }
+
     @Test fun searchAndLabels() {
         val a = AgentCard(id = "1", title = "Fix login", project = "web-app", lastMessage = "Updated the Auth flow")
         assertTrue(matchesQuery(a, ""))

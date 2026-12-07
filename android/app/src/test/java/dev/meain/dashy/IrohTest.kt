@@ -26,6 +26,7 @@ class IrohCreds : Credentials {
     override var token: String? = null
     override var deviceName: String = "phone"
     override var node: String? = null
+    override var lastRoute: String? = null
 }
 
 class IrohTest {
@@ -143,6 +144,39 @@ class IrohRouteTest {
             assertEquals("lan", client.route.value)
         }
         assertEquals(0, tunnel.asked)
+    }
+
+    @Test fun aHungLanAddressDoesNotDelayIroh() = runBlocking {
+        server.start()
+        server.enqueue(MockResponse().withWebSocketUpgrade(mac))
+        server.enqueue(MockResponse().withWebSocketUpgrade(mac))
+        // Accepts the connection and never answers: the LAN attempt hangs until its timeout.
+        val hung = java.net.ServerSocket(0)
+        try {
+            val creds = IrohCreds()
+            val client = RemoteClient(scope, creds, tunnel = FakeTunnel(server.port), lanTimeoutMs = 10_000, raceDelayMs = 100)
+            val t0 = System.currentTimeMillis()
+            withTimeout(5_000) {
+                client.pair("http://127.0.0.1:${hung.localPort}", "abcd2345", "phone", NODE)
+                client.state.first { it is ConnectionState.Connected }
+            }
+            assertEquals("iroh", client.route.value)
+            assertEquals("iroh", creds.lastRoute)
+            assertTrue("took ${System.currentTimeMillis() - t0} ms", System.currentTimeMillis() - t0 < 5_000)
+        } finally { hung.close() }
+    }
+
+    @Test fun theSavedRouteGoesFirst() = runBlocking {
+        server.start()
+        server.enqueue(MockResponse().withWebSocketUpgrade(mac))
+        server.enqueue(MockResponse().withWebSocketUpgrade(mac))
+        val tunnel = FakeTunnel(server.port)
+        val creds = IrohCreds().apply { host = "http://127.0.0.1:1"; token = "tok"; node = NODE; lastRoute = "iroh" }
+        val client = RemoteClient(scope, creds, tunnel = tunnel, lanTimeoutMs = 5_000, raceDelayMs = 5_000)
+        client.start()
+        withTimeout(5_000) { client.state.first { it is ConnectionState.Connected } }
+        assertEquals("iroh", client.route.value)
+        assertEquals(1, tunnel.asked)
     }
 
     @Test fun unreachableWithoutAnyRoute() = runBlocking {

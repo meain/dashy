@@ -406,13 +406,19 @@ final class RemoteReview {
     }
 
     /// The real path of an absolute or `~/` path for the commands that read outside the repositories (`fs.image`,
-    /// `fs.file`): no `..`, symlinks resolved, nothing inside a hidden folder.
-    nonisolated static func anywherePath(_ given: String) throws -> String {
+    /// `fs.file`): no `..`, symlinks resolved, nothing inside a hidden folder. `allowHidden` (`fs.resolve`, `fs.file`:
+    /// the same rule as the Mac's chat links) lets hidden folders through except credential ones (`.ssh`, `.aws`, ...).
+    nonisolated static func anywherePath(_ given: String, allowHidden: Bool = false) throws -> String {
         var path = given
         if path.hasPrefix("~/") { path = NSHomeDirectory() + String(path.dropFirst(1)) }
         guard path.hasPrefix("/"), !path.split(separator: "/").contains("..") else { throw ControlError("Bad path") }
         let full = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-        guard !full.split(separator: "/").contains(where: { $0.hasPrefix(".") }) else { throw ControlError("Not inside a hidden folder") }
+        let parts = full.split(separator: "/")
+        if allowHidden {
+            guard !parts.contains(where: { PathRef.sensitiveFolders.contains(String($0)) }) else { throw ControlError("Not inside a credentials folder") }
+        } else {
+            guard !parts.contains(where: { $0.hasPrefix(".") }) else { throw ControlError("Not inside a hidden folder") }
+        }
         return full
     }
 
@@ -429,7 +435,7 @@ final class RemoteReview {
                 var o: [String: JSONValue]
                 if let hit = PathRef.resolve(ref, cwd: cwd, allowOutside: false) {
                     o = ["repo": .string(hit.root), "path": .string(hit.path), "abs": .string(hit.root + "/" + hit.path)]
-                } else if (ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")), let full = try? Self.anywherePath(ref.path),
+                } else if (ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")), let full = try? Self.anywherePath(ref.path, allowHidden: true),
                           let a = try? FileManager.default.attributesOfItem(atPath: full), a[.type] as? FileAttributeType == .typeRegular {
                     o = ["abs": .string(full), "outside": true]
                 } else { continue }
@@ -445,7 +451,7 @@ final class RemoteReview {
     /// repositories). The same path rules as `fs.image`; at most 1 MB.
     func file(_ args: JSONValue) throws -> JSONValue {
         let path = args["path"]?.stringValue ?? ""
-        let full = try Self.anywherePath(path)
+        let full = try Self.anywherePath(path, allowHidden: true)
         let attrs = try Self.regularFile(full)
         guard attrs.size <= 1 << 20 else { return ["path": .string(path), "size": .int(attrs.size), "binary": false, "tooLarge": true] }
         guard let data = FileManager.default.contents(atPath: full) else { throw ControlError("Can't read that file") }
