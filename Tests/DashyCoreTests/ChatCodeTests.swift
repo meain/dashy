@@ -96,6 +96,55 @@ import Testing
         #expect(PathRef.resolve(PathRef(path: "src"), cwd: cwd) == nil)
         #expect(PathRef.resolve(PathRef(path: "missing.swift"), cwd: cwd) == nil)
         #expect(PathRef.resolve(PathRef(path: "../../etc/hosts"), cwd: cwd) == nil)
-        #expect(PathRef.resolve(PathRef(path: "/etc/hosts"), cwd: cwd) == nil)
+        // Outside the repo, absolute only: the file's folder and name.
+        #expect(PathRef.resolve(PathRef(path: "/etc/hosts"), cwd: cwd)?.root == "/etc")
+        #expect(PathRef.resolve(PathRef(path: "/etc/hosts"), cwd: cwd)?.path == "hosts")
+        #expect(PathRef.resolve(PathRef(path: "/etc"), cwd: cwd) == nil)
+        #expect(PathRef.resolve(PathRef(path: "/etc/nope-missing.conf"), cwd: cwd) == nil)
+    }
+
+    @Test func resolvesAbsoluteAndTildePathsOutsideTheRepo() throws {
+        let fm = FileManager.default
+        let repoDir = fm.temporaryDirectory.appendingPathComponent("pr-repo-\(UUID().uuidString)").path
+        let outDir = fm.temporaryDirectory.appendingPathComponent("pr-out-\(UUID().uuidString)").path
+        defer { try? fm.removeItem(atPath: repoDir); try? fm.removeItem(atPath: outDir) }
+        try fm.createDirectory(atPath: repoDir + "/.git", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: outDir + "/sub", withIntermediateDirectories: true)
+        try "x".write(toFile: outDir + "/x.html", atomically: true, encoding: .utf8)
+        try "x".write(toFile: repoDir + "/in.md", atomically: true, encoding: .utf8)
+        let out = URL(fileURLWithPath: outDir).standardized.path
+        let repo = URL(fileURLWithPath: repoDir).standardized.path
+
+        let hit = PathRef.resolve(PathRef(path: outDir + "/x.html"), cwd: repoDir)
+        #expect(hit?.root == out)
+        #expect(hit?.path == "x.html")
+        #expect(PathRef.resolve(PathRef(path: outDir + "/sub"), cwd: repoDir) == nil)
+        #expect(PathRef.resolve(PathRef(path: outDir + "/missing.html"), cwd: repoDir) == nil)
+        // A relative path never leaves the repo.
+        #expect(PathRef.resolve(PathRef(path: "../" + (outDir as NSString).lastPathComponent + "/x.html"), cwd: repoDir) == nil)
+        // Inside the repo is unchanged.
+        let inside = PathRef.resolve(PathRef(path: repoDir + "/in.md"), cwd: repoDir)
+        #expect(inside?.root == repo)
+        #expect(inside?.path == "in.md")
+
+        // Credentials folders are never linked.
+        try fm.createDirectory(atPath: outDir + "/.ssh", withIntermediateDirectories: true)
+        try "x".write(toFile: outDir + "/.ssh/id_x.pub", atomically: true, encoding: .utf8)
+        #expect(PathRef.resolve(PathRef(path: outDir + "/.ssh/id_x.pub"), cwd: repoDir) == nil)
+        // Other hidden folders are fine (.martifacts).
+        try fm.createDirectory(atPath: outDir + "/.martifacts", withIntermediateDirectories: true)
+        try "x".write(toFile: outDir + "/.martifacts/p.html", atomically: true, encoding: .utf8)
+        #expect(PathRef.resolve(PathRef(path: outDir + "/.martifacts/p.html"), cwd: repoDir)?.path == "p.html")
+        #expect(PathRef.resolve(PathRef(path: outDir + "/x.html"), cwd: repoDir, allowOutside: false) == nil)
+
+        // ~/ resolves to the home folder's file.
+        let name = "pathref-test-\(UUID().uuidString).md"
+        let home = NSHomeDirectory()
+        if fm.createFile(atPath: home + "/" + name, contents: Data("x".utf8)) {
+            defer { try? fm.removeItem(atPath: home + "/" + name) }
+            let t = PathRef.resolve(PathRef(path: "~/" + name), cwd: repoDir)
+            #expect(t?.path == name)
+            #expect(t?.root == URL(fileURLWithPath: home).standardized.path)
+        }
     }
 }

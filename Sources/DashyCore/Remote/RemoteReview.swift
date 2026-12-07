@@ -427,7 +427,7 @@ final class RemoteReview {
             for t in texts {
                 guard let ref = PathRef.parse(t) else { continue }
                 var o: [String: JSONValue]
-                if let hit = PathRef.resolve(ref, cwd: cwd) {
+                if let hit = PathRef.resolve(ref, cwd: cwd, allowOutside: false) {
                     o = ["repo": .string(hit.root), "path": .string(hit.path), "abs": .string(hit.root + "/" + hit.path)]
                 } else if (ref.path.hasPrefix("/") || ref.path.hasPrefix("~/")), let full = try? Self.anywherePath(ref.path),
                           let a = try? FileManager.default.attributesOfItem(atPath: full), a[.type] as? FileAttributeType == .typeRegular {

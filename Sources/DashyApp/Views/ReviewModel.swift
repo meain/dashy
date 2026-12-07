@@ -299,6 +299,9 @@ final class ReviewState {
 
     // Files tab
     var filesRepoRoot: String?
+    /// The Files tab shows a plain folder that isn't one of this review's repositories (a file the agent named
+    /// outside its repo): no VCS, and a reload must not swap it back.
+    var filesFolderIsExternal = false
     var repoFiles: [String] = []
     /// The folder walk stopped at `FolderFiles.limit`, so `repoFiles` is not everything.
     var repoFilesTruncated = false
@@ -745,7 +748,7 @@ final class ReviewState {
         for l in loads { await l.value }
         guard gen == generation else { return }
         pruneCaches()
-        if filesRepoRoot == nil || !repos.contains(where: { $0.root == filesRepoRoot }) { filesRepoRoot = primaryRoot }
+        if !filesFolderIsExternal, filesRepoRoot == nil || !repos.contains(where: { $0.root == filesRepoRoot }) { filesRepoRoot = primaryRoot }
         if case .commits(let repo, let ids) = scope {
             let live = repos.first { $0.root == repo }?.browsable.map(\.id) ?? []
             let kept = ids.filter(live.contains)
@@ -1465,9 +1468,9 @@ final class ReviewState {
 
     // MARK: Files tab
 
-    var filesRepo: RepoReview? { repos.first { $0.root == filesRepoRoot } ?? repos.first }
+    var filesRepo: RepoReview? { filesFolderIsExternal ? nil : repos.first { $0.root == filesRepoRoot } ?? repos.first }
     var vcs: (any VCS)? { filesRepo?.vcs }
-    var repoRoot: String { filesRepo?.root ?? agent.record.cwd }
+    var repoRoot: String { filesFolderIsExternal ? (filesRepoRoot ?? agent.record.cwd) : filesRepo?.root ?? agent.record.cwd }
 
     /// Puts the open file's unsaved edits aside before it is closed or swapped for another, and closes the editor.
     private func closeOpenFile() {
@@ -1487,6 +1490,7 @@ final class ReviewState {
     func setFilesRepo(_ r: RepoReview) {
         guard r.root != repoRoot else { return }
         closeOpenFile()
+        filesFolderIsExternal = false
         filesRepoRoot = r.root
         selectedRepoFile = nil; selection = nil
         expandedDirs = []
@@ -1498,6 +1502,9 @@ final class ReviewState {
         // Already open: keep the editor (and any unsaved edits) and only move to the line.
         let same = repo == repoRoot && path == selectedRepoFile && editText != nil
         if !same { closeOpenFile() }
+        // A folder that is none of the repositories (a file outside the agent's repo): list it as a plain folder.
+        // `repos` may not be read yet, so ask the filesystem whether the folder is itself a repository root.
+        filesFolderIsExternal = !repos.contains { $0.root == repo } && VCSDetector.root(of: repo)?.root != repo
         filesRepoRoot = repo
         selectedRepoFile = path
         expandAncestors(of: path)

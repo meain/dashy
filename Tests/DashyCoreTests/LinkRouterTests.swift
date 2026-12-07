@@ -45,6 +45,11 @@ import Testing
         #expect(throws: LinkError.self) { try parse("https://example.com/new?prompt=x") }
     }
 
+    @Test func agentHostPointsToOpen() {
+        do { _ = try parse("dashy://agent/abcd1234"); Issue.record("should throw") }
+        catch { #expect(String(describing: error).contains("dashy://open?agent=")) }
+    }
+
     @Test func debugSchemeWorksToo() throws {
         #expect(try parse("dashy-debug://new?prompt=x") == .new(LinkNew(prompt: "x")))
     }

@@ -12,6 +12,7 @@ Links that open Dashy and fill something in: a bookmark that opens a pre-filled 
   - **Nothing runs on arrival:** the helper only sees the text after you press ↩ or ⌘↩, so the confirmation is the keyboard workflow you already use. Text already typed in the panel stays, with the link's text on a new line. With another sheet open the link is refused with an error alert, and works once the sheet is closed. Snapshot scene: `quickstart-link`.
 - **`dashy://send?agent=…&text=…`**: selects the agent and appends the text to its message box (on a new line when a draft exists). A banner above the box says "From a link. Review the text, then press ↩ to send." with a Clear button; it goes away once the box is empty. An already open composer updates too.
 - **`dashy://open?agent=…[&tab=thread|widgets|files]`**: selects the agent, optionally on a tab.
+  - To jump to another agent's card from a widget button (`open: "dashy://open?agent=<id>"`) or a chat link, use this. There is no `dashy://agent/<id>` form; it gets an error alert that points here.
 - **`agent`** is an id, an id prefix of 4+ characters, an exact title or a unique part of a title (`LinkRouter.match`). A missing or ambiguous agent shows the error alert and does nothing.
 - **`dashy://pair?…`** stays the Android pairing link. The Mac refuses it with a message.
 - **Limits:** `prompt` and `text` at most 8000 characters, every other value 500. Unknown values (a mode, model, effort, isolation or tab not listed above) and unknown actions are refused with an error alert.

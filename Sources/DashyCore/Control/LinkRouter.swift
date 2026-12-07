@@ -90,6 +90,8 @@ public enum LinkRouter {
             return .quick(prompt: prompt)
         case "pair":
             throw LinkError("Pairing links are for the Android app")
+        case "agent":
+            throw LinkError("To jump to an agent use dashy://open?agent=<id, id prefix or title> (optional &tab=thread|widgets|files)")
         case let other:
             throw LinkError("Unknown link action “\(other)” (new, quick, send, open)")
         }

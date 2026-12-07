@@ -67,10 +67,14 @@ public struct PathRef: Hashable, Sendable {
     private static let bareNames: Set<String> = ["makefile", "dockerfile", "readme", "license", "gemfile", "rakefile",
                                                  "procfile", "justfile", "containerfile", "jenkinsfile", "brewfile"]
 
+    /// Folders whose files are never linked from outside the repo.
+    private static let sensitiveFolders: Set<String> = [".ssh", ".gnupg", ".aws", ".kube", ".azure", ".docker", ".password-store", "Keychains"]
+
     /// Where the reference points, given the agent's working directory: an existing regular file under `cwd` or
     /// under the repository that holds `cwd`. Returns the repository root (or `cwd`) and the path relative to it,
-    /// the shape the Files tab opens. Touches the filesystem; call it off the main thread.
-    public static func resolve(_ ref: PathRef, cwd: String) -> (root: String, path: String)? {
+    /// the shape the Files tab opens. An absolute (or `~/`) path outside the repository returns the file's folder
+    /// and its name instead, which the Files popup shows as a plain folder. Touches the filesystem; call it off the main thread.
+    public static func resolve(_ ref: PathRef, cwd: String, allowOutside: Bool = true) -> (root: String, path: String)? {
         guard !cwd.isEmpty else { return nil }
         let fm = FileManager.default
         let base = URL(fileURLWithPath: cwd).standardized.path
@@ -85,10 +89,18 @@ public struct PathRef: Hashable, Sendable {
         }
         for t in tries {
             let abs = URL(fileURLWithPath: t).standardized.path
-            guard abs.hasPrefix(repo + "/") else { continue }
+            let inside = abs.hasPrefix(repo + "/")
+            // Relative paths stay confined to the repo; only absolute ones may point elsewhere.
+            guard inside || (allowOutside && expanded.hasPrefix("/")) else { continue }
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: abs, isDirectory: &isDir), !isDir.boolValue else { continue }
-            return (repo, String(abs.dropFirst(repo.count + 1)))
+            if inside { return (repo, String(abs.dropFirst(repo.count + 1))) }
+            // Outside the repo: no `..`, and nothing under a credentials folder (after following symlinks).
+            let real = URL(fileURLWithPath: abs).resolvingSymlinksInPath().path
+            guard !ref.path.split(separator: "/").contains(".."),
+                  !real.split(separator: "/").contains(where: { sensitiveFolders.contains(String($0)) }) else { continue }
+            let url = URL(fileURLWithPath: abs)
+            return (url.deletingLastPathComponent().path, url.lastPathComponent)
         }
         return nil
     }
