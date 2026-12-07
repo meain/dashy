@@ -58,7 +58,7 @@ public final class MCPServer: @unchecked Sendable {
              properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title (list_agents shows them)."],
                           "text": ["type": "string", "description": "The message."]],
              required: ["agent", "text"]),
-        Tool(name: "new_agent", description: "Start a new Dashy agent, like `dashy-cli new`. Returns its id and title (and, when queued or planned, how). Use it to hand off independent work to a fresh agent with its own context; the prompt must stand alone because the new agent sees nothing of this chat. By default it starts at once in `project` (default: your own working directory) with the user's default model, mode and effort. `plan` creates it without starting; `after_free` starts it once no other agent in that repo is busy; `at` plans it and starts it at a time. Only one of plan, after_free and at. Returns once the first prompt has gone out, not when the agent is done, unless `wait` is true, which blocks until it is done, needs the user, or `timeout` passes, and returns its last reply (a long wait can hit your client's tool timeout; otherwise read it later with show_agent, or have it message you back with send_agent_message, giving it your id from whoami). `resume` continues an existing Claude Code session as a new agent. Don't start agents the user didn't ask for or that duplicate running work (check list_agents).",
+        Tool(name: "new_agent", description: "Start a new Dashy agent, like `dashy-cli new`. Returns its id and title (and, when queued or planned, how). Use it to hand off independent work to a fresh agent with its own context; the prompt must stand alone because the new agent sees nothing of this chat. By default it starts at once in `project` (default: your own working directory) with the user's default model, mode and effort. `plan` creates it without starting; `after_free` starts it once no other agent in that repo is busy; `at` plans it and starts it at a time. Only one of plan, after_free and at. Returns once the first prompt has gone out, not when the agent is done, unless `wait` is true, which blocks until it is done, needs the user, or `timeout` passes, and returns its last reply (a long wait can hit your client's tool timeout; otherwise read it later with show_agent, or have it message you back with send_agent_message, giving it your id from whoami). `tag` sets its card tag at creation. `resume` continues an existing Claude Code session as a new agent. Don't start agents the user didn't ask for or that duplicate running work (check list_agents).",
              properties: ["prompt": ["type": "string", "description": "The first message for the new agent. Required unless resume is given."],
                           "resume": ["type": "string", "description": "A Claude Code session id to continue as a new agent in project (can't go with plan, after_free or at). A session another agent already has is refused."],
                           "wait": ["type": "boolean", "description": "Block until the agent is done, needs the user or the timeout passes, and return its last reply. Can't go with plan, after_free or at."],
@@ -69,6 +69,7 @@ public final class MCPServer: @unchecked Sendable {
                           "mode": ["type": "string", "description": "Permission mode; omit for the default."],
                           "effort": ["type": "string", "description": "Reasoning effort; omit for the default."],
                           "title": ["type": "string", "description": "Card title; omit to derive it from the prompt."],
+                          "tag": ["type": "string", "description": "Card tag set from the start, like set_tag; it shows while the agent is planned or queued too."],
                           "plan": ["type": "boolean", "description": "Create it planned, without starting."],
                           "after_free": ["type": "boolean", "description": "Start once no other agent in its repo is busy."],
                           "at": ["type": "string", "description": "Start at WHEN: +90m, +20h, \"in 3 days\", \"tomorrow 09:30\", monday, 18:30, \"2026-12-17 09:00\" (a day alone means 09:00)."],
@@ -234,7 +235,7 @@ public final class MCPServer: @unchecked Sendable {
             var o: JSONValue = ["prompt": .string(prompt), "project": .string((project as NSString).expandingTildeInPath), "attachments": attach,
                                 "plan": .bool(a["plan"]?.boolValue ?? false), "afterFree": .bool(a["after_free"]?.boolValue ?? false)]
             for (k, v) in [("isolation", a["isolation"]), ("model", a["model"]), ("mode", a["mode"]), ("effort", a["effort"]),
-                           ("title", a["title"]), ("at", a["at"]), ("resume", a["resume"]), ("budget", a["budget"]), ("budgetMinutes", a["budget_minutes"])] {
+                           ("title", a["title"]), ("tag", a["tag"]), ("at", a["at"]), ("resume", a["resume"]), ("budget", a["budget"]), ("budgetMinutes", a["budget_minutes"])] {
                 if let v, !v.isNull { o = o.setting(k, v) }
             }
             return ("start", o)

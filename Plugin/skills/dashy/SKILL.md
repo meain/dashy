@@ -31,7 +31,7 @@ The `dashy` MCP tool descriptions list every parameter and block type; this skil
 ## Other agents (MCP tools)
 
 - `whoami` gives your id, title, project and schedule. `list_agents` shows who else is running (check it before starting overlapping work). `show_agent` reads another agent's state and last messages. `send_agent_message` hands work to one (it can answer you with the same tool).
-- `new_agent` starts a fresh agent with its own context. The prompt must stand alone. It returns once the prompt has gone out; pass `wait` to block for its last reply, or have it message you back. Options: `project`, `isolation` (same, jj, git), `model`, `mode`, `effort`, `title`, `budget`, `budget_minutes`, `attach`, and at most one of `plan`, `after_free`, `at`. Don't start agents the user didn't ask for or that duplicate running work.
+- `new_agent` starts a fresh agent with its own context. The prompt must stand alone. It returns once the prompt has gone out; pass `wait` to block for its last reply, or have it message you back. Options: `project`, `isolation` (same, jj, git), `model`, `mode`, `effort`, `title`, `tag`, `budget`, `budget_minutes`, `attach`, and at most one of `plan`, `after_free`, `at`. Don't start agents the user didn't ask for or that duplicate running work.
 
 ## dashy-cli
 
@@ -40,7 +40,7 @@ Remote control of the running app over a Unix socket, so **Dashy must be running
 ```sh
 dashy-cli agents [--all] [--state needs-you|working|idle|done|error|planned]
 dashy-cli show AGENT [--tail 6]            # state, pending requests (with option ids), last messages, changed files
-dashy-cli new "prompt" --project DIR [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--title T] [--plan | --after-free | --at WHEN] [--budget USD] [--budget-minutes N] [--attach FILE]... [--wait]
+dashy-cli new "prompt" --project DIR [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--title T] [--tag TEXT] [--plan | --after-free | --at WHEN] [--budget USD] [--budget-minutes N] [--attach FILE]... [--wait]
 dashy-cli send AGENT "text" [--interrupt] [--after-free] [--attach FILE]... [--wait]
 dashy-cli wait AGENT [--timeout 600]       # blocks until done / needs you / timeout
 dashy-cli approve AGENT [--always] [--request ID] [--option ID]

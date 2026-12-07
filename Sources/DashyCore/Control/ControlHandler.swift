@@ -395,7 +395,7 @@ public final class ControlHandler {
         let req = NewAgentRequest(prompt: resume == nil ? prompt : "", projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
                                   mode: mode, model: model,
                                   effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan,
-                                  budget: budget, startAt: startAt)
+                                  budget: budget, startAt: startAt, tag: args["tag"]?.stringValue)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)

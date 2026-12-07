@@ -195,13 +195,13 @@ func runRemote(_ argv: [String]) async -> Int32? {
             if json { printJSON(r) } else { printAgent(r) }
         case "new":
             let resume = a.flag("resume")
-            let newUsage = "new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--attach PATH]... [--plan] [--wait]\n       dashy-cli new --resume SESSION_ID [\"prompt\"] [--project DIR] [...]"
+            let newUsage = "new \"prompt\" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE] [--tag TEXT] [--attach PATH]... [--plan] [--wait]\n       dashy-cli new --resume SESSION_ID [\"prompt\"] [--project DIR] [...]"
             guard a.positional.count == 1 || (resume != nil && a.positional.isEmpty) else { return usage(newUsage) }
             if let resume, resume.isEmpty || a.has("plan") { return usage(newUsage) }
             var args: JSONValue = ["prompt": .string(a.positional.first.map(readText) ?? ""), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan")), "afterFree": .bool(a.has("after-free"))]
-            for k in ["isolation", "model", "mode", "effort", "title", "resume", "at"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            for k in ["isolation", "model", "mode", "effort", "title", "tag", "resume", "at"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             if let v = a.flag("budget") { args = args.setting("budget", .string(v)) }
             if let v = a.flag("budget-minutes") { args = args.setting("budgetMinutes", .string(v)) }
             let r = try await ControlClient.call("start", args)

@@ -27,12 +27,15 @@ public struct NewAgentRequest: Sendable {
     public var budget: AgentBudget?
     /// With `planOnly`: the planned agent starts by itself at this time (PlannedStart.swift).
     public var startAt: Date?
+    /// Card tag set at creation (same value `set_tag` would set).
+    public var tag: String?
 
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
                 model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
                 planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil, budget: AgentBudget? = nil,
-                startAt: Date? = nil)
+                startAt: Date? = nil, tag: String? = nil)
     {
+        self.tag = tag
         self.budget = budget
         self.startAt = startAt
         self.planOnly = planOnly
@@ -468,6 +471,7 @@ public final class AgentStore {
                                  mode: req.mode ?? settings.defaultMode)
         record.sessionId = req.resumeSessionId
         if let b = req.budget, !b.isEmpty { record.budget = b }
+        if let t = req.tag?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { record.tag = t }
         if req.planOnly {
             record.plannedPrompt = req.prompt
             record.plannedEffort = req.effort

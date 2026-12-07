@@ -275,7 +275,7 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         func call(_ args: JSONValue) async throws -> JSONValue {
             try #require(await s.handle(["jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": ["name": "new_agent", "arguments": args]]))
         }
-        let r = try await call(["prompt": "do it", "project": "/tmp", "isolation": "jj", "model": "opus", "title": "T", "at": "+1m",
+        let r = try await call(["prompt": "do it", "project": "/tmp", "isolation": "jj", "model": "opus", "title": "T", "tag": "planner-task", "at": "+1m",
                                 "budget": 2.5, "budget_minutes": 30, "attach": ["/tmp/a.txt"]])
         #expect(r["result"]?["isError"]?.boolValue == false)
         let (cmd, args) = try #require(log.last)
@@ -283,6 +283,7 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         #expect(args["isolation"]?.stringValue == "jj" && args["model"]?.stringValue == "opus" && args["title"]?.stringValue == "T")
         #expect(args["at"]?.stringValue == "+1m" && args["budget"]?.doubleValue == 2.5 && args["budgetMinutes"]?.intValue == 30)
         #expect(args["attachments"]?.arrayValue?.first?.stringValue == "/tmp/a.txt" && args["agent"] == nil)
+        #expect(args["tag"]?.stringValue == "planner-task")
         #expect(args["plan"]?.boolValue == false && args["afterFree"]?.boolValue == false)
 
         let d = try await call(["prompt": "x", "after_free": true])
