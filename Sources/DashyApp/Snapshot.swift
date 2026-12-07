@@ -790,6 +790,10 @@ enum SnapshotRunner {
         case "quickstart-link":
             // What a `dashy://quick` link does: the panel, filled in, with a note, waiting for ↩ or ⌘↩.
             model.handleLink(URL(string: "dashy://quick?prompt=Review%20the%20PR%20locally%3A%20https%3A%2F%2Fgithub.com%2FVeeam-VDC%2Fcontrol-plane-platform%2Fpull%2F123%20%28a%20PR%20URL%29.%20Read-only%3A%20don%27t%20edit%20the%20code%20and%20don%27t%20post%20comments%20anywhere.")!)
+        case "settings-chat":
+            // What the ⓘ beside "Chat rail" in Settings → Appearance opens (a popover, so drawn here on its own).
+            size = NSSize(width: 330, height: 250)
+            content = AnyView(ChatRailPreview(on: true).padding(14).background(Palette.card).dashyControls())
         case "icons":
             size = NSSize(width: 800, height: 420)
             content = AnyView(IconGallery())

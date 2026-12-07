@@ -484,11 +484,18 @@ struct SettingsView: View {
         Form {
             AppearanceSection()
             Section("Chat") {
-                Toggle("Show the chat rail (a tick per message on the chat's right edge)", isOn: Binding(
-                    get: { store.settings.showsChatRail }, set: { store.settings.chatRail = $0 ? nil : false }))
+                HStack(spacing: 8) {
+                    Toggle(isOn: Binding(get: { store.settings.showsChatRail }, set: { store.settings.chatRail = $0 ? nil : false })) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Chat rail")
+                            Text("A tick per message on the chat's edge, to jump around long chats.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     .toggleStyle(DashyCheckboxStyle())
-                Text("Appears once a chat has three prompts. Faded until the pointer is near the edge or the chat scrolls.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    SettingInfoButton { ChatRailPreview(on: store.settings.showsChatRail) }
+                }
             }
         }
         .formStyle(.grouped)
