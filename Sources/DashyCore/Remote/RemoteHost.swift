@@ -192,10 +192,11 @@ public final class RemoteHost {
         audit("Mac", "shell commands \(enabled ? "enabled" : "disabled") for \(devices.all.first { $0.id == id }?.name ?? id)")
         shellVersion += 1
     }
-    /// Bumped when a device's shell switch changes, so Settings redraws.
+    /// Bumped when a device's shell switch changes or one is revoked, so Settings redraws.
     public private(set) var shellVersion = 0
     public func revoke(_ id: String) {
         devices.revoke(id: id)
+        shellVersion += 1  // the list in Settings redraws without the phone
         for s in sessions.values where s.device?.id == id { s.channel.close() }
     }
 
