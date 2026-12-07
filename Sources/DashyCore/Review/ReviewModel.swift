@@ -18,10 +18,15 @@ public struct CommentAnchor: Codable, Sendable, Hashable {
     public var changeSubject: String?
     /// The lines the comment was written against, quoted in the prompt and used to spot changes.
     public var quoted: [String]
+    /// Set when the comment was made on selected text in a rendered document (markdown or HTML): the selected
+    /// text and a little of what surrounds it. `startLine`/`endLine` are then the best match in the source.
+    public var doc: DocQuote?
 
     public init(path: String, startLine: Int, endLine: Int, onOldSide: Bool = false, change: String? = nil,
-                commitId: String? = nil, changeSubject: String? = nil, quoted: [String], repoRoot: String? = nil)
+                commitId: String? = nil, changeSubject: String? = nil, quoted: [String], repoRoot: String? = nil,
+                doc: DocQuote? = nil)
     {
+        self.doc = doc
         self.repoRoot = repoRoot
         self.path = path
         self.startLine = startLine
@@ -38,6 +43,58 @@ public struct CommentAnchor: Codable, Sendable, Hashable {
     public var pointsAtWorkingFile: Bool { change == nil || commitId == nil }
 
     public var lineLabel: String { startLine == endLine ? "line \(startLine)" : "lines \(startLine)–\(endLine)" }
+}
+
+/// Text selected in a rendered document, as the page reports it.
+public struct DocQuote: Codable, Sendable, Hashable {
+    public var text: String
+    /// Up to ~40 characters of rendered text on each side, to tell repeats apart.
+    public var before: String
+    public var after: String
+    public init(text: String, before: String = "", after: String = "") {
+        self.text = text
+        self.before = before
+        self.after = after
+    }
+}
+
+/// Finds a rendered-text selection in the source of a document.
+public enum DocAnchoring {
+    /// The 1-based line range in `source` where `quote` starts and ends, tolerating markup between words
+    /// (`**`, tags, link syntax). `before` picks between repeats. Nil when the words aren't found.
+    public static func sourceLines(of quote: DocQuote, in source: String) -> (start: Int, end: Int)? {
+        let words = quote.text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return nil }
+        let ns = source as NSString
+        func find(_ ws: [String], from: Int = 0) -> [NSRange] {
+            let gap = "[\\s\\S]{0,24}?"
+            let pattern = ws.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: gap)
+            guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+            return re.matches(in: source, range: NSRange(location: from, length: ns.length - from)).map(\.range)
+        }
+        let head = Array(words.prefix(4))
+        var starts = find(head)
+        guard !starts.isEmpty else { return nil }
+        if starts.count > 1 {
+            let tail = quote.before.split(whereSeparator: \.isWhitespace).suffix(2).map(String.init)
+            if !tail.isEmpty {
+                let near = starts.filter { r in
+                    let from = max(0, r.location - 120)
+                    let ctx = ns.substring(with: NSRange(location: from, length: r.location - from))
+                    return tail.allSatisfy { ctx.contains($0) }
+                }
+                if let first = near.first { starts = [first] }
+            }
+        }
+        let s = starts[0]
+        var endLoc = s.location + s.length
+        if words.count > 4 {
+            let tailWords = Array(words.suffix(4))
+            if let e = find(tailWords, from: s.location).first, e.location + e.length >= endLoc { endLoc = e.location + e.length }
+        }
+        func lineOf(_ loc: Int) -> Int { ns.substring(to: min(loc, ns.length)).reduce(1) { $1 == "\n" ? $0 + 1 : $0 } }
+        return (lineOf(s.location), lineOf(max(endLoc - 1, s.location)))
+    }
 }
 
 public struct CommentReply: Codable, Sendable, Hashable, Identifiable {
@@ -290,7 +347,11 @@ public enum ReviewPrompt {
             head += "\(c.anchor.path):\(c.anchor.startLine)"
             if c.anchor.endLine != c.anchor.startLine { head += "-\(c.anchor.endLine)" }
             var block = head + "\n"
-            if !c.anchor.quoted.isEmpty {
+            if let d = c.anchor.doc {
+                // A selection in the rendered document: the text the reader saw, not source lines.
+                block += "(on selected text in the rendered document; \(c.anchor.startLine == c.anchor.endLine ? "source line \(c.anchor.startLine)" : "source lines \(c.anchor.startLine)-\(c.anchor.endLine)") is the nearest match)\n"
+                block += "Selected: \u{201C}\(d.text.prefix(600))\u{201D}\n"
+            } else if !c.anchor.quoted.isEmpty {
                 let code = c.anchor.quoted.prefix(20).joined(separator: "\n")
                 let fence = code.contains("```") ? "~~~~" : "```"
                 block += fence + "\n" + code + "\n" + fence + "\n"

@@ -394,6 +394,10 @@ struct RepoFileViewer: View {
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
     @ViewState private var allowScripts = false
+    /// Markdown shown as a web page so its text can be selected and commented on.
+    @ViewState private var commentMode = false
+    /// The text selected in the rendered page right now.
+    @ViewState private var docSelection: DocQuote?
     @ViewState private var moreOpen = false
     @ViewState private var shareOpen = false
 
@@ -437,6 +441,26 @@ struct RepoFileViewer: View {
                             .buttonStyle(.dashy).controlSize(.small)
                                 .help("Run JavaScript in this page (off by default; the page can reach the network)")
                         }
+                    }
+                    if kind == .markdown, !showSource {
+                        Button { commentMode.toggle() } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: commentMode ? "circle.fill" : "circle").font(Typo.ui(size: 7))
+                                    .foregroundStyle(commentMode ? Color.accentColor : .secondary)
+                                Text("Comment mode")
+                            }
+                        }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help("Show the page so you can select text and comment on it")
+                    }
+                    if state.editText != nil, kind.canRender, !showSource, kind == .html || commentMode {
+                        Button { if let q = docSelection { state.beginDocComment(q) } } label: {
+                            HStack(spacing: 4) { Text("Comment"); Kbd("⌘⌥M") }
+                        }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .keyboardShortcut("m", modifiers: [.command, .option])
+                        .disabled(docSelection == nil)
+                        .help("Select text in the page first")
                     }
                     if state.editText != nil, !kind.canRender || showSource {
                         Button { state.beginFileComment() } label: {
@@ -560,6 +584,9 @@ struct RepoFileViewer: View {
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
     }
 
+    /// The selected text of the open comments made on the rendered page, to mark in it.
+    private var docHighlights: [String] { state.fileComments.filter(\.isOpen).compactMap { $0.anchor.doc?.text } }
+
     /// The Scripts toggle belongs to a rendered HTML page. It is a bar button when a script was detected
     /// (`detected: true`) and a ⋯ menu row when none was (`detected: false`), so it is always reachable.
     private func scriptsToggleVisible(kind: FileKind, detected: Bool) -> Bool {
@@ -580,7 +607,10 @@ struct RepoFileViewer: View {
         if kind == .image {
             ImageFileView(path: full)
         } else if let text = state.editText, kind.canRender, !showSource {
-            if kind == .markdown {
+            if kind == .markdown, commentMode {
+                HTMLFileView(path: full, root: state.repoRoot, text: text, markdown: true, highlights: docHighlights,
+                             onSelect: { docSelection = $0 }, onComment: { state.beginDocComment($0) })
+            } else if kind == .markdown {
                 ScrollView {
                     MarkdownText(text: text)
                         .frame(maxWidth: 760, alignment: .leading)
@@ -588,7 +618,8 @@ struct RepoFileViewer: View {
                         .padding(18)
                 }
             } else {
-                HTMLFileView(path: full, root: state.repoRoot, text: text, scripts: allowScripts)
+                HTMLFileView(path: full, root: state.repoRoot, text: text, scripts: allowScripts, highlights: docHighlights,
+                             onSelect: { docSelection = $0 }, onComment: { state.beginDocComment($0) })
             }
         } else if state.editText != nil {
             FileEditor(text: Binding(get: { state.editText ?? "" }, set: { state.editText = $0 }), path: state.selectedRepoFile ?? "",
@@ -1096,14 +1127,23 @@ private struct ImageFileView: View {
 }
 
 /// An HTML file in a web view, scripts off unless `scripts` (the header toggle). Relative images and styles load from the repo; links open in the browser.
+/// With `markdown`, `text` is markdown shown as a page of its own, so selected text can be commented on like HTML.
+/// Selecting text reports it through `onSelect`; the popover's Comment button calls `onComment`; `highlights` are
+/// the selected texts of open comments, marked in the page.
 private struct HTMLFileView: NSViewRepresentable {
     let path: String
     let root: String
     let text: String
     var scripts = false
+    var markdown = false
+    var highlights: [String] = []
+    var onSelect: ((DocQuote?) -> Void)? = nil
+    var onComment: ((DocQuote) -> Void)? = nil
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded = ""
+        var marked = ""
+        let proxy = DocMessageProxy()
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -1114,6 +1154,17 @@ private struct HTMLFileView: NSViewRepresentable {
                 decisionHandler(.allow)
             }
         }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { marked = ""; applyHighlights(webView) }
+
+        var pending: [String] = []
+        func applyHighlights(_ view: WKWebView) {
+            let key = pending.joined(separator: "\u{1}")
+            guard key != marked else { return }
+            marked = key
+            guard let data = try? JSONSerialization.data(withJSONObject: pending), let json = String(data: data, encoding: .utf8) else { return }
+            view.evaluateJavaScript("window.__dashySetHL && window.__dashySetHL(\(json))", in: nil, in: .defaultClient, completionHandler: nil)
+        }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -1123,18 +1174,31 @@ private struct HTMLFileView: NSViewRepresentable {
         prefs.allowsContentJavaScript = false
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences = prefs
+        // Our own content world: runs even though the page's scripts are off, and the page can't see it.
+        config.userContentController.addUserScript(WKUserScript(source: DocCommentScript.source, injectionTime: .atDocumentEnd,
+                                                                forMainFrameOnly: true, in: .defaultClient))
+        config.userContentController.add(context.coordinator.proxy, contentWorld: .defaultClient, name: "sel")
+        config.userContentController.add(context.coordinator.proxy, contentWorld: .defaultClient, name: "comment")
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
-        let key = path + "\n" + (scripts ? "js" : "nojs") + "\n" + text
-        guard context.coordinator.loaded != key else { return }
-        context.coordinator.loaded = key
-        view.configuration.defaultWebpagePreferences.allowsContentJavaScript = scripts
-        // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
-        view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))
+        let c = context.coordinator
+        c.proxy.onSelect = onSelect
+        c.proxy.onComment = onComment
+        c.pending = highlights
+        let key = path + "\n" + (markdown ? "md" : scripts ? "js" : "nojs") + "\n" + text
+        guard c.loaded != key else { c.applyHighlights(view); return }
+        c.loaded = key
+        view.configuration.defaultWebpagePreferences.allowsContentJavaScript = scripts && !markdown
+        if markdown {
+            view.loadHTMLString(DocCommentScript.page(markdown: text), baseURL: nil)
+        } else {
+            // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
+            view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))
+        }
     }
 }
 

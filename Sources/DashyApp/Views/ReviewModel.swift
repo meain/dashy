@@ -394,6 +394,8 @@ final class ReviewState {
         var end: Int
         var oldSide: Bool
         var quoted: [String]
+        /// Set for a selection in a rendered document: the text and context the page reported.
+        var doc: DocQuote? = nil
     }
 
     init(agent: AgentSession, store: AgentStore, primaryRoot: String) {
@@ -1690,6 +1692,19 @@ final class ReviewState {
         draftText = ""
     }
 
+    /// Opens the composer on text selected in the rendered page. The source lines it most likely came from
+    /// are kept as the line range and the quoted lines, so line hints and "Go to" still work.
+    func beginDocComment(_ q: DocQuote) {
+        guard let path = selectedRepoFile, let text = editText else { return }
+        let lines = text.components(separatedBy: "\n")
+        let range = DocAnchoring.sourceLines(of: q, in: text) ?? (start: 1, end: 1)
+        let start = min(max(range.start, 1), lines.count)
+        let end = min(max(range.end, start), lines.count)
+        selection = LineSelection(repoRoot: repoRoot, path: path, change: nil, commitId: nil, subject: nil, start: start, end: end,
+                                  oldSide: false, quoted: Array(lines[(start - 1)..<end].prefix(20)), doc: q)
+        draftText = ""
+    }
+
     var isDirtyEdit: Bool { editText != nil && editText != fileText }
 
     static let changedOnDiskMessage = "Changed on disk since you started editing"
@@ -1893,7 +1908,7 @@ final class ReviewState {
         guard !body.isEmpty else { return }
         let anchor = CommentAnchor(path: s.path, startLine: s.start, endLine: s.end, onOldSide: s.oldSide, change: s.change,
                                    commitId: s.commitId, changeSubject: s.change == nil ? nil : s.subject, quoted: s.quoted,
-                                   repoRoot: s.repoRoot)
+                                   repoRoot: s.repoRoot, doc: s.doc)
         let c = ReviewComment(agentId: agent.id, anchor: anchor, body: body)
         store.addComment(c)
         if sendNow { store.sendReview([c.id], to: agent) }

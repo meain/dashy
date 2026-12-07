@@ -1584,7 +1584,7 @@ struct CommentComposer: View {
             HStack(spacing: 8) {
                 Text("You").font(Typo.ui(size: 12, weight: .semibold))
                 if let s = state.selection {
-                    Pill(text: s.start == s.end ? "line \(s.start)" : "lines \(s.start)–\(s.end)")
+                    Pill(text: s.doc != nil ? "selection" : s.start == s.end ? "line \(s.start)" : "lines \(s.start)–\(s.end)")
                 }
                 Text("draft").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
                 Spacer(minLength: 4)
