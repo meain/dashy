@@ -90,7 +90,12 @@ data class AgentCard(
     val nextWakeup: NextWakeup? = null,
     /** The pinned widget's line (or the first callout), as on the Mac's Overview card. */
     val widgetSummary: WidgetLine? = null,
+    /** Set while a message (or the agent's start) waits for the other agents in its repo: the Mac's "queued · 1st". */
+    val queued: QueueInfo? = null,
 )
+
+/** Where a repo-queued message stands: [place] 1 is next, [waitingOn] the busy agents, [held] after a Mac restart. */
+@Serializable data class QueueInfo(val place: Int = 1, val waitingOn: List<String> = emptyList(), val held: Boolean = false, val text: String? = null)
 
 @Serializable data class NextWakeup(val title: String = "", val due: String? = null)
 

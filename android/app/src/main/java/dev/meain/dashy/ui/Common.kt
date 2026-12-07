@@ -357,7 +357,10 @@ fun PlainField(
     placeholder: String = "", label: String? = null, singleLine: Boolean = true,
     minLines: Int = 1, maxLines: Int = if (singleLine) 1 else 8,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null, clearable: Boolean = false,
-    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions =
+        // Prose fields start sentences with a capital; one-line fields (search, names, URLs, paths) are left alone.
+        if (singleLine) androidx.compose.foundation.text.KeyboardOptions.Default
+        else androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
     supporting: String? = null, enabled: Boolean = true,
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {

@@ -334,12 +334,40 @@ class DashyViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(agent: String, text: String, images: List<ImagePayload> = emptyList(), done: (Boolean) -> Unit = {}) =
+    /** [afterFree] holds the message until no other agent in the agent's repo is busy (the Mac's ⌥↩). */
+    fun send(agent: String, text: String, images: List<ImagePayload> = emptyList(), afterFree: Boolean = false, done: (Boolean) -> Unit = {}) =
         act("send", buildJsonObject {
             put("agent", agent)
             put("text", text)
+            if (afterFree) put("afterFree", true)
             if (images.isNotEmpty()) put("images", JsonArray(images.map { buildJsonObject { put("mime", it.mime); put("data", it.data); it.name?.let { n -> put("name", n) } } }))
         }) { done(it != null) }
+
+    fun queueRelease(agent: String) = remote({ c -> c.queueRelease(agent) }) { if (it != null) say("Sent") }
+
+    /** Cancels a repo-queued message; [done] gets its text to put back in the composer. */
+    fun queueCancel(agent: String, done: (String?) -> Unit) = remote({ c -> c.queueCancel(agent) }, done)
+
+    /**
+     * Chat code spans the Mac found to be files, by "agent|text". A hit stays; a miss is asked again after 20 s, since the
+     * agent may write the file after naming it. Reading it in composition redraws the text when a link arrives.
+     */
+    private val pathHits = androidx.compose.runtime.mutableStateMapOf<String, ResolvedPath>()
+    private val pathAsked = HashMap<String, Long>()
+
+    fun pathLinkFor(agent: String, text: String): ResolvedPath? = pathHits["$agent|$text"]
+
+    fun resolvePaths(agent: String, texts: Collection<String>) {
+        if (!connected) return
+        val now = System.currentTimeMillis()
+        val fresh = texts.filter { t -> "$agent|$t".let { k -> k !in pathHits && now - (pathAsked[k] ?: 0L) > 20_000 } }.take(100)
+        if (fresh.isEmpty()) return
+        fresh.forEach { pathAsked["$agent|$it"] = now }
+        viewModelScope.launch {
+            val found = try { client.fsResolve(agent, fresh) } catch (e: Exception) { return@launch }
+            found.forEach { (t, r) -> pathHits["$agent|$t"] = r }
+        }
+    }
 
     fun resume(agent: String) = act("resume", buildJsonObject { put("agent", agent) })
 

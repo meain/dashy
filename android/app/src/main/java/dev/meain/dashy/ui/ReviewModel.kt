@@ -13,6 +13,8 @@ import dev.meain.dashy.RvCommit
 import dev.meain.dashy.RvCommitFiles
 import dev.meain.dashy.RvDiff
 import dev.meain.dashy.RvRepo
+import dev.meain.dashy.fsFile
+import dev.meain.dashy.fsImage
 import dev.meain.dashy.fsList
 import dev.meain.dashy.fsRead
 import dev.meain.dashy.fsSearch
@@ -377,6 +379,33 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** True while the open file is one outside the agent's repositories (a chat link): read-only, no comments. */
+    var outside by mutableStateOf(false); private set
+
+    /** Opens [path] of [repo], which the Mac already resolved for a chat link. */
+    fun openInRepo(repo: String, path: String) {
+        outside = false
+        treeRoot = repo
+        openBrowserFile(path)
+    }
+
+    /** Opens a file outside the repositories read-only: an image through `fs.image`, anything else as text. */
+    fun openOutsideFile(abs: String) {
+        outside = true
+        openPath = abs
+        openFile = null
+        fileLoading = true
+        viewModelScope.launch {
+            try {
+                val f = if (isImagePath(abs)) client.fsImage(abs) else client.fsFile(abs)
+                if (openPath == abs) openFile = f
+            } catch (e: Exception) {
+                say(e.message)
+            }
+            if (openPath == abs) fileLoading = false
+        }
+    }
+
     fun openBrowserFile(path: String) {
         val id = agent ?: return
         openPath = path
@@ -409,6 +438,7 @@ class ReviewViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeBrowserFile() {
+        outside = false
         openLine = null
         openPath = null; openFile = null
         editing = false; draft = ""

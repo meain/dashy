@@ -196,6 +196,20 @@ suspend fun RemoteClient.fsSearch(agent: String, repo: String?, query: String, c
 suspend fun RemoteClient.fsImage(path: String): FsFile =
     call("fs.image", buildJsonObject { put("path", path) }, 120_000).decode()
 
+/** A chat code span that is a file: in a repository ([repo] and [path]) or elsewhere on the Mac ([outside], read-only). */
+@Serializable
+data class ResolvedPath(val repo: String? = null, val path: String = "", val abs: String = "", val line: Int? = null, val outside: Boolean = false)
+
+@Serializable private data class ResolveResult(val resolved: Map<String, ResolvedPath> = emptyMap())
+
+/** Which of [paths] (code spans from a reply) are files, decided by the Mac as its own chat links are. */
+suspend fun RemoteClient.fsResolve(agent: String, paths: List<String>): Map<String, ResolvedPath> =
+    call("fs.resolve", buildJsonObject { put("agent", agent); put("paths", JsonArray(paths.map(::JsonPrimitive))) }, 30_000).decode<ResolveResult>().resolved
+
+/** A text file anywhere on the Mac, read-only (a chat link to a file outside the agent's repositories). */
+suspend fun RemoteClient.fsFile(path: String): FsFile =
+    call("fs.file", buildJsonObject { put("path", path) }, 30_000).decode()
+
 suspend fun RemoteClient.fsWrite(agent: String, repo: String?, path: String, text: String, etag: String?): String =
     call("fs.write", buildJsonObject {
         put("agent", agent); repo?.let { put("repo", it) }

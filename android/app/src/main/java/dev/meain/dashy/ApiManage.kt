@@ -263,6 +263,15 @@ suspend fun RemoteClient.exportChat(agent: String, c: ExportChoice): ExportResul
 suspend fun RemoteClient.unqueue(agent: String, entry: String, edit: Boolean): String =
     call(if (edit) "queue.edit" else "queue.remove", buildJsonObject { put("agent", agent); put("entry", entry) }, 60_000).decode<TextResult>().text
 
+@Serializable private data class QueueCancelResult(val text: String? = null)
+
+/** Sends a repo-queued message now, whatever the other agents are doing. */
+suspend fun RemoteClient.queueRelease(agent: String) { call("queue.release", buildJsonObject { put("agent", agent) }) }
+
+/** Takes a repo-queued message back; returns its text for the composer. */
+suspend fun RemoteClient.queueCancel(agent: String): String? =
+    call("queue.cancel", buildJsonObject { put("agent", agent) }).decode<QueueCancelResult>().text
+
 // Context breakdown and compaction
 
 @Serializable data class BreakdownTop(val label: String = "", val tokens: Int = 0, val count: Int = 1)

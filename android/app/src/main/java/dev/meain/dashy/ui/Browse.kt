@@ -80,7 +80,10 @@ import dev.meain.dashy.textLines
 private object SaveConfirmed { var done = false }
 
 @Composable
-fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, openAbsolute: String? = null, onBack: () -> Unit) {
+fun BrowseScreen(
+    vm: DashyViewModel, agentId: String, snackbar: SnackbarHostState, openAbsolute: String? = null,
+    openLine: Int? = null, openRepo: String? = null, openOutside: Boolean = false, onBack: () -> Unit,
+) {
     val rv: ReviewViewModel = viewModel()
     val conn by vm.connection.collectAsState()
     val enabled = conn is ConnectionState.Connected
@@ -90,7 +93,17 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
         rv.attach(agentId)
         if (enabled) {
             if (openAbsolute != null) {
-                if (!opened) { opened = true; rv.closeBrowserFile(); rv.openAbsoluteFile(openAbsolute) }
+                if (!opened) {
+                    opened = true
+                    rv.closeBrowserFile()
+                    // A chat link: the Mac has resolved the file, so open it directly, at its line.
+                    rv.openLine = openLine
+                    when {
+                        openOutside -> rv.openOutsideFile(openAbsolute)
+                        openRepo != null -> rv.openInRepo(openRepo, openAbsolute.removePrefix(openRepo.trimEnd('/') + "/"))
+                        else -> rv.openAbsoluteFile(openAbsolute)
+                    }
+                }
             } else if (!rv.treeLoaded) rv.loadTree()
             if (rv.repos.isEmpty()) rv.loadRepos()
         }
@@ -117,17 +130,18 @@ fun BrowseScreen(vm: DashyViewModel, agentId: String, snackbar: SnackbarHostStat
     BackHandler(path != null) { back() }
 
     RvPage(
-        title = path?.substringAfterLast('/') ?: "Files", subtitle = path?.substringBeforeLast('/', "") ?: rv.treeRoot?.substringAfterLast('/'),
+        title = path?.substringAfterLast('/') ?: "Files",
+        subtitle = path?.substringBeforeLast('/', "")?.let { if (rv.outside) "$it · read-only" else it } ?: rv.treeRoot?.substringAfterLast('/'),
         snackbar = snackbar, onBack = back, vm = vm, rv = rv,
         actions = {
-            if (path != null && !editing) {
+            if (path != null && !editing && !rv.outside) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
                 IconButton({ rv.fetchRaw(path) { openInOtherApp(ctx, path, it) } }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open in another app") }
                 if (canRenderPath(path) && file?.text != null) IconButton({ showSource = !showSource }) {
                     Icon(if (showSource) Icons.Default.Language else Icons.Default.Code, if (showSource) "Show rendered" else "Show source")
                 }
             }
-            if (path != null && file != null && !editing && !file.binary && !file.tooLarge && file.text != null) {
+            if (path != null && file != null && !editing && !rv.outside && !file.binary && !file.tooLarge && file.text != null) {
                 IconButton({ rv.draft = file.text.orEmpty(); rv.editing = true }) { Icon(Icons.Default.Edit, "Edit") }
             }
         },
@@ -280,7 +294,7 @@ private fun FileView(rv: ReviewViewModel, path: String, file: FsFile?, showSourc
                     lines, twoGutters = false, comments = byLine, sel = sel, onTap = { sel = tapLine(sel, it) }, modifier = Modifier.weight(1f).fillMaxWidth(),
                     listState = list, current = hitLine,
                 )
-                if (anchor != null) Row(Modifier.fillMaxWidth().background(DC.card).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (anchor != null && !rv.outside) Row(Modifier.fillMaxWidth().background(DC.card).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ composing = true }, modifier = Modifier.weight(1f).height(44.dp), shape = RoundedCornerShape(12.dp)) {
                         Text(if (anchor.end > anchor.start) "Comment on lines ${anchor.start}–${anchor.end}" else "Comment on line ${anchor.start}")
                     }

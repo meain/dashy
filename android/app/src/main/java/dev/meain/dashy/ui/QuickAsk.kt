@@ -77,6 +77,7 @@ private fun AskField(value: String, onChange: (String) -> Unit, placeholder: Str
             value, onChange, Modifier.weight(1f).padding(vertical = 10.dp), enabled = enabled, maxLines = 4,
             textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.sp, color = if (enabled) DC.text else DC.faint),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
             decorationBox = { inner -> androidx.compose.foundation.layout.Box { if (value.isEmpty()) Text(placeholder, fontSize = 15.sp, color = DC.faint); inner() } },
         )
         IconButton(onSend, enabled = enabled && value.isNotBlank()) {

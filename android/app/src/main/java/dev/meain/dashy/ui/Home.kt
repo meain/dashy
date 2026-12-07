@@ -466,10 +466,13 @@ private fun MetaLine(a: AgentCard) {
         a.model?.takeIf { it.isNotBlank() }, "${(a.context * 100).toInt()}%".takeIf { a.context > 0 }, formatCost(a.cost).takeIf { it.isNotBlank() },
     )
     val wake = a.nextWakeup
-    if (bits.isNotEmpty() || wake != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val queue = a.queued
+    if (bits.isNotEmpty() || wake != null || queue != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (bits.isNotEmpty()) Text(bits.joinToString(" · "), fontSize = 11.sp, color = DC.faint)
         // An idle agent that will wake itself is not finished.
         if (wake != null) Pill(relFuture(wake.due)?.let { "wakes ~$it" } ?: "wakeup set", DC.bgy)
+        // A message waiting for the other agents in the repo (the Mac's ⌥↩).
+        if (queue != null) Pill(repoQueueLabel(queue), DC.need)
     }
 }
 

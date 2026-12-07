@@ -194,6 +194,7 @@ fun ThreadScreen(
     vm: DashyViewModel, agentId: String, readOnly: Boolean, snackbar: SnackbarHostState,
     onOpenSub: (String) -> Unit, onBack: () -> Unit,
     onReview: () -> Unit = {}, onComments: () -> Unit = {}, onBrowse: () -> Unit = {}, onOpenFile: (String) -> Unit = {},
+    onOpenPath: (dev.meain.dashy.ResolvedPath) -> Unit = {},
 ) {
     val thread by vm.thread.collectAsState()
     val agents by vm.agents.collectAsState()
@@ -276,9 +277,17 @@ fun ThreadScreen(
         }
     }
 
+    // Code spans in the thread that might be files go to the Mac in one batch; the ones it says exist become links.
+    val pathTick = Triple(thread.entries.size, last?.text?.length, enabled)
+    LaunchedEffect(agentId, pathTick) {
+        if (!enabled) return@LaunchedEffect
+        val spans = thread.entries.takeLast(80).filter { it.tool == null }.flatMap { dev.meain.dashy.pathSpans(it.text) }.distinct()
+        if (spans.isNotEmpty()) vm.resolvePaths(agentId, spans)
+    }
+    val pathLinks = remember(agentId, onOpenPath) { PathLinks({ vm.pathLinkFor(agentId, it) }, onOpenPath) }
     val openDiff = remember { { p: String -> diffPath = p } }
     val images: suspend (String) -> dev.meain.dashy.MdImageResult = remember(agentId) { { src -> vm.loadImage(agentId, src) } }
-    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub, LocalOpenDiff provides openDiff, LocalMdImages provides images) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenSub provides onOpenSub, LocalOpenDiff provides openDiff, LocalMdImages provides images, LocalPathLinks provides pathLinks) {
     Scaffold(
         containerColor = DC.bg,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -348,6 +357,7 @@ fun ThreadScreen(
                 }
                 val btw by vm.btw.collectAsState()
                 btw[agentId]?.let { BtwCard(agentId, it, vm, enabled) }
+                card?.queued?.let { q -> if (!readOnly) RepoQueueBanner(q, enabled, { vm.queueRelease(agentId) }) { vm.queueCancel(agentId) { t -> if (!t.isNullOrBlank()) inject = t } } }
                 val linkDrafts by vm.linkDrafts.collectAsState()
                 Composer(vm, agentId, enabled, working, meta, requests.isEmpty(), inject, linkDrafts[agentId], { vm.takeLinkDraft(agentId) }) { inject = null }
             }
@@ -1060,22 +1070,23 @@ fun MarkdownText(src: String) {
 
 @Composable
 private fun MdBlocks(blocks: List<Block>) {
+    val links = LocalPathLinks.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { b ->
             when (b) {
                 is Block.Heading -> Text(
-                    toAnnotated(b.spans), fontWeight = FontWeight.Bold,
+                    toAnnotated(b.spans, links), fontWeight = FontWeight.Bold,
                     fontSize = when (b.level) { 1 -> 20.sp; 2 -> 18.sp; else -> 16.sp },
                 )
-                is Block.Para -> Text(toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp)
+                is Block.Para -> Text(toAnnotated(b.spans, links), fontSize = 15.sp, lineHeight = 21.sp)
                 is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
                     Text(b.marker, fontSize = 15.sp, modifier = Modifier.width(22.dp), color = DC.muted)
-                    Text(toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp)
+                    Text(toAnnotated(b.spans, links), fontSize = 15.sp, lineHeight = 21.sp)
                 }
                 is Block.Task -> Row(Modifier.padding(start = (b.indent * 14).dp)) {
                     Text(if (b.checked) "☑" else "☐", fontSize = 15.sp, modifier = Modifier.width(22.dp), color = if (b.checked) DC.work else DC.muted)
                     Text(
-                        toAnnotated(b.spans), fontSize = 15.sp, lineHeight = 21.sp, color = if (b.checked) DC.muted else DC.text,
+                        toAnnotated(b.spans, links), fontSize = 15.sp, lineHeight = 21.sp, color = if (b.checked) DC.muted else DC.text,
                     )
                 }
                 is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
@@ -1095,12 +1106,13 @@ private fun MdBlocks(blocks: List<Block>) {
 
 @Composable
 private fun MdTable(t: Block.Table) {
+    val links = LocalPathLinks.current
     Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(6.dp)).border(1.dp, DC.line, RoundedCornerShape(6.dp))) {
         (listOf(t.header) + t.rows).forEachIndexed { r, row ->
             Row(Modifier.background(if (r == 0) DC.toolBg else Color.Transparent).height(IntrinsicSize.Min)) {
                 row.forEachIndexed { c, cell ->
                     Text(
-                        toAnnotated(cell), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
+                        toAnnotated(cell, links), fontSize = 13.sp, lineHeight = 18.sp, fontWeight = if (r == 0) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.widthIn(min = 64.dp, max = 220.dp).padding(horizontal = 8.dp, vertical = 5.dp),
                     )
                 }
@@ -1110,18 +1122,26 @@ private fun MdTable(t: Block.Table) {
     }
 }
 
-private fun toAnnotated(spans: List<Span>): AnnotatedString = buildAnnotatedString {
+private fun toAnnotated(spans: List<Span>, links: PathLinks? = null): AnnotatedString = buildAnnotatedString {
     for (s in spans) when (s) {
         is Span.Text -> append(s.text)
         // Emphasis can wrap links, so its content is parsed again.
-        is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(toAnnotated(parseInline(s.text))) }
-        is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(toAnnotated(parseInline(s.text))) }
-        is Span.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(toAnnotated(parseInline(s.text))) }
-        is Span.Code -> withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
+        is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(toAnnotated(parseInline(s.text), links)) }
+        is Span.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(toAnnotated(parseInline(s.text), links)) }
+        is Span.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(toAnnotated(parseInline(s.text), links)) }
+        is Span.Code -> {
+            // A code span the Mac found to be a file opens it, as clicking it does on the Mac.
+            val hit = links?.lookup(s.text.trim())
+            if (hit == null) withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
+            else withLink(LinkAnnotation.Clickable("file", TextLinkStyles(SpanStyle(color = DC.accent, textDecoration = TextDecoration.Underline))) { links.open(hit) }) {
+                withStyle(SpanStyle(fontFamily = Mono, fontSize = 13.sp, background = DC.toolBg)) { append(s.text) }
+            }
+        }
         is Span.Link -> withLink(LinkAnnotation.Url(s.url, TextLinkStyles(SpanStyle(color = DC.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Composer(
     vm: DashyViewModel, agentId: String, enabled: Boolean, working: Boolean, meta: Meta, showChips: Boolean,
@@ -1217,6 +1237,7 @@ private fun Composer(
                     .then(if (shellMode && shellAllowed) Modifier.clip(RoundedCornerShape(8.dp)).background(DC.needBg).padding(6.dp) else Modifier),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 16.sp, color = DC.text, lineHeight = 22.sp),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(DC.accent), maxLines = 8,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
                 decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message", fontSize = 16.sp, color = DC.faint); inner() } },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1247,20 +1268,58 @@ private fun Composer(
                 }
                 val canSend = enabled && (text.isNotBlank() || (atts.isNotEmpty() && dev.meain.dashy.btwQuestion(text) == null)) &&
                     (!shellMode || (shellAllowed && dev.meain.dashy.shellCommand(text) != null))
-                IconButton(
-                    onClick = {
-                        buzz()
-                        val btwQ = dev.meain.dashy.btwQuestion(text)
-                        if (shellMode) vm.shell(agentId, text.trim(), keep = false) { ok -> if (ok) { text = ""; fromLink = false } }
-                        else if (btwQ == null) vm.send(agentId, text.trim(), atts.map { it.first }) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
-                        else if (btwQ.isEmpty()) { vm.btwOpen(agentId); text = "" }
-                        else vm.btwAsk(agentId, btwQ) { ok -> if (ok) { text = ""; fromLink = false } }
-                    },
-                    enabled = canSend,
-                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }
+                // A plain message can also wait for the other agents in the repo (the Mac's ⌥↩): long-press Send.
+                val canQueue = canSend && !shellMode && dev.meain.dashy.btwQuestion(text) == null
+                fun sendNow(afterFree: Boolean) {
+                    buzz()
+                    val btwQ = dev.meain.dashy.btwQuestion(text)
+                    if (shellMode) vm.shell(agentId, text.trim(), keep = false) { ok -> if (ok) { text = ""; fromLink = false } }
+                    else if (btwQ == null) vm.send(agentId, text.trim(), atts.map { it.first }, afterFree) { ok -> if (ok) { text = ""; fromLink = false; atts.clear() } }
+                    else if (btwQ.isEmpty()) { vm.btwOpen(agentId); text = "" }
+                    else vm.btwAsk(agentId, btwQ) { ok -> if (ok) { text = ""; fromLink = false } }
+                }
+                var sendMenu by remember { mutableStateOf(false) }
+                Box {
+                    Box(
+                        Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                            .combinedClickable(enabled = canSend, onClick = { sendNow(false) }, onLongClick = { if (canQueue) { buzz(); sendMenu = true } }),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = if (canSend) DC.accent else DC.faint) }
+                    DropdownMenu(sendMenu, { sendMenu = false }) {
+                        DropdownMenuItem(text = { Column { Text("Send"); Text("now, or after this turn", fontSize = 11.sp, color = DC.muted) } }, onClick = { sendMenu = false; sendNow(false) })
+                        DropdownMenuItem(text = { Column { Text("Queue when repo is free"); Text("waits for the other agents here", fontSize = 11.sp, color = DC.muted) } }, onClick = { sendMenu = false; sendNow(true) })
+                    }
+                }
             }
         }
     }
+}
+
+/** What a repo-queued message (the Mac's ⌥↩) waits on, with Send now and Cancel (Cancel puts the text back in the composer). */
+@Composable
+internal fun RepoQueueBanner(q: dev.meain.dashy.QueueInfo, enabled: Boolean, sendNow: () -> Unit, cancel: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(10.dp, 8.dp, 10.dp, 0.dp).clip(RoundedCornerShape(12.dp)).background(DC.card).border(1.dp, DC.need, RoundedCornerShape(12.dp)).padding(10.dp)) {
+        Text(repoQueueLabel(q), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DC.need)
+        Text(
+            if (q.held) "Held after the Mac restarted: the turns it waited on were cut short. Send it or cancel."
+            else if (q.waitingOn.isEmpty()) "Sending…" else "Waiting for ${q.waitingOn.joinToString(", ")} in this repo",
+            fontSize = 12.sp, color = DC.muted,
+        )
+        q.text?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 13.sp, color = DC.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).alpha(0.6f)) }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(sendNow, enabled = enabled, shape = RoundedCornerShape(10.dp)) { Text("Send now") }
+            OutlinedButton(cancel, enabled = enabled, shape = RoundedCornerShape(10.dp)) { Text("Cancel", color = DC.err) }
+        }
+    }
+}
+
+/** "queued · 1st", or "queued · held" after a Mac restart. */
+internal fun repoQueueLabel(q: dev.meain.dashy.QueueInfo): String =
+    if (q.held) "queued · held" else "queued · " + ordinal(q.place)
+
+internal fun ordinal(n: Int): String {
+    val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+    return "$n$suffix"
 }
 
 /** A `!command` run: the command, exit code and time, and the output scrolling in a box (the Mac's card). */

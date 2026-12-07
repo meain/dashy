@@ -244,6 +244,7 @@ class MainActivity : FragmentActivity() {
                                             onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
                                             onBrowse = { nav.navigate("browse/$id") },
                                             onOpenFile = { nav.navigate("browse/$id?open=${Uri.encode(it)}") },
+                                            onOpenPath = { nav.navigate(chatFileRoute(id, it)) },
                                         )
                                     }
                                 }
@@ -277,6 +278,7 @@ class MainActivity : FragmentActivity() {
                                 onReview = { nav.navigate("review/$id") }, onComments = { nav.navigate("comments/$id") },
                                 onBrowse = { nav.navigate("browse/$id") },
                                 onOpenFile = { nav.navigate("browse/$id?open=${Uri.encode(it)}") },
+                                onOpenPath = { nav.navigate(chatFileRoute(id, it)) },
                             )
                         }
                         composable("review/{id}") { e ->
@@ -290,10 +292,19 @@ class MainActivity : FragmentActivity() {
                             CommentsScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar) { nav.popBackStack() }
                         }
                         composable(
-                            "browse/{id}?open={open}",
-                            arguments = listOf(navArgument("open") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                            "browse/{id}?open={open}&line={line}&repo={repo}&outside={outside}",
+                            arguments = listOf(
+                                navArgument("open") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                navArgument("line") { type = NavType.IntType; defaultValue = 0 },
+                                navArgument("repo") { type = NavType.StringType; nullable = true; defaultValue = null },
+                                navArgument("outside") { type = NavType.BoolType; defaultValue = false },
+                            ),
                         ) { e ->
-                            BrowseScreen(vm, e.arguments?.getString("id").orEmpty(), snackbar, e.arguments?.getString("open")) { nav.popBackStack() }
+                            BrowseScreen(
+                                vm, e.arguments?.getString("id").orEmpty(), snackbar, e.arguments?.getString("open"),
+                                openLine = e.arguments?.getInt("line")?.takeIf { it > 0 }, openRepo = e.arguments?.getString("repo"),
+                                openOutside = e.arguments?.getBoolean("outside") == true,
+                            ) { nav.popBackStack() }
                         }
                         composable(
                             "note?id={id}",
@@ -384,6 +395,10 @@ class MainActivity : FragmentActivity() {
         ).authenticate(info)
     }
 }
+
+/** The viewer route for a file a chat link named: the Mac says which repo it is in, or that it is outside them (read-only). */
+private fun chatFileRoute(agent: String, r: dev.meain.dashy.ResolvedPath): String =
+    "browse/$agent?open=${Uri.encode(r.abs)}&line=${r.line ?: 0}&outside=${r.outside}" + (r.repo?.let { "&repo=${Uri.encode(it)}" } ?: "")
 
 @androidx.compose.runtime.Composable
 private fun LockScreen(onUnlock: () -> Unit) {
