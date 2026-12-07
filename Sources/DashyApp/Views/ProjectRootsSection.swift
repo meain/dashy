@@ -2,48 +2,41 @@ import AppKit
 import DashyCore
 import SwiftUI
 
-/// Settings → Agents → Project roots: the folders the New Agent project picker (and the phone's project
+/// Settings → Agents → Environment → Project roots: the folders the New Agent project picker (and the phone's project
 /// list) scans for git and jj repos, each two levels deep.
-struct ProjectRootsSection: View {
+struct ProjectRootsRow: View {
     @Environment(AppModel.self) private var model
     @ViewState private var typed = ""
 
     private var roots: [String] { model.store.settings.projectRoots ?? [Format.tildify(ProjectIndex.defaultRoot)] }
 
     var body: some View {
-        Section("Project roots") {
-            ForEach(roots, id: \.self) { root in
-                HStack(spacing: 8) {
-                    Text(root).font(Typo.mono(size: 12)).lineLimit(1).truncationMode(.middle)
-                    if !Self.exists(root) {
-                        Text("missing, skipped").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+        SettingRow("roots", changed: model.store.settings.projectRoots != nil, onReset: { model.store.settings.projectRoots = nil }, stacked: true) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(roots, id: \.self) { root in
+                    HStack(spacing: 8) {
+                        Text(root).font(Typo.mono(size: 12)).lineLimit(1).truncationMode(.middle)
+                        if !Self.exists(root) {
+                            Text("missing, skipped").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                        Button("Remove") { set(roots.filter { $0 != root }) }
+                            .buttonStyle(.dashy).controlSize(.small)
                     }
-                    Spacer()
-                    Button("Remove") { set(roots.filter { $0 != root }) }
+                }
+                if roots.isEmpty {
+                    Text("No roots: the picker offers recent projects and typed paths only.")
+                        .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                }
+                HStack(spacing: 6) {
+                    FieldBox(prompt: "~/worksapces", text: $typed, mono: true)
+                        .onSubmit { add(typed) }
+                    Button("Add") { add(typed) }
                         .buttonStyle(.dashy).controlSize(.small)
+                        .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Choose…") { choose() }.buttonStyle(.dashy).controlSize(.small)
                 }
             }
-            if roots.isEmpty {
-                Text("No roots: the picker offers recent projects and typed paths only.")
-                    .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 6) {
-                // A grouped Form right-aligns a labelled field; this one has no label.
-                FieldBox(prompt: "~/worksapces", text: $typed, mono: true)
-                    .labelsHidden().multilineTextAlignment(.leading)
-                    .onSubmit { add(typed) }
-                Button("Add") { add(typed) }
-                    .buttonStyle(.dashy).controlSize(.small)
-                    .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Choose…") { choose() }.buttonStyle(.dashy).controlSize(.small)
-                if model.store.settings.projectRoots != nil {
-                    Button("Reset") { model.store.settings.projectRoots = nil }
-                        .buttonStyle(.dashyBorderless).controlSize(.small)
-                        .help("Back to ~/dev alone")
-                }
-            }
-            Text("The project picker and the phone's project list offer git and jj repos up to two folders below each root (`~/dev/<group>/<repo>`). Missing folders are skipped. Recent projects and typed paths work wherever they are.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
 

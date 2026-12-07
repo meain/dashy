@@ -1475,7 +1475,7 @@ struct HeaderCapsule: View {
     }
 }
 
-/// Shows while Dashy really holds the keep-awake assertion: the setting is on and an agent is working or has background tasks or subagents running. Just a label: turning it off is in Settings → Power.
+/// Shows while Dashy really holds the keep-awake assertion: the setting is on and an agent is working or has background tasks or subagents running. Just a label: turning it off is in Settings → General.
 struct AwakePill: View {
     var body: some View {
         if let awake = AppDelegate.shared?.awake, awake.isHolding {
@@ -1486,7 +1486,7 @@ struct AwakePill: View {
             .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
             .padding(.horizontal, 8).padding(.vertical, 2.5)
             .background(Palette.work.opacity(0.12), in: Capsule())
-            .help("Dashy is keeping the Mac awake while agents work. Change this in Settings → Power.")
+            .help("Dashy is keeping the Mac awake while agents work. Change this in Settings → General.")
         }
     }
 }

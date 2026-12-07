@@ -103,7 +103,7 @@ enum Tour {
         - Notes (\(Shortcut.notes.label)): create the note "Tour cheat-sheet" with note_create listing the shortcuts \
         you taught. You cannot open it for them: tell them to press \(Shortcut.notes.label) (the drawer opens along the \
         bottom, on the note they used last, so they may need to pick "Tour cheat-sheet" in its tabs). The editor uses \
-        Vim keys by default, so warn them first: press i to type, Esc to stop; Settings → System has a switch to turn \
+        Vim keys by default, so warn them first: press i to type, Esc to stop; Settings → General has a switch to turn \
         Vim keys off. Your turn: type a line, then read it back with note_read to show agents see the same note.
         - Schedules and Later: explain in two sentences (recurring agents; a queue behind busy repos). Create nothing.
         - Menu bar, phone and settings: explain in a few lines (the menu bar popup, the phone remote in Settings, fonts \

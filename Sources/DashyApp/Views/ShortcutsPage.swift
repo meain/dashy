@@ -26,7 +26,7 @@ struct ShortcutsPage: View {
         ]),
         ("Notes", [
             ("⌘W  ⌘[ ⌘]", "In a note: close the tab (the note stays), previous or next note (they follow Archive and the card keys)"),
-            ("Esc  i a o  /", "Vim in a note: Esc for normal mode, i a o to type, / to search, u to undo (off in Settings → System)"),
+            ("Esc  i a o  /", "Vim in a note: Esc for normal mode, i a o to type, / to search, u to undo (off in Settings → General)"),
             ("Click [ ]", "Tick or untick a task (markdown)"),
             ("Double-click tab", "Open that note in its own window (also: drag the tab out, or right-click)"),
         ]),

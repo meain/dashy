@@ -9,42 +9,77 @@ struct DebuggingPage: View {
     var fixedFreeze: HangWatchdog.Freeze?
     @ViewState private var freeze: HangWatchdog.Freeze? = nil
     @ViewState private var copied = false
+    @ViewState private var confirmReset = false
+    @Binding var target: String?
+
+    init(fixedFreeze: HangWatchdog.Freeze? = nil, target: Binding<String?> = .constant(nil)) {
+        self.fixedFreeze = fixedFreeze
+        self._target = target
+    }
 
     private var on: Bool { model.store.settings.catchesFreezes }
 
     var body: some View {
-        Form {
-            Section("Freeze watchdog") {
-                Toggle("Catch freezes", isOn: Binding(get: { on }, set: { set($0) }))
-                    .toggleStyle(DashyCheckboxStyle())
-                    .disabled(HangWatchdog.forcedOff)
-                Text(HangWatchdog.forcedOff
-                     ? "Turned off by DASHY_HANG_WATCHDOG=0 for this run."
-                     : "When the window stops responding for over 0.75 s, the main thread's call stack is recorded every quarter second. Costs a tiny check four times a second; nothing is sent anywhere.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Last freeze")
-                    Spacer()
-                    Text(lastText).font(Typo.mono(size: 11)).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
+        SettingsScroll(page: .debugging, target: $target) {
+            SettingsGroup("Freeze watchdog") {
+                SettingToggle("watchdog", isOn: Binding(get: { on }, set: { set($0) }), default: false,
+                              enabled: !HangWatchdog.forcedOff,
+                              detail: HangWatchdog.forcedOff ? "Turned off by DASHY_HANG_WATCHDOG=0 for this run." : nil)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Last freeze").font(Typo.ui(size: 13, weight: .medium))
+                        Spacer()
+                        Text(lastText).font(Typo.mono(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    if let f = fixedFreeze ?? freeze {
+                        Text("Mostly in \(f.top)").font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    HStack {
+                        Button(copied ? "Copied" : "Copy agent instructions") { copyInstructions() }.buttonStyle(.dashy)
+                        Button("Open logs folder") { openLogs() }.buttonStyle(.dashy)
+                        Spacer()
+                    }
+                    Text("Paste the instructions into an agent after a freeze. They say where the recordings are and how to read them, and that nothing should change until you approve.")
+                        .font(Typo.ui(size: 11)).foregroundStyle(.secondary)
                 }
-                if let f = fixedFreeze ?? freeze {
-                    Text("Mostly in \(f.top)")
-                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                .padding(.vertical, 10).padding(.horizontal, 12)
+            }
+            SettingsGroup("Data") {
+                SettingRow("dataFolder") {
+                    Button("Open") { NSWorkspace.shared.open(DashyPaths.appSupport) }
                 }
-                HStack {
-                    Button(copied ? "Copied" : "Copy agent instructions") { copyInstructions() }
-                        .buttonStyle(.dashy)
-                    Button("Open logs folder") { openLogs() }.buttonStyle(.dashy)
-                    Spacer()
+                SettingRow("resetAll") {
+                    Button("Reset…") { confirmReset = true }
+                        .foregroundStyle(Palette.error)
                 }
-                Text("Paste the instructions into an agent after a freeze. They say where the recordings are and how to read them, and that nothing should change until you approve.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .alert("Reset all settings?", isPresented: $confirmReset) {
+            Button("Reset", role: .destructive) { resetAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Every setting goes back to its default, except the phone remote. Agents, notes and schedules are kept.")
+        }
         .onAppear { freeze = HangWatchdog.lastFreeze() }
         .onReceive(NotificationCenter.default.publisher(for: HangWatchdog.didRecord)) { _ in freeze = HangWatchdog.lastFreeze() }
+    }
+
+    /// Back to a fresh `AppSettings`, keeping what isn't a preference (the sort, the welcome card, the phone remote)
+    /// and re-applying what the app reads once at launch.
+    private func resetAll() {
+        let old = model.store.settings
+        var fresh = AppSettings()
+        fresh.overviewSort = old.overviewSort
+        fresh.welcomeDismissed = old.welcomeDismissed
+        fresh.remoteEnabled = old.remoteEnabled
+        fresh.remotePort = old.remotePort
+        fresh.remoteIroh = old.remoteIroh
+        fresh.remoteIrohOnly = old.remoteIrohOnly
+        model.store.settings = fresh
+        FontSettings.shared.load(fresh)
+        HangWatchdog.shared.setEnabled(false)
+        AppDelegate.shared.awake.update()
+        AppDelegate.shared.menuBar?.setHotKey(code: HotKeyManager.defaultKeyCode, modifiers: HotKeyManager.defaultModifiers)
     }
 
     private var lastText: String {

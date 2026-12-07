@@ -145,7 +145,7 @@ public enum Health {
         if s.adapterPath == nil {
             out.append(HealthRow(
                 id: "adapter", tier: .needed, title: "ACP adapter",
-                detail: "Not installed. Run scripts/install-adapter.sh from the Dashy repo, or set its path in Settings → Agents.",
+                detail: "Not installed. Run scripts/install-adapter.sh from the Dashy repo, or set its path in Settings → Environment.",
                 state: .problem))
         } else {
             let v = s.adapterVersion.map { " \($0)" } ?? ""
@@ -156,7 +156,7 @@ public enum Health {
         if s.claudePath == nil {
             out.append(HealthRow(
                 id: "claude", tier: .needed, title: "claude CLI",
-                detail: "Not found on your login PATH. Agents are Claude Code sessions, so none can start. Install it or set its path in Settings → Agents.",
+                detail: "Not found on your login PATH. Agents are Claude Code sessions, so none can start. Install it or set its path in Settings → Environment.",
                 state: .problem))
         } else if s.claudeSignedIn == false {
             out.append(HealthRow(

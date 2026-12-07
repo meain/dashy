@@ -29,7 +29,7 @@ Changing the address later (for example moving from the LAN address to the Tails
 
 ## Limits
 
-- **The Mac has to be awake and running Dashy.** Tailscale can't wake a sleeping Mac. Closing the lid sleeps it. Settings → System → "Keep the Mac awake while an agent is working" only covers idle sleep.
+- **The Mac has to be awake and running Dashy.** Tailscale can't wake a sleeping Mac. Closing the lid sleeps it. Settings → General → "Keep the Mac awake while an agent is working" only covers idle sleep.
 - **Tailscale has to be running on both devices.** If the phone's VPN is turned off, or the Mac's Tailscale is signed out (keys expire unless disabled in the admin console), the app shows "Mac unreachable".
 - **Push when the app is closed is a separate feature.** The "Stay connected in background" service keeps a connection while the app is closed, but a fully stopped app gets no alert. A notification path through ntfy is planned, not built.
 - **The macOS firewall.** If it is on, allow incoming connections for Dashy the first time it asks. A prompt left unanswered looks like a hang from the phone.

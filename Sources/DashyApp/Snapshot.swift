@@ -683,6 +683,22 @@ enum SnapshotRunner {
         case "voice":
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))
+        case "settings", "settings-defaults", "settings-context", "settings-env", "settings-ai", "settings-links", "settings-appearance",
+             "settings-search", "settings-nav", "settings-voice":
+            // The Settings window (grouped sidebar, rows with help). `settings-search` has "cache" typed; the page
+            // scenes start with every More and Show me open, `settings-nav` shows a page as it is at rest.
+            size = NSSize(width: 860, height: 640)
+            model.store.settings.defaultMode = "plan"
+            model.store.settings.idleCompactionMinTokens = 200_000
+            model.store.settings.projectRoots = ["~/dev", "~/worksapces"]
+            let pages: [String: SettingsPage] = ["settings-defaults": .defaults, "settings-context": .context, "settings-env": .environment,
+                                                  "settings-ai": .ai, "settings-links": .links, "settings-appearance": .appearance,
+                                                  "settings-voice": .voice, "settings-nav": .defaults]
+            var view = SettingsView()
+            view.startPage = pages[scene] ?? (scene == "settings" ? .context : nil)
+            view.startQuery = scene == "settings-search" ? "cache" : ""
+            view.openAll = !["settings", "settings-nav", "settings-search"].contains(scene)
+            content = AnyView(view.environment(model).dashyControls().background(.background))
         case "settings-shortcuts":
             // Settings → Shortcuts with one conflict (Find note moved onto ⌘F), one unassigned key and one rebind.
             size = NSSize(width: 640, height: 1700)
@@ -705,7 +721,7 @@ enum SnapshotRunner {
             let host = RemoteHost(store: model.store, devices: devices)
             content = AnyView(VStack(spacing: 0) {
                 RemotePage(host: host).frame(height: 560)
-                Form { ProjectRootsSection() }.formStyle(.grouped)
+                ScrollView { SettingsGroup("Folders") { ProjectRootsRow() }.padding(20) }
             }.environment(model).dashyControls().background(.background))
         case "settings-health", "settings-health-problem":
             // Settings → Health: calm (optional open, a few allowed) or with a signed-out claude and an unreadable root.

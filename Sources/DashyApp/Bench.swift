@@ -113,12 +113,12 @@ enum BenchRunner {
         for _ in 0..<rounds { for id in ids { selects.append(time { model.select(id) }) } }
         report("select", selects)
 
-        // Settings: build a fresh window's worth of the Appearance section (the font pickers) each time.
+        // Settings: build a fresh window's worth of the Appearance page (the font pickers) each time.
         var settings: [Double] = []
         for _ in 0..<3 {
             let w = OffscreenWindow(size: NSSize(width: 580, height: 680), styleMask: [.titled])
             let t0 = CFAbsoluteTimeGetCurrent()
-            let h = NSHostingView(rootView: Form { AppearanceSection() }.formStyle(.grouped).environment(model).frame(width: 580, height: 680))
+            let h = NSHostingView(rootView: AppearancePage(target: .constant(nil)).environment(model).frame(width: 580, height: 680))
             w.contentView = h
             w.orderFrontRegardless()
             h.layoutSubtreeIfNeeded()

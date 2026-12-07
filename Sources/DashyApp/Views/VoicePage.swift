@@ -7,60 +7,59 @@ import SwiftUI
 struct VoicePage: View {
     @Environment(AppModel.self) private var model
     @ViewState private var voices: [SpeechVoiceInfo] = []
+    @Binding var target: String?
+
+    init(target: Binding<String?> = .constant(nil)) { self._target = target }
 
     var body: some View {
-        @Bindable var store = model.store
-        Form {
-            Section("Voice") {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        voiceRow(id: nil, name: "System default", detail: "The voice your Mac uses for your language", quality: nil)
-                        ForEach(voices) { v in
-                            Divider()
-                            voiceRow(id: v.id, name: v.name, detail: v.language, quality: v.quality)
+        let store = model.store
+        let speed = store.settings.speechSpeed
+        let premium = voices.filter { $0.quality == .premium }.count
+        let enhanced = voices.filter { $0.quality == .enhanced }.count
+        SettingsScroll(page: .voice, target: $target) {
+            SettingsGroup("Voice") {
+                SettingRow("voiceList", changed: store.settings.speechVoice != nil, onReset: { store.settings.speechVoice = nil },
+                           detail: premium + enhanced == 0
+                               ? "No Enhanced or Premium voices installed: System Settings → Accessibility → Spoken Content → System voice → Manage Voices."
+                               : "Installed: \(enhanced) Enhanced, \(premium) Premium.",
+                           stacked: true) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                voiceRow(id: nil, name: "System default", detail: "The voice your Mac uses for your language", quality: nil)
+                                ForEach(voices) { v in
+                                    Divider()
+                                    voiceRow(id: v.id, name: v.name, detail: v.language, quality: v.quality)
+                                }
+                            }
                         }
+                        .frame(maxHeight: 200)
+                        Button("Open Accessibility settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension")!)
+                        }
+                        .controlSize(.small)
                     }
                 }
-                .frame(maxHeight: 210)
-                let premium = voices.filter { $0.quality == .premium }.count
-                let enhanced = voices.filter { $0.quality == .enhanced }.count
-                Text("Installed: \(enhanced) Enhanced, \(premium) Premium. Only voices installed on your Mac are listed. Standard voices sound robotic; Enhanced and Premium ones sound much better and are a free download: System Settings → Accessibility → Spoken Content → System voice → Manage Voices. Then reopen this page.")
-                    .font(.caption).foregroundStyle(premium + enhanced == 0 ? Palette.need : .secondary)
-                Button("Open Accessibility settings") {
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension")!)
-                }
-                .controlSize(.small)
             }
-            Section("Speed") {
-                let speed = store.settings.speechSpeed
-                HStack {
-                    Slider(value: Binding(get: { speed }, set: { model.setSpeechSpeed($0) }), in: 0.5...3)
-                    Text(ListenPill.speedLabel(speed)).font(Typo.mono(size: 12)).frame(width: 48, alignment: .trailing)
-                    previewButton(id: store.settings.speechVoice, label: "Preview")
+            SettingsGroup("Speed") {
+                SettingRow("voiceSpeed", changed: speed != 1, onReset: { model.setSpeechSpeed(1) }) {
+                    HStack(spacing: 8) {
+                        Slider(value: Binding(get: { speed }, set: { model.setSpeechSpeed($0) }), in: 0.5...3).frame(width: 130)
+                        Text(ListenPill.speedLabel(speed)).font(Typo.mono(size: 12)).frame(width: 44, alignment: .trailing)
+                        previewButton(id: store.settings.speechVoice, label: "Preview")
+                    }
                 }
-                Text("1× is the voice's normal pace. It changes while a message is being read, so you can tune it by ear.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("While reading") {
-                Picker("Highlight", selection: Binding(get: { store.settings.speechHighlight ?? "word" },
-                                                       set: { store.settings.speechHighlight = $0 == "word" ? nil : $0 })) {
-                    Text("Off").tag("off")
-                    Text("Sentence").tag("sentence")
-                    Text("Sentence and word").tag("word")
-                }
-                Toggle("Scroll the chat along with the voice", isOn: Binding(get: { store.settings.speechFollows },
-                                                                          set: { store.settings.speechFollow = $0 ? nil : false }))
-                    .toggleStyle(DashyCheckboxStyle())
-                Picker("Code blocks and tables", selection: Binding(get: { store.settings.speechCodeMode },
-                                                                    set: { store.settings.speechCode = $0 == .skip ? nil : $0.rawValue })) {
-                    Text("Skip them").tag(SpeechCodeMode.skip)
-                    Text("Say \"code block\" or \"table\"").tag(SpeechCodeMode.announce)
-                }
-                Text("Press Listen under an agent message, or ⇧⌘L for the last reply. Paths, links and hashes are shortened when read.")
-                    .font(.caption).foregroundStyle(.secondary)
+            SettingsGroup("While reading", footer: "Press Listen under an agent message, or ⇧⌘L for the last reply. Paths, links and hashes are shortened when read.") {
+                SettingMenu("voiceHighlight", selection: Binding(get: { store.settings.speechHighlight ?? "word" },
+                                                                 set: { store.settings.speechHighlight = $0 == "word" ? nil : $0 }),
+                            options: [("off", "Off"), ("sentence", "Sentence"), ("word", "Sentence and word")], default: "word")
+                SettingToggle("voiceFollow", isOn: Binding(get: { store.settings.speechFollows }, set: { store.settings.speechFollow = $0 ? nil : false }), default: true)
+                SettingMenu("voiceCode", selection: Binding(get: { store.settings.speechCodeMode },
+                                                            set: { store.settings.speechCode = $0 == .skip ? nil : $0.rawValue }),
+                            options: [(SpeechCodeMode.skip, "Skip them"), (SpeechCodeMode.announce, "Say “code block”")], default: .skip)
             }
         }
-        .formStyle(.grouped)
         .onAppear {
             voices = SpeechVoices.available()
             model.warmUpSpeech()
