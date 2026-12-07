@@ -54,7 +54,7 @@ Your attention is the scarce resource. Agents blocked on you float to the top, a
 - **Agents can talk back through the `dashy` MCP server**: a live status line and tag on their card, desktop notifications, widgets (compact cards for progress, steps, stats, tables, checklists, callouts and buttons, folded to a one-line summary) and rendered reports in the Widgets tab, or one-off inline in the chat with `widget_show` (each widget pops out into a window with a keep-on-top toggle that stays live with its card), review comments on your diff, a request to open a commit in Review, messages to other agents (`send_agent_message`), starting new agents (`new_agent`, like `dashy-cli new`), and `open_file` / `show_comment` to take you to a file or one of their comments in the Review's Files tab (HTML pages they write render there; with several repos in the review the Files tree has a repo menu). The Files tree folds away, and you can create files (`+` or right-click) and move files or folders to the Trash from it. It lists what the repository tracks plus untracked files, leaving out ignored ones (build output, dependencies); the Ignored chip lists every file on disk instead (up to 20,000, with a notice when there are more). Folders without jj or git list everything.
 - **Every agent knows Dashy out of the box**: the app passes a bundled plugin (`Plugin/`, copied to `Contents/Resources/dashy-plugin`) with a `dashy` skill on every session, so agents know how to use images, mermaid, inline widgets, the Widgets tab, the board, schedules, `dashy-cli` and `dashy://` links without anyone editing their own `CLAUDE.md` or skills. A short capability list also goes into the system prompt (`DashyMCP.instructions`). Your own `~/.claude` skills and instructions still load next to it.
 - **Project environment**: agents start inside the project's direnv environment (nix flakes, `use nix`, anything in the `.envrc`), so their commands see the same tools as your shell. A blocked `.envrc` is offered an "Allow", a changed one a "Reload", and Settings can turn it off globally or per project.
-- **Project roots** (Settings → Environment): the folders the New Agent project picker and the phone's project list scan for git and jj repos, two levels deep each (default `~/dev`; add `~/worksapces` or anywhere else). Missing folders are skipped.
+- **Project roots** (Settings → Environment): the folders the New Agent project picker and the phone's project list scan for git and jj repos, two levels deep each (default `~/dev`; add `~/workspaces` or anywhere else). Missing folders are skipped.
 - **Multi-repo review**: Review covers every directory an agent touched, with per-file and per-commit "reviewed" marks that go stale when the diff changes, syntax highlighting, wrap toggle, expand beyond hunks, generated files (lockfiles, vendored folders, `linguist-generated` from `.gitattributes`) folded and labelled, files changing more than 1,500 lines folded behind a "Large diff — Show" row, and a find field over the diff text (`/`, ⌥⌘F; ⌘G and ⇧⌘G step through matches). Paired removed and added lines mark the words that changed (in Review and in the chat's edit cards, which get syntax colours too). "Ignore whitespace" in the Review header re-diffs without whitespace-only changes (remembered; ticks mean the same in both modes). The diff refreshes quietly during a long turn (every 12 s once the agent has run a tool that could change files) and when Dashy comes to the front, keeping your place and never while you write a comment; the header says when it was last read. A keyboard path covers hunks, a line cursor, ranges, comments, folds and threads (see Keyboard).
 - **Pins and tags**: pin agents to a section at the top of Overview, and label cards with a coloured tag.
 - **Notifications**: "needs you" requests, agent `notify` calls and schedule problems notify unless you're looking at that agent's chat. "Done" notifications are also held back while Dashy is the frontmost app; Settings → Notifications has a switch to get them anyway.
@@ -109,6 +109,20 @@ open build/Dashy.app
 ```
 
 Running from the bundle matters: notifications, the Dock badge and the menu bar item need a bundle identifier.
+
+`make help` lists the shortcuts (`make app`, `make test`, `make debug-open` and so on). `make app` also builds the iroh sidecar (`dashy-iroh`, which lets the phone connect away from home) when `cargo` is on the PATH; without it the phone remote works on the local network only. Rust comes from `nix develop path:iroh`.
+
+### Android app
+
+The phone app lives in `android/`. Nothing outside the repo is needed except the Android SDK, which is not managed by nix:
+
+- Install an Android SDK with platform 34, build-tools 34.0.0 and NDK 27.2.12479018 (for example with `sdkmanager`), at `~/Android/sdk-dashy`. To keep it elsewhere, set `DASHY_ANDROID_SDK` to its path before running the commands below.
+- Build and run the unit tests: `cd android && nix develop path:. --command ./gradlew --no-daemon assembleDebug testDebugUnitTest`. The flake provides JDK 17 and Gradle. The APK lands in `android/app/build/outputs/apk/debug/app-debug.apk`; install it with `adb install -r`.
+- Optional, for connecting away from home: `nix develop path:iroh --command ../scripts/build-iroh-android.sh` cross-compiles `dashy-iroh` into `android/app/src/main/jniLibs/` (needs the NDK above). It is gitignored, so each checkout builds its own.
+- Optional, for mermaid diagrams in the phone's chat: `make mermaid` installs the pinned mermaid.js, which the Android build copies in. Without it the app shows mermaid blocks as code.
+- The QR scanner uses Google Play Services (`play-services-code-scanner`), so scanning needs a device with Google Play. Pairing by typing the code and address works without it.
+
+Pair the phone from Settings → Phone remote, or with `dashy-cli remote pair`.
 
 ## Development
 
