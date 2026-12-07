@@ -144,13 +144,12 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// Context size, in tokens, an idle agent must have reached to be compacted (nil = 100,000).
     public var idleCompactionMinTokens: Int?
     /// Show a countdown on the card in the last ten minutes before it happens (nil = on).
-    public var idleCompactionCountdown: Bool?
     /// Ask for the 1-hour prompt cache for agents that would get the 5-minute one (API key or usage
     /// credits). It costs more per cache write, and gives idle compaction a window to work in (nil = off).
     public var forceOneHourCache: Bool?
     public var idleCompactionConfig: IdleCompaction.Config {
-        IdleCompaction.Config(enabled: idleCompaction ?? true, minTokens: max(20_000, idleCompactionMinTokens ?? 100_000),
-                              countdown: idleCompactionCountdown ?? true)
+        IdleCompaction.Config(enabled: idleCompaction ?? true, minTokens: max(20_000, idleCompactionMinTokens ?? 300_000),
+                              countdown: true)
     }
     /// The welcome card on the empty Overview was dismissed, or the tour was taken (nil = not yet; an install that
     /// already has agents, schedules or board entries counts as having seen it, see `AgentStore.settleWelcome`).

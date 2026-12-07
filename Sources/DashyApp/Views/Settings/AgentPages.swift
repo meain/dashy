@@ -95,13 +95,10 @@ struct ContextPage: View {
         SettingsScroll(page: .context, target: $target) {
             SettingsGroup("Idle compaction") {
                 SettingToggle("compact", isOn: Binding(get: { on }, set: { store.settings.idleCompaction = $0 ? nil : false }), default: true)
-                SettingMenu("compactMin", selection: Binding(get: { store.settings.idleCompactionMinTokens ?? 100_000 },
-                                                             set: { store.settings.idleCompactionMinTokens = $0 == 100_000 ? nil : $0 }),
+                SettingMenu("compactMin", selection: Binding(get: { store.settings.idleCompactionMinTokens ?? 300_000 },
+                                                             set: { store.settings.idleCompactionMinTokens = $0 == 300_000 ? nil : $0 }),
                             options: [50_000, 100_000, 150_000, 200_000, 300_000, 500_000].map { ($0, CompactionText.tokens($0)) },
-                            default: 100_000, enabled: on)
-                SettingToggle("compactCount", isOn: Binding(get: { store.settings.idleCompactionCountdown != false },
-                                                            set: { store.settings.idleCompactionCountdown = $0 ? nil : false }),
-                              default: true, enabled: on)
+                            default: 300_000, enabled: on)
             }
             SettingsGroup("Cache", footer: "Applies to agents started or resumed after you change it.") {
                 SettingToggle("hourCache", isOn: Binding(get: { store.settings.forceOneHourCache == true }, set: { store.settings.forceOneHourCache = $0 ? true : nil }), default: false)

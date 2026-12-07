@@ -47,7 +47,7 @@ func theSkipRules() {
 @Test
 func settingsDefaultToOnAtAHundredThousand() {
     var s = AppSettings()
-    #expect(s.idleCompactionConfig == IdleCompaction.Config(enabled: true, minTokens: 100_000, countdown: true))
+    #expect(s.idleCompactionConfig == IdleCompaction.Config(enabled: true, minTokens: 300_000, countdown: true))
     s.idleCompaction = false
     s.idleCompactionMinTokens = 5_000
     #expect(!s.idleCompactionConfig.enabled)
@@ -85,7 +85,7 @@ func theTickLeavesAgentsThatAreNotDue() {
     let store = AgentStore(persistence: nil)
     var rec = AgentRecord(title: "a", cwd: "/tmp/a", projectPath: "/tmp/a")
     rec.sessionId = "s1"
-    let s = AgentSession.fixture(record: rec, updates: [.usage(UsageInfo(used: 150_000, size: 1_000_000, cost: nil))])
+    let s = AgentSession.fixture(record: rec, updates: [.usage(UsageInfo(used: 350_000, size: 1_000_000, cost: nil))])
     s.idleCompactionConfig = { config }
     s.setCacheClock(CacheClock(lastRequestAt: Date().addingTimeInterval(-600), ttl: 3600))
     store.load(fixtures: [s])

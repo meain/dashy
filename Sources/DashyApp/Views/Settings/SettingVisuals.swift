@@ -13,7 +13,6 @@ struct SettingVisualView: View {
             case .isolation: isolation
             case .quickAgent: quickAgent
             case .compaction: compaction
-            case .cardCountdown: cardCountdown
             case .workspaces: workspaces
             case .projectRoots: projectRoots
             case .linkGroups: linkGroups
@@ -156,23 +155,6 @@ struct SettingVisualView: View {
             Rectangle().fill(color).frame(width: 2, height: 22)
         }
         .position(x: min(max(w * x, 40), w - 50), y: 18)
-    }
-
-    private var cardCountdown: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
-                panel("In the last ten minutes") {
-                    Text("api-fix").font(Typo.ui(size: 12, weight: .medium))
-                    Text("idle · compacts in 2m").font(Typo.ui(size: 11)).foregroundStyle(Palette.need)
-                    Capsule().fill(Palette.need).frame(width: 70, height: 3)
-                }
-                panel("After it ran") {
-                    Text("api-fix").font(Typo.ui(size: 12, weight: .medium))
-                    Text("idle · compacted · Undo").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-            caption("Left: the countdown. Right: once it has run.")
-        }
     }
 
     private var workspaces: some View {

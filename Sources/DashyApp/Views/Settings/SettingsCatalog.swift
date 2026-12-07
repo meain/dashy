@@ -2,7 +2,7 @@ import Foundation
 
 /// A picture that explains a setting better than a sentence does (drawn by `SettingVisualView`).
 enum SettingVisual: String {
-    case chatRail, focusMode, isolation, quickAgent, compaction, cardCountdown, workspaces, projectRoots
+    case chatRail, focusMode, isolation, quickAgent, compaction, workspaces, projectRoots
     case linkGroups, linkStatus, iroh, quickReplies, keepAwake
 }
 
@@ -148,8 +148,6 @@ enum SettingsCatalog {
                     visual: .compaction, keywords: "cache tokens summary cost"),
         SettingMeta(id: "compactMin", page: .context, group: "Idle compaction", title: "Only when the context is above",
                     help: "Small conversations aren't worth compacting."),
-        SettingMeta(id: "compactCount", page: .context, group: "Idle compaction", title: "Countdown on the card",
-                    help: "Shows “compacts in 2m” during the last ten minutes.", visual: .cardCountdown),
         SettingMeta(id: "hourCache", page: .context, group: "Cache", title: "Ask for the 1-hour cache",
                     help: "Only matters for agents on an API key or usage credits. It costs more per cache write.",
                     keywords: "prompt cache ttl"),
