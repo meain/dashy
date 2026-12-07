@@ -21,7 +21,7 @@
           JAVA_HOME = "${jdk}";
 
           shellHook = ''
-            export ANDROID_HOME="${DASHY_ANDROID_SDK:-$HOME/Android/sdk-dashy}"
+            export ANDROID_HOME="''${DASHY_ANDROID_SDK:-$HOME/Android/sdk-dashy}"
             export ANDROID_SDK_ROOT="$ANDROID_HOME"
             export PATH="$ANDROID_HOME/platform-tools:$PATH"
             echo "Dashy dev shell — JDK $(java -version 2>&1 | head -n1 | sed 's/.*\"\(.*\)\".*/\1/')"
