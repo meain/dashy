@@ -49,7 +49,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "fork": return ["title", "wait", "timeout", "entry", "turn"]
         case "forks": return ["tree", "root", "all"]
         case "versions", "switch", "branch": return []
-        case "debug": return ["windows", "sidechat", "btw"].contains(sub ?? "") ? [] : ["window"]
+        case "debug": return ["windows", "sidechat", "btw"].contains(sub) ? [] : ["window"]
         case "compact": return ["undo", "redo", "list"]
         case "bookmark", "pin": return ["off"]
         case "env": return ["allow", "reload", "skip"]

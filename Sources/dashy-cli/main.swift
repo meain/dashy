@@ -524,7 +524,7 @@ func runParallel(_ o: Options) async -> Int32 {
     let original = card
     let originalSession = original.sessionId
     do {
-        try await store.rewind(card, at: firstReply.id, kind: .fork)
+        _ = try await store.rewind(card, at: firstReply.id, kind: .fork)
     } catch {
         out("FAIL fork while working: \(error)")
         store.shutdown()
