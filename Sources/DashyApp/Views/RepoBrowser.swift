@@ -1190,8 +1190,14 @@ private struct HTMLFileView: NSViewRepresentable {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             let file = dir + "/" + String(path.hashValue.magnitude, radix: 16) + ".html"
             let base = URL(fileURLWithPath: path).deletingLastPathComponent().absoluteString
-            try? DocCommentScript.page(markdown: text, base: base).write(toFile: file, atomically: true, encoding: .utf8)
-            view.loadFileURL(URL(fileURLWithPath: file), allowingReadAccessTo: URL(fileURLWithPath: "/"))
+            // Code fences are coloured first (a few milliseconds), so the page loads once, already coloured.
+            let markdownText = text
+            Task { @MainActor [weak view, weak c] in
+                let colored = await DocCommentScript.colorize(markdownText)
+                guard let view, let c, c.loaded == key else { return }
+                try? DocCommentScript.page(markdown: markdownText, base: base, colored: colored).write(toFile: file, atomically: true, encoding: .utf8)
+                view.loadFileURL(URL(fileURLWithPath: file), allowingReadAccessTo: URL(fileURLWithPath: "/"))
+            }
         } else {
             // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
             view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))

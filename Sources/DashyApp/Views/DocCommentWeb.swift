@@ -60,9 +60,21 @@ enum DocCommentScript {
     })();
     """#
 
+    /// The colours for every fenced block of `markdown` the highlighter knows, keyed like `page(colored:)` expects.
+    static func colorize(_ markdown: String) async -> [String: String] {
+        var out: [String: String] = [:]
+        for b in MarkdownHTML.codeBlocks(markdown) where b.code.utf8.count <= CodeHighlighter.sizeLimit {
+            let key = b.info + "\u{0}" + b.code
+            if out[key] != nil { continue }
+            if let h = await CodeHighlighter.shared.html(b.code, info: b.info) { out[key] = h }
+        }
+        return out
+    }
+
     /// A standalone page for markdown, so the same selection script works on it as on HTML.
-    static func page(markdown: String, base: String) -> String {
-        """
+    static func page(markdown: String, base: String, colored: [String: String] = [:]) -> String {
+        let highlight: MarkdownHTML.Colorizer? = colored.isEmpty ? nil : { info, code in colored[info + "\u{0}" + code] }
+        return """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <base href="\(base)">
         <style>
@@ -74,7 +86,9 @@ enum DocCommentScript {
         table{border-collapse:collapse}td,th{border:1px solid rgba(127,127,127,.4);padding:4px 8px}
         blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4);color:gray}
         img{max-width:100%}
-        </style></head><body>\(MarkdownHTML.html(markdown, web: true, localImages: true))</body></html>
+        pre.hl span{color:var(--l)}
+        @media (prefers-color-scheme: dark){pre.hl span{color:var(--d)}}
+        </style></head><body>\(MarkdownHTML.html(markdown, web: true, localImages: true, highlight: highlight))</body></html>
         """
     }
 }

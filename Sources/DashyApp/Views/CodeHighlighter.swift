@@ -1,4 +1,5 @@
 import AppKit
+import DashyCore
 import Highlightr
 import SwiftUI
 
@@ -89,6 +90,30 @@ actor CodeHighlighter {
             }
         }
         return runs
+    }
+
+    /// The inside of a `<code>` element for rendered markdown: the text escaped, with a `<span>` per coloured run.
+    /// Each span carries both themes as custom properties (`--l`, `--d`) and the page picks one by colour scheme.
+    /// Nil when there is nothing to colour.
+    func html(_ text: String, info: String) -> String? {
+        guard let path = CodeFence.highlightPath(info) else { return nil }
+        let light = colors(text, path: path, dark: false)
+        let dark = colors(text, path: path, dark: true)
+        guard !light.isEmpty else { return nil }
+        let ns = text as NSString
+        func hex(_ rgb: [Double]) -> String {
+            "#" + rgb.map { String(format: "%02x", Int(($0 * 255).rounded())) }.joined()
+        }
+        var out = ""
+        var pos = 0
+        for (i, r) in light.enumerated() where r.range.location >= pos && r.range.length > 0 && r.rgb.count == 3 {
+            if r.range.location > pos { out += MarkdownHTML.escape(ns.substring(with: NSRange(location: pos, length: r.range.location - pos))) }
+            let d = dark.count == light.count && dark[i].range == r.range && dark[i].rgb.count == 3 ? dark[i].rgb : r.rgb
+            out += "<span style=\"--l:\(hex(r.rgb));--d:\(hex(d))\">\(MarkdownHTML.escape(ns.substring(with: r.range)))</span>"
+            pos = r.range.location + r.range.length
+        }
+        if pos < ns.length { out += MarkdownHTML.escape(ns.substring(from: pos)) }
+        return out
     }
 
     /// `text` with syntax colours as an `AttributedString` (no fonts, so the view's font applies and the layout

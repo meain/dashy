@@ -25,11 +25,28 @@ public enum MarkdownHTML {
     /// `web` is for a page served to a browser: mermaid blocks stay as `<pre class="mermaid">` for the page to
     /// draw, and an image whose source is a `/f/…` path on the share server is kept. `localImages` keeps any other
     /// source too (a page shown from a file next to its images).
-    public static func html(_ markdown: String, web: Bool = false, localImages: Bool = false) -> String {
-        MarkdownParser.blocks(markdown).map { block($0, web: web, local: localImages) }.joined()
+    /// `highlight` colours a code block: it gets the fence's info string and the code and returns the HTML to put
+    /// inside `<code>` (already escaped), or nil to leave the block plain. The core has no highlighter of its own.
+    public typealias Colorizer = (_ info: String, _ code: String) -> String?
+
+    public static func html(_ markdown: String, web: Bool = false, localImages: Bool = false, highlight: Colorizer? = nil) -> String {
+        MarkdownParser.blocks(markdown).map { block($0, web: web, local: localImages, highlight: highlight) }.joined()
     }
 
-    private static func block(_ b: MarkdownBlock, web: Bool = false, local: Bool = false) -> String {
+    /// The fenced code blocks of a markdown text as (info string, code), in order, nested ones included.
+    public static func codeBlocks(_ markdown: String) -> [(info: String, code: String)] {
+        var out: [(String, String)] = []
+        for b in MarkdownParser.blocks(markdown) {
+            switch b {
+            case .code(let info, let body): out.append((info, body))
+            case .quote(let q): out += codeBlocks(q)
+            default: break
+            }
+        }
+        return out
+    }
+
+    private static func block(_ b: MarkdownBlock, web: Bool = false, local: Bool = false, highlight: Colorizer? = nil) -> String {
         switch b {
         case .paragraph(let p):
             return "<p>\(p.components(separatedBy: "\n").map(inline).joined(separator: "<br>"))</p>"
@@ -37,6 +54,7 @@ public enum MarkdownHTML {
             return "<h\(level)>\(inline(text))</h\(level)>"
         case .code(let lang, let body):
             if web, lang == "mermaid" { return "<pre class=\"mermaid\">\(escape(body))</pre>" }
+            if let colored = highlight?(lang, body) { return "<pre class=\"hl\" style=\"\(preStyle)\"><code>\(colored)</code></pre>" }
             return "<pre style=\"\(preStyle)\"><code>\(escape(body))</code></pre>"
         case .rule:
             return "<hr>"
@@ -45,7 +63,7 @@ public enum MarkdownHTML {
             guard src.hasPrefix("http://") || src.hasPrefix("https://") || (web && src.hasPrefix("/f/")) || (local && !src.lowercased().hasPrefix("javascript:")) else { return "<p>\(escape(alt.isEmpty ? src : alt))</p>" }
             return "<p><img src=\"\(escape(src))\" alt=\"\(escape(alt))\" style=\"max-width:100%;\"></p>"
         case .quote(let q):
-            return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q, web: web, localImages: local))</blockquote>"
+            return "<blockquote style=\"margin:0 0 0 4px;padding-left:10px;border-left:3px solid #d0d0d6;color:#555;\">\(html(q, web: web, localImages: local, highlight: highlight))</blockquote>"
         case .table(let header, let rows):
             var out = "<table style=\"border-collapse:collapse;\"><tr>"
             out += header.map { "<th style=\"\(cellStyle)background-color:#f4f4f6;text-align:left;\">\(inline($0))</th>" }.joined()
@@ -97,7 +115,7 @@ public enum MarkdownHTML {
         return out
     }
 
-    static func escape(_ s: String) -> String {
+    public static func escape(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
