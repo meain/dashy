@@ -61,9 +61,10 @@ enum DocCommentScript {
     """#
 
     /// A standalone page for markdown, so the same selection script works on it as on HTML.
-    static func page(markdown: String) -> String {
+    static func page(markdown: String, base: String) -> String {
         """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <base href="\(base)">
         <style>
         :root{color-scheme:light dark}
         body{font:15px/1.55 -apple-system,BlinkMacSystemFont,sans-serif;max-width:760px;margin:0 auto;padding:18px 20px 60px;overflow-wrap:anywhere}
@@ -73,7 +74,7 @@ enum DocCommentScript {
         table{border-collapse:collapse}td,th{border:1px solid rgba(127,127,127,.4);padding:4px 8px}
         blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.4);color:gray}
         img{max-width:100%}
-        </style></head><body>\(MarkdownHTML.html(markdown, web: true))</body></html>
+        </style></head><body>\(MarkdownHTML.html(markdown, web: true, localImages: true))</body></html>
         """
     }
 }

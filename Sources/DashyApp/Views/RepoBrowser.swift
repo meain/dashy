@@ -394,8 +394,6 @@ struct RepoFileViewer: View {
     @Environment(AppModel.self) private var model
     @ViewState private var showSource = false
     @ViewState private var allowScripts = false
-    /// Markdown shown as a web page so its text can be selected and commented on.
-    @ViewState private var commentMode = false
     /// The text selected in the rendered page right now.
     @ViewState private var docSelection: DocQuote?
     @ViewState private var moreOpen = false
@@ -442,18 +440,7 @@ struct RepoFileViewer: View {
                                 .help("Run JavaScript in this page (off by default; the page can reach the network)")
                         }
                     }
-                    if kind == .markdown, !showSource {
-                        Button { commentMode.toggle() } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: commentMode ? "circle.fill" : "circle").font(Typo.ui(size: 7))
-                                    .foregroundStyle(commentMode ? Color.accentColor : .secondary)
-                                Text("Comment mode")
-                            }
-                        }
-                        .buttonStyle(.dashy).controlSize(.small)
-                        .help("Show the page so you can select text and comment on it")
-                    }
-                    if state.editText != nil, kind.canRender, !showSource, kind == .html || commentMode {
+                    if state.editText != nil, kind.canRender, !showSource {
                         Button { if let q = docSelection { state.beginDocComment(q) } } label: {
                             HStack(spacing: 4) { Text("Comment"); Kbd("⌘⌥M") }
                         }
@@ -607,16 +594,10 @@ struct RepoFileViewer: View {
         if kind == .image {
             ImageFileView(path: full)
         } else if let text = state.editText, kind.canRender, !showSource {
-            if kind == .markdown, commentMode {
+            if kind == .markdown {
+                // A web page, like HTML, so the text can be selected and commented on.
                 HTMLFileView(path: full, root: state.repoRoot, text: text, markdown: true, highlights: docHighlights,
                              onSelect: { docSelection = $0 }, onComment: { state.beginDocComment($0) })
-            } else if kind == .markdown {
-                ScrollView {
-                    MarkdownText(text: text)
-                        .frame(maxWidth: 760, alignment: .leading)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .padding(18)
-                }
             } else {
                 HTMLFileView(path: full, root: state.repoRoot, text: text, scripts: allowScripts, highlights: docHighlights,
                              onSelect: { docSelection = $0 }, onComment: { state.beginDocComment($0) })
@@ -1194,7 +1175,14 @@ private struct HTMLFileView: NSViewRepresentable {
         c.loaded = key
         view.configuration.defaultWebpagePreferences.allowsContentJavaScript = scripts && !markdown
         if markdown {
-            view.loadHTMLString(DocCommentScript.page(markdown: text), baseURL: nil)
+            // A file URL (not loadHTMLString: with a base URL that rendered blank) so relative images load; the page
+            // is written to a temp file and may read the repo through its <base>.
+            let dir = NSTemporaryDirectory() + "dashy-md"
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let file = dir + "/" + String(path.hashValue.magnitude, radix: 16) + ".html"
+            let base = URL(fileURLWithPath: path).deletingLastPathComponent().absoluteString
+            try? DocCommentScript.page(markdown: text, base: base).write(toFile: file, atomically: true, encoding: .utf8)
+            view.loadFileURL(URL(fileURLWithPath: file), allowingReadAccessTo: URL(fileURLWithPath: "/"))
         } else {
             // The file URL form (not loadHTMLString) so relative images and styles can read from the repo.
             view.loadFileURL(URL(fileURLWithPath: path), allowingReadAccessTo: URL(fileURLWithPath: root))

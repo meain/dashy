@@ -51,4 +51,11 @@ import Testing
         let stripped = try JSONSerialization.data(withJSONObject: json)
         #expect(try JSONDecoder().decode(ReviewComment.self, from: stripped).anchor.doc == nil)
     }
+
+    @Test func localImagesStayOnlyWhenAsked() {
+        let md = "![shot](img.png)"
+        #expect(!MarkdownHTML.html(md, web: true).contains("<img"))
+        #expect(MarkdownHTML.html(md, web: true, localImages: true).contains("src=\"img.png\""))
+        #expect(!MarkdownHTML.html("![x](javascript:alert(1))", web: true, localImages: true).contains("<img"))
+    }
 }
