@@ -499,7 +499,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -524,6 +524,10 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
             guard rest.count == 1 else { return usage() }
             let r = try await debugCall("debug.key", ["window": window, "key": .string(rest[0])])
             out("sent \(rest[0]) to \"\(r["title"]?.stringValue ?? "")\" (first responder \(r["target"]?.stringValue ?? "?"))")
+        case "web":
+            guard rest.count == 1 else { return usage() }
+            let r = try await debugCall("debug.web", ["window": window, "js": .string(rest[0])])
+            out(r["result"]?.stringValue ?? "null")
         case "text":
             let r = try await debugCall("debug.text", ["window": window])
             out("\(r["target"]?.stringValue ?? "?"): \(r["text"]?.stringValue ?? "")")

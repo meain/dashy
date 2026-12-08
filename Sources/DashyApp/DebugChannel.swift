@@ -1,5 +1,6 @@
 import AppKit
 import DashyCore
+import WebKit
 
 /// The in-app debug channel behind `dashy-cli debug ...`: screenshots and synthetic input for the Dashy Debug
 /// instance, done from inside the process, so neither Screen Recording nor Accessibility is needed (both are
@@ -53,6 +54,19 @@ enum DebugChannel {
             let w = try window(args, model: model)
             let r = w.firstResponder
             return ["target": .string(describe(r)), "text": .string((r as? NSTextView)?.string ?? "")]
+        case "debug.web":
+            // Runs JavaScript in the window's first web view, in the world the Files tab's comment script lives in (so a
+            // test can select text there: synthetic clicks and keys don't reach a web view in a background app).
+            let w = try window(args, model: model)
+            guard let js = args["js"]?.stringValue, !js.isEmpty else { throw ControlError("Missing \"js\"") }
+            guard let root = w.contentView, let web = firstWebView(in: root) else { throw ControlError("No web view in this window") }
+            let result: String = try await withCheckedThrowingContinuation { c in
+                web.evaluateJavaScript(js, in: nil, in: .defaultClient) { r in
+                    switch r { case .success(let v): c.resume(returning: "\(v)"); case .failure(let e): c.resume(throwing: e) }
+                }
+            }
+            await settle(0.6)
+            return ["result": .string(result)]
         case "debug.btw":
             // Opens the /btw card over an agent and asks (the same call the composer's /btw makes), so a test can
             // reach the card without typing. Without a question it only opens the card.
@@ -161,6 +175,12 @@ enum DebugChannel {
     }
 
     // MARK: Input
+
+    private static func firstWebView(in v: NSView) -> WKWebView? {
+        if let w = v as? WKWebView { return w }
+        for s in v.subviews { if let w = firstWebView(in: s) { return w } }
+        return nil
+    }
 
     private static func settle(_ seconds: Double) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
