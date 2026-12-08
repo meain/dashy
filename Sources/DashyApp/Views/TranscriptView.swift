@@ -558,6 +558,7 @@ struct EntryView: View, Equatable {
                     if !entry.text.isEmpty {
                         UserText(text: entry.text)
                             .environment(\.viewerAgent, agent)
+                            .accessibilityElement(children: .combine)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
                             .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
@@ -589,6 +590,9 @@ struct EntryView: View, Equatable {
             // left an empty band under every message.
             NarratedMarkdown(entryId: entry.id, text: entry.text)
                 .environment(\.viewerAgent, agent)
+                // One accessibility element per message, not one per paragraph, span and code line: with an accessibility
+                // client attached SwiftUI walks the whole tree on every layout pass (see hangs.log, 2026-12-08).
+                .accessibilityElement(children: .combine)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottomTrailing) {
                     if entry.messageId != nil {
@@ -916,11 +920,14 @@ struct ToolCallView: View {
         } else if !tool.fileDiffs.isEmpty {
             ForEach(Array(tool.fileDiffs.enumerated()), id: \.offset) { _, fd in
                 DiffHunksView(hunks: fd.hunks, path: fd.path, maxLines: 60)
+                    .accessibilityElement(children: .combine)
             }
         } else if let out = tool.terminalOutput, !out.isEmpty {
             OutputBlock(text: out)
+                .accessibilityElement(children: .combine)
         } else if !tool.textContent.isEmpty {
             OutputBlock(text: tool.textContent)
+                .accessibilityElement(children: .combine)
         } else if let raw = tool.rawInput, tool.command == nil {
             OutputBlock(text: raw.prettyString)
         }
