@@ -1103,7 +1103,7 @@ private fun MdBlocks(blocks: List<Block>) {
                 }
                 Block.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(DC.line))
                 is Block.Image -> MdImage(b.alt, b.src)
-                is Block.CodeBlock -> if (b.lang.equals("mermaid", ignoreCase = true)) MermaidBlock(b.text) else CodeBox(b.text, maxHeight = 320)
+                is Block.CodeBlock -> if (b.lang.equals("mermaid", ignoreCase = true)) MermaidBlock(b.text) else CodeBox(b.text, maxHeight = 320, lang = b.lang)
                 is Block.Table -> MdTable(b)
             }
         }

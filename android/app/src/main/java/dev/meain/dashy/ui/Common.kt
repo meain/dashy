@@ -51,6 +51,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import dev.meain.dashy.Tok
+import dev.meain.dashy.highlight
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -171,18 +176,36 @@ fun ConnectionStrip(state: ConnectionState, host: String?) {
 }
 
 @Composable
-fun CodeBox(text: String, modifier: Modifier = Modifier, maxHeight: Int = 160) {
+fun CodeBox(text: String, modifier: Modifier = Modifier, maxHeight: Int = 160, lang: String = "") {
+    val colored = remember(text, lang) { codeText(text, lang) }
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DC.codeBg)
             .heightIn(max = maxHeight.dp).verticalScroll(rememberScrollState()),
     ) {
         SelectionContainer {
             Text(
-                text, color = DC.codeFg, fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp,
+                colored, color = DC.codeFg, fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp,
                 modifier = Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
             )
         }
     }
+}
+
+/** The colour of each token kind on the code background (GitHub's dark palette). */
+private fun tokColor(t: Tok) = when (t) {
+    Tok.Keyword -> Color(0xFFFF7B72)
+    Tok.Type -> Color(0xFFFFA657)
+    Tok.String -> Color(0xFFA5D6FF)
+    Tok.Comment -> Color(0xFF8B949E)
+    Tok.Number -> Color(0xFF79C0FF)
+    Tok.Literal -> Color(0xFF79C0FF)
+    Tok.Key -> Color(0xFF7EE787)
+}
+
+/** [text] with [highlight]'s colours for [lang] (plain when the language is unknown). */
+fun codeText(text: String, lang: String): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (r in highlight(lang, text)) addStyle(SpanStyle(color = tokColor(r.tok)), r.start, r.end)
 }
 
 /** Fills over [holdMs] while pressed; fires [onDone] when full, cancels on release. */
