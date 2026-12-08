@@ -69,3 +69,29 @@ import Testing
     #expect(first[1].text == "what now?")
     #expect(s.takePromptBlocks([.text("again")]).count == 1)
 }
+
+@MainActor @Test func liveShellShowsOutputWhileRunningAndCancelStopsIt() async throws {
+    let live = LiveShell(command: "echo first; sleep 30")
+    let task = Task { await BangShell.run("echo first; sleep 30", cwd: "/tmp", live: live) }
+    // The first line arrives while the command is still running.
+    var waited = 0.0
+    while !live.output.contains("first"), waited < 5 { try await Task.sleep(nanoseconds: 100_000_000); waited += 0.1 }
+    #expect(live.output.contains("first"))
+    #expect(live.lines == 1)
+    live.cancel()
+    let run = await task.value
+    #expect(run.cancelled)
+    #expect(!run.timedOut)
+    #expect(run.seconds < 10)
+    #expect(run.output.contains("first") && run.output.contains("[cancelled]"))
+    #expect(run.contextText.contains("the user cancelled it"))
+}
+
+@MainActor @Test func cancellingTwiceAndAfterTheEndDoesNothing() async {
+    let live = LiveShell(command: "true")
+    let run = await BangShell.run("true", cwd: "/tmp", live: live)
+    live.cancel()
+    live.cancel()
+    #expect(!run.cancelled)
+    #expect(run.exitCode == 0)
+}

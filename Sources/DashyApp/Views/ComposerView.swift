@@ -97,6 +97,7 @@ struct ComposerView: View {
                                      return SlashMenu.handle(key, matches: commandMatches, index: $commandIndex) { pickCommand($0) }
                                  },
                                  onEscape: {
+                                     if model.store.cancelShell(in: agent) { return true }
                                      guard agent.isWorking else { return false }
                                      agent.stopTurn()
                                      return true
@@ -105,9 +106,7 @@ struct ComposerView: View {
                     .frame(height: min(160 * FontSettings.shared.scale, max(22 * FontSettings.shared.scale, height)))
                 HStack(spacing: 8) {
                     IconButton("paperclip", help: "Attach images or files (or paste / drop them)") { pickFiles() }
-                    if let running = agent.runningShell {
-                        Text("Running $ \(running)…").font(Typo.mono(size: 11)).foregroundStyle(Palette.need).lineLimit(1)
-                    } else if shellMode {
+                    if shellMode {
                         Text("SHELL").font(Typo.ui(size: 10, weight: .bold)).foregroundStyle(Palette.need)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 4))
@@ -166,7 +165,9 @@ struct ComposerView: View {
     /// and stop cancels the turn when there is nothing to send. esc cancels in every state.
     @ViewBuilder private var sendButton: some View {
         if !hasContent {
-            if agent.isWorking {
+            if agent.liveShell != nil {
+                IconButton("stop.fill", help: "Cancel command (esc)", size: .regular, role: .tint(.primary)) { model.store.cancelShell(in: agent) }
+            } else if agent.isWorking {
                 IconButton("stop.fill", help: "Cancel turn (esc)", size: .regular, role: .tint(.primary)) { agent.stopTurn() }
             } else {
                 Icon("paperplane", size: .regular, role: .tint(Color.secondary.opacity(0.6))).help("Nothing to send yet")

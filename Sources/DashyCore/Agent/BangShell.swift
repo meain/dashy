@@ -16,12 +16,14 @@ public struct ShellRun: Sendable, Hashable, Identifiable {
     /// The agent got a cut version and a pointer to `path`.
     public var truncated: Bool
     public var timedOut: Bool
+    /// The user stopped it (Cancel or esc) before it ended.
+    public var cancelled: Bool
     public var contextText: String
 
     public var succeeded: Bool { exitCode == 0 }
 
     public init(id: String, command: String, cwd: String, exitCode: Int32, seconds: Double, output: String, totalLines: Int,
-                path: String, truncated: Bool, timedOut: Bool, contextText: String)
+                path: String, truncated: Bool, timedOut: Bool, cancelled: Bool = false, contextText: String)
     {
         self.id = id
         self.command = command
@@ -33,7 +35,55 @@ public struct ShellRun: Sendable, Hashable, Identifiable {
         self.path = path
         self.truncated = truncated
         self.timedOut = timedOut
+        self.cancelled = cancelled
         self.contextText = contextText
+    }
+}
+
+/// A `!command` while it runs: the output so far (the end of it, as the card keeps) and a way to stop it. The card
+/// in the thread reads this; `BangShell.run` feeds it.
+@MainActor @Observable public final class LiveShell {
+    public let command: String
+    public let started = Date()
+    /// The output so far, up to `BangShell.displayBytes` from the end.
+    public private(set) var output = ""
+    public private(set) var lines = 0
+    public private(set) var cancelRequested = false
+    @ObservationIgnored private var raw = Data()
+    @ObservationIgnored private var refreshPending = false
+    @ObservationIgnored fileprivate var stop: (@Sendable () -> Void)?
+
+    public init(command: String) { self.command = command }
+
+    /// For previews and tests: the output as if it had streamed in.
+    public func set(output text: String) {
+        raw = Data(text.utf8)
+        refresh()
+    }
+
+    fileprivate func append(_ data: Data) {
+        raw.append(data)
+        if raw.count > BangShell.displayBytes * 2 { raw = raw.suffix(BangShell.displayBytes) }
+        guard !refreshPending else { return }
+        refreshPending = true
+        // At most ten redraws a second, however fast the command prints.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    fileprivate func refresh() {
+        refreshPending = false
+        let text = BangShell.clean(String(decoding: raw.suffix(BangShell.displayBytes), as: UTF8.self))
+        output = text
+        lines = BangShell.lineCount(text)
+    }
+
+    /// Stops the command: SIGINT now, SIGKILL after three seconds if it is still running.
+    public func cancel() {
+        guard !cancelRequested else { return }
+        cancelRequested = true
+        stop?()
     }
 }
 
@@ -57,7 +107,7 @@ public enum BangShell {
 
     /// Run `command` with zsh in `cwd` (stdout and stderr merged, in order), keep the full output in a file and
     /// build both views of it. Never throws: a failure to start is a run with exit code 127.
-    public static func run(_ command: String, cwd: String, timeout: Double = BangShell.timeout) async -> ShellRun {
+    public static func run(_ command: String, cwd: String, timeout: Double = BangShell.timeout, live: LiveShell? = nil) async -> ShellRun {
         sweepOld()
         let id = String(UUID().uuidString.prefix(8)).lowercased()
         let dir = "\(root)/\(id)"
@@ -67,12 +117,14 @@ public enum BangShell {
         let started = Date()
         var exit: Int32 = 127
         var timedOut = false
+        var cancelled = false
         var startError: String?
         if let file = FileHandle(forWritingAtPath: path) {
-            let result = await execute(command, cwd: cwd, file: file, timeout: timeout)
+            let result = await execute(command, cwd: cwd, file: file, timeout: timeout, live: live)
             try? file.close()
             exit = result.exit
             timedOut = result.timedOut
+            cancelled = result.cancelled
             startError = result.error
         }
         if let e = startError { try? e.write(toFile: path, atomically: true, encoding: .utf8) }
@@ -80,10 +132,11 @@ public enum BangShell {
         var text = clean(String(decoding: data.suffix(displayBytes), as: UTF8.self))
         if timedOut { text += (text.hasSuffix("\n") || text.isEmpty ? "" : "\n") + "[stopped after \(Int(timeout)) s]\n" }
         let total = lineCount(text)
+        if cancelled { text += (text.hasSuffix("\n") || text.isEmpty ? "" : "\n") + "[cancelled]\n" }
         let (shown, omitted) = cut(text)
         let run = ShellRun(id: id, command: command, cwd: cwd, exitCode: exit, seconds: Date().timeIntervalSince(started),
                            output: text, totalLines: total, path: path, truncated: omitted > 0, timedOut: timedOut,
-                           contextText: "")
+                           cancelled: cancelled, contextText: "")
         var out = run
         out.contextText = context(run, shown: shown, omitted: omitted)
         return out
@@ -120,7 +173,8 @@ public enum BangShell {
 
     static func context(_ run: ShellRun, shown: String, omitted: Int) -> String {
         var s = "User ran a shell command themselves (not through you):\n$ \(run.command)\ncwd: \(run.cwd)\n"
-        s += run.timedOut ? "exit code: \(run.exitCode) (stopped after \(Int(timeout)) s)\n" : "exit code: \(run.exitCode)\n"
+        if run.cancelled { s += "exit code: \(run.exitCode) (the user cancelled it after \(Int(run.seconds)) s; the output is what it printed until then)\n" }
+        else { s += run.timedOut ? "exit code: \(run.exitCode) (stopped after \(Int(timeout)) s)\n" : "exit code: \(run.exitCode)\n" }
         if omitted > 0 {
             s += "output truncated (\(omitted) of \(run.totalLines) lines omitted); the full output is in \(run.path), read it if you need more.\n"
         }
@@ -131,9 +185,9 @@ public enum BangShell {
 
     // MARK: Process
 
-    private struct Outcome { var exit: Int32; var timedOut: Bool; var error: String? }
+    private struct Outcome { var exit: Int32; var timedOut: Bool; var cancelled = false; var error: String? }
 
-    private static func execute(_ command: String, cwd: String, file: FileHandle, timeout: Double) async -> Outcome {
+    private static func execute(_ command: String, cwd: String, file: FileHandle, timeout: Double, live: LiveShell?) async -> Outcome {
         let p: Process
         do { p = try Shell.makeProcess("zsh", ["-c", command], cwd: cwd, env: [:]) } catch {
             return Outcome(exit: 127, timedOut: false, error: "\(error)\n")
@@ -146,6 +200,7 @@ public enum BangShell {
         let write: @Sendable (Data) -> Void = { d in
             guard !d.isEmpty else { return }
             lock.withLock { try? file.write(contentsOf: d) }
+            if let live { DispatchQueue.main.async { MainActor.assumeIsolated { live.append(d) } } }
         }
         pipe.fileHandleForReading.readabilityHandler = { h in write(h.availableData) }
         return await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
@@ -154,7 +209,7 @@ public enum BangShell {
                 write((try? pipe.fileHandleForReading.readToEnd()) ?? Data())
                 let timedOut = stop.reason == .timedOut
                 cont.resume(returning: Outcome(exit: timedOut ? Shell.timedOutStatus : proc.terminationStatus,
-                                               timedOut: timedOut, error: nil))
+                                               timedOut: timedOut, cancelled: stop.reason == .cancelled, error: nil))
             }
             do { try p.run() } catch {
                 p.terminationHandler = nil
@@ -162,6 +217,15 @@ public enum BangShell {
                 cont.resume(returning: Outcome(exit: 127, timedOut: false, error: "\(error)\n"))
                 return
             }
+            let pid = p.processIdentifier
+            let cancel: @Sendable () -> Void = { [weak p] in
+                guard let p, p.isRunning, stop.set(.cancelled) else { return }
+                p.interrupt()
+                DispatchQueue.global().asyncAfter(deadline: .now() + 3) { [weak p] in
+                    if let p, p.isRunning { kill(pid, SIGKILL) }
+                }
+            }
+            DispatchQueue.main.async { MainActor.assumeIsolated { live?.stop = cancel } }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak p] in
                 guard let p, p.isRunning, stop.set(.timedOut) else { return }
                 p.terminate()

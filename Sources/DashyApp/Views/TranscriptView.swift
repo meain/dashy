@@ -261,6 +261,9 @@ struct TranscriptView: View {
                             }
                         }
                     }
+                    if let live = agent.liveShell {
+                        LiveShellCard(live: live) { model.store.cancelShell(in: agent) }
+                    }
                     if agent.isWorking && agent.pending.isEmpty {
                         WorkingIndicator(agent: agent)
                     }
@@ -546,7 +549,8 @@ struct EntryView: View, Equatable {
         case .user where entry.shell != nil:
             ShellCard(run: entry.shell!)
         case .notice where entry.shell != nil:
-            ShellCard(run: entry.shell!, contextOnly: true)
+            ShellCard(run: entry.shell!, contextOnly: !entry.shell!.cancelled,
+                      onSend: entry.shell!.cancelled ? { model.store.sendShellOutput(entry.shell!, to: agent) } : nil)
         case .user:
             HStack {
                 Spacer(minLength: 80)

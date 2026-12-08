@@ -597,17 +597,39 @@ public final class AgentStore {
     public func runShell(_ command: String, in s: AgentSession, send: Bool) {
         guard s.runningShell == nil else { return }
         s.runningShell = command
+        let live = LiveShell(command: command)
+        s.liveShell = live
         let cwd = s.record.cwd
         Task {
-            let run = await BangShell.run(command, cwd: cwd)
+            let run = await BangShell.run(command, cwd: cwd, live: live)
             s.runningShell = nil
-            if send {
+            s.liveShell = nil
+            if run.cancelled {
+                // You stopped it: the card stays, and the agent hears nothing unless you send the output.
+                s.addShellNote(run)
+            } else if send {
                 s.nextUserShell = run
                 self.send(blocks: [.text(run.contextText)], display: "$ \(command)", to: s)
             } else {
                 s.addShellContext(run)
             }
         }
+    }
+
+    /// Stops the `!command` that is running, if any. Returns whether there was one.
+    @discardableResult
+    public func cancelShell(in s: AgentSession) -> Bool {
+        guard let live = s.liveShell else { return false }
+        live.cancel()
+        return true
+    }
+
+    /// "Send output to agent" on a cancelled `!command`'s card: the card moves to your message and the agent gets
+    /// what it printed.
+    public func sendShellOutput(_ run: ShellRun, to s: AgentSession) {
+        s.removeShellNote(run)
+        s.nextUserShell = run
+        send(blocks: [.text(run.contextText)], display: "$ \(run.command)", to: s)
     }
 
     /// `display` is what the transcript and a restored draft show; `blocks` is what goes to the agent.

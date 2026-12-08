@@ -181,6 +181,8 @@ public final class AgentSession: Identifiable {
     public private(set) var suggestedReplies: [String] = []
     /// The `!command` being run for this agent, if any (the composer shows it until the output arrives).
     public internal(set) var runningShell: String?
+    /// The same command with its output so far and a way to cancel it; the thread draws it as a live card.
+    public var liveShell: LiveShell?
     /// Output of `!commands` added to the context with ⌘↩: goes in front of the next message (see `takePromptBlocks`).
     @ObservationIgnored var contextNotes: [String] = []
     /// The run the next user message is the output of; the transcript draws it as a card (see `AgentStore.runShell`).
@@ -709,6 +711,16 @@ public final class AgentSession: Identifiable {
 
     /// A `!command`'s output the user wants the agent to know about without starting a turn: shown as a card now,
     /// sent in front of the next message.
+    /// A cancelled `!command`: its card stays in the thread, nothing goes to the agent until you send it
+    /// (`AgentStore.sendShellOutput`).
+    public func addShellNote(_ run: ShellRun) {
+        entries.append(TranscriptEntry(kind: .notice(severity: "shell"), text: "$ \(run.command)", turn: turn, shell: run))
+    }
+
+    func removeShellNote(_ run: ShellRun) {
+        entries.removeAll { $0.shell?.id == run.id }
+    }
+
     public func addShellContext(_ run: ShellRun) {
         contextNotes.append(run.contextText)
         entries.append(TranscriptEntry(kind: .notice(severity: "shell"), text: "$ \(run.command)", turn: turn, shell: run))
