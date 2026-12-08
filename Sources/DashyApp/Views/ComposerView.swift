@@ -74,7 +74,7 @@ struct ComposerView: View {
             if agent.record.afterFree != nil {
                 QueuedBanner(agent: agent).padding(.bottom, 6)
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
                 if !attached.isEmpty {
                     AttachmentStrip(attachments: attached) { a in
                         model.attachments[agent.id]?.removeAll { $0.id == a.id }
@@ -167,18 +167,18 @@ struct ComposerView: View {
     @ViewBuilder private var sendButton: some View {
         if !hasContent {
             if agent.isWorking {
-                IconButton("stop.fill", help: "Cancel turn (esc)", size: .large, role: .tint(.primary)) { agent.stopTurn() }
+                IconButton("stop.fill", help: "Cancel turn (esc)", size: .regular, role: .tint(.primary)) { agent.stopTurn() }
             } else {
-                IconButton("paperplane", help: "Send (↩)", size: .large, role: .faint) {}.disabled(true)
+                IconButton("paperplane", help: "Send (↩)", size: .regular, role: .faint) {}.disabled(true)
             }
         } else if shellMode {
-            IconButton("paperplane", help: "Run (↩)", size: .large, role: .active) { submit(false) }
+            IconButton("paperplane", help: "Run (↩)", size: .regular, role: .active) { submit(false) }
         } else if held.option {
-            IconButton("clock", help: "Queue until the repo is free (⌥↩)", size: .large, role: .active) { submitWhenFree() }
+            IconButton("clock", help: "Queue until the repo is free (⌥↩)", size: .regular, role: .active) { submitWhenFree() }
         } else if held.command && agent.isWorking {
-            IconButton("bolt", help: "Interrupt and send (⌘↩)", size: .large, role: .tint(Palette.need)) { submit(true) }
+            IconButton("bolt", help: "Interrupt and send (⌘↩)", size: .regular, role: .tint(Palette.need)) { submit(true) }
         } else {
-            IconButton("paperplane", help: "Send (↩)", size: .large, role: .active) { submit(false) }
+            IconButton("paperplane", help: "Send (↩)", size: .regular, role: .active) { submit(false) }
         }
     }
 
