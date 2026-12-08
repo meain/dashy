@@ -492,7 +492,7 @@ struct RepoFileViewer: View {
                         }
                     Button { moreOpen = true } label: { Text("⋯") }
                         .buttonStyle(.dashy).controlSize(.small)
-                        .help("Copy path, open in an external app" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
+                        .help("Reload, copy path, open in an external app" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
                         .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let onOpenInFiles {
@@ -505,6 +505,7 @@ struct RepoFileViewer: View {
                                     let n = state.fileComments.count
                                     moreRow(commentsHidden ? "Show comments (\(n))" : "Hide comments (\(n))") { commentsHidden.toggle() }
                                 }
+                                moreRow("Reload from disk") { Task { await state.loadFileText() } }
                                 moreRow("Open in external") { model.openInEditor(full) }
                                 moreRow("Copy path") {
                                     NSPasteboard.general.clearContents()

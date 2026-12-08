@@ -113,15 +113,11 @@ struct ComposerView: View {
                             .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 4))
                         Text("↩ run and send to agent · ⌘↩ run, context only")
                             .font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
-                    } else {
-                        Text("↩ send · ⇧↩ newline · ⌘↩ interrupt · ⌥↩ queue").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
-                            .lineLimit(1)
+                    } else if hasContent {
+                        Text(hintText).font(Typo.ui(size: 11)).foregroundStyle(.tertiary).lineLimit(1)
                     }
                     Spacer()
-                    if agent.isWorking {
-                        Button("Cancel turn") { agent.stopTurn() }.buttonStyle(.dashyBorderless).font(Typo.ui(size: 11.5))
-                        Kbd("esc")
-                    }
+                    sendButton
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
@@ -147,10 +143,44 @@ struct ComposerView: View {
             return "Or just reply in your own words — the questions are skipped and your message goes to Claude…"
         }
         if agent.status != .ready && agent.status != .connecting { return "Message Claude… (resumes the session)" }
-        return agent.isWorking ? "Steer this agent… (queued until its next step, ⌘↩ to interrupt)" : "Message Claude…"
+        return agent.isWorking ? "Steer this agent…" : "Message Claude…"
     }
 
     private var attached: [Attachment] { model.attachments[agent.id] ?? [] }
+
+    /// Something to send: text or attachments.
+    private var hasContent: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attached.isEmpty
+    }
+
+    private var held: HeldModifiers { HeldModifiers.shared }
+
+    /// Shown only while there is something to send. Holding ⌥ or ⌘ narrows it to what that key does.
+    private var hintText: String {
+        if held.option { return "⌥↩ queue until repo is free" }
+        if held.command && agent.isWorking { return "⌘↩ interrupt and send" }
+        return agent.isWorking ? "⌘↩ interrupt · ⌥↩ queue · esc cancel turn" : "⇧↩ newline · ⌥↩ queue"
+    }
+
+    /// One button, one icon per state: plane sends, clock (⌥ held) queues, bolt (⌘ held, working) interrupts,
+    /// and stop cancels the turn when there is nothing to send. esc cancels in every state.
+    @ViewBuilder private var sendButton: some View {
+        if !hasContent {
+            if agent.isWorking {
+                IconButton("stop.fill", help: "Cancel turn (esc)", size: .large, role: .tint(.primary)) { agent.stopTurn() }
+            } else {
+                IconButton("paperplane", help: "Send (↩)", size: .large, role: .faint) {}.disabled(true)
+            }
+        } else if shellMode {
+            IconButton("paperplane", help: "Run (↩)", size: .large, role: .active) { submit(false) }
+        } else if held.option {
+            IconButton("clock", help: "Queue until the repo is free (⌥↩)", size: .large, role: .active) { submitWhenFree() }
+        } else if held.command && agent.isWorking {
+            IconButton("bolt", help: "Interrupt and send (⌘↩)", size: .large, role: .tint(Palette.need)) { submit(true) }
+        } else {
+            IconButton("paperplane", help: "Send (↩)", size: .large, role: .active) { submit(false) }
+        }
+    }
 
     /// The draft starts with "!": ↩ runs it as a shell command.
     private var shellMode: Bool { text.hasPrefix("!") }
@@ -528,5 +558,23 @@ final class SubmitTextView: NSTextView {
         guard string.isEmpty, !placeholder.isEmpty else { return }
         let attrs: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor.placeholderTextColor, .font: font ?? .systemFont(ofSize: 13)]
         (placeholder as NSString).draw(at: NSPoint(x: textContainerInset.width, y: textContainerInset.height), withAttributes: attrs)
+    }
+}
+
+
+/// Whether ⌥ or ⌘ is down right now, so the composer's button can show what the held key would do.
+@MainActor @Observable final class HeldModifiers {
+    static let shared = HeldModifiers()
+    var option = false
+    var command = false
+    private var monitor: Any?
+
+    private init() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] e in
+            let flags = e.modifierFlags
+            self?.option = flags.contains(.option)
+            self?.command = flags.contains(.command)
+            return e
+        }
     }
 }
