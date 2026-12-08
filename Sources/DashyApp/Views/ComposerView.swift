@@ -169,7 +169,7 @@ struct ComposerView: View {
             if agent.isWorking {
                 IconButton("stop.fill", help: "Cancel turn (esc)", size: .regular, role: .tint(.primary)) { agent.stopTurn() }
             } else {
-                IconButton("paperplane", help: "Send (↩)", size: .regular, role: .faint) {}.disabled(true)
+                Icon("paperplane", size: .regular, role: .tint(Color.secondary.opacity(0.6))).help("Nothing to send yet")
             }
         } else if shellMode {
             IconButton("paperplane", help: "Run (↩)", size: .regular, role: .active) { submit(false) }
