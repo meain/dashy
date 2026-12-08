@@ -125,6 +125,7 @@ Sessions are ordinary Claude Code sessions, so `claude --resume` keeps working. 
 | [docs/agents/](docs/agents/) | Architecture, ACP, remote control, phone protocol (for contributors and agents) |
 | [docs/design/design.md](docs/design/design.md) | Product design and decisions |
 | [docs/plan.md](docs/plan.md) | Build plan and status |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
 | [AGENTS.md](AGENTS.md) | Rules for contributors and agents |
 
 ## Layout
