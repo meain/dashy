@@ -499,7 +499,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -531,6 +531,27 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
         case "text":
             let r = try await debugCall("debug.text", ["window": window])
             out("\(r["target"]?.stringValue ?? "?"): \(r["text"]?.stringValue ?? "")")
+        case "ax":
+            let r = try await debugCall("debug.ax", ["window": window])
+            for row in r.arrayValue ?? [] { out("\(row["role"]?.stringValue ?? "") [\(row["frame"]?.stringValue ?? "")]: \(row["text"]?.stringValue ?? "")") }
+        case "press":
+            guard rest.count == 2, let x = Double(rest[0]), let y = Double(rest[1]) else { return usage() }
+            let r = try await debugCall("debug.press", ["window": window, "x": .double(x), "y": .double(y)])
+            out("pressed \(rest[0]),\(rest[1]) (\(r["label"]?.stringValue ?? "no label")): \(r["pressed"]?.boolValue == true ? "ok" : "refused")")
+        case "select":
+            guard rest.count == 1 else { return usage() }
+            let r = try await debugCall("debug.select", ["agent": .string(rest[0])])
+            out("selected \(r["agent"]?.stringValue ?? "?")")
+        case "mods":
+            let r = try await debugCall("debug.mods", ["keys": .string(rest.first ?? "")])
+            out("option \(r["option"]?.boolValue == true ? "held" : "up"), command \(r["command"]?.boolValue == true ? "held" : "up")")
+        case "composer":
+            guard rest.count == 1 else { return usage() }
+            out(try await debugCall("debug.composer", ["agent": .string(rest[0])]).prettyString)
+        case "filepopup":
+            guard rest.count == 2 else { return usage() }
+            let r = try await debugCall("debug.filepopup", ["agent": .string(rest[0]), "path": .string(rest[1])])
+            out("file popup \(r["open"]?.boolValue == true ? "open" : "not open"): \(r["file"]?.stringValue ?? "")")
         case "btw":
             guard rest.count >= 1 else { return usage() }
             let r = try await debugCall("debug.btw", ["agent": .string(rest[0]), "question": .string(rest.count > 1 ? rest[1] : "")])

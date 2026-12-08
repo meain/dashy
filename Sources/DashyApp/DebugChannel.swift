@@ -95,6 +95,52 @@ enum DebugChannel {
                         ["question": .string(t.question), "answer": .string(t.answer), "error": t.error.map { .string($0) } ?? .null,
                          "tools": .array(t.tools.map { .string("\($0.title) \($0.subject)") })]
                     })]
+        case "debug.ax":
+            // The window's accessibility elements (role, label, help), to find what `debug press` can reach.
+            let w = try window(args, model: model)
+            guard let root = w.contentView else { throw ControlError("The window has no content view") }
+            var rows: [JSONValue] = []
+            collect(root as AXNode, depth: 0, into: &rows, limit: 400)
+            return .array(rows)
+        case "debug.press":
+            // Presses the accessibility button under a point (X Y as in a shot): synthetic clicks don't trigger
+            // SwiftUI buttons while the app is in the background, but an accessibility press does.
+            let w = try window(args, model: model)
+            guard let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue, let root = w.contentView,
+                  let frame = frameView(w) else { throw ControlError("Missing \"x\" or \"y\"") }
+            let screen = w.convertPoint(toScreen: NSPoint(x: x, y: frame.bounds.height - y))
+            guard let hit = findButton(root as AXNode, at: screen, depth: 0) else { throw ControlError("No accessibility button at (\(x), \(y))") }
+            let ok = hit.accessibilityPerformPress()
+            await settle(0.4)
+            return ["pressed": .bool(ok), "label": .string(texts(hit).joined(separator: " | "))]
+        case "debug.select":
+            // Shows an agent in the pane (a click on its card needs the filter and scroll state to line up).
+            let a = try agent(args, model: model)
+            model.store.selectedId = a.id
+            model.composerFocusToken += 1
+            await settle(0.3)
+            return ["agent": .string(a.title)]
+        case "debug.mods":
+            // Pretends ⌥ and/or ⌘ is held (a real flagsChanged can't be synthesized into a background app), so the
+            // composer's clock and bolt icons can be looked at. No flags clears both.
+            let held = Set((args["keys"]?.stringValue ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+            HeldModifiers.shared.option = held.contains("option") || held.contains("alt")
+            HeldModifiers.shared.command = held.contains("command") || held.contains("cmd")
+            await settle(0.3)
+            return ["option": .bool(HeldModifiers.shared.option), "command": .bool(HeldModifiers.shared.command)]
+        case "debug.composer":
+            // What the agent's composer holds without looking at pixels: the draft, attachments and whether a turn runs.
+            let a = try agent(args, model: model)
+            return ["agent": .string(a.title), "draft": .string(model.drafts[a.id] ?? ""), "working": .bool(a.isWorking),
+                    "attachments": .int(model.attachments[a.id]?.count ?? 0), "queuedAfterFree": .bool(a.record.afterFree != nil)]
+        case "debug.filepopup":
+            // Opens the file viewer popup on a file of the agent's repository (what a path link in the chat does).
+            let a = try agent(args, model: model)
+            guard let path = args["path"]?.stringValue, !path.isEmpty else { throw ControlError("Missing \"path\"") }
+            model.store.selectedId = a.id
+            model.openFilePopup(agent: a, absolutePath: path)
+            await settle(1.0)
+            return ["open": .bool(model.filePopupState != nil), "file": .string(model.filePopupState?.selectedRepoFile ?? "")]
         case "debug.key":
             let w = try window(args, model: model)
             guard let spec = args["key"]?.stringValue else { throw ControlError("Missing \"key\"") }
@@ -106,6 +152,37 @@ enum DebugChannel {
         default:
             throw ControlError("Unknown debug command \"\(cmd)\"")
         }
+    }
+
+    private typealias AXNode = NSObject & NSAccessibilityProtocol
+
+    private static func texts(_ e: AXNode) -> [String] {
+        [e.accessibilityLabel(), e.accessibilityHelp(), e.accessibilityTitle(), (e as? NSControl)?.stringValue].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
+    private static func children(_ e: AXNode) -> [AXNode] {
+        var out: [AXNode] = []
+        if let kids = e.accessibilityChildren() { out += kids.compactMap { $0 as? AXNode } }
+        if let v = e as? NSView { out += v.subviews.compactMap { $0 as? AXNode } }
+        return out
+    }
+
+    private static func collect(_ e: AXNode, depth: Int, into rows: inout [JSONValue], limit: Int) {
+        guard rows.count < limit, depth < 40 else { return }
+        let t = texts(e)
+        if !t.isEmpty || e.accessibilityRole() == .button {
+            let f = e.accessibilityFrame()
+            rows.append(["role": .string(e.accessibilityRole()?.rawValue ?? ""), "text": .string(t.joined(separator: " | ")), "depth": .int(depth), "frame": .string("\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))")])
+        }
+        for c in children(e) { collect(c, depth: depth + 1, into: &rows, limit: limit) }
+    }
+
+    /// The smallest accessibility button whose frame (screen coordinates) holds the point.
+    private static func findButton(_ e: AXNode, at p: NSPoint, depth: Int) -> AXNode? {
+        guard depth < 40 else { return nil }
+        for c in children(e) { if let h = findButton(c, at: p, depth: depth + 1) { return h } }
+        if e.accessibilityRole() == .button, e.accessibilityFrame().contains(p) { return e }
+        return nil
     }
 
     private static func agent(_ args: JSONValue, model: AppModel) throws -> AgentSession {
@@ -148,6 +225,10 @@ enum DebugChannel {
             guard model.quickStartOpen, let w = find("main") else {
                 throw ControlError("The quick-agent panel isn't open. Open it first, e.g. `dashy-cli debug key cmd+k`, then type something that matches no agent.")
             }
+            return w
+        case "sheet":
+            // A sheet of the main window (the file popup, the New Agent sheet).
+            guard let w = all.first(where: { $0.sheetParent != nil }) else { throw ControlError("No sheet is open.") }
             return w
         case "review":
             guard model.reviewOpen, let w = find("main") else {
@@ -219,10 +300,17 @@ enum DebugChannel {
             throw ControlError("Couldn't create the mouse events")
         }
         // SwiftUI buttons only react once the pointer has been seen over them: move there first, then press.
-        if let move = mouse(.mouseMoved, p, w, clicks: 0) { NSApp.sendEvent(move) }
-        await settle(0.1)
+        // A few moves in, so hover-aware buttons (IconButton's onHover) see the pointer arrive before the press.
+        for d in [-24.0, -12.0, -4.0, 0.0] {
+            if let move = mouse(.mouseMoved, NSPoint(x: p.x + d, y: p.y + d / 2), w, clicks: 0) {
+                w.sendEvent(move)
+                NSApp.sendEvent(move)
+            }
+            await settle(0.05)
+        }
+        await settle(0.15)
         NSApp.sendEvent(down)
-        await settle(0.1)
+        await settle(0.15)
         NSApp.sendEvent(up)
         await settle(0.3)
         return hit
