@@ -396,6 +396,8 @@ struct RepoFileViewer: View {
     @ViewState private var allowScripts = false
     /// The text selected in the rendered page right now.
     @ViewState private var docSelection: DocQuote?
+    /// The threads rail is shown whenever the file has comments; this closes it (⋯ menu). A new comment opens it again.
+    @ViewState private var commentsHidden = false
     @ViewState private var moreOpen = false
     @ViewState private var shareOpen = false
 
@@ -499,6 +501,10 @@ struct RepoFileViewer: View {
                                 if scriptsToggleVisible(kind: kind, detected: false) {
                                     moreRow(allowScripts ? "Scripts: on" : "Scripts: off") { allowScripts.toggle() }
                                 }
+                                if !state.fileComments.isEmpty {
+                                    let n = state.fileComments.count
+                                    moreRow(commentsHidden ? "Show comments (\(n))" : "Hide comments (\(n))") { commentsHidden.toggle() }
+                                }
                                 moreRow("Open in external") { model.openInEditor(full) }
                                 moreRow("Copy path") {
                                     NSPasteboard.general.clearContents()
@@ -517,13 +523,15 @@ struct RepoFileViewer: View {
                 Divider()
                 HStack(spacing: 0) {
                     content(kind: kind, full: full)
-                    if kind != .image, !state.fileComments.isEmpty || state.selection?.path == path {
+                    if kind != .image, (!state.fileComments.isEmpty && !commentsHidden) || state.selection?.path == path {
                         Divider()
                         commentRail(path: path)
                     }
                 }
             }
             .onDisappear { state.selection = nil }
+            .onChange(of: state.fileComments.count) { old, new in if new > old { commentsHidden = false } }
+            .onChange(of: path) { commentsHidden = false }
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "folder").font(Typo.ui(size: 30)).foregroundStyle(.tertiary)
