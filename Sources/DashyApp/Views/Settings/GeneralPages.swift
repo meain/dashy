@@ -78,7 +78,7 @@ struct AppearancePage: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).padding(.horizontal, 12)
             }
             SettingsGroup("Chat") {
-                SettingToggle("chatRail", isOn: Binding(get: { store.settings.showsChatRail }, set: { store.settings.chatRail = $0 ? nil : false }), default: true)
+                SettingToggle("chatRail", isOn: Binding(get: { store.settings.showsChatRail }, set: { store.settings.chatRail = $0 ? true : nil }), default: false)
             }
         }
         .onAppear { fs.loadFamilies() }

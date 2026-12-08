@@ -103,6 +103,7 @@ enum SnapshotRunner {
         case "chatrail":
             // The chat rail: ticks for six prompts and an error on the thread's right edge.
             let a = Fixtures.chatRail()
+            model.store.settings.chatRail = true   // off by default
             model.store.load(fixtures: [a] + Fixtures.all())
             model.store.selectedId = a.id
             model.agentTabs[a.id] = .thread
