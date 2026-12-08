@@ -163,7 +163,7 @@ enum DebugChannel {
     private static func children(_ e: AXNode) -> [AXNode] {
         var out: [AXNode] = []
         if let kids = e.accessibilityChildren() { out += kids.compactMap { $0 as? AXNode } }
-        if let v = e as? NSView { out += v.subviews.compactMap { $0 as? AXNode } }
+        if let v = e as? NSView { out += v.subviews.map { $0 as AXNode } }
         return out
     }
 
