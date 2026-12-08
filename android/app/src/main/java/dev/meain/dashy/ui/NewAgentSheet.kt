@@ -2,6 +2,14 @@ package dev.meain.dashy.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -109,7 +117,14 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
     var title by rememberSaveable { mutableStateOf("") }
     var titling by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var image by remember { mutableStateOf<Pair<ImagePayload, Bitmap>?>(null) }
+    val atts = remember { mutableStateListOf<Pair<ImagePayload, Bitmap?>>() }
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+        scope.launch { for (u in uris) if (atts.size < 4) vm.encodeImage(u)?.let { atts.add(it) } }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        scope.launch { for (u in uris) if (atts.size < 4) vm.encodeFile(u)?.let { atts.add(it to null) } }
+    }
     var options by remember { mutableStateOf<StartOptions?>(null) }
     var mode by rememberSaveable { mutableStateOf<String?>(null) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
@@ -132,7 +147,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
             vm.remote({ it.startOptions() }) { options = it }
         }
     }
-    LaunchedEffect(share?.image) { share?.image?.let { image = vm.encodeImage(it) } }
+    LaunchedEffect(share?.image) { share?.image?.let { u -> vm.encodeImage(u)?.let { atts.add(it) } } }
     LaunchedEffect(selected, page) {
         chats = null
         val p = selected
@@ -146,7 +161,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
         val d = o.defaults
         listOf(label(o.modes, mode ?: d.mode), label(o.models, model ?: d.model), effort ?: d.effort).filter { it.isNotBlank() }.joinToString(" · ")
     }.orEmpty().ifBlank { "Options" }
-    val canStart = enabled && !busy && selected != null && (prompt.isNotBlank() || image != null || resume != null)
+    val canStart = enabled && !busy && selected != null && (prompt.isNotBlank() || atts.isNotEmpty() || resume != null)
 
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = DC.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,11 +177,18 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                         prompt, { prompt = it }, Modifier.fillMaxWidth(), singleLine = false, minLines = 3, maxLines = 8, focusRequester = focus,
                         placeholder = if (resume != null) "Optional message to send when it resumes…" else "What should this agent do?",
                     )
-                    image?.let { (_, bmp) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(bmp.asImageBitmap(), null, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-                            Text("  Shared image, sent right after the agent starts", fontSize = 12.sp, color = DC.muted, modifier = Modifier.weight(1f))
-                            IconButton({ image = null }) { Icon(Icons.Default.Close, "Remove image") }
+                    if (atts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        atts.toList().forEach { a ->
+                            Box {
+                                val bmp = a.second
+                                if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+                                else Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(DC.chip).padding(4.dp), contentAlignment = Alignment.Center) {
+                                    Text(a.first.name ?: "file", fontSize = 10.sp, color = DC.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                                Box(Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(DC.text).clickable { atts.remove(a) }, contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Default.Close, "Remove", tint = DC.card, modifier = Modifier.size(12.dp))
+                                }
+                            }
                         }
                     }
                     if (planOnly || resume != null || titling) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,17 +207,19 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                                 DropdownMenuItem(text = { Text("Set a title") }, onClick = { menu = false; titling = true })
                             }
                         }
+                        IconButton({ imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = atts.size < 4) { Icon(Icons.Default.AddPhotoAlternate, "Attach image", tint = DC.muted) }
+                        IconButton({ filePicker.launch(arrayOf("*/*")) }, enabled = atts.size < 4) { Icon(Icons.Default.AttachFile, "Attach file", tint = DC.muted) }
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
                                 busy = true
-                                val text = prompt.trim().ifBlank { if (image != null) "Look at the attached image." else "" }
+                                val text = prompt.trim().ifBlank { if (atts.isNotEmpty()) "Look at the attached files." else "" }
                                 vm.prefs.lastProject = selected
                                 val p = StartParams(
                                     project = selected!!, prompt = text, planOnly = planOnly,
                                     mode = mode, model = model, effort = effort, isolation = isolation, title = title, resume = resume,
                                 )
-                                vm.startWith(p, listOfNotNull(image?.first)) { id ->
+                                vm.startWith(p, atts.map { it.first }) { id ->
                                     busy = false
                                     if (id != null) onStarted(id)
                                 }
