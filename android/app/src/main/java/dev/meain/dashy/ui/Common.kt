@@ -91,6 +91,9 @@ object DC {
     val chip get() = p(0xFFECECF0, 0xFF2A2B2F)
     val codeBg get() = p(0xFF1F2328, 0xFF0B0C0E)
     val codeFg get() = p(0xFFE6EDF3, 0xFFE6EDF3)
+    /** Markdown code fences follow the theme (diffs and shell output keep the always-dark codeBg). */
+    val fenceBg get() = p(0xFFF2F4F7, 0xFF0B0C0E)
+    val fenceFg get() = p(0xFF1F2328, 0xFFE6EDF3)
     val toolBg get() = p(0xFFEFEFF2, 0xFF26272B)
     val errBg get() = p(0xFFFDECEA, 0xFF3A1F1D)
     val okBg get() = p(0xFFEAF8EF, 0xFF16301F)
@@ -177,22 +180,34 @@ fun ConnectionStrip(state: ConnectionState, host: String?) {
 
 @Composable
 fun CodeBox(text: String, modifier: Modifier = Modifier, maxHeight: Int = 160, lang: String = "") {
-    val colored = remember(text, lang) { codeText(text, lang) }
+    val colored = remember(text, lang, DC.dark) { codeText(text, lang, DC.dark) }
     Box(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DC.codeBg)
+        modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(DC.fenceBg)
             .heightIn(max = maxHeight.dp).verticalScroll(rememberScrollState()),
     ) {
         SelectionContainer {
             Text(
-                colored, color = DC.codeFg, fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp,
+                colored, color = DC.fenceFg, fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp,
                 modifier = Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
             )
         }
     }
 }
 
-/** The colour of each token kind on the code background (GitHub's dark palette). */
-private fun tokColor(t: Tok) = when (t) {
+/** The colour of each token kind on the fence background (GitHub's light and dark palettes). */
+private fun tokColor(t: Tok, dark: Boolean) = if (dark) darkTok(t) else lightTok(t)
+
+private fun lightTok(t: Tok) = when (t) {
+    Tok.Keyword -> Color(0xFFCF222E)
+    Tok.Type -> Color(0xFF953800)
+    Tok.String -> Color(0xFF0A3069)
+    Tok.Comment -> Color(0xFF6E7781)
+    Tok.Number -> Color(0xFF0550AE)
+    Tok.Literal -> Color(0xFF0550AE)
+    Tok.Key -> Color(0xFF116329)
+}
+
+private fun darkTok(t: Tok) = when (t) {
     Tok.Keyword -> Color(0xFFFF7B72)
     Tok.Type -> Color(0xFFFFA657)
     Tok.String -> Color(0xFFA5D6FF)
@@ -203,9 +218,9 @@ private fun tokColor(t: Tok) = when (t) {
 }
 
 /** [text] with [highlight]'s colours for [lang] (plain when the language is unknown). */
-fun codeText(text: String, lang: String): AnnotatedString = buildAnnotatedString {
+fun codeText(text: String, lang: String, dark: Boolean): AnnotatedString = buildAnnotatedString {
     append(text)
-    for (r in highlight(lang, text)) addStyle(SpanStyle(color = tokColor(r.tok)), r.start, r.end)
+    for (r in highlight(lang, text)) addStyle(SpanStyle(color = tokColor(r.tok, dark)), r.start, r.end)
 }
 
 /** Fills over [holdMs] while pressed; fires [onDone] when full, cancels on release. */
