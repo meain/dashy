@@ -525,7 +525,7 @@ struct RepoFileViewer: View {
                 HStack(spacing: 0) {
                     content(kind: kind, full: full)
                     if kind != .image, (!state.fileComments.isEmpty && !commentsHidden) || state.selection?.path == path {
-                        Divider()
+                        ColumnResizeHandle(width: $state.commentsPanelWidth, range: 240...560, inverted: true, reset: 300)
                         commentRail(path: path)
                     }
                 }
@@ -576,7 +576,7 @@ struct RepoFileViewer: View {
                 .padding(.bottom, 10)
             }
         }
-        .frame(width: 300)
+        .frame(width: state.commentsPanelWidth)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
     }
 

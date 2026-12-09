@@ -110,9 +110,9 @@ struct ReviewContent: View {
                                 .frame(maxHeight: .infinity)
                                 .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
                             } else {
-                                RepoFileList(state: state).frame(width: 300)
+                                RepoFileList(state: state).frame(width: state.treeWidth)
                             }
-                            Divider()
+                            if state.filesCollapsed { Divider() } else { ColumnResizeHandle(width: $state.treeWidth, range: 180...560, reset: 300) }
                             VStack(spacing: 0) {
                                 banners
                                 RepoFileViewer(state: state)
@@ -342,6 +342,8 @@ struct ColumnResizeHandle: View {
     @Binding var width: CGFloat
     let range: ClosedRange<CGFloat>
     var inverted = false
+    /// Double-click puts the column back to this width.
+    var reset: CGFloat?
     @ViewState private var start: CGFloat?
 
     var body: some View {
@@ -351,6 +353,7 @@ struct ColumnResizeHandle: View {
             .overlay {
                 Color.clear.frame(width: 9).contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .onTapGesture(count: 2) { if let reset { width = reset } }
                     // Global: the handle moves with the width, so a local translation feeds back and jitters.
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { g in
                         let s = start ?? width
@@ -1565,6 +1568,19 @@ private struct EntryDiffRows: View, Equatable {
 
 // MARK: - Comments
 
+extension View {
+    /// Comment boxes: ↩ sends, ⇧↩ (and any other chord) falls through to the editor for a newline. ⌘↩ stays with the
+    /// button's own shortcut. Not while an input method is composing, so ↩ can still confirm the candidate.
+    func enterSends(_ send: @escaping () -> Void) -> some View {
+        onKeyPress(.return, phases: .down) { press in
+            guard press.modifiers.isEmpty else { return .ignored }
+            if let tv = NSApp.keyWindow?.firstResponder as? NSTextView, tv.hasMarkedText() { return .ignored }
+            send()
+            return .handled
+        }
+    }
+}
+
 struct CommentComposer: View {
     @Bindable var state: ReviewState
     var inset: CGFloat = 96
@@ -1608,13 +1624,16 @@ struct CommentComposer: View {
                 .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
                 .focused($focused)
+                .enterSends { state.addComment(sendNow: true) }
             HStack(spacing: 6) {
+                Button { state.addComment(sendNow: true) } label: {
+                    HStack(spacing: 4) { Text("Send now"); Kbd("↩") }
+                }
+                .buttonStyle(.dashyProminent)
                 Button { state.addComment(sendNow: false) } label: {
                     HStack(spacing: 4) { Text("Add to review"); Kbd("⌘↩") }
                 }
-                .buttonStyle(.dashyProminent)
                 .keyboardShortcut(.return, modifiers: .command)
-                Button("Send now") { state.addComment(sendNow: true) }
                 Button("Cancel") { state.selection = nil }
             }
             .controlSize(.small)
@@ -1653,12 +1672,13 @@ struct CommentThread: View {
             if comment.state == .resolved && !expanded {
                 Button { expanded = true } label: {
                     HStack(spacing: 6) {
-                        Text("✓ Resolved").foregroundStyle(Palette.work)
-                        Text("· \(comment.anchor.lineLabel) ·")
-                        Text("“\(comment.body)”").lineLimit(1)
-                        Text("— show").foregroundStyle(.tertiary)
-                        Spacer()
+                        Text("✓").foregroundStyle(Palette.work).fixedSize()
+                        Text(comment.anchor.lineLabel).lineLimit(1).fixedSize()
+                        Text("“\(comment.body)”").lineLimit(1).truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right").font(Typo.ui(size: 9)).foregroundStyle(.tertiary)
                     }
+                    .help("Resolved: show the thread")
                     .font(Typo.ui(size: 12)).foregroundStyle(.secondary)
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
@@ -1711,8 +1731,9 @@ struct CommentThread: View {
                     .padding(4)
                     .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                    .enterSends { saveEdit() }
                 HStack(spacing: 6) {
-                    Button { saveEdit() } label: { HStack(spacing: 4) { Text("Save"); Kbd("⌘↩") } }
+                    Button { saveEdit() } label: { HStack(spacing: 4) { Text("Save"); Kbd("↩") } }
                         .buttonStyle(.dashyProminent)
                         .keyboardShortcut(.return, modifiers: .command)
                     Button("Cancel") { editing = false }

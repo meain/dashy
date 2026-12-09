@@ -165,6 +165,13 @@ final class ReviewState {
     var railWidth: CGFloat = ReviewState.savedWidth("reviewRailWidth", 230) {
         didSet { UserDefaults.standard.set(Double(railWidth), forKey: "reviewRailWidth") }
     }
+    /// Width of the Files tab's tree, and of the comments panel beside a file.
+    var treeWidth: CGFloat = ReviewState.savedWidth("filesTreeWidth", 300) {
+        didSet { UserDefaults.standard.set(Double(treeWidth), forKey: "filesTreeWidth") }
+    }
+    var commentsPanelWidth: CGFloat = ReviewState.savedWidth("filesCommentsWidth", 300) {
+        didSet { UserDefaults.standard.set(Double(commentsPanelWidth), forKey: "filesCommentsWidth") }
+    }
     /// Height of the file list under the commits in the rail.
     var filesHeight: CGFloat = ReviewState.savedWidth("reviewFilesHeight", 220) {
         didSet { UserDefaults.standard.set(Double(filesHeight), forKey: "reviewFilesHeight") }
