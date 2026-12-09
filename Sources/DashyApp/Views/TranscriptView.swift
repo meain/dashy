@@ -31,6 +31,8 @@ struct TranscriptView: View {
     @ViewState private var heightBeforeLoad: CGFloat?
     /// The offset to go back to, from `TranscriptMemory`, applied once the restored rows have been laid out.
     @ViewState private var pendingRestore: CGFloat?
+    /// False until the first layout has settled; the geometry handler ignores scroll changes before then.
+    @ViewState private var settled = false
     /// Entries in the chat when you scrolled up; more than that puts a dot on "↓ Latest".
     @ViewState private var countWhenLeft: Int?
     /// The chat was scrolled a moment ago: the chat rail shows in full colour for a second after.
@@ -40,20 +42,10 @@ struct TranscriptView: View {
     init(agent: AgentSession, compact: Bool = false) {
         self.agent = agent
         self.compact = compact
-        // The pane is rebuilt for every agent: start from where this chat was left.
-        if let s = TranscriptMemory.shared.scroll(agent.id) {
-            // Scrolled up: load enough that the same rows are at the top as when you left. The entries are only
-            // read then: an init runs inside the parent's body, so reading them here made the parent re-render
-            // on every streamed chunk.
-            let count = s.atBottom ? 0 : agent.shownEntries.count + (agent.subagentPrompt == nil ? 0 : 1)
-            _windowSize = ViewState(initialValue: s.atBottom ? s.windowSize : max(Self.initialWindow, count - s.hidden))
-            _atBottom = ViewState(initialValue: s.atBottom)
-            _pendingRestore = ViewState(initialValue: s.atBottom ? nil : s.offset)
-            _countWhenLeft = ViewState(initialValue: s.atBottom ? nil : s.countWhenLeft)
-        } else {
-            _windowSize = ViewState(initialValue: Self.initialWindow)
-            _atBottom = ViewState(initialValue: true)
-        }
+        // The pane is rebuilt for every agent. Always open at the newest entries: restoring an old scroll
+        // position loaded a long stretch of history and could land on very old messages.
+        _windowSize = ViewState(initialValue: Self.initialWindow)
+        _atBottom = ViewState(initialValue: true)
     }
 
     /// " · 14:32 · 3m 10s" for each turn-end divider: when the turn ended and how long it ran, from the user
@@ -294,18 +286,18 @@ struct TranscriptView: View {
                     position.scrollTo(y: y)
                     return
                 }
-                var bottom = atBottom
+                // First layout: the bottom anchor may not be applied yet, so offset 0 isn't "scrolled up".
+                if !settled {
+                    if atBottom, !m.atBottom { position.scrollTo(edge: .bottom) }
+                    return
+                }
                 if atBottom != m.atBottom, heightBeforeLoad == nil {
-                    bottom = m.atBottom
                     atBottom = m.atBottom
                     countWhenLeft = m.atBottom ? nil : all.count
                     // Back at the bottom: drop the pages loaded while scrolled up, so a long read doesn't leave
                     // hundreds of rows to lay out on every streamed update. The bottom anchor keeps the view still.
                     if m.atBottom, windowSize > Self.initialWindow { windowSize = Self.initialWindow }
                 }
-                TranscriptMemory.shared.setScroll(agent.id, .init(
-                    windowSize: windowSize, atBottom: bottom, offset: m.offset, hidden: hidden,
-                    countWhenLeft: bottom ? nil : (countWhenLeft ?? all.count)))
                 if let before = heightBeforeLoad {
                     guard m.height != before else { return }
                     heightBeforeLoad = nil
@@ -316,13 +308,8 @@ struct TranscriptView: View {
                 }
             }
             .onAppear {
-                // The geometry callback may not fire until something changes; restore after the first layout too.
-                guard pendingRestore != nil else { return }
-                DispatchQueue.main.async {
-                    guard let y = pendingRestore else { return }
-                    pendingRestore = nil
-                    position.scrollTo(y: y)
-                }
+                DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { settled = true }
             }
             .safeAreaInset(edge: .trailing, spacing: 0) {
                 if model.store.settings.showsChatRail, ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
