@@ -31,3 +31,4 @@ The full list is in Settings → Shortcuts: search by action or key, click a key
 | J / K / n / N / [ / ] / f / a | In Review: next / previous file, next / previous unreviewed commit, previous / next commit, stepper (one file at a time), jump to a commit amended since you reviewed it |
 | } / { / j / k | In Review: next / previous hunk across files (opens a folded file it lands in; skips generated and reviewed files left folded), line cursor down / up |
 | v / c / z / ) / ( | In Review: start or drop a line range at the cursor, comment on the cursor line (or range), fold / unfold the cursor's file, next / previous comment thread |
+| ↩ / ⌘↩ / ⇧↩ (comment box) | Send now / add to review / newline |

@@ -555,7 +555,17 @@ struct EntryView: View, Equatable {
             HStack {
                 Spacer(minLength: 80)
                 VStack(alignment: .trailing, spacing: 4) {
-                    if !entry.text.isEmpty {
+                    if let cs = ChatCards.reviewComments(in: entry.text) {
+                        SentReviewCard(agent: agent, comments: cs)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                            .opacity(queued ? 0.55 : 1)
+                    } else if let m = ChatCards.agentMessage(in: entry.text) {
+                        AgentMessageCard(message: m)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 12))
+                            .opacity(queued ? 0.55 : 1)
+                    } else if !entry.text.isEmpty {
                         UserText(text: entry.text)
                             .environment(\.viewerAgent, agent)
                             .accessibilityElement(children: .combine)
@@ -845,6 +855,10 @@ struct ToolCallView: View {
     var body: some View {
         if let w = tool.inlineWidget {
             InlineWidgetView(agent: agent, widget: w)
+        } else if tool.toolName?.hasSuffix("send_agent_message") == true, tool.rawInput?["text"]?.stringValue != nil {
+            AgentSentCard(agent: agent, tool: tool).padding(.vertical, 2)
+        } else if tool.toolName?.hasSuffix("reply_to_comment") == true, tool.rawInput?["text"]?.stringValue != nil {
+            CommentReplyCard(agent: agent, tool: tool).padding(.vertical, 2)
         } else {
             toolCard
         }

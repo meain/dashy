@@ -347,3 +347,50 @@ private func mkgit(_ name: String, branch: String = "main") throws -> String {
     }
 
 }
+
+@Suite struct ChatCardsTests {
+    @Test func parsesReviewPrompt() {
+        let text = """
+        Please address these 2 review comments:
+
+        1. [comment 7f3a2c11] In /r/repo, commit kqxy "Add retry, again", svc/retry.go:48-52
+        ```
+        func retry() {
+        ```
+        Would the fix be
+
+        to do this?
+
+        2. [comment 91bb04aa] svc/retry.go:68
+        why is this
+
+        Paths are relative to the repository named in each comment.
+
+        Answer every comment by calling the dashy tool.
+        """
+        let c = ChatCards.reviewComments(in: text)
+        #expect(c?.count == 2)
+        #expect(c?[0].shortId == "7f3a2c11")
+        #expect(c?[0].repo == "/r/repo")
+        #expect(c?[0].commit == "kqxy")
+        #expect(c?[0].commitSubject == "Add retry, again")
+        #expect(c?[0].path == "svc/retry.go")
+        #expect(c?[0].startLine == 48 && c?[0].endLine == 52)
+        #expect(c?[0].code == ["func retry() {"])
+        #expect(c?[0].body == "Would the fix be\n\nto do this?")
+        #expect(c?[1].body == "why is this")
+        #expect(c?[1].repo == nil)
+    }
+
+    @Test func parsesRepoWithoutCommitAndPlainPrompt() {
+        let c = ChatCards.reviewComments(in: "Please address this review comment:\n\n1. In /r/x: a/b.md:3\nSelected: “hi”\nnope\n\nPaths are relative to the repository named in each comment.")
+        #expect(c?.first?.repo == "/r/x" && c?.first?.path == "a/b.md" && c?.first?.body == "nope")
+        #expect(ChatCards.reviewComments(in: "Please address this typo") == nil)
+    }
+
+    @Test func parsesAgentMessage() {
+        let m = ChatCards.agentMessage(in: "[Message from another Dashy agent, id 4be91c20. Answer with send_agent_message to 4be91c20 if a reply is needed.]\n\nHello there")
+        #expect(m == ChatCards.AgentMessage(fromId: "4be91c20", text: "Hello there"))
+        #expect(ChatCards.agentMessage(in: "hi") == nil)
+    }
+}

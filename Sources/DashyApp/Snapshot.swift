@@ -127,6 +127,10 @@ enum SnapshotRunner {
             let a = scene == "queued" ? Fixtures.queuedAndQuiet() : Fixtures.retryAndContinue()
             model.store.load(fixtures: [a] + Fixtures.all())
             model.store.selectedId = a.id
+        case "chatcards":
+            let a = Fixtures.chatCards()
+            model.store.load(fixtures: [a] + Fixtures.all())
+            model.store.selectedId = a.id
         case "shell":
             // `!command` cards in a transcript: sent as a turn (scrolling output) and added to the context only.
             let a = Fixtures.shellRuns()

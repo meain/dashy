@@ -40,6 +40,32 @@ extension Fixtures {
         return s
     }
 
+    /// A sent review (two comments) and a message from another agent: the chat shows cards, not the raw prompt.
+    static func chatCards() -> AgentSession {
+        let r = record("Add retry to the client", project: "api-server", ago: 20, cost: 0.2)
+        let s = AgentSession.fixture(record: r, updates: [config(model: "opus", mode: "acceptEdits")], prompts: [])
+        let review = """
+        Please address these 2 review comments:
+
+        1. [comment 7f3a2c11] In \(r.cwd), commit kqxy "Add retry", svc/retry.go:48-52
+        ```
+        func retry(ctx context.Context) error {
+            for i := 0; i < 3; i++ {
+                // wait
+        ```
+        Would the fix be to make this work with a context deadline?
+
+        2. [comment 91bb04aa] svc/retry.go:68
+        why is this a pointer and not a value?
+
+        Paths are relative to the repository named in each comment.
+        """
+        s.addFixtureEntry(TranscriptEntry(kind: .user, text: review, turn: 1))
+        s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "On it.", turn: 1))
+        s.addFixtureEntry(TranscriptEntry(kind: .user, text: "[Message from another Dashy agent, id 4be91c20. Answer with send_agent_message to 4be91c20 if a reply is needed.]\n\nCan you check the schema for the retry table?", turn: 2))
+        return s
+    }
+
     /// A turn cut short by an adapter crash (the Continue chip), then a message that failed because the API
     /// was overloaded (Retry on the banner).
     static func retryAndContinue() -> AgentSession {
