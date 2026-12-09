@@ -62,6 +62,17 @@ extension Fixtures {
         """
         s.addFixtureEntry(TranscriptEntry(kind: .user, text: review, turn: 1))
         s.addFixtureEntry(TranscriptEntry(kind: .agent, text: "On it.", turn: 1))
+        s.addFixtureEntry(TranscriptEntry(kind: .user, text: """
+        Please address this review comment:
+
+        1. [comment 7f3a2c11] svc/retry.go:48
+        Earlier comment: Would the fix be to make this work with a context deadline?
+        Claude: Yes, done in kqxy: the deadline comes from ctx.
+        Follow-up: ok but what about the 3rd retry?
+        It still sleeps the full backoff.
+
+        Paths are relative to the repository root.
+        """, turn: 2))
         s.addFixtureEntry(TranscriptEntry(kind: .user, text: "[Message from another Dashy agent, id 4be91c20. Answer with send_agent_message to 4be91c20 if a reply is needed.]\n\nCan you check the schema for the retry table?", turn: 2))
         return s
     }

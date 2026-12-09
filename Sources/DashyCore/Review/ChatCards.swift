@@ -11,7 +11,16 @@ public struct SentComment: Equatable, Sendable {
     public var endLine: Int
     public var code: [String]
     public var selected: String?
+    /// What the card leads with: the comment, or the newest message of a thread.
     public var body: String
+    /// The messages before `body` when this is a follow-up, oldest first.
+    public var earlier: [Message] = []
+
+    public struct Message: Equatable, Sendable {
+        public var author: String
+        public var text: String
+        public var isYou: Bool
+    }
 
     public var lineLabel: String { startLine == endLine ? "line \(startLine)" : "lines \(startLine)–\(endLine)" }
     public var fileLabel: String { (path as NSString).lastPathComponent + ":" + (startLine == endLine ? "\(startLine)" : "\(startLine)–\(endLine)") }
@@ -83,7 +92,28 @@ public enum ChatCards {
             }
         }
         var body = rest.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if body.hasPrefix("Earlier comment: ") { body = String(body.dropFirst("Earlier comment: ".count)) }
+        var msgs: [SentComment.Message] = []
+        if body.hasPrefix("Earlier comment: ") {
+            // The follow-up prompt: the comment, then one "Claude:" or "Follow-up:" line per reply (a reply may run on).
+            let lines = String(body.dropFirst("Earlier comment: ".count)).components(separatedBy: "\n")
+            var cur = SentComment.Message(author: "You", text: lines[0], isYou: true)
+            for l in lines.dropFirst() {
+                if let who = ["Follow-up", "Claude"].first(where: { l.hasPrefix($0 + ": ") }) {
+                    msgs.append(cur)
+                    cur = SentComment.Message(author: who == "Follow-up" ? "You" : who, text: String(l.dropFirst(who.count + 2)), isYou: who == "Follow-up")
+                } else {
+                    cur.text += "\n" + l
+                }
+            }
+            msgs.append(cur)
+        }
+        if msgs.count > 1 {
+            let last = msgs.removeLast()
+            return SentComment(shortId: id, repo: repo, commit: commit, commitSubject: subject, path: path,
+                               startLine: start, endLine: nums.count > 1 ? nums[1] : start, code: code, selected: selected,
+                               body: last.text.trimmingCharacters(in: .whitespacesAndNewlines), earlier: msgs)
+        }
+        if let only = msgs.first { body = only.text }
         return SentComment(shortId: id, repo: repo, commit: commit, commitSubject: subject, path: path,
                            startLine: start, endLine: nums.count > 1 ? nums[1] : start, code: code, selected: selected, body: body)
     }

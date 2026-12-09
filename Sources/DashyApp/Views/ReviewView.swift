@@ -1658,8 +1658,15 @@ struct CommentThread: View {
     @ViewState private var expanded = false
     @ViewState private var replying = false
     @ViewState private var replyText = ""
+    @FocusState private var replyFocused: Bool
     @ViewState private var editing = false
     @ViewState private var editText = ""
+
+    private func sendReply(now: Bool) {
+        state.reply(comment, text: replyText, sendNow: now)
+        replyText = ""
+        replying = false
+    }
 
     private func saveEdit() {
         let t = editText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1754,8 +1761,31 @@ struct CommentThread: View {
                 Text("Claude: \(reply)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(3)
             }
             if replying {
-                TextField("Reply…", text: $replyText).textFieldStyle(.roundedBorder)
-                    .onSubmit { state.reply(comment, text: replyText); replyText = ""; replying = false }
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $replyText)
+                        .font(Typo.ui(size: 12.5))
+                        .scrollContentBackground(.hidden)
+                        .padding(4)
+                        .focused($replyFocused)
+                        .enterSends { sendReply(now: true) }
+                    if replyText.isEmpty {
+                        Text("Reply…").font(Typo.ui(size: 12.5)).foregroundStyle(.tertiary).padding(.horizontal, 9).padding(.vertical, 4)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(height: 54)
+                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                .onAppear { DispatchQueue.main.async { replyFocused = true } }
+                HStack(spacing: 6) {
+                    Button { sendReply(now: true) } label: { HStack(spacing: 4) { Text("Send now"); Kbd("↩") } }
+                        .buttonStyle(.dashyProminent)
+                    Button { sendReply(now: false) } label: { HStack(spacing: 4) { Text("Add to review"); Kbd("⌘↩") } }
+                        .keyboardShortcut(.return, modifiers: .command)
+                    Button("Cancel") { replyText = ""; replying = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                .controlSize(.small)
             }
             if comment.state != .draft {
                 HStack(spacing: 6) {

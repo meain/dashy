@@ -394,3 +394,25 @@ private func mkgit(_ name: String, branch: String = "main") throws -> String {
         #expect(ChatCards.agentMessage(in: "hi") == nil)
     }
 }
+
+@Suite struct FollowUpCardTests {
+    @Test func splitsAThreadIntoMessages() {
+        let text = """
+        Please address this review comment:
+
+        1. [comment 7f3a2c11] a.go:3
+        Earlier comment: why this?
+        Claude: because x.
+        and y.
+        Follow-up: ok but z?
+        second line
+
+        Paths are relative to the repository root.
+        """
+        let c = ChatCards.reviewComments(in: text)?.first
+        #expect(c?.body == "ok but z?\nsecond line")
+        #expect(c?.earlier.map(\.author) == ["You", "Claude"])
+        #expect(c?.earlier.map(\.text) == ["why this?", "because x.\nand y."])
+        #expect(c?.earlier.first?.isYou == true)
+    }
+}

@@ -1971,6 +1971,14 @@ final class ReviewState {
         }
     }
 
+    /// Reply and send the thread to the agent at once.
+    func reply(_ c: ReviewComment, text: String, sendNow: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        reply(c, text: t)
+        if sendNow { store.sendReview([c.id], to: agent) }
+    }
+
     func reply(_ c: ReviewComment, text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
