@@ -454,7 +454,13 @@ final class ReviewState {
         if !dirs.contains(root) { dirs.append(root) }
         agent.record.reviewDirectories = dirs
         store.save()
-        Task { await reload() }
+        Task {
+            await reload()
+            // Switch to what was just added, in the rail and in the Files tab.
+            guard let r = repos.first(where: { $0.root == root }) else { return }
+            selectRepoLatest(r)
+            setFilesRepo(r)
+        }
     }
 
     func removeDirectory(_ r: RepoReview) {
