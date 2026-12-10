@@ -81,3 +81,45 @@ private func tempFile() -> URL {
         #expect(QuickStart.instructions.contains("\"model\": \"opus|sonnet|haiku"))
     }
 }
+
+@Suite struct ProviderOptionsTests {
+    private func opencodeOptions() -> [SessionConfigOption] {
+        [option("model", category: "model", [("opencode/big-pickle", "OpenCode/Big Pickle"), ("openai/gpt-5.5", "OpenAI/GPT-5.5")]),
+         option("mode", category: "mode", [("build", "build"), ("plan", "plan")])]
+    }
+
+    @Test func otherProvidersStartEmptyAndClaudeIsUntouched() {
+        let o = AgentOptions(file: nil)
+        #expect(o.values(.model, for: .opencode) == ["default"])
+        #expect(o.values(.mode, for: .opencode).isEmpty)
+        #expect(o.has(.mode, for: .opencode) == false && o.has(.effort, for: .opencode) == false)
+        #expect(o.has(.effort, for: .claude))
+        #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
+    }
+
+    @Test func reportedListsReplaceAndStaySeparate() {
+        let o = AgentOptions(file: nil)
+        #expect(o.absorb(opencodeOptions(), provider: .opencode))
+        #expect(o.values(.model, for: .opencode) == ["default", "opencode/big-pickle", "openai/gpt-5.5"])
+        #expect(o.values(.mode, for: .opencode) == ["build", "plan"])
+        #expect(o.name(.model, "openai/gpt-5.5", for: .opencode) == "OpenAI/GPT-5.5")
+        #expect(o.has(.effort, for: .opencode) == false)
+        #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
+        #expect(o.absorb(opencodeOptions(), provider: .opencode) == false)
+        // A session that only reports the mode keeps the models.
+        #expect(o.absorb([opencodeOptions()[1]], provider: .opencode) == false)
+        #expect(o.values(.model, for: .opencode).count == 3)
+    }
+
+    @Test func reportedListsSurviveARestartAndOldFilesStillRead() throws {
+        let f = tempFile()
+        defer { try? FileManager.default.removeItem(at: f) }
+        AgentOptions(file: f).absorb(opencodeOptions(), provider: .opencode)
+        let again = AgentOptions(file: f)
+        #expect(again.values(.mode, for: .opencode) == ["build", "plan"])
+        try Data(#"{"models":[{"value":"opus-9","name":"Opus 9"}],"efforts":[]}"#.utf8).write(to: f)
+        let old = AgentOptions(file: f)
+        #expect(old.values(.model).contains("opus-9"))
+        #expect(old.values(.model, for: .opencode) == ["default"])
+    }
+}

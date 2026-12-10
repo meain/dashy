@@ -15,6 +15,10 @@ public struct AgentOption: Hashable, Sendable {
 ///
 /// Modes are never topped up: a mode is a permission level, and the stronger ones the adapter offers
 /// (bypassPermissions, dontAsk) stay out of links, the phone and the sheet on purpose.
+///
+/// Every list above is Claude's. Another provider has its own (`list(_:for:)`): there the lists are exactly what
+/// its sessions reported last (a provider's modes are its own agents, such as opencode's build and plan, and
+/// it may have no effort at all), and an empty list means "this provider doesn't have that option".
 public final class AgentOptions: @unchecked Sendable {
     public enum Kind: String, Sendable, CaseIterable {
         case model, mode, effort
@@ -45,14 +49,33 @@ public final class AgentOptions: @unchecked Sendable {
     private let file: URL?
     private var extraModels: [AgentOption] = []
     private var extraEfforts: [AgentOption] = []
+    /// What each other provider's sessions reported last, by provider id.
+    private var reported: [String: Reported] = [:]
+
+    struct Reported: Equatable {
+        var models: [AgentOption] = []
+        var modes: [AgentOption] = []
+        var efforts: [AgentOption] = []
+    }
+
+    /// The only model value known before a provider reports its own: leave the provider's default model alone.
+    public static let providerDefaultModel = AgentOption("default", "Default")
 
     public init(file: URL?) {
         self.file = file
         if let file, let data = try? Data(contentsOf: file), let json = try? JSONValue.parse(data) {
-            extraModels = Self.decode(json["models"])
-            extraEfforts = Self.decode(json["efforts"])
+            extraModels = Self.decode(json["models"], limit: Self.maxExtras)
+            extraEfforts = Self.decode(json["efforts"], limit: Self.maxExtras)
+            for (id, v) in json["providers"]?.objectValue ?? [:] {
+                reported[id] = Reported(models: Self.decode(v["models"], limit: Self.maxReported),
+                                        modes: Self.decode(v["modes"], limit: 50),
+                                        efforts: Self.decode(v["efforts"], limit: 50))
+            }
         }
     }
+
+    /// A provider can list hundreds of models (opencode lists every provider's); keep them all within reason.
+    static let maxReported = 1500
 
     // MARK: Reading
 
@@ -60,21 +83,38 @@ public final class AgentOptions: @unchecked Sendable {
     public var modes: [AgentOption] { Self.builtInModes }
     public var efforts: [AgentOption] { lock.withLock { Self.builtInEfforts + extraEfforts } }
 
-    public func list(_ kind: Kind) -> [AgentOption] {
+    public func list(_ kind: Kind, for provider: ProviderID = .claude) -> [AgentOption] {
+        if provider != .claude {
+            let r = lock.withLock { reported[provider.rawValue] ?? Reported() }
+            switch kind {
+            case .model: return r.models.isEmpty ? [Self.providerDefaultModel] : r.models
+            case .mode: return r.modes
+            case .effort: return r.efforts
+            }
+        }
         switch kind {
-        case .model: models
-        case .mode: modes
-        case .effort: efforts
+        case .model: return models
+        case .mode: return modes
+        case .effort: return efforts
         }
     }
 
     /// The values of one kind, in picker order ("default" first).
-    public func values(_ kind: Kind) -> [String] { list(kind).map(\.value) }
+    public func values(_ kind: Kind, for provider: ProviderID = .claude) -> [String] { list(kind, for: provider).map(\.value) }
 
-    public func allows(_ kind: Kind, _ value: String) -> Bool { list(kind).contains { $0.value == value } }
+    public func allows(_ kind: Kind, _ value: String, for provider: ProviderID = .claude) -> Bool {
+        list(kind, for: provider).contains { $0.value == value }
+    }
 
     /// The label for a value, or the value itself when it isn't in the list.
-    public func name(_ kind: Kind, _ value: String) -> String { list(kind).first { $0.value == value }?.name ?? value }
+    public func name(_ kind: Kind, _ value: String, for provider: ProviderID = .claude) -> String {
+        list(kind, for: provider).first { $0.value == value }?.name ?? value
+    }
+
+    /// Whether the provider has this option at all: a picker or token for one it lacks is hidden.
+    public func has(_ kind: Kind, for provider: ProviderID = .claude) -> Bool {
+        provider == .claude || !list(kind, for: provider).isEmpty
+    }
 
     // MARK: Top-up
 
@@ -82,7 +122,8 @@ public final class AgentOptions: @unchecked Sendable {
     /// and their labels never change; a new value keeps the adapter's label for a model and its value for an
     /// effort (efforts show as the raw value everywhere). Returns true when something was added.
     @discardableResult
-    public func absorb(_ options: [SessionConfigOption]) -> Bool {
+    public func absorb(_ options: [SessionConfigOption], provider: ProviderID = .claude) -> Bool {
+        if provider != .claude { return absorbReported(options, provider: provider) }
         var newModels: [AgentOption] = [], newEfforts: [AgentOption] = []
         for o in options {
             if o.category == "model" || o.id == "model" {
@@ -97,6 +138,33 @@ public final class AgentOptions: @unchecked Sendable {
             guard m != extraModels || e != extraEfforts else { return false }
             extraModels = m
             extraEfforts = e
+            return true
+        }
+        if changed { write() }
+        return changed
+    }
+
+    /// Another provider's lists are replaced by what its session just reported.
+    private func absorbReported(_ options: [SessionConfigOption], provider: ProviderID) -> Bool {
+        var r = Reported()
+        for o in options {
+            let opts = o.options.compactMap { Self.clean($0.value).map { AgentOption($0, Self.label($0, o)) } }
+            if o.category == "model" || o.id == "model" {
+                r.models = [Self.providerDefaultModel] + opts.prefix(Self.maxReported)
+            } else if o.category == "mode" || o.id == "mode" {
+                r.modes = Array(opts.prefix(50))
+            } else if o.category == "thought_level" || o.id == "effort" {
+                r.efforts = [AgentOption("default", "default")] + opts.prefix(50).map { AgentOption($0.value, $0.value) }
+            }
+        }
+        let changed: Bool = lock.withLock {
+            // A session that reports only some options (a fork without the model list) must not wipe the others.
+            var merged = reported[provider.rawValue] ?? Reported()
+            if !r.models.isEmpty { merged.models = r.models }
+            if !r.modes.isEmpty { merged.modes = r.modes }
+            if !r.efforts.isEmpty { merged.efforts = r.efforts }
+            guard merged != reported[provider.rawValue] else { return false }
+            reported[provider.rawValue] = merged
             return true
         }
         if changed { write() }
@@ -123,18 +191,20 @@ public final class AgentOptions: @unchecked Sendable {
         return Array(out.suffix(maxExtras))
     }
 
-    private static func decode(_ v: JSONValue?) -> [AgentOption] {
+    private static func decode(_ v: JSONValue?, limit: Int) -> [AgentOption] {
         Array((v?.arrayValue ?? []).compactMap { e -> AgentOption? in
             guard let value = e["value"]?.stringValue.flatMap(clean) else { return nil }
             return AgentOption(value, e["name"]?.stringValue ?? value)
-        }.prefix(maxExtras))
+        }.prefix(limit))
     }
 
     private func write() {
         guard let file else { return }
-        let (m, e) = lock.withLock { (extraModels, extraEfforts) }
+        let (m, e, rep) = lock.withLock { (extraModels, extraEfforts, reported) }
         func enc(_ l: [AgentOption]) -> JSONValue { .array(l.map { ["value": .string($0.value), "name": .string($0.name)] }) }
-        let json: JSONValue = ["models": enc(m), "efforts": enc(e)]
+        var providers: [String: JSONValue] = [:]
+        for (id, r) in rep { providers[id] = ["models": enc(r.models), "modes": enc(r.modes), "efforts": enc(r.efforts)] }
+        let json: JSONValue = ["models": enc(m), "efforts": enc(e), "providers": .object(providers)]
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data(json.compactString.utf8).write(to: file, options: .atomic)
     }

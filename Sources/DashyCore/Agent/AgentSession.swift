@@ -115,7 +115,7 @@ public final class AgentSession: Identifiable {
     public private(set) var plan: [PlanEntry] = []
     public private(set) var usage: UsageInfo?
     /// New models or efforts the adapter reports go into the shared pickers and validation (`AgentOptions`).
-    public private(set) var configOptions: [SessionConfigOption] = [] { didSet { AgentOptions.shared.absorb(configOptions) } }
+    public private(set) var configOptions: [SessionConfigOption] = [] { didSet { AgentOptions.shared.absorb(configOptions, provider: record.providerID) } }
     public private(set) var availableCommands: [AvailableCommand] = []
     public private(set) var currentModeId: String?
     public private(set) var notices: [String] = []
