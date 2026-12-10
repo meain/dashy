@@ -66,7 +66,7 @@ extension AgentStore {
         lastError = nil
         let req = NewAgentRequest(prompt: sch.prompt, projectPath: sch.projectPath, isolation: sch.isolation, mode: sch.mode,
                                   model: sch.model, effort: sch.effort, title: "\(sch.name) · \(f.string(from: now))",
-                                  budget: sch.runBudget, provider: sch.provider)
+                                  budget: sch.runBudget, provider: sch.providerID.rawValue)
         let s = await create(req, keepSelection: true)
         guard let j = schedules.firstIndex(where: { $0.id == id }) else { return s }
         schedules[j].lastRunAt = now

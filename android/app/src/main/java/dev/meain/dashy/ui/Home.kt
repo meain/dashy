@@ -392,7 +392,7 @@ private fun NeedsYouCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, onO
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 12.sp, color = DC.muted)
+                Text(listOfNotNull(a.providerName, shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 12.sp, color = DC.muted)
             }
             AgentMenu(a, vm, enabled)
         }
@@ -493,7 +493,7 @@ internal fun ExchangeCard(a: AgentCard, vm: DashyViewModel, enabled: Boolean, on
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title.ifBlank { "Untitled" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, lineHeight = 12.sp, color = DC.faint, modifier = Modifier.offset(y = (-2).dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(a.providerName, shortProject(a.project).takeIf { it.isNotBlank() }, relTime(a.updated).takeIf { it.isNotBlank() }).joinToString(" · "), fontSize = 11.sp, lineHeight = 12.sp, color = DC.faint, modifier = Modifier.offset(y = (-2).dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             AgentMenu(a, vm, enabled)
         }

@@ -126,6 +126,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
         scope.launch { for (u in uris) if (atts.size < 4) vm.encodeFile(u)?.let { atts.add(it to null) } }
     }
     var options by remember { mutableStateOf<StartOptions?>(null) }
+    var provider by rememberSaveable { mutableStateOf<String?>(null) }
     var mode by rememberSaveable { mutableStateOf<String?>(null) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
     var effort by rememberSaveable { mutableStateOf<String?>(null) }
@@ -137,21 +138,21 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
     var menu by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(enabled) {
+    LaunchedEffect(enabled, provider) {
         if (enabled) {
             vm.loadProjects { list ->
                 projects = list
                 // The last project used is preselected so the common case is type and Start.
                 if (selected == null) selected = vm.prefs.lastProject?.takeIf { last -> list.any { it.path == last } }
             }
-            vm.remote({ it.startOptions() }) { options = it }
+            vm.remote({ it.startOptions(provider) }) { options = it }
         }
     }
     LaunchedEffect(share?.image) { share?.image?.let { u -> vm.encodeImage(u)?.let { atts.add(it) } } }
-    LaunchedEffect(selected, page) {
+    LaunchedEffect(selected, page, provider) {
         chats = null
         val p = selected
-        if (page == NewPage.Resume && p != null) vm.remote({ it.pastChats(p) }) { chats = it ?: emptyList() }
+        if (page == NewPage.Resume && p != null) vm.remote({ it.pastChats(p, provider) }) { chats = it ?: emptyList() }
     }
     BackHandler(page != NewPage.Main) { page = NewPage.Main }
 
@@ -159,7 +160,9 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
         ?: selected?.substringAfterLast('/')
     val summary = options?.let { o ->
         val d = o.defaults
-        listOf(label(o.modes, mode ?: d.mode), label(o.models, model ?: d.model), effort ?: d.effort).filter { it.isNotBlank() }.joinToString(" · ")
+        // The agent first, once there is more than one to pick from.
+        val agent = o.providers.takeIf { it.size > 1 }?.let { l -> l.firstOrNull { it.id == (provider ?: o.provider) }?.name }
+        listOf(agent.orEmpty(), label(o.modes, mode ?: d.mode), label(o.models, model ?: d.model), effort ?: d.effort).filter { it.isNotBlank() }.joinToString(" · ")
     }.orEmpty().ifBlank { "Options" }
     val canStart = enabled && !busy && selected != null && (prompt.isNotBlank() || atts.isNotEmpty() || resume != null)
 
@@ -217,7 +220,7 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                                 vm.prefs.lastProject = selected
                                 val p = StartParams(
                                     project = selected!!, prompt = text, planOnly = planOnly,
-                                    mode = mode, model = model, effort = effort, isolation = isolation, title = title, resume = resume,
+                                    mode = mode, model = model, effort = effort, isolation = isolation, title = title, resume = resume, provider = provider,
                                 )
                                 vm.startWith(p, atts.map { it.first }) { id ->
                                     busy = false
@@ -253,9 +256,13 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                     PageHeader("Options") { page = NewPage.Main }
                     options?.let { o ->
                         val d = o.defaults
-                        OptionPicker("Mode", o.modes, mode ?: d.mode) { mode = it }
+                        if (o.providers.size > 1) OptionPicker("Agent", o.providers.map { ValueName(it.id, it.name) }, provider ?: o.provider) {
+                            // Another agent has its own models, modes and past chats: start from its defaults.
+                            provider = it; mode = null; model = null; effort = null; resume = null; resumeTitle = null; options = null
+                        }
+                        if (o.modes.isNotEmpty()) OptionPicker("Mode", o.modes, mode ?: d.mode) { mode = it }
                         OptionPicker("Model", o.models, model ?: d.model) { model = it }
-                        OptionPicker("Effort", o.efforts, effort ?: d.effort) { effort = it }
+                        if (o.efforts.isNotEmpty()) OptionPicker("Effort", o.efforts, effort ?: d.effort) { effort = it }
                         OptionPicker("Isolation", o.isolations, isolation ?: d.isolation) { isolation = it }
                     } ?: Text("Loading…", color = DC.muted)
                     Button({ page = NewPage.Main }, Modifier.fillMaxWidth().height(44.dp), shape = RoundedCornerShape(20.dp)) { Text("Done") }

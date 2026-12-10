@@ -856,7 +856,7 @@ struct NewAgentSheet: View {
                                   mode: mode.isEmpty ? nil : mode, model: modelId == "default" ? nil : modelId,
                                   effort: effort == "default" ? nil : effort,
                                   resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
-                                  blocks: msg?.blocks, display: msg?.display, provider: provider.stored)
+                                  blocks: msg?.blocks, display: msg?.display, provider: provider.rawValue)
         let star = starred
         let linkTag = linkOptions?.tag
         // The sheet closes before the agent exists, so the text stays as the draft until it does: a failed start

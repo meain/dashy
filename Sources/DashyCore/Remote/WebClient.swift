@@ -708,7 +708,7 @@ function needCard(a) {
   var reqs = a.pendingRequests || [];
   var c = h('div', { class: 'nc' },
     h('div', { class: 'hd', onclick: open },
-      h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'ti', text: a.title || 'Agent' }), h('div', { class: 'meta', text: [a.project, a.mode].filter(Boolean).join(' · ') })),
+      h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'ti', text: a.title || 'Agent' }), h('div', { class: 'meta', text: [a.providerName, a.project, a.mode].filter(Boolean).join(' · ') })),
       ring(a.context)));
   if (!reqs.length) c.append(h('div', { class: 'meta', text: a.activity || 'Waiting for you' }), h('button', { class: 'btn', type: 'button', text: 'Open thread', onclick: open }));
   reqs.forEach(function (r) { c.append(reqView(a, r, false)); });
@@ -719,7 +719,7 @@ function agentRow(a) {
   return h('div', { class: 'row', onclick: function () { go('#/a/' + encodeURIComponent(a.id)); } },
     h('span', { class: 'dot ' + dotClass(a.state) }),
     h('div', { class: 'b' }, h('div', { class: 'ti', text: a.title || 'Agent' }),
-      h('div', { class: 'meta', text: a.project || '' }), h('div', { class: 'sn', text: sn.replace(/\s+/g, ' ') })),
+      h('div', { class: 'meta', text: [a.providerName, a.project].filter(Boolean).join(' · ') }), h('div', { class: 'sn', text: sn.replace(/\s+/g, ' ') })),
     h('div', { class: 'tm' }, h('span', { text: rel(a.updated) }), ring(a.context)));
 }
 
@@ -743,6 +743,8 @@ function pairView() {
 
 /* ---------- new agent ---------- */
 function loadProjects() {
+  // The agents on offer (empty while only Claude is on, so nothing shows).
+  rpc('options').then(function (r) { S.agents = r.providers || []; S.defAgent = r.provider; if (S.route.v === 'new') render(); }).catch(function () {});
   rpc('projects').then(function (r) { S.projects = r.projects || []; if (S.route.v === 'new') render(); }).catch(function () {});
 }
 var startBtn = null;
@@ -771,13 +773,25 @@ function newView() {
     h('span', { text: 'Plan first' }), h('span', { class: 'k' }));
   startBtn = h('button', { class: 'btn p', type: 'button', text: 'Start', onclick: function () {
     var b = startBtn; b.dataset.lock = '1'; updateStart();
-    rpc('start', { project: S.nd.project, prompt: S.nd.text.trim(), plan: S.nd.plan })
-      .then(function () { S.nd.text = ''; S.nd.plan = false; go('#/'); })
+    rpc('start', { project: S.nd.project, prompt: S.nd.text.trim(), plan: S.nd.plan, provider: S.nd.provider || undefined })
+      .then(function () { S.nd.text = ''; S.nd.plan = false; S.nd.provider = null; go('#/'); })
       .catch(function (e) { toast(e.message || 'Failed to start'); })
       .then(function () { delete b.dataset.lock; updateStart(); });
   } });
   setTimeout(updateStart, 0);
-  return [h('div', { class: 'lbl', text: 'Project' }), flt, chips, h('div', { class: 'lbl', text: 'Message' }), ta, sw, startBtn];
+  var agents = [];
+  if ((S.agents || []).length > 1) {
+    var row = h('div', { class: 'projs' });
+    var fillAgents = function () {
+      var cur = S.nd.provider || S.defAgent;
+      row.replaceChildren.apply(row, S.agents.map(function (p) {
+        return h('button', { class: 'chip' + (cur === p.id ? ' on' : ''), type: 'button', text: p.name, onclick: function () { S.nd.provider = p.id; fillAgents(); } });
+      }));
+    };
+    fillAgents();
+    agents = [h('div', { class: 'lbl', text: 'Agent' }), row];
+  }
+  return [h('div', { class: 'lbl', text: 'Project' }), flt, chips].concat(agents, [h('div', { class: 'lbl', text: 'Message' }), ta, sw, startBtn]);
 }
 
 /* ---------- thread ---------- */

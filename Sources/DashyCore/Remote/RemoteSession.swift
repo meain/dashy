@@ -343,21 +343,30 @@ final class RemoteSession {
             })]
         case "options":
             let st = host.store.settings
-            // The shared lists (`AgentOptions`); modes only the ones a phone may pick.
+            // The shared lists (`AgentOptions`) of the asked provider (the default one when not named). Claude's modes
+            // are only the ones a phone may pick; another provider's modes are its own.
+            let pid = try ControlHandler.provider(args, st) ?? st.defaultProviderID
             let opts = AgentOptions.shared
             func pairs(_ l: [AgentOption]) -> JSONValue { .array(l.map { ["value": .string($0.value), "name": .string($0.name)] }) }
-            return [
-                "modes": pairs(opts.modes.filter { Self.phoneModes.contains($0.value) }),
-                "models": pairs(opts.models),
-                "efforts": pairs(opts.efforts),
+            let d = st.defaults(for: pid)
+            var out: [String: JSONValue] = [
+                "provider": .string(pid.rawValue),
+                // Only listed once there is more than one agent on, so the phone shows nothing new until then.
+                "providers": st.hasMultipleProviders ? .array(st.enabledProviders.map { ["id": .string($0.id.rawValue), "name": .string($0.name)] }) : .array([]),
+                "modes": pid == .claude ? pairs(opts.modes.filter { Self.phoneModes.contains($0.value) }) : pairs(opts.list(.mode, for: pid)),
+                "models": pairs(opts.list(.model, for: pid)),
+                "efforts": pairs(opts.list(.effort, for: pid)),
                 "isolations": .array(Isolation.allCases.map { ["value": .string($0.rawValue), "name": .string($0.label)] }),
-                "defaults": ["mode": .string(st.defaultMode ?? "acceptEdits"), "model": .string(st.defaultModel ?? "default"),
-                             "effort": .string(st.defaultEffort ?? "default"),
+                "defaults": ["mode": .string(d.mode ?? (pid == .claude ? "acceptEdits" : "")), "model": .string(d.model ?? "default"),
+                             "effort": .string(d.effort ?? "default"),
                              "isolation": .string(st.defaultIsolation ?? Isolation.sameDirectory.rawValue)],
             ]
+            if pid != .claude { out["hasModes"] = .bool(opts.has(.mode, for: pid)); out["hasEfforts"] = .bool(opts.has(.effort, for: pid)) }
+            return .object(out)
         case "past-chats":
             guard let project = args["project"]?.stringValue, host.projectPaths().contains(project) else { throw ControlError("Pick a project from the list") }
-            let list = try await host.store.listSessions(cwd: project)
+            let pid = try ControlHandler.provider(args, host.store.settings) ?? host.store.settings.defaultProviderID
+            let list = try await host.store.listSessions(cwd: project, provider: pid)
             return ["chats": .array(list.prefix(60).map {
                 ["sessionId": .string($0.sessionId), "title": .string($0.title ?? "Untitled"), "updated": .string($0.updatedAt ?? "")]
             })]
@@ -372,12 +381,15 @@ final class RemoteSession {
             let plan = args["plan"]?.boolValue ?? false
             // `afterFree`: made as a planned agent and started once no other agent in its repo is busy.
             let afterFree = args["afterFree"]?.boolValue ?? false
-            try Self.checkMode(args["mode"]?.stringValue)
+            let pid = try ControlHandler.provider(args, st)
+            // A phone may not pick Claude's stronger modes; another agent's modes are its own list.
+            if (pid ?? st.defaultProviderID) == .claude { try Self.checkMode(args["mode"]?.stringValue) }
             let picked = Self.startChoices(args)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
             var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : picked.mode,
                                       model: picked.model, effort: picked.effort, resumeSessionId: args["resume"]?.stringValue,
-                                      title: args["title"]?.stringValue, planOnly: (args["planOnly"]?.boolValue ?? false) || afterFree)
+                                      title: args["title"]?.stringValue, planOnly: (args["planOnly"]?.boolValue ?? false) || afterFree,
+                                      provider: pid?.rawValue)
             if plan, req.planOnly { req.mode = nil }
             let created = await host.store.create(req, keepSelection: true)
             guard let s = created else { throw ControlError(host.store.lastError ?? "Couldn't start the agent") }

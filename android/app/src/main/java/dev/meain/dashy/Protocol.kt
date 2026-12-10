@@ -78,6 +78,8 @@ data class AgentCard(
     val tag: String? = null,
     val model: String? = null,
     val mode: String? = null,
+    /** Which agent runs it (Claude Code, opencode…); only sent once more than one is on. */
+    val providerName: String? = null,
     val lastMessage: String? = null,
     /** Your last message, on one line. */
     val lastUser: String? = null,

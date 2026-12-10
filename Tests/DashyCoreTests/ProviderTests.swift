@@ -137,3 +137,34 @@ import Testing
         #expect(p.agentProvider == .opencode)
     }
 }
+
+@MainActor @Suite struct ExplicitProviderTests {
+    /// Naming Claude when another agent is the default must give a Claude agent, not the default one.
+    @Test func namingClaudeBeatsAnotherDefault() async {
+        let store = AgentStore(persistence: nil)
+        store.settings.providerConfigs = [ProviderConfig(id: .opencode, kind: .opencode, enabled: true)]
+        store.settings.defaultProvider = "opencode"
+        let dir = NSTemporaryDirectory()
+        let claude = await store.create(NewAgentRequest(prompt: "x", projectPath: dir, planOnly: true, provider: ProviderID.claude.rawValue))
+        let other = await store.create(NewAgentRequest(prompt: "y", projectPath: dir, planOnly: true))
+        #expect(claude?.record.providerID == .claude)
+        #expect(other?.record.providerID == .opencode)
+    }
+}
+
+@MainActor @Suite struct PhoneProviderTests {
+    @Test func cardNamesTheAgentOnlyWhenThereIsMoreThanOneOrItIsNotClaude() {
+        let store = AgentStore(persistence: nil)
+        let h = ControlHandler(store: store)
+        var r = AgentRecord(title: "t", cwd: "/x", projectPath: "/x")
+        let s = AgentSession.fixture(record: r, updates: [], prompts: [], working: false)
+        #expect(RemoteJSON.card(s, handler: h)["providerName"] == nil)
+        store.settings.providerConfigs = [ProviderConfig(id: .opencode, kind: .opencode, enabled: true)]
+        #expect(RemoteJSON.card(s, handler: h)["providerName"]?.stringValue == "Claude Code")
+        r.provider = "opencode"
+        let o = AgentSession.fixture(record: r, updates: [], prompts: [], working: false)
+        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "opencode")
+        store.settings.providerConfigs = []
+        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "opencode")
+    }
+}

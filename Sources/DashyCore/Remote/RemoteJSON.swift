@@ -10,6 +10,11 @@ enum RemoteJSON {
         o["activity"] = .string(s.activityLine)
         o["context"] = .double(s.usage?.fraction ?? 0)
         o["pendingRequests"] = requests(s)
+        // Which agent runs it, once there is more than one to tell apart (the Mac's rule for its card line).
+        let st = handler.store.settings
+        if st.hasMultipleProviders || s.record.providerID != .claude {
+            o["providerName"] = .string(st.provider(s.record.providerID)?.name ?? s.record.providerID.rawValue)
+        }
         // The soonest pending wakeup, so the list can say an idle agent will wake itself.
         if let w = s.nextWakeup {
             o["nextWakeup"] = ["title": .string(w.title), "due": w.due.map { .string(iso.string(from: $0)) } ?? .null]

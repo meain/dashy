@@ -13,8 +13,13 @@ import kotlinx.serialization.json.put
 @Serializable
 data class OptionDefaults(val mode: String = "", val model: String = "", val effort: String = "", val isolation: String = "")
 
+@Serializable data class ProviderRef(val id: String = "", val name: String = "")
+
 @Serializable
 data class StartOptions(
+    /** The agent these lists are for, and every agent that is on (empty while only Claude is). */
+    val provider: String = "",
+    val providers: List<ProviderRef> = emptyList(),
     val modes: List<ValueName> = emptyList(),
     val models: List<ValueName> = emptyList(),
     val efforts: List<ValueName> = emptyList(),
@@ -50,6 +55,8 @@ data class StartParams(
     val effort: String? = null,
     val title: String? = null,
     val resume: String? = null,
+    /** The agent to run on; null = the Mac's default. */
+    val provider: String? = null,
 )
 
 fun startArgs(p: StartParams): JsonObject = buildJsonObject {
@@ -63,12 +70,14 @@ fun startArgs(p: StartParams): JsonObject = buildJsonObject {
     p.effort?.takeIf { it.isNotBlank() }?.let { put("effort", it) }
     p.title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it) }
     p.resume?.takeIf { it.isNotBlank() }?.let { put("resume", it) }
+    p.provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }
 }
 
-suspend fun RemoteClient.startOptions(): StartOptions = call("options").decode()
+suspend fun RemoteClient.startOptions(provider: String? = null): StartOptions =
+    call("options", buildJsonObject { provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) } }).decode()
 
-suspend fun RemoteClient.pastChats(project: String): List<PastChat> =
-    call("past-chats", buildJsonObject { put("project", project) }).decode<PastChatList>().chats
+suspend fun RemoteClient.pastChats(project: String, provider: String? = null): List<PastChat> =
+    call("past-chats", buildJsonObject { put("project", project); provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) } }).decode<PastChatList>().chats
 
 suspend fun RemoteClient.startAgent(p: StartParams): AgentCard? = call("start", startArgs(p)).decode<AgentResult>().agent
 
