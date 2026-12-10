@@ -397,7 +397,7 @@ struct RepoFileViewer: View {
     /// The text selected in the rendered page right now.
     @ViewState private var docSelection: DocQuote?
     /// The threads rail is shown whenever the file has comments; this closes it (⋯ menu). A new comment opens it again.
-    @ViewState private var commentsHidden = false
+    @ViewState private var commentsHidden = true
     @ViewState private var moreOpen = false
     @ViewState private var shareOpen = false
 
@@ -529,8 +529,8 @@ struct RepoFileViewer: View {
                 }
             }
             .onDisappear { state.selection = nil }
-            .onChange(of: state.fileComments.count) { old, new in if new > old { commentsHidden = false } }
-            .onChange(of: path) { commentsHidden = false }
+            .onChange(of: state.selection?.path == path) { _, composing in if composing { commentsHidden = false } }
+            .onChange(of: path) { commentsHidden = true }
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "folder").font(Typo.ui(size: 30)).foregroundStyle(.tertiary)
