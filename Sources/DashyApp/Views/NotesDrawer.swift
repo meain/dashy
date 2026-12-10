@@ -5,6 +5,17 @@ import SwiftUI
 /// The text view of a note: in markdown a click on a `[ ]` ticks it. Esc does nothing here (⇧⌘J closes the drawer).
 final class NotesTextView: VimTextView {
     var ticksCheckboxes = true
+    /// Set where Esc should hand the keyboard back (the ⌘K preview): it fires when vim isn't in the middle of
+    /// something, so Esc still leaves insert and visual mode first.
+    var onEscape: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, let onEscape, !hasMarkedText(), vim == nil || (vim?.mode == .normal && !hasPendingVimStatus) {
+            onEscape()
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     override func mouseDown(with event: NSEvent) {
         if ticksCheckboxes {
@@ -30,8 +41,13 @@ struct NoteEditor: NSViewRepresentable {
     @Binding var text: String
     var ext: String
     var focusToken: Int
+    /// False where the editor sits next to a field that already has the caret (the ⌘K preview): it only takes it
+    /// when `focusToken` changes.
+    var focusOnAppear = true
     var vim = false
     var onVimStatus: (String?) -> Void = { _ in }
+    /// See `NotesTextView.onEscape`.
+    var onEscape: (() -> Void)?
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -101,11 +117,13 @@ struct NoteEditor: NSViewRepresentable {
         tv.ticksCheckboxes = ext == "md"
         tv.string = text
         tv.onVimStatus = onVimStatus
+        tv.onEscape = onEscape
         // A new note (empty, or just a title line) starts in insert mode so you can type at once.
         let lines = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: true)
         tv.setVim(vim, startInsert: lines.isEmpty || (lines.count == 1 && lines[0].hasPrefix("#") && text.hasSuffix("\n")))
         context.coordinator.synced = text
         context.coordinator.lastExt = ext
+        if !focusOnAppear { context.coordinator.lastFocusToken = focusToken }
         context.coordinator.textView = tv
         scroll.documentView = tv
         context.coordinator.rehighlight()
@@ -118,6 +136,7 @@ struct NoteEditor: NSViewRepresentable {
         guard let tv = scroll.documentView as? NotesTextView else { return }
         tv.ticksCheckboxes = ext == "md"
         tv.onVimStatus = onVimStatus
+        tv.onEscape = onEscape
         tv.setVim(vim)
         if text != c.synced {
             // Changed on disk (or by an agent) while the note was open.

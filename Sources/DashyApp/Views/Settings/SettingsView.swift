@@ -123,6 +123,15 @@ struct SettingsView: View {
         page = p
         query = ""
         model.settingsPageRequest = nil
+        // A page-level request from ⌘K can carry the setting to land on.
+        if let id = model.settingsTargetRequest {
+            model.settingsTargetRequest = nil
+            target = nil
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(40))
+                target = id
+            }
+        }
     }
 
     private func go(_ p: SettingsPage) {

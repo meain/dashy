@@ -19,6 +19,8 @@ class VimTextView: NSTextView {
     var activeUndoManager: UndoManager? { vim == nil ? nil : vimUndo }
 
     private var lastStatus: String?
+    /// A command (`2d`) or `/` pattern is half typed.
+    var hasPendingVimStatus: Bool { lastStatus != nil }
     private var appliedHighlights: [NSRange] = []
     private var lastPasteboardCount = -1
 

@@ -1104,6 +1104,9 @@ final class AppModel {
     @ObservationIgnored private var switcherReturnFocus: NSResponder?
     static let switcherLimit = 8
     static let switcherNoteLimit = 4
+    static let switcherSettingLimit = 4
+    /// Bump to move the caret into the preview's note editor (Tab); Esc there gives it back to the field.
+    var switcherPaneToken = 0
 
     // MARK: ⇧⌘P command palette (logic in Palette.swift)
 
@@ -1117,6 +1120,8 @@ final class AppModel {
     @ObservationIgnored var paletteReturnFocus: NSResponder?
     /// A Settings page to show the next time the Settings window appears or is already open.
     var settingsPageRequest: SettingsPage?
+    /// A setting to scroll to and flash once its page is up (⌘K → ↩ on a setting).
+    var settingsTargetRequest: String?
     /// Settings → Health and the banner on Overview.
     let health: HealthModel
 
@@ -1185,11 +1190,22 @@ final class AppModel {
         }.prefix(Self.switcherNoteLimit))
     }
 
-    /// Everything the list shows, in order: agents then notes, notes first when the drawer had the caret.
+    /// Settings whose title or keywords have every word typed (not the help text, for the same reason as notes).
+    var switcherSettingRows: [SettingMeta] {
+        let words = switcherQuery.lowercased().split(separator: " ").map(String.init)
+        guard !words.isEmpty else { return [] }
+        return Array(SettingsCatalog.all.filter { m in
+            let hay = (m.title + " " + m.keywords + " " + m.page.title).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }.prefix(Self.switcherSettingLimit))
+    }
+
+    /// Everything the list shows, in order: agents then notes then settings, notes first when the drawer had the caret.
     var switcherRows: [SwitcherRow] {
         let agents = switcherAgentRows.map(SwitcherRow.agent)
         let found = switcherNoteRows.map { SwitcherRow.note(id: $0.note.id, title: $0.note.title, snippet: $0.snippet) }
-        return switcherNotesFirst ? found + agents : agents + found
+        let settings = switcherSettingRows.map { SwitcherRow.setting($0.id) }
+        return (switcherNotesFirst ? found + agents : agents + found) + settings
     }
 
     /// Nothing matches what was typed (or the start panel was asked for, or the helper is on it): ⌘K is the quick
@@ -1242,10 +1258,12 @@ final class AppModel {
     enum SwitcherRow: Identifiable {
         case agent(AgentSession)
         case note(id: String, title: String, snippet: String)
+        case setting(String)
         var id: String {
             switch self {
             case .agent(let a): return "agent:\(a.id)"
             case .note(let id, _, _): return "note:\(id)"
+            case .setting(let id): return "setting:\(id)"
             }
         }
     }
@@ -1259,7 +1277,27 @@ final class AppModel {
         case composer
     }
 
+    /// ⌘↩ on a setting row: flip it or move to its next value, right here.
+    func stepSwitcherSetting() {
+        guard case .setting(let id)? = switcherPickRow, let q = QuickSettings.make(id, store: store) else { return }
+        q.step()
+    }
+
+    /// Tab: into the note's editor in the preview.
+    func focusSwitcherPane() {
+        guard case .note? = switcherPickRow else { return }
+        switcherPaneToken += 1
+    }
+
     func commitSwitcher(_ how: SwitcherCommit) {
+        if case .setting(let id)? = switcherPickRow {
+            closeSwitcher(restoreFocus: false)
+            DispatchQueue.main.async { [self] in
+                settingsTargetRequest = id
+                openSettings(page: SettingsCatalog.meta(id).page)
+            }
+            return
+        }
         if case .note(let id, _, _)? = switcherPickRow {
             closeSwitcher(restoreFocus: false)
             DispatchQueue.main.async { [self] in

@@ -21,11 +21,11 @@ struct SwitcherView: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     field
-                    if model.switcherStarting { start } else if model.switcherTarget == nil { rows }
+                    if model.switcherStarting { start } else if model.switcherTarget == nil { split }
                 }
                 .padding(8)
             }
-            .frame(width: 640)
+            .frame(width: 880)
             .background(Palette.card)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
@@ -100,6 +100,42 @@ struct SwitcherView: View {
 
     // MARK: Rows
 
+    /// The list on the left and, for the highlighted row, its preview on the right; the key hints under both.
+    @ViewBuilder private var split: some View {
+        let list = model.switcherRows
+        if list.isEmpty {
+            rows
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 0) {
+                    ScrollView { rows }
+                        .frame(width: 290)
+                    Rectangle().fill(Palette.line).frame(width: 1)
+                    if let pick = model.switcherPickRow {
+                        SwitcherPreview(row: pick).id(pick.id)
+                    }
+                }
+                .frame(height: 330)
+                .background(Palette.subtle.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+                hintBar
+            }
+        }
+    }
+
+    @ViewBuilder private var hintBar: some View {
+        let pick = model.switcherPickRow
+        if model.switcherQuery.isEmpty {
+            hints(["↩ go", "⌘↩ message", "esc close"])
+        } else {
+            switch pick {
+            case .note?: hints(["↩ open", "tab edit here", "⌘↩ message", "⌥⌘↩ start a task instead", "esc close"])
+            case .setting(let id)?:
+                hints(["↩ open in Settings", QuickSettings.ids.contains(id) ? "⌘↩ change it here" : "⌘↩ message", "⌥⌘↩ start a task instead", "esc close"])
+            default: hints(["↩ go", "⌘↩ message", "⌥⌘↩ start a task instead", "esc close"])
+            }
+        }
+    }
+
     @ViewBuilder private var rows: some View {
         let list = model.switcherRows
         let pick = model.switcherPickRow
@@ -114,42 +150,39 @@ struct SwitcherView: View {
                     switch item {
                     case .agent(let a):
                         row(a, highlighted: item.id == pick?.id, previous: model.switcherQuery.isEmpty && a.id == model.previousAgent?.id)
-                    case .note(let id, let title, let snippet):
-                        noteRow(id: id, title: title, snippet: snippet, highlighted: item.id == pick?.id)
+                    case .note(let id, let title, _):
+                        noteRow(id: id, title: title, highlighted: item.id == pick?.id)
+                    case .setting(let id):
+                        settingRow(id, highlighted: item.id == pick?.id)
                     }
                 }
             }
-            hints(model.switcherQuery.isEmpty ? ["↩ go", "⌘↩ message", "esc close"]
-                  : ["↩ \(pick.map { if case .note = $0 { "open" } else { "go" } } ?? "go")", "⌘↩ message", "⌥⌘↩ start a task instead", "esc close"])
+            .padding(5)
         }
     }
 
     /// Headers only when both kinds are in the list, so a plain agent list looks as it always did.
+    private static func kind(_ r: AppModel.SwitcherRow) -> Int {
+        switch r { case .agent: 0; case .note: 1; case .setting: 2 }
+    }
+
     private func showsHeader(_ list: [AppModel.SwitcherRow], _ i: Int) -> Bool {
-        let kinds = Set(list.map { if case .agent = $0 { 0 } else { 1 } })
-        guard kinds.count > 1 else { return false }
-        func kind(_ r: AppModel.SwitcherRow) -> Int { if case .agent = r { 0 } else { 1 } }
-        return i == 0 || kind(list[i - 1]) != kind(list[i])
+        guard Set(list.map(Self.kind)).count > 1 else { return false }
+        return i == 0 || Self.kind(list[i - 1]) != Self.kind(list[i])
     }
 
     private func header(_ item: AppModel.SwitcherRow) -> some View {
-        Text({ if case .agent = item { "AGENTS" } else { "NOTES" } }())
+        Text({ switch item { case .agent: "AGENTS"; case .note: "NOTES"; case .setting: "SETTINGS" } }())
             .font(Typo.ui(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
             .padding(.horizontal, 10).padding(.top, 5).padding(.bottom, 1)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func noteRow(id: String, title: String, snippet: String, highlighted: Bool) -> some View {
+    private func noteRow(id: String, title: String, highlighted: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "note.text").foregroundStyle(.tertiary).frame(width: 8)
             Text(title).font(Typo.ui(size: 13, weight: .medium)).lineLimit(1)
             Spacer(minLength: 8)
-            if highlighted {
-                pill("Open ↩", filled: true) { model.switcherCursor = "note:\(id)"; model.commitSwitcher(.go) }
-            } else if !snippet.isEmpty {
-                Text(snippet).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
-                    .frame(maxWidth: 190, alignment: .trailing)
-            }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(highlighted ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
@@ -158,26 +191,30 @@ struct SwitcherView: View {
         .onHover { if $0 { model.switcherCursor = "note:\(id)" } }
     }
 
-    private func row(_ a: AgentSession, highlighted: Bool, previous: Bool) -> some View {
-        let needs = AgentStore.group(for: a.state) == .needsYou
-        let detail: String = a.isReplaying ? "Loading session…" : needs || a.isWorking ? a.activityLine : (a.lastAgentSnippet ?? "")
+    private func settingRow(_ id: String, highlighted: Bool) -> some View {
+        let meta = SettingsCatalog.meta(id)
         return HStack(spacing: 8) {
+            Image(systemName: "gearshape").foregroundStyle(.tertiary).frame(width: 8)
+            Text(meta.title).font(Typo.ui(size: 13, weight: .medium)).lineLimit(1)
+            Text(meta.page.title).font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1)
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(highlighted ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
+        .contentShape(Rectangle())
+        .onTapGesture { model.switcherCursor = "setting:\(id)"; model.commitSwitcher(.go) }
+        .onHover { if $0 { model.switcherCursor = "setting:\(id)" } }
+    }
+
+    private func row(_ a: AgentSession, highlighted: Bool, previous: Bool) -> some View {
+        HStack(spacing: 8) {
             StateDot(state: a.state)
             Text(a.title).font(Typo.ui(size: 13, weight: .medium)).lineLimit(1)
             Text(URL(fileURLWithPath: a.record.projectPath).lastPathComponent)
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary).lineLimit(1)
             Spacer(minLength: 8)
-            if highlighted {
-                HStack(spacing: 6) {
-                    pill("Message ⌘↩", filled: false) { model.switcherCursor = "agent:\(a.id)"; model.lockSwitcherTarget() }
-                    pill("Go ↩", filled: true) { model.switcherCursor = "agent:\(a.id)"; model.commitSwitcher(.go) }
-                }
-            } else if previous {
+            if previous {
                 Text("previous").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(Color.accentColor)
-            } else if !detail.isEmpty {
-                Text(detail).font(Typo.ui(size: 11.5, weight: needs ? .semibold : .regular))
-                    .foregroundStyle(needs ? Palette.need : Color.secondary).lineLimit(1)
-                    .frame(maxWidth: 190, alignment: .trailing)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -287,6 +324,12 @@ private struct SwitcherKeys: ViewModifier {
                 return .handled
             }
             .onKeyPress(.escape) { model.switcherBack(); return .handled }
+            // Tab goes into the preview's note editor (Esc there comes back to this field).
+            .onKeyPress(.tab) {
+                guard !model.switcherStarting, model.switcherTarget == nil, case .note? = model.switcherPickRow else { return .ignored }
+                model.focusSwitcherPane()
+                return .handled
+            }
             .onKeyPress(.return, phases: .down) { press in
                 let cmd = press.modifiers.contains(.command)
                 if model.switcherStarting {
@@ -304,7 +347,8 @@ private struct SwitcherKeys: ViewModifier {
                 }
                 // As in the menu bar popover: ⌘↩ on a row turns the field into a message for it.
                 if cmd {
-                    if model.switcherTarget == nil { model.lockSwitcherTarget() } else { model.commitSwitcher(.stay) }
+                    if case .setting? = model.switcherPickRow, model.switcherTarget == nil { model.stepSwitcherSetting() }
+                    else if model.switcherTarget == nil { model.lockSwitcherTarget() } else { model.commitSwitcher(.stay) }
                 }
                 else if press.modifiers.contains(.option) { model.commitSwitcher(.composer) }
                 else { model.commitSwitcher(.go) }

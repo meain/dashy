@@ -815,6 +815,14 @@ enum SnapshotRunner {
             model.openQuickStart()
         case "switcher-notes":
             model.openSwitcher(query: "plan")
+        case "switcher-note":
+            // A note row: the note itself, editable in the preview.
+            let id = model.notes.create()
+            model.notes.update(id, text: "# ADX sizing notes\n- E16 -> E8 saves about $4.1k/mo\n- cold cache: events_raw, events_agg\n- rollback gate: p95 ingest latency > 8 s for 10 min\n- [ ] check retention on events_agg\n")
+            model.openSwitcher(query: "sizing")
+        case "switcher-setting", "switcher-setting-choice":
+            // A setting row: its explanation and the control that changes it in place.
+            model.openSwitcher(query: scene == "switcher-setting" ? "focus mode" : "quick agent")
         case "switcher-start":
             model.openSwitcher(query: "fix the stale badge on cards")
         case "quickstart-card":
