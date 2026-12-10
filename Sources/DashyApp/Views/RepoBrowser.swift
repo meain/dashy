@@ -501,10 +501,6 @@ struct RepoFileViewer: View {
                                 if scriptsToggleVisible(kind: kind, detected: false) {
                                     moreRow(allowScripts ? "Scripts: on" : "Scripts: off") { allowScripts.toggle() }
                                 }
-                                if !state.fileComments.isEmpty {
-                                    let n = state.fileComments.count
-                                    moreRow(commentsHidden ? "Show comments (\(n))" : "Hide comments (\(n))") { commentsHidden.toggle() }
-                                }
                                 moreRow("Reload from disk") { Task { await state.loadFileText() } }
                                 moreRow("Open in external") { model.openInEditor(full) }
                                 moreRow("Copy path") {
@@ -527,6 +523,8 @@ struct RepoFileViewer: View {
                     if kind != .image, (!state.fileComments.isEmpty && !commentsHidden) || state.selection?.path == path {
                         ColumnResizeHandle(width: $state.commentsPanelWidth, range: 240...560, inverted: true, reset: 300)
                         commentRail(path: path)
+                    } else if kind != .image, commentsHidden, !state.fileComments.isEmpty {
+                        collapsedCommentRail
                     }
                 }
             }
@@ -542,6 +540,30 @@ struct RepoFileViewer: View {
         }
     }
 
+    /// The thin strip left when the comments pane is collapsed: the open count and a vertical label.
+    /// The whole strip reopens the pane.
+    private var collapsedCommentRail: some View {
+        let open = state.fileComments.filter(\.isOpen).count
+        return Button { commentsHidden = false } label: {
+            VStack(spacing: 8) {
+                Text("◂").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
+                Text("\(open)").font(Typo.ui(size: 11, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 5).background(Capsule().fill(Color.accentColor))
+                Text("COMMENTS").font(Typo.ui(size: 10.5, weight: .semibold)).kerning(0.6)
+                    .foregroundStyle(.secondary).fixedSize()
+                    .rotationEffect(.degrees(90)).frame(width: 14, height: 80)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 8).frame(width: 28).frame(maxHeight: .infinity)
+            .background(Color(nsColor: .controlBackgroundColor).opacity(0.4))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("0", modifiers: [.command, .option])
+        .help("Show the comments (⌘⌥0)")
+        .overlay(alignment: .leading) { Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1) }
+    }
+
     /// Threads for the file, beside the editor; the composer opens on top for a new comment.
     private func commentRail(path: String) -> some View {
         let comments = state.fileComments
@@ -551,6 +573,12 @@ struct RepoFileViewer: View {
             HStack(spacing: 8) {
                 SectionHeader("\(open) open comment\(open == 1 ? "" : "s")")
                 Spacer()
+                if state.selection?.path != path {
+                    Button { commentsHidden = true } label: { Text("▸") }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .keyboardShortcut("0", modifiers: [.command, .option])
+                        .help("Collapse the comments (⌘⌥0)")
+                }
                 if drafts > 0 {
                     Button("Send \(drafts) draft\(drafts == 1 ? "" : "s")") { state.sendDrafts() }
                         .buttonStyle(.dashyProminent).font(Typo.ui(size: 12))
