@@ -80,6 +80,10 @@ Sources/DashyApp/           SwiftUI app, executable "dashy"
 Sources/dashy-cli/main.swift headless harness
 ```
 
+## Providers
+
+Dashy runs more than Claude Code. A provider (`DashyCore/Provider/`) is an ACP agent: Claude (the pinned adapter), opencode (`opencode acp`) or a custom command. `AgentRecord.provider` (nil = Claude) pins an agent to its provider for life; `AgentStore.runtimes` holds one adapter process and connection per `ProviderID`, started on first use by `ensureHost(_:)`. What a provider can do is `ProviderFeatures` (set per kind; the UI and `AgentSession` check flags such as `claudeExtensions`, `sessionLog`, `planApproval`, `compaction`) plus `ProviderCaps` from its `initialize` reply (load, resume, list, fork, close, image). `ToolNormalizer` maps another provider's tool calls to Claude's names, locations and output so cards and Review look the same. `AgentOptions` keeps model, mode and effort lists per provider (a non-Claude provider's are whatever its sessions reported). `AppSettings.providerConfigs` holds the user's per-provider config (Claude keeps its legacy fields); `defaultProvider` and `quickAgentProvider`/`quickAgentModel` choose the defaults. Settings → Providers is `ProvidersPage.swift`. `dashy-cli`, links, schedules and the `new_agent` tool take `--provider`; schedules are pinned at creation. Phone, web and Android are not provider-aware yet.
+
 ## UI model
 
 - **One screen:** Overview is the only screen. No Focus tab and no sidebar. The window has no title bar: the list column has its own header (`OverviewHeader`) and the chat pane runs the full window height.

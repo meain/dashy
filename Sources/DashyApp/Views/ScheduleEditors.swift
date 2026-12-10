@@ -49,6 +49,14 @@ struct ScheduleSettings: View {
     /// "default" means no override, so the schedule follows the project's default mode.
     static let modes: [(String, String)] = [("default", "Default")] + NewAgentSheet.modes.filter { $0.0 != "default" }
 
+    /// A schedule is pinned to the provider it was made with, so its choices are that provider's lists.
+    private var pid: ProviderID { schedule?.providerID ?? .claude }
+    private var modelChoices: [(String, String)] { pid == .claude ? NewAgentSheet.models : AgentOptions.shared.list(.model, for: pid).map { ($0.value, $0.name) } }
+    private var modeChoices: [(String, String)] {
+        pid == .claude ? Self.modes : [("default", "Default")] + AgentOptions.shared.list(.mode, for: pid).map { ($0.value, $0.name) }.filter { $0.0 != "default" }
+    }
+    private var effortChoices: [String] { AgentOptions.shared.values(.effort, for: pid) }
+
     private var schedule: Schedule? { model.store.schedules.first { $0.id == scheduleId } }
 
     private func available(_ iso: Isolation) -> Bool {
@@ -126,16 +134,18 @@ struct ScheduleSettings: View {
             }
             label("Agent")
             FlowRow(spacing: 6) {
-                ForEach(NewAgentSheet.models, id: \.0) { m in ChoiceChip(text: m.1, on: modelId == m.0) { modelId = m.0 } }
+                ForEach(modelChoices, id: \.0) { m in ChoiceChip(text: m.1, on: modelId == m.0) { modelId = m.0 } }
             }
             FlowRow(spacing: 6) {
-                ForEach(Self.modes, id: \.0) { m in ChoiceChip(text: m.1, on: mode == m.0) { mode = m.0 } }
-                Menu {
-                    ForEach(NewAgentSheet.efforts, id: \.self) { e in Button(e.capitalized) { effort = e } }
-                } label: {
-                    Pill(text: "Effort: " + effort.capitalized, style: .plain, trailingImage: "chevron.down")
+                if modeChoices.count > 1 { ForEach(modeChoices, id: \.0) { m in ChoiceChip(text: m.1, on: mode == m.0) { mode = m.0 } } }
+                if effortChoices.count > 1 {
+                    Menu {
+                        ForEach(effortChoices, id: \.self) { e in Button(e.capitalized) { effort = e } }
+                    } label: {
+                        Pill(text: "Effort: " + effort.capitalized, style: .plain, trailingImage: "chevron.down")
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).fixedSize()
                 }
-                .menuStyle(.button).buttonStyle(.plain).fixedSize()
             }
             label("Budget per run")
             HStack(spacing: 8) {

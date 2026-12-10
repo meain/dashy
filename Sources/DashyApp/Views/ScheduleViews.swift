@@ -280,7 +280,7 @@ struct ScheduleCard: View {
                     .help("Edit the name, prompt and repeat here (E). The pane has every setting.")
                 }
             }
-            Text("\(URL(fileURLWithPath: schedule.projectPath).lastPathComponent) · \(schedule.model ?? "default model")"
+            Text("\(URL(fileURLWithPath: schedule.projectPath).lastPathComponent) · \(providerPart(schedule, model.store.settings))\(schedule.model ?? "default model")"
                 + (schedule.nextRun().map { " · next \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).padding(.top, -4)
             Text(schedule.prompt).font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(2)
@@ -446,7 +446,7 @@ struct ScheduleDetailPane: View {
     }
 
     private func headline(_ s: Schedule) -> String {
-        var parts = [Format.tildify(s.projectPath), s.model ?? "default model"]
+        var parts = [Format.tildify(s.projectPath), providerPart(s, model.store.settings) + (s.model ?? "default model")]
         if let n = s.nextRun() { parts.append("next \(n.formatted(date: .abbreviated, time: .shortened))") } else if !s.enabled { parts.append("paused") }
         return parts.joined(separator: " · ")
     }
@@ -523,4 +523,10 @@ struct SwitchControl: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+/// "opencode · " before the model of a schedule that isn't on Claude, or once there is more than one agent to tell apart.
+private func providerPart(_ s: Schedule, _ settings: AppSettings) -> String {
+    guard settings.hasMultipleProviders || s.providerID != .claude else { return "" }
+    return (settings.provider(s.providerID)?.name ?? s.providerID.rawValue) + " · "
 }
