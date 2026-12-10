@@ -54,19 +54,38 @@ struct HeaderFlow: Layout {
     var titleMin: CGFloat = 240
     var folderMin: CGFloat = 64
 
-    private struct Placement { var subview: LayoutSubview; var origin: CGPoint; var width: CGFloat; var height: CGFloat }
+    struct Placement { var slot: HeaderSlot; var origin: CGPoint; var width: CGFloat; var height: CGFloat }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    /// The last arrangement and the width it was for. SwiftUI asks `sizeThatFits` and then `placeSubviews` (often
+    /// several times) at the same width, and each arrangement measures every slot a few times over; this keeps the
+    /// answer until SwiftUI rebuilds the cache (it does when the subviews or environment change).
+    struct Cache {
+        var width: CGFloat?
+        var placements: [Placement] = []
+        var height: CGFloat = 0
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func arranged(width: CGFloat, subviews: Subviews, cache: inout Cache) -> ([Placement], CGFloat) {
+        if cache.width == width { return (cache.placements, cache.height) }
+        let (placements, height) = arrange(width: width, subviews: subviews)
+        cache = Cache(width: width, placements: placements, height: height)
+        return (placements, height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? 560
-        let (_, height) = arrange(width: width, subviews: subviews)
+        let (_, height) = arranged(width: width, subviews: subviews, cache: &cache)
         return CGSize(width: width, height: height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (placements, _) = arrange(width: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let (placements, _) = arranged(width: bounds.width, subviews: subviews, cache: &cache)
         for p in placements {
-            p.subview.place(at: CGPoint(x: bounds.minX + p.origin.x, y: bounds.minY + p.origin.y), anchor: .topLeading,
-                            proposal: ProposedViewSize(width: p.width, height: p.height))
+            guard let v = subviews.first(where: { $0[HeaderSlotKey.self] == p.slot }) else { continue }
+            v.place(at: CGPoint(x: bounds.minX + p.origin.x, y: bounds.minY + p.origin.y), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: p.width, height: p.height))
         }
     }
 
@@ -94,7 +113,7 @@ struct HeaderFlow: Layout {
         func add(_ v: LayoutSubview?, x: CGFloat, y: CGFloat, w: CGFloat, rowHeight: CGFloat) {
             guard let v else { return }
             let h = v.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
-            out.append(Placement(subview: v, origin: CGPoint(x: x, y: y + (rowHeight - h) / 2), width: w, height: h))
+            out.append(Placement(slot: v[HeaderSlotKey.self], origin: CGPoint(x: x, y: y + (rowHeight - h) / 2), width: w, height: h))
         }
 
         // One row: identity takes what the others leave.
