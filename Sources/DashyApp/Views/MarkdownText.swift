@@ -525,7 +525,7 @@ private struct LinkText: NSViewRepresentable {
     var openFile: ((URL) -> Void)?
 
     /// What `build()` depends on. The fonts are part of it so a change in Settings rebuilds the text.
-    struct Inputs: Equatable {
+    struct Inputs: Hashable {
         var text: AttributedString
         var size: CGFloat
         var weight: NSFont.Weight
@@ -535,6 +535,18 @@ private struct LinkText: NSViewRepresentable {
         var color: NSColor
         var ui: NSFont
         var mono: NSFont
+    }
+
+    /// Measured heights shared by every `LinkText`: switching to an agent builds its views again, and the same
+    /// text at the same width needn't be laid out a second time. Bounded; cleared when full.
+    @MainActor private enum SharedHeights {
+        struct Key: Hashable { let inputs: Inputs; let width: CGFloat }
+        static var values: [Key: CGFloat] = [:]
+        static func get(_ k: Key) -> CGFloat? { values[k] }
+        static func set(_ k: Key, _ h: CGFloat) {
+            if values.count >= 3000 { values.removeAll(keepingCapacity: true) }
+            values[k] = h
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -627,6 +639,11 @@ private struct LinkText: NSViewRepresentable {
         let c = context.coordinator
         let built = cached(c)
         if let h = c.heights[width] { return CGSize(width: width, height: h) }
+        let sharedKey = c.inputs.map { SharedHeights.Key(inputs: $0, width: width) }
+        if let k = sharedKey, let h = MainActor.assumeIsolated({ SharedHeights.get(k) }) {
+            c.heights[width] = h
+            return CGSize(width: width, height: h)
+        }
         if !c.measured {
             c.storage.setAttributedString(built)
             c.measured = true
@@ -639,6 +656,7 @@ private struct LinkText: NSViewRepresentable {
         lm.ensureLayout(for: container)
         let h = ceil(lm.usedRect(for: container).height)
         c.heights[width] = h
+        if let k = sharedKey { MainActor.assumeIsolated { SharedHeights.set(k, h) } }
         return CGSize(width: width, height: h)
     }
 
