@@ -83,7 +83,8 @@ final class RemoteQuickAsks {
         job.session = session
         jobs[job.id] = job
         let paths = host.projectPaths()
-        let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: paths, scanned: [], previous: previous)
+        let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: paths, scanned: [], previous: previous,
+                                           provider: host.store.settings.defaultProviderID)
         job.task = Task { [weak self, job] in
             do {
                 let outcome = try await self?.engine(prepared) { [weak self] p in
@@ -129,7 +130,8 @@ final class RemoteQuickAsks {
         job.state = .starting
         job.error = nil
         let paths = host.projectPaths()
-        let prepared = QuickStart.prepare(text: job.question, defaults: defaults, recents: paths, scanned: [], forceAgent: true)
+        let prepared = QuickStart.prepare(text: job.question, defaults: defaults, recents: paths, scanned: [], forceAgent: true,
+                                           provider: host.store.settings.defaultProviderID)
         job.task = Task { [weak self, job] in
             guard let self else { return }
             do {

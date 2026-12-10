@@ -971,7 +971,8 @@ final class AppModel {
         quickStartAsk = Task { [self] in
             do {
                 let scanned = await Task.detached { ProjectIndex.scan() }.value
-                let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: recents, scanned: scanned, forceAnswer: forceAnswer, previous: previous)
+                let prepared = QuickStart.prepare(text: text, defaults: defaults, recents: recents, scanned: scanned, forceAnswer: forceAnswer, previous: previous,
+                                                  provider: store.settings.defaultProviderID)
                 let outcome = try await store.quickAsk(prepared) { [weak self] in self?.quickStartLive = $0 }
                 try Task.checkCancellation()
                 // The streaming area collapses into the finished answer (or the panel closes for an agent).
@@ -1013,7 +1014,7 @@ final class AppModel {
                 } else {
                     let scanned = await Task.detached { ProjectIndex.scan() }.value
                     let prepared = QuickStart.prepare(text: job.text, defaults: defaults, recents: recents, scanned: scanned,
-                                                      forceAgent: true)
+                                                      forceAgent: true, provider: store.settings.defaultProviderID)
                     guard case .agent(let plan) = try await store.quickAsk(prepared, onProgress: { job.activity = $0.activity })
                     else { throw QuickStart.Failure.unreadable }
                     job.plan = plan

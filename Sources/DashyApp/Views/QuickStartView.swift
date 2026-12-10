@@ -100,17 +100,17 @@ struct QuickStartCard: View {
             }
             menu("cpu", "Model: \(modelLabel)", changed: job.plan.model != nil) {
                 option("Your default (\(defaultModelLabel))", job.plan.model == nil) { job.edit { $0.model = nil } }
-                ForEach(QuickStart.models, id: \.self) { m in option(m, job.plan.model == m) { job.edit { $0.model = m } } }
+                ForEach(QuickStart.models(for: settings.defaultProviderID), id: \.self) { m in option(m, job.plan.model == m) { job.edit { $0.model = m } } }
             }
             menu("hand.raised", "Mode: \(modeLabel)", changed: job.plan.mode != nil) {
                 option("Your default (\(defaultModeLabel))", job.plan.mode == nil) { job.edit { $0.mode = nil } }
-                ForEach(NewAgentSheet.modes.filter { $0.0 != "default" }, id: \.0) { m in
+                ForEach(modes.filter { $0.0 != "default" }, id: \.0) { m in
                     option(m.1, job.plan.mode == m.0) { job.edit { $0.mode = m.0 } }
                 }
             }
             menu("gauge.with.dots.needle.50percent", "Effort: \(effortLabel)", changed: job.plan.effort != nil) {
                 option("Your default (\(defaultEffortLabel))", job.plan.effort == nil) { job.edit { $0.effort = nil } }
-                ForEach(QuickStart.efforts, id: \.self) { e in option(e, job.plan.effort == e) { job.edit { $0.effort = e } } }
+                ForEach(QuickStart.efforts(for: settings.defaultProviderID), id: \.self) { e in option(e, job.plan.effort == e) { job.edit { $0.effort = e } } }
             }
             menu("clock", job.plan.startAt.map { "Starts \(StartAtText.when($0))" } ?? "Starts: now", changed: job.plan.startAt != nil) {
                 option("Now", job.plan.startAt == nil) { job.edit { $0.startAt = nil } }
@@ -147,11 +147,15 @@ struct QuickStartCard: View {
 
     // What will really be used: the pick, or your Settings default where the helper left it alone.
     private var settings: AppSettings { model.store.settings }
-    private var defaultModelLabel: String { Self.label(settings.defaultModel ?? "default", in: NewAgentSheet.models) }
-    private var defaultModeLabel: String { Self.label(settings.defaultMode ?? "acceptEdits", in: NewAgentSheet.modes) }
-    private var defaultEffortLabel: String { settings.defaultEffort ?? "default" }
-    private var modelLabel: String { job.plan.model.map { Self.label($0, in: NewAgentSheet.models) } ?? defaultModelLabel }
-    private var modeLabel: String { job.plan.mode.map { Self.label($0, in: NewAgentSheet.modes) } ?? defaultModeLabel }
+    /// The agent a new task starts on, and its own models and modes.
+    private var pid: ProviderID { settings.defaultProviderID }
+    private var models: [(String, String)] { AgentOptions.shared.list(.model, for: pid).map { ($0.value, $0.name) } }
+    private var modes: [(String, String)] { AgentOptions.shared.list(.mode, for: pid).map { ($0.value, $0.name) } }
+    private var defaultModelLabel: String { Self.label(settings.defaults(for: pid).model ?? "default", in: models) }
+    private var defaultModeLabel: String { Self.label(settings.defaults(for: pid).mode ?? (pid == .claude ? "acceptEdits" : ""), in: modes) }
+    private var defaultEffortLabel: String { settings.defaults(for: pid).effort ?? "default" }
+    private var modelLabel: String { job.plan.model.map { Self.label($0, in: models) } ?? defaultModelLabel }
+    private var modeLabel: String { job.plan.mode.map { Self.label($0, in: modes) } ?? defaultModeLabel }
     private var effortLabel: String { job.plan.effort ?? defaultEffortLabel }
 
     private static func label(_ id: String, in options: [(String, String)]) -> String {

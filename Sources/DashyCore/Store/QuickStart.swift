@@ -67,9 +67,13 @@ public enum QuickStart {
 
     /// From the shared list (`AgentOptions`); "default" is left out of models and efforts, since a plan
     /// without a value already means the user's default.
-    public static var models: [String] { AgentOptions.shared.values(.model).filter { $0 != "default" } }
-    public static var modes: [String] { AgentOptions.shared.values(.mode) }
-    public static var efforts: [String] { AgentOptions.shared.values(.effort).filter { $0 != "default" } }
+    public static var models: [String] { models(for: .claude) }
+    public static var modes: [String] { modes(for: .claude) }
+    public static var efforts: [String] { efforts(for: .claude) }
+    /// The same lists for the provider the new agent will run on (what its sessions reported; empty before any did).
+    public static func models(for p: ProviderID) -> [String] { AgentOptions.shared.values(.model, for: p).filter { $0 != "default" } }
+    public static func modes(for p: ProviderID) -> [String] { AgentOptions.shared.values(.mode, for: p) }
+    public static func efforts(for p: ProviderID) -> [String] { AgentOptions.shared.values(.effort, for: p).filter { $0 != "default" } }
 
     // MARK: Candidates
 
@@ -207,9 +211,25 @@ public enum QuickStart {
 
     static let agentOnly = "The user asked for an agent: reply with \"kind\": \"agent\" and the fields below, always.\n\n"
 
-    static var instructions: String { """
+    static var instructions: String { instructions(for: .claude) }
+
+    /// The routing prompt for a new agent on `provider`: its own models, modes and efforts. Claude's rubric names
+    /// opus, sonnet and haiku; another provider's models are only listed, so the pick is by size and name.
+    static func instructions(for provider: ProviderID) -> String {
+        let models = models(for: provider), modes = modes(for: provider), efforts = efforts(for: provider)
+        let claude = provider == .claude
+        let modeValues = modes.isEmpty ? ["default"] : modes
+        let modelRule = claude
+            ? "model: opus for search-heavy or hard work (design, debugging, hunting through a big codebase, big refactors, reviews of large changes), sonnet for ordinary coding, haiku for lookups and small chores."
+            : "model: only from the list, a larger one for hard work and a smaller one for lookups and small chores; default when unsure."
+        let modeRule = claude
+            ? "mode: plan if the task asks for a plan or design first; auto only if it says to just do it unattended."
+            : "mode: plan if the task asks for a plan or design first and the list has it; otherwise default."
+        let effortRule = efforts.isEmpty ? "effort: always default." :
+            "effort: low for trivial chores, high for reviews and debugging, xhigh or max only if the task asks for deep thinking."
+        return """
         You route a short task to a coding agent in Dashy. Reply with one JSON object and nothing else:
-        {"kind": "agent", "project": "<path from the list>", "model": "\((models + ["default"]).joined(separator: "|"))", "mode": "\(modes.joined(separator: "|"))", \
+        {"kind": "agent", "project": "<path from the list>", "model": "\((models + ["default"]).joined(separator: "|"))", "mode": "\(modeValues.joined(separator: "|"))", \
         "effort": "\((efforts + ["default"]).joined(separator: "|"))", "isolation": "same|jj|git|default", "context": "<optional>", \
         "startAt": "<optional, YYYY-MM-DDTHH:MM>"}
 
@@ -218,10 +238,9 @@ public enum QuickStart {
 
         project: copy one path from the list exactly. Prefer the "matches the link" repo, then a repo whose name or \
         owner/repo the task mentions, then the first repos listed (the most recent).
-        model: opus for search-heavy or hard work (design, debugging, hunting through a big codebase, big refactors, \
-        reviews of large changes), sonnet for ordinary coding, haiku for lookups and small chores.
-        mode: plan if the task asks for a plan or design first; auto only if it says to just do it unattended.
-        effort: low for trivial chores, high for reviews and debugging, xhigh or max only if the task asks for deep thinking.
+        \(modelRule)
+        \(modeRule)
+        \(effortRule)
         isolation: jj or git (matching the repo, only if it has that) when the task changes files and shouldn't disturb \
         the main checkout, such as reviewing a pull request or a branch.
         startAt: only when the task says to do it later ("tomorrow morning", "in 3 weeks", "Monday 9am", "check again in \
@@ -282,7 +301,7 @@ public enum QuickStart {
     /// An answer, or the picks for an agent. `forceAgent` ignores an answer the helper gave anyway; `forceAnswer`
     /// never starts an agent and takes a reply that isn't JSON as the answer itself.
     public static func outcome(_ reply: String, defaults: Defaults = Defaults(), candidates: [Candidate], linked: [Candidate],
-                               forceAgent: Bool = false, forceAnswer: Bool = false) throws -> Outcome
+                               forceAgent: Bool = false, forceAnswer: Bool = false, provider: ProviderID = .claude) throws -> Outcome
     {
         // A session can talk before the JSON ("Let me look that up…"): start at the last `{"kind"`.
         var raw = reply
@@ -300,13 +319,13 @@ public enum QuickStart {
             guard !plain.isEmpty else { throw Failure.unreadable }
             return .answer(plain, sources: [])
         }
-        return .agent(try parse(raw, defaults: defaults, candidates: candidates, linked: linked))
+        return .agent(try parse(raw, defaults: defaults, candidates: candidates, linked: linked, provider: provider))
     }
 
     /// Check the helper's answer against the real folders and settings. Anything it got wrong falls back to the
     /// default (or to the link match for the folder), so a sloppy answer still starts something sensible.
     public static func parse(_ raw: String, defaults: Defaults = Defaults(), candidates: [Candidate],
-                             linked: [Candidate], now: Date = Date()) throws -> QuickStartPlan
+                             linked: [Candidate], now: Date = Date(), provider: ProviderID = .claude) throws -> QuickStartPlan
     {
         guard let open = raw.firstIndex(of: "{"), let close = raw.lastIndex(of: "}"), open < close,
               let json = try? JSONValue.parse(Data(raw[open ... close].utf8)) else { throw Failure.unreadable }
@@ -339,8 +358,8 @@ public enum QuickStart {
         var context = json["context"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let c = context, c.isEmpty { context = nil }
         // Where it wasn't told to change anything, the plan carries no value, so the app's own default applies.
-        return QuickStartPlan(projectPath: project.path, model: pick("model", from: models), mode: pick("mode", from: modes),
-                              effort: pick("effort", from: efforts), isolation: isolation, context: context.map { String($0.prefix(600)) },
+        return QuickStartPlan(projectPath: project.path, model: pick("model", from: models(for: provider)), mode: pick("mode", from: modes(for: provider)),
+                              effort: pick("effort", from: efforts(for: provider)), isolation: isolation, context: context.map { String($0.prefix(600)) },
                               startAt: startTime(json["startAt"]?.stringValue, now: now))
     }
 
@@ -353,20 +372,28 @@ public enum QuickStart {
         public var defaults: Defaults
         public var forceAgent: Bool
         public var forceAnswer: Bool
+        /// The provider the new agent will run on, so a plan is checked against its models and modes.
+        public var agentProvider: ProviderID = .claude
         /// `_meta` for `session/new`: the system prompt and the tool limits.
         public var meta: JSONValue
     }
 
     public static func prepare(text: String, defaults: Defaults = Defaults(), recents: [String], scanned: [String],
                                forceAgent: Bool = false, forceAnswer: Bool = false,
-                               previous: (question: String, answer: String)? = nil) -> Prepared
+                               previous: (question: String, answer: String)? = nil, provider: ProviderID = .claude) -> Prepared
     {
         let all = forceAnswer ? [] : candidates(recents: recents, scanned: scanned)
         let linked = matches(for: text, in: all)
-        let system = forceAnswer ? answerOnly : (forceAgent ? agentOnly : decide) + instructions
+        let system = forceAnswer ? answerOnly : (forceAgent ? agentOnly : decide) + instructions(for: provider)
         return Prepared(system: system, input: input(text: text, defaults: defaults, candidates: all, linked: linked, previous: previous),
-                        candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent, forceAnswer: forceAnswer,
+                        candidates: all, linked: linked, defaults: defaults, forceAgent: forceAgent, forceAnswer: forceAnswer, agentProvider: provider,
                         meta: sessionMeta(system: system, forceAgent: forceAgent, forceAnswer: forceAnswer))
+    }
+
+    /// The first message for a provider with no `_meta` system prompt: the rules first, then the task. It also
+    /// says to stay read-only, since only Claude's helper has its tools narrowed.
+    static func plainInput(_ p: Prepared) -> String {
+        p.system + "\nYou are read-only: do not edit files, run commands that change anything, or start other agents.\n\n" + p.input
     }
 
     /// The helper is an ordinary haiku session on the shared adapter, narrowed to Bash (read-only `gh` only) and,

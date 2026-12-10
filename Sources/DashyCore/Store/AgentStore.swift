@@ -894,10 +894,17 @@ public final class AgentStore {
     public func quickAsk(_ p: QuickStart.Prepared, timeout: TimeInterval = 90,
                          onProgress: @escaping @MainActor (QuickProgress) -> Void) async throws -> QuickStart.Outcome
     {
-        let rt = try await ensureHost()
+        // The helper runs on the Settings › Defaults quick-agent provider and model (Claude's haiku when unset).
+        let pid = settings.quickProviderID
+        let rt = try await ensureHost(pid)
         let dir = NSTemporaryDirectory()
-        let s = AgentSession(record: AgentRecord(title: "Quick helper", cwd: dir, projectPath: dir, model: "haiku"))
-        s.toolsOverride = SessionTools(servers: [], meta: p.meta)
+        var rec = AgentRecord(title: "Quick helper", cwd: dir, projectPath: dir,
+                              model: settings.quickAgentModel ?? (pid == .claude ? "haiku" : nil))
+        rec.provider = pid.stored
+        let s = AgentSession(record: rec)
+        // Claude takes the system prompt and its hard limits (tools, budget) as session `_meta`. Another provider has
+        // neither, so the prompt leads the first message, permissions are refused below and the timeout ends it.
+        s.toolsOverride = SessionTools(servers: [], meta: pid == .claude ? p.meta : .object([:]))
         s.onPending = { session, pending in
             Task { @MainActor in
                 switch pending.kind {
@@ -911,7 +918,7 @@ public final class AgentStore {
         await s.start(runtime: rt)
         if case .failed(let m) = s.status { throw QuickStart.Failure.failed(m) }
         guard s.status == .ready else { throw QuickStart.Failure.failed("The helper didn't start") }
-        s.send(p.input)
+        s.send(pid == .claude ? p.input : QuickStart.plainInput(p))
         let began = Date()
         func reply() -> String { s.entries.last { $0.kind == .agent }?.text ?? "" }
         while s.turn < 1 || s.isWorking {
@@ -924,7 +931,7 @@ public final class AgentStore {
         let text = reply()
         guard !text.isEmpty else { throw QuickStart.Failure.unreadable }
         do {
-            return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent, forceAnswer: p.forceAnswer)
+            return try QuickStart.outcome(text, defaults: p.defaults, candidates: p.candidates, linked: p.linked, forceAgent: p.forceAgent, forceAnswer: p.forceAnswer, provider: p.agentProvider)
         } catch QuickStart.Failure.unreadable {
             throw QuickStart.Failure.failed("Unreadable reply: \(text.prefix(300))")
         }

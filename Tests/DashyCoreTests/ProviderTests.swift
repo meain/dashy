@@ -105,3 +105,35 @@ import Testing
         #expect(s.canRewind(at: "any") == false && s.summarizableEntryIds().isEmpty)
     }
 }
+
+@Suite struct QuickStartProviderTests {
+    @Test func claudeRoutingPromptKeepsItsRubric() {
+        let p = QuickStart.instructions(for: .claude)
+        #expect(p.contains("opus for search-heavy"))
+        #expect(p == QuickStart.instructions)
+    }
+
+    @Test func aProviderWithNoReportedListsGetsNoClaudeRubric() {
+        // A provider id nothing has reported for: only "default" is on offer (not used by any real session).
+        let p = QuickStart.instructions(for: "quick-test-none")
+        #expect(!p.contains("opus"))
+        #expect(p.contains("effort: always default."))
+        #expect(p.contains("\"model\": \"default\""))
+    }
+
+    @Test func aPlanIsCheckedAgainstTheNewAgentsProvider() throws {
+        let c = [QuickStart.Candidate(path: "/tmp", slugs: [], hasJJ: false, hasGit: false)]
+        let json = #"{"project": "/tmp", "model": "opus"}"#
+        #expect(try QuickStart.parse(json, candidates: c, linked: c).model == "opus")
+        #expect(try QuickStart.parse(json, candidates: c, linked: c, provider: "quick-test-none").model == nil)
+    }
+
+    @Test func otherProvidersGetThePromptInTheFirstMessage() {
+        let p = QuickStart.prepare(text: "what is 2+2", recents: ["/tmp"], scanned: [], provider: .opencode)
+        let plain = QuickStart.plainInput(p)
+        #expect(plain.hasPrefix(p.system))
+        #expect(plain.contains("read-only"))
+        #expect(plain.contains("what is 2+2"))
+        #expect(p.agentProvider == .opencode)
+    }
+}
