@@ -16,7 +16,7 @@ struct TranscriptView: View {
     @ViewState private var expandedRuns: Set<String> = []
     /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
     @ViewState private var windowSize: Int
-    private static let initialWindow = 30
+    private static let initialWindow = 10
     private static let pageSize = 120
     private static let scrollPage = 20
     private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat; var atBottom: Bool }
