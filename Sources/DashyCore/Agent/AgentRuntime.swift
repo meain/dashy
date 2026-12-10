@@ -29,6 +29,9 @@ final class AgentRuntime {
     /// The MCP servers an agent's sessions get. The store sets it (it knows the settings); the default is none.
     var toolsProvider: @MainActor (UUID) -> SessionTools = { _ in .none }
 
+    /// Which agent this process is. The store sets it at launch; tests get Claude.
+    var provider: Provider = .claude
+
     /// Whether an agent in this folder gets the project's direnv environment. The store sets it (settings).
     var envEnabled: @MainActor (String) -> Bool = { _ in true }
 
@@ -185,6 +188,9 @@ final class AgentRuntime {
     func session(for sessionId: String) -> AgentSession? {
         if let s = sessions[sessionId]?.session { return s }
         guard creating == nil else { return nil }
+        // Only the Claude adapter sends traffic for subagents under ids we haven't seen; another provider's unknown
+        // id (an opencode `ses_…`) is a fork or side chat still being registered, never a subagent.
+        guard provider.features.subagentFallback else { return nil }
         // A UUID is a real Claude session (a fork or side chat not registered yet, an agent that was closed
         // or deleted), never a subagent: those have SDK agent ids. Adopting one gave the working agent an
         // empty "Subagent" child that sat in the Subagent and Background tabs until its state update arrived.

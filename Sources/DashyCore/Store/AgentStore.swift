@@ -95,11 +95,12 @@ public final class AgentStore {
     /// True while `board` is being filled from disk, so the load isn't written straight back.
     @ObservationIgnored var boardLoading = false
     @ObservationIgnored private var restoring = false
-    @ObservationIgnored private var runtime: AgentRuntime?
-    @ObservationIgnored private var hostTask: Task<AgentRuntime, Error>?
+    /// One adapter process per provider, started on first use. A crash of one never touches the others.
+    @ObservationIgnored private var runtimes: [ProviderID: AgentRuntime] = [:]
+    @ObservationIgnored private var hostTasks: [ProviderID: Task<AgentRuntime, Error>] = [:]
     @ObservationIgnored private var commandProbes: [String: (commands: [AvailableCommand], at: Date)] = [:]
     @ObservationIgnored private var commandProbeTasks: [String: Task<[AvailableCommand]?, Never>] = [:]
-    @ObservationIgnored private var hostCrashes: [Date] = []
+    @ObservationIgnored private var hostCrashes: [ProviderID: [Date]] = [:]
     @ObservationIgnored var schedulerTask: Task<Void, Never>?
     @ObservationIgnored var idleCompactionTask: Task<Void, Never>?
     @ObservationIgnored var snoozeTask: Task<Void, Never>?
@@ -746,39 +747,56 @@ public final class AgentStore {
 
     // MARK: Adapter host
 
-    /// Process id of the running shared adapter (the e2e check kills it).
-    public var adapterPid: Int32? { runtime.map { $0.process.pid } }
+    /// Process id of the running Claude adapter (the e2e check kills it).
+    public var adapterPid: Int32? { runtimes[.claude].map { $0.process.pid } }
 
-    /// Start the shared adapter now (app launch) instead of on the first agent start.
+    /// Start the Claude adapter now (app launch) instead of on the first agent start. Other providers start on first use.
     public func startHost() {
         Task {
             do { _ = try await ensureHost() } catch { lastError = "\(error)" }
         }
     }
 
-    /// The shared adapter, started if it isn't running.
     /// For tests: use this runtime (on a fake adapter) instead of launching one.
-    func useRuntimeForTests(_ rt: AgentRuntime) { runtime = rt }
+    func useRuntimeForTests(_ rt: AgentRuntime, provider: ProviderID = .claude) {
+        rt.provider = settings.provider(provider) ?? .claude
+        runtimes[provider] = rt
+    }
 
-    func ensureHost() async throws -> AgentRuntime {
-        if let rt = runtime, rt.isAlive { return rt }
-        if let t = hostTask { return try await t.value }
-        let (adapterOverride, claudeOverride) = (settings.adapterPath, settings.claudePath)
+    /// The running adapter for a provider, if it has been started.
+    func runtime(for provider: ProviderID) -> AgentRuntime? { runtimes[provider] }
+
+    /// The adapter for `id`, started if it isn't running.
+    func ensureHost(_ id: ProviderID = .claude) async throws -> AgentRuntime {
+        if let rt = runtimes[id], rt.isAlive { return rt }
+        if let t = hostTasks[id] { return try await t.value }
+        guard let provider = settings.provider(id), settings.isEnabled(id) else {
+            throw ACPError(code: -1, message: "\(id.rawValue) isn't set up. Turn it on in Settings › Providers.")
+        }
+        let claudeOverride = settings.claudePath
         // Set before the first await, so a second caller waits for this one instead of starting another adapter.
         let task = Task { [weak self] () throws -> AgentRuntime in
             guard let self else { throw CancellationError() }
             // Finding the binaries can wait on the login-shell PATH probe: keep it off the main actor.
             let config = try await Task.detached(priority: .userInitiated) {
-                try AdapterConfig.discover(cwd: NSHomeDirectory(), logName: "adapter",
-                                           adapterOverride: adapterOverride, claudeOverride: claudeOverride)
+                try AdapterConfig.discover(provider: provider, cwd: NSHomeDirectory(),
+                                           logName: id == .claude ? "adapter" : "adapter-\(id.rawValue)",
+                                           claudeOverride: claudeOverride)
             }.value
             let rt = AgentRuntime(config: config)
-            rt.toolsProvider = { [weak self] id in
-                self?.settings.dashyTools == false ? .none : DashyMCP.tools(agentId: id)
+            rt.provider = provider
+            rt.toolsProvider = { [weak self] agent in
+                guard self?.settings.dashyTools != false else { return .none }
+                let tools = DashyMCP.tools(agentId: agent)
+                // The instructions and plugin ride in Claude-only `_meta`; another provider gets just the server.
+                return provider.features.plugin ? tools : SessionTools(servers: tools.servers, meta: nil)
             }
-            rt.envEnabled = { [weak self] cwd in self?.settings.direnvEnabled(forCwd: cwd) ?? false }
+            rt.envEnabled = { [weak self] cwd in
+                provider.features.sessionEnv && (self?.settings.direnvEnabled(forCwd: cwd) ?? false)
+            }
             rt.extraEnv = { [weak self] in
-                self?.settings.forceOneHourCache == true ? ["CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"] : [:]
+                provider.features.claudeEnv && self?.settings.forceOneHourCache == true
+                    ? ["CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"] : [:]
             }
             rt.onExit = { [weak self, weak rt] in
                 guard let self, let rt else { return }
@@ -788,38 +806,40 @@ public final class AgentStore {
                 rt.shutdown()
                 throw error
             }
-            self.runtime = rt
+            self.runtimes[id] = rt
             return rt
         }
-        hostTask = task
-        defer { hostTask = nil }
+        hostTasks[id] = task
+        defer { hostTasks[id] = nil }
         return try await task.value
     }
 
     /// The adapter died. Agents that were working or waiting on you reload right away; the rest
     /// resume on their next message. A crash loop (3 in a minute) stops the automatic reloads.
     private func hostExited(_ rt: AgentRuntime) {
-        guard rt === runtime else { return }
-        runtime = nil
+        guard let id = runtimes.first(where: { $0.value === rt })?.key else { return }
+        runtimes[id] = nil
         let roots = rt.rootSessions
         let active = roots.filter(\.isActive)
         let tail = rt.process.recentStderr.split(separator: "\n").last(where: { !$0.isEmpty }).map(String.init)
         let now = Date()
-        hostCrashes = hostCrashes.filter { now.timeIntervalSince($0) < 60 } + [now]
-        let giveUp = hostCrashes.count > 3
+        let crashes = (hostCrashes[id] ?? []).filter { now.timeIntervalSince($0) < 60 } + [now]
+        hostCrashes[id] = crashes
+        let giveUp = crashes.count > 3
         for s in roots {
             s.hostLost(wasActive: active.contains { $0 === s }, detail: tail, giveUp: giveUp)
         }
         guard !giveUp else {
-            lastError = "The adapter keeps crashing" + (tail.map { ": \($0)" } ?? "")
+            let who = id == .claude ? "The adapter" : rt.provider.name
+            lastError = "\(who) keeps crashing" + (tail.map { ": \($0)" } ?? "")
             return
         }
         for s in active { Task { await start(s, initialPrompt: nil, effort: nil) } }
     }
 
-    /// Claude Code sessions in a project, for the new-agent sheet.
-    public func listSessions(cwd: String) async throws -> [SessionInfo] {
-        let rt = try await ensureHost()
+    /// A provider's past sessions in a project, for the new-agent sheet.
+    public func listSessions(cwd: String, provider: ProviderID = .claude) async throws -> [SessionInfo] {
+        let rt = try await ensureHost(provider)
         var all: [SessionInfo] = []
         var cursor: String?
         repeat {
@@ -835,7 +855,7 @@ public final class AgentStore {
                        effort: String?) async
     {
         do {
-            let rt = try await ensureHost()
+            let rt = try await ensureHost(s.record.providerID)
             await s.start(runtime: rt, initialPrompt: nil)
             if s.status == .ready { refreshCacheClock(s) }
             if let effort, s.status == .ready { await s.setOption(categoryOrId: "effort", value: effort) }
@@ -1126,7 +1146,7 @@ public final class AgentStore {
             guard point.ok, let mid = point.messageId else { throw ControlError("There is nothing before that message to fork from") }
             messageId = mid
         }
-        let rt = try await ensureHost()
+        let rt = try await ensureHost(s.record.providerID)
         // Named by the on-device model after the first reply (see `AgentSession.requestVersionLabel`), or with the
         // name Claude gives a fork when that is off.
         let forkTitle = title ?? (settings.aiForkNamesEnabled ? "Fork of \(s.title)" : "\(s.title) (fork)")
@@ -1165,7 +1185,7 @@ public final class AgentStore {
             guard s.status == .ready, let main = s.record.sessionId else {
                 throw ControlError("Couldn't start \(s.title) for a side question")
             }
-            let rt = try await self.ensureHost()
+            let rt = try await self.ensureHost(s.record.providerID)
             let f = try await rt.forkForSideChat(from: from ?? main, for: s)
             return (rt, f.sessionId, f.mode)
         }
@@ -1199,8 +1219,8 @@ public final class AgentStore {
         snoozeTask?.cancel()
         for a in agents { a.stop(closing: false) }
         for d in versionSessions.values.flatMap(\.values) { d.stop(closing: false) }
-        runtime?.shutdown()
-        runtime = nil
+        for rt in runtimes.values { rt.shutdown() }
+        runtimes = [:]
         save(immediately: true)
         persistence?.flush()
         activity.closeAll()

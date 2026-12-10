@@ -103,7 +103,7 @@ extension AgentStore {
         guard let old = f.record.sessionId, f.status == .ready else {
             throw ACPError(code: ACPError.invalidParams, message: "Can't branch right now")
         }
-        let rt = try await ensureHost()
+        let rt = try await ensureHost(f.record.providerID)
         f.setBranching(true)
         defer { f.setBranching(false) }
         var r = f.record
