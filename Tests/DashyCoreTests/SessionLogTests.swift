@@ -151,3 +151,33 @@ func writeLog(cwd: String, sessionId: String, lines: [JSONValue]) throws -> URL 
     #expect(s.skills == ["jira": 1])
     #expect(s.slowest.first?.seconds == 9)
 }
+
+@Test func fastDateMatchesTheFormatter() {
+    let f = ISO8601DateFormatter.acp
+    for s in ["2025-01-02T03:04:05.678Z", "2024-02-29T23:59:59.999Z", "1999-12-31T00:00:00.000Z",
+              "2026-12-10T04:12:42.5Z", "2023-03-01T12:00:00.123456Z"] {
+        let a = SessionLog.fastDate(s)?.timeIntervalSince1970, b = f.date(from: s)?.timeIntervalSince1970
+        #expect(a != nil && b != nil && abs(a! - b!) < 0.001, "\(s)")
+    }
+    let plain = ISO8601DateFormatter().date(from: "2025-06-07T08:09:10Z")!
+    #expect(SessionLog.fastDate("2025-06-07T08:09:10Z") == plain)
+    #expect(SessionLog.fastDate("2025-06-07 08:09:10Z") == nil)
+    #expect(SessionLog.fastDate("2025-06-07T08:09:10+02:00") == nil)
+    #expect(SessionLog.fastDate("nonsense") == nil)
+}
+
+@Test func mayMatterSkipsOnlyKnownIrrelevantTypes() {
+    func m(_ s: String) -> Bool { SessionLog.mayMatter(Data(s.utf8)) }
+    #expect(m(#"{"type":"user","message":{}}"#))
+    #expect(m(#"{"parentUuid":null,"type":"assistant"}"#))
+    #expect(m(#"{"type":"ai-title","aiTitle":"x"}"#))
+    #expect(m(#"{"type":"summary","summary":"x"}"#))
+    #expect(!m(#"{"type":"file-history-snapshot","snapshot":{}}"#))
+    #expect(!m(#"{"type":"queue-operation","operation":"enqueue"}"#))
+    #expect(m(#"{ "type" : "system" }"#))  // other layout: parse anyway
+}
+
+@Test func countNewlinesCounts() {
+    #expect(SessionLog.countNewlines(Data("a\nb\n\nc".utf8)) == 3)
+    #expect(SessionLog.countNewlines(Data()) == 0)
+}

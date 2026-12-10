@@ -367,10 +367,11 @@ public final class AgentStore {
     }
 
     public var grouped: [(Group, [AgentSession])] {
-        let o = ordered
+        // One pass: read each agent's state once instead of once per group.
+        var buckets: [Group: [AgentSession]] = [:]
+        for a in ordered { buckets[AgentStore.group(for: a.state), default: []].append(a) }
         return Group.allCases.compactMap { g in
-            let items = o.filter { AgentStore.group(for: $0.state) == g }
-            return items.isEmpty ? nil : (g, items)
+            buckets[g].map { (g, $0) }
         }
     }
 

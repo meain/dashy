@@ -36,13 +36,17 @@ public enum SessionLog {
 
     public static func file(sessionId: String, cwd: String) -> URL? {
         let projects = configDir.appendingPathComponent("projects")
-        let direct = projects.appendingPathComponent(encode(cwd)).appendingPathComponent("\(sessionId).jsonl")
+        let name = "\(sessionId).jsonl"
+        let direct = projects.appendingPathComponent(encode(cwd), isDirectory: true)
+            .appendingPathComponent(name, isDirectory: false)
         if FileManager.default.fileExists(atPath: direct.path) { return direct }
-        // Symlinked or renamed directories: look the session up by file name.
-        let dirs = (try? FileManager.default.contentsOfDirectory(atPath: projects.path)) ?? []
+        // Symlinked or renamed directories: look the session up by file name. Plain string paths: building a URL
+        // per folder costs an lstat each (appendingPathComponent checks for a directory), on top of the real check.
+        let base = projects.path
+        let dirs = (try? FileManager.default.contentsOfDirectory(atPath: base)) ?? []
         for d in dirs {
-            let f = projects.appendingPathComponent(d).appendingPathComponent("\(sessionId).jsonl")
-            if FileManager.default.fileExists(atPath: f.path) { return f }
+            let path = "\(base)/\(d)/\(name)"
+            if FileManager.default.fileExists(atPath: path) { return URL(fileURLWithPath: path, isDirectory: false) }
         }
         return nil
     }
@@ -71,7 +75,7 @@ public enum SessionLog {
                 let n = min(UInt64(chunkSize), pos)
                 pos -= n
                 guard (try? handle.seek(toOffset: pos)) != nil, let d = try? handle.read(upToCount: Int(n)), !d.isEmpty else { return nil }
-                newlines += d.reduce(0) { $1 == 0x0A ? $0 + 1 : $0 }
+                newlines += countNewlines(d)
                 chunks.append(d)
             }
             var data = Data(capacity: chunks.reduce(0) { $0 + $1.count })
@@ -81,6 +85,82 @@ public enum SessionLog {
             let lines = data[start...].split(separator: 0x0A, omittingEmptySubsequences: true)
             if lines.count >= maxLines || pos == 0 { return lines.suffix(maxLines).map { Data($0) } }
             wanted = newlines + (maxLines - lines.count)
+        }
+    }
+
+    /// Newlines in a chunk, counted with memchr over the raw buffer (a `reduce` over `Data` is a byte-at-a-time loop).
+    static func countNewlines(_ d: Data) -> Int {
+        d.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Int in
+            guard var p = raw.baseAddress else { return 0 }
+            let end = p + raw.count
+            var n = 0
+            while p < end, let hit = memchr(p, 0x0A, end - p) {
+                n += 1
+                p = UnsafeRawPointer(hit) + 1
+            }
+            return n
+        }
+    }
+
+    /// A log line can only matter to `preview` when its top-level type is one of these. Claude Code writes compact JSON,
+    /// so a line that has a `"type":"` at all but none of these (file snapshots, queue operations, system and
+    /// attachment lines) is skipped without a full parse. Lines in any other layout are still parsed.
+    private static let wantedTypes: [[UInt8]] = ["user", "assistant", "ai-title", "summary"].map { Array("\"type\":\"\($0)\"".utf8) }
+    private static let typeKey = Array("\"type\":\"".utf8)
+
+    static func mayMatter(_ line: Data) -> Bool {
+        line.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> Bool in
+            let hay = raw.bindMemory(to: UInt8.self)
+            func has(_ needle: [UInt8]) -> Bool {
+                guard let first = needle.first, hay.count >= needle.count else { return false }
+                var i = 0
+                let last = hay.count - needle.count
+                while i <= last {
+                    guard let hit = memchr(hay.baseAddress! + i, Int32(first), last - i + 1) else { return false }
+                    i = hay.baseAddress!.distance(to: hit.assumingMemoryBound(to: UInt8.self))
+                    if memcmp(hay.baseAddress! + i, needle, needle.count) == 0 { return true }
+                    i += 1
+                }
+                return false
+            }
+            if !has(typeKey) { return true }
+            return wantedTypes.contains(where: has)
+        }
+    }
+
+    /// `2025-01-02T03:04:05.678Z` (or without the fraction) to a Date, without `ISO8601DateFormatter`, which
+    /// costs microseconds a call and runs once per log line. Nil for anything else, so callers fall back.
+    static func fastDate(_ s: String) -> Date? {
+        var s = s
+        return s.withUTF8 { b -> Date? in
+            guard b.count >= 20, b[4] == 0x2D, b[7] == 0x2D, b[10] == 0x54, b[13] == 0x3A, b[16] == 0x3A else { return nil }
+            func num(_ from: Int, _ len: Int) -> Int? {
+                var v = 0
+                for i in from..<from + len {
+                    let c = Int(b[i]) - 0x30
+                    guard c >= 0, c <= 9 else { return nil }
+                    v = v * 10 + c
+                }
+                return v
+            }
+            guard let y = num(0, 4), let mo = num(5, 2), let d = num(8, 2), let h = num(11, 2), let mi = num(14, 2), let sec = num(17, 2),
+                  (1...12).contains(mo), (1...31).contains(d), h < 24, mi < 60, sec < 61 else { return nil }
+            var frac = 0.0
+            var i = 19
+            if b[i] == 0x2E {
+                i += 1
+                var scale = 0.1
+                while i < b.count, b[i] >= 0x30, b[i] <= 0x39 { frac += Double(b[i] - 0x30) * scale; scale /= 10; i += 1 }
+            }
+            guard i == b.count - 1, b[i] == 0x5A else { return nil }
+            // Days since 1970-01-01 (Howard Hinnant's civil-from-days, inverted).
+            let yy = mo <= 2 ? y - 1 : y
+            let era = (yy >= 0 ? yy : yy - 399) / 400
+            let yoe = yy - era * 400
+            let doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+            let days = era * 146097 + doe - 719468
+            return Date(timeIntervalSince1970: Double(days * 86400 + h * 3600 + mi * 60 + sec) + frac)
         }
     }
 
@@ -119,13 +199,13 @@ public enum SessionLog {
         let iso = ISO8601DateFormatter.acp
 
         for raw in rawLines {
-            guard let v = try? JSONValue.parse(raw) else { continue }
+            guard mayMatter(raw), let v = try? JSONValue.parse(raw) else { continue }
             let type = v["type"]?.stringValue ?? ""
             if type == "ai-title", let t = v["aiTitle"]?.stringValue { title = t; continue }
             if type == "summary", title == nil, let t = v["summary"]?.stringValue { title = t; continue }
             guard type == "user" || type == "assistant" else { continue }
             if v["isSidechain"]?.boolValue == true || v["isMeta"]?.boolValue == true { continue }
-            if let ts = v["timestamp"]?.stringValue, let d = iso.date(from: ts) { last = d }
+            if let ts = v["timestamp"]?.stringValue, let d = fastDate(ts) ?? iso.date(from: ts) { last = d }
             let message = v["message"]
             let mid = message?["id"]?.stringValue ?? v["uuid"]?.stringValue
 
