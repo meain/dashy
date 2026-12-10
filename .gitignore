@@ -9,3 +9,6 @@ build/
 # Keep the nix dev shells tracked even if a global gitignore hides flakes
 !flake.nix
 !flake.lock
+
+# .claude/skills is a symlink to .agents/skills; the global ignore hides .claude otherwise.
+!/.claude/
