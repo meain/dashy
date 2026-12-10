@@ -32,6 +32,9 @@ final class AgentRuntime {
     /// Which agent this process is. The store sets it at launch; tests get Claude.
     var provider: Provider = .claude
 
+    /// What the adapter said it can do; everything on until it has answered `initialize` (and for the test fakes).
+    var caps: ProviderCaps { initialize.map(ProviderCaps.init) ?? .all }
+
     /// Whether an agent in this folder gets the project's direnv environment. The store sets it (settings).
     var envEnabled: @MainActor (String) -> Bool = { _ in true }
 
@@ -107,6 +110,7 @@ final class AgentRuntime {
         try await Task.detached(priority: .userInitiated) { try process.start(onExit: exited) }.value
         await client.start(delegate: bridge)
         initialize = try await client.initialize()
+        if let initialize { ProviderCaps.remember(ProviderCaps(initialize), for: provider.id) }
     }
 
     // MARK: Sessions
@@ -161,7 +165,8 @@ final class AgentRuntime {
     /// Fork a session (the agent's own, or an earlier side chat's) for a side chat. The chat registers itself
     /// before it is prompted (`register(sideChat:)`), so its traffic never reaches the subagent fallback in `session(for:)`.
     func forkForSideChat(from sid: String, for s: AgentSession) async throws -> (sessionId: String, mode: String?) {
-        let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title)
+        let r = try await client.forkSession(id: sid, cwd: s.record.cwd, messageId: nil, title: s.title,
+                                              claudeExtensions: provider.features.claudeExtensions)
         // The fork keeps the parent's mode: in Auto or bypass nothing asks, otherwise the asks come to `permission`.
         return (r.sessionId, r.modes?.currentModeId)
     }

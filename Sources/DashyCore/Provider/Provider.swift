@@ -52,7 +52,8 @@ public struct ProviderFeatures: Codable, Sendable, Hashable {
     public var planApproval: Bool
     /// Session logs dashy can read for previews, stats and the cache clock.
     public var sessionLog: Bool
-    /// `_session/rename` and the fork cut point in `_meta.jetbrains.air`.
+    /// Forking at a chosen message (`_meta.jetbrains.air.fork`) and `_session/rename`. Rewind and "summarize from here"
+    /// need the cut; a provider without it can still fork at the end of the conversation.
     public var claudeExtensions: Bool
     /// Unknown, non-UUID session ids are subagents of the working agent (the Claude adapter's habit).
     public var subagentFallback: Bool
@@ -62,18 +63,23 @@ public struct ProviderFeatures: Codable, Sendable, Hashable {
     public var promptQueueing: Bool
     /// A skill and instructions delivered as a Claude plugin and `customInstructions`.
     public var plugin: Bool
+    /// `/compact` as a prompt and the `compaction_update` reports that mark and undo it.
+    public var compaction: Bool
     /// Models, modes and effort with Claude's names, and the `ANTHROPIC_API_KEY` stripped from its env.
     public var claudeEnv: Bool
 
     public static let claude = ProviderFeatures(subagents: true, backgroundTasks: true, wakeups: true, idleCompaction: true,
                                                 planApproval: true, sessionLog: true, claudeExtensions: true,
                                                 subagentFallback: true, sessionEnv: true, promptQueueing: true,
-                                                plugin: true, claudeEnv: true)
+                                                plugin: true, compaction: true, claudeEnv: true)
     /// Plain ACP: nothing Claude-specific, and no assumption that a second prompt is queued.
     public static let plain = ProviderFeatures(subagents: false, backgroundTasks: false, wakeups: false, idleCompaction: false,
                                                planApproval: false, sessionLog: false, claudeExtensions: false,
                                                subagentFallback: false, sessionEnv: false, promptQueueing: false,
-                                               plugin: false, claudeEnv: false)
+                                               plugin: false, compaction: false, claudeEnv: false)
+
+    /// The features of a provider id before its runtime exists: Claude's, or the plain set.
+    public static func assumed(for id: ProviderID) -> ProviderFeatures { id == .claude ? .claude : .plain }
 }
 
 /// One agent dashy can run: how to launch it and which features it has. Built from a kind plus the user's

@@ -66,3 +66,42 @@ import Testing
         #expect(ShellEnvironment.shared.plainBase["ANTHROPIC_API_KEY"] == "k")
     }
 }
+
+@MainActor
+@Suite struct ProviderGatingTests {
+    @Test func capsComeFromInitializeAndDefaultToAll() throws {
+        let r = try JSONDecoder().decode(InitializeResponse.self, from: Data(#"{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true},"sessionCapabilities":{"close":{},"fork":{},"list":{},"resume":{}}}}"#.utf8))
+        #expect(ProviderCaps(r) == .all)
+        let none = try JSONDecoder().decode(InitializeResponse.self, from: Data(#"{"protocolVersion":1,"agentCapabilities":{}}"#.utf8))
+        #expect(ProviderCaps(none) == ProviderCaps(load: false, resume: false, list: false, fork: false, close: false, image: false))
+        #expect(ProviderCaps.known(for: "never-seen") == .all)
+    }
+
+    private func ready(_ provider: ProviderID?, caps: ProviderCaps? = nil) -> AgentSession {
+        var rec = AgentRecord(title: "t", cwd: "/tmp", projectPath: "/tmp")
+        rec.provider = provider?.stored
+        rec.sessionId = "s1"
+        let s = AgentSession.fixture(record: rec, updates: [])
+        ProviderCaps.remember(caps ?? .all, for: provider ?? .claude)
+        return s
+    }
+
+    @Test func claudeKeepsEveryFeature() {
+        let s = ready(nil)
+        #expect(s.features == .claude && s.canRewindNow && s.canCompactNow)
+    }
+
+    @Test func aProviderWithoutForkCannotRewindOrSideChat() {
+        defer { ProviderCaps.remember(.all, for: .opencode) }
+        let s = ready(.opencode, caps: ProviderCaps(load: true, resume: true, list: true, fork: false, close: true, image: true))
+        #expect(s.canRewindNow == false && s.canSideChat == false && s.canBranchAtEnd == false)
+    }
+
+    @Test func forkingWithoutACutBranchesOnlyAtTheEnd() {
+        defer { ProviderCaps.remember(.all, for: .opencode) }
+        let s = ready(.opencode)
+        #expect(s.canForkSessions && s.canSideChat && s.canRewindNow)
+        #expect(s.canCompactNow == false)
+        #expect(s.canRewind(at: "any") == false && s.summarizableEntryIds().isEmpty)
+    }
+}

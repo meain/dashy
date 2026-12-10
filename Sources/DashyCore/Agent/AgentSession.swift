@@ -83,7 +83,7 @@ public final class AgentSession: Identifiable {
 
     /// Look the model up in the subagent's log until it is found; the view calls this as the thread grows.
     public func refreshSubagentModel() {
-        guard subagentModel == nil, let parent, let pid = parent.sessionId, let sid = sessionId else { return }
+        guard features.sessionLog, subagentModel == nil, let parent, let pid = parent.sessionId, let sid = sessionId else { return }
         let cwd = record.cwd, name = subagentName
         Task.detached(priority: .utility) {
             let m = SessionLog.subagentModel(parentSessionId: pid, childId: sid, description: name, cwd: cwd)
@@ -208,6 +208,13 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored var runtime: AgentRuntime? {
         didSet { if runtime !== oldValue { runtimeGeneration += 1 } }
     }
+    /// What this card's provider supports (the runtime's, or the plain defaults before it has started).
+    public var features: ProviderFeatures { runtime?.provider.features ?? .assumed(for: record.providerID) }
+    public var caps: ProviderCaps { runtime?.caps ?? .known(for: record.providerID) }
+    /// Forking needs the provider to fork and load sessions.
+    public var canForkSessions: Bool { caps.fork && caps.load }
+    /// A `/btw` side chat is a fork of the session.
+    public var canSideChat: Bool { canForkSessions && !isSubagent }
     /// Fills in the tool-call fields the UI reads that this card's provider doesn't send like Claude's adapter does.
     var toolNormalizer: ToolNormalizer {
         if let rt = runtime { return .forKind(rt.provider.kind) }
@@ -1293,17 +1300,17 @@ public final class AgentSession: Identifiable {
 
     /// Whether the transcript can be cut at this entry right now.
     public func canRewind(at entryId: String) -> Bool {
-        canRewindNow && entries.contains { $0.id == entryId }
+        canRewindNow && features.claudeExtensions && entries.contains { $0.id == entryId }
     }
 
     /// `canRewind(at:)` for an entry known to be in the transcript (a row on screen), without the scan.
     /// A running turn doesn't block this: the version that is running keeps running, and the branch is a new session.
-    public var canRewindNow: Bool { status == .ready && !isSubagent && !isRewinding && !isReplaying }
+    public var canRewindNow: Bool { status == .ready && !isSubagent && !isRewinding && !isReplaying && canForkSessions }
 
     /// Every entry `canSummarize(from:)` accepts, in one pass. Asking per row made each transcript
     /// render O(n²).
     public func summarizableEntryIds() -> Set<String> {
-        guard !isSummarizing, !isRewinding, canRewindNow, !isWorking,
+        guard !isSummarizing, !isRewinding, canRewindNow, features.claudeExtensions, !isWorking,
               let lastTalk = entries.lastIndex(where: { $0.kind == .user || $0.kind == .agent })
         else { return [] }
         var ids = Set<String>()
@@ -1593,7 +1600,7 @@ public final class AgentSession: Identifiable {
     /// Whether a compaction can start now: a running agent with nothing going on and nothing waiting for an answer.
     public var canCompactNow: Bool {
         status == .ready && record.sessionId != nil && !isWorking && !isSubagent && !isRewinding && !isReplaying
-            && !isCompacting && pending.isEmpty
+            && !isCompacting && pending.isEmpty && features.compaction
     }
 
     /// Ask Claude Code to compact the conversation (`/compact`, sent without a message in the chat). The

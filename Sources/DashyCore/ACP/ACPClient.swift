@@ -90,13 +90,14 @@ public final class ACPClient: ConnectionHandler, @unchecked Sendable {
     /// because the adapter reads it from there; without it the whole session is copied.
     /// The SDK titles a fork "<title> (fork)" and the adapter reports that title back, which would rename the
     /// agent's card, so `title` is set on the copy right away (best effort: a failure leaves the SDK title).
-    public func forkSession(id: String, cwd: String, messageId: String?, title: String? = nil, tools: SessionTools = .none) async throws -> ForkSessionResponse {
+    public func forkSession(id: String, cwd: String, messageId: String?, title: String? = nil, tools: SessionTools = .none,
+                            claudeExtensions: Bool = true) async throws -> ForkSessionResponse {
         var params: JSONValue = ["sessionId": .string(id), "cwd": .string(cwd), "mcpServers": .array(tools.servers)]
         var air: JSONValue = tools.meta?["jetbrains"]?["air"] ?? [:]
-        if let messageId { air = air.setting("fork", ["version": 1, "messageId": .string(messageId)]) }
+        if claudeExtensions, let messageId { air = air.setting("fork", ["version": 1, "messageId": .string(messageId)]) }
         if air.objectValue?.isEmpty == false { params = params.setting("_meta", ["jetbrains": ["air": air]]) }
         let forked = try await connection.request(ACPMethod.sessionFork, params, timeout: timeouts.session).decode(ForkSessionResponse.self)
-        if let title, !title.isEmpty {
+        if claudeExtensions, let title, !title.isEmpty {
             _ = try? await connection.request(ACPMethod.sessionRename, ["sessionId": .string(forked.sessionId), "title": .string(title)] as JSONValue,
                                               timeout: timeouts.session)
         }

@@ -220,7 +220,7 @@ public final class AgentStore {
 
     /// The same for some agents only (an unarchived one).
     func loadPreviews(for list: [AgentSession]) {
-        for a in list where a.status == .notStarted {
+        for a in list where a.status == .notStarted && a.features.sessionLog {
             guard let sid = a.sessionId else { continue }
             let cwd = a.record.cwd
             Task.detached(priority: .utility) {
@@ -1157,7 +1157,8 @@ public final class AgentStore {
         // Named by the on-device model after the first reply (see `AgentSession.requestVersionLabel`), or with the
         // name Claude gives a fork when that is off.
         let forkTitle = title ?? (settings.aiForkNamesEnabled ? "Fork of \(s.title)" : "\(s.title) (fork)")
-        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: messageId, title: forkTitle)
+        let r = try await rt.client.forkSession(id: sid, cwd: s.record.cwd, messageId: messageId, title: forkTitle,
+                                              claudeExtensions: rt.provider.features.claudeExtensions)
         // The adapter opens the copy; close it so the normal resume path can load it.
         rt.closeSession(r.sessionId, subagents: [])
         var record = AgentRecord(title: forkTitle, cwd: s.record.cwd, projectPath: s.record.projectPath,

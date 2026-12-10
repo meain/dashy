@@ -32,7 +32,7 @@ extension AgentStore {
 
     /// Read the cache lifetime and the time of the last response from the session log, off the main thread.
     func refreshCacheClock(_ s: AgentSession) {
-        guard let sid = s.record.sessionId, !s.isSubagent else { return }
+        guard let sid = s.record.sessionId, !s.isSubagent, s.features.idleCompaction else { return }
         let cwd = s.record.cwd
         Task.detached(priority: .utility) {
             guard let clock = SessionLog.cacheClock(sessionId: sid, cwd: cwd) else { return }

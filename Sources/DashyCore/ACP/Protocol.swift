@@ -63,6 +63,9 @@ public struct InitializeResponse: Codable, Sendable {
     public var supportsResume: Bool { agentCapabilities?["sessionCapabilities"]?["resume"] != nil }
     public var supportsList: Bool { agentCapabilities?["sessionCapabilities"]?["list"] != nil }
     public var supportsLoad: Bool { agentCapabilities?["loadSession"]?.boolValue ?? false }
+    public var supportsFork: Bool { agentCapabilities?["sessionCapabilities"]?["fork"] != nil }
+    public var supportsClose: Bool { agentCapabilities?["sessionCapabilities"]?["close"] != nil }
+    public var supportsImages: Bool { agentCapabilities?["promptCapabilities"]?["image"]?.boolValue ?? false }
 }
 
 public struct AuthMethod: Codable, Sendable, Hashable {

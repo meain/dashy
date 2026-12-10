@@ -113,7 +113,8 @@ extension AgentStore {
         r.pendingSummary = nil
         if let fp = plan.forkPoint {
             let tools = await rt.sessionTools(for: f)
-            let forked = try await rt.client.forkSession(id: old, cwd: f.record.cwd, messageId: fp, title: f.record.title, tools: tools)
+            let forked = try await rt.client.forkSession(id: old, cwd: f.record.cwd, messageId: fp, title: f.record.title, tools: tools,
+                                                    claudeExtensions: rt.provider.features.claudeExtensions)
             // The adapter opens the copy; close it so the normal resume path can load it into the new session object.
             rt.closeSession(forked.sessionId, subagents: [])
             await rt.awaitClosed(forked.sessionId)
@@ -186,7 +187,8 @@ extension AgentStore {
             putOnScreen(d, replacing: f, keepOutgoing: keep)
             return
         }
-        guard SessionLog.file(sessionId: v.sessionId, cwd: f.record.cwd) != nil else {
+        // Claude's session log is the only record dashy can check; another provider's loads or fails on its own.
+        guard !f.features.sessionLog || SessionLog.file(sessionId: v.sessionId, cwd: f.record.cwd) != nil else {
             f.updateCard { $0.updateVersion(id) { $0.gone = true } }
             throw ACPError(code: ACPError.invalidParams, message: "Claude Code no longer has that version's session log, so it can't be opened")
         }
