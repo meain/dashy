@@ -120,7 +120,7 @@ enum SettingsCatalog {
     static let providers: [SettingMeta] = [
         SettingMeta(id: "defaultProvider", page: .defaults, group: "New agents start with", title: "Agent",
                     help: "Which agent a new agent runs on, unless you pick another in the New agent sheet.",
-                    more: "Claude Code is always on. Turn on opencode or add your own ACP agent on the Providers page; this menu appears once more than one is on.",
+                    more: "Claude Code is always on. Turn on OpenCode or add your own ACP agent on the Providers page; this menu appears once more than one is on.",
                     keywords: "provider claude opencode default agent"),
         SettingMeta(id: "quickProvider", page: .defaults, group: "Quick agent", title: "Quick agent runs on",
                     help: "The agent that reads your ⌘K text and picks the folder, model and the rest.",

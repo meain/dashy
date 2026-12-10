@@ -525,7 +525,7 @@ struct SwitchControl: View {
     }
 }
 
-/// "opencode · " before the model of a schedule that isn't on Claude, or once there is more than one agent to tell apart.
+/// "OpenCode · " before the model of a schedule that isn't on Claude, or once there is more than one agent to tell apart.
 private func providerPart(_ s: Schedule, _ settings: AppSettings) -> String {
     guard settings.hasMultipleProviders || s.providerID != .claude else { return "" }
     return (settings.provider(s.providerID)?.name ?? s.providerID.rawValue) + " · "

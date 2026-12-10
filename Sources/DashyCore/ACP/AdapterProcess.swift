@@ -10,7 +10,7 @@ public struct AdapterConfig: Sendable {
     public var arguments: [String]
     /// Claude's launch rules: no `ANTHROPIC_API_KEY` or nested-session variables in the child env.
     public var claudeEnv: Bool
-    /// Names the agent in errors ("opencode not found").
+    /// Names the agent in errors ("OpenCode not found").
     public var providerName: String
 
     public init(adapterPath: String, claudePath: String?, cwd: String, extraEnv: [String: String] = [:],
@@ -35,7 +35,7 @@ public struct AdapterConfig: Sendable {
             return c
         case .opencode:
             guard let exe = ToolDiscovery.opencode(override: provider.command) else {
-                throw ACPError(code: -1, message: "opencode not found. Install it, or set its path in Settings › Providers.")
+                throw ACPError(code: -1, message: "OpenCode not found. Install it, or set its path in Settings › Providers.")
             }
             return AdapterConfig(adapterPath: exe, claudePath: nil, cwd: cwd, extraEnv: provider.environment, logName: logName,
                                  arguments: provider.arguments, claudeEnv: false, providerName: provider.name)

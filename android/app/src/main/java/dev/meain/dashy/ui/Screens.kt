@@ -104,7 +104,7 @@ internal fun Page(title: String, snackbar: SnackbarHostState, onBack: (() -> Uni
 @Composable
 internal fun OptionPicker(
     label: String, options: List<ValueName>, current: String,
-    /** Only for a long list (opencode's models): the stars and last picks shown first, and starring one. */
+    /** Only for a long list (OpenCode's models): the stars and last picks shown first, and starring one. */
     starred: List<String> = emptyList(), recent: List<String> = emptyList(), onStar: ((String) -> Unit)? = null,
     onPick: (String) -> Unit,
 ) {

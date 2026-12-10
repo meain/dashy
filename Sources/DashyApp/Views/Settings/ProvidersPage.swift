@@ -73,7 +73,7 @@ private struct ProviderCard: View {
                 }
             }
             if id != .claude {
-                Text(provider.kind == .custom ? commandLine : (resolved.map { "Using \(Format.tildify($0))" } ?? "opencode is not installed."))
+                Text(provider.kind == .custom ? commandLine : (resolved.map { "Using \(Format.tildify($0))" } ?? "OpenCode is not installed."))
                     .font(Typo.mono(size: 10.5)).foregroundStyle(found ? Color.secondary : Palette.error)
                     .lineLimit(2).truncationMode(.middle)
             }

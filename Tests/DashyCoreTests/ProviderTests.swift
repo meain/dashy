@@ -22,7 +22,7 @@ import Testing
         #expect(Provider.claude.features == .claude)
         #expect(Provider.claude.arguments.isEmpty)
         #expect(Provider.opencode.arguments == ["acp"])
-        #expect(Provider.opencode.name == "opencode")
+        #expect(Provider.opencode.name == "OpenCode")
         #expect(Provider.opencode.features.subagentFallback == false)
         #expect(Provider.opencode.features.sessionEnv == false)
         #expect(Provider(id: "mine", kind: .custom, command: "/bin/agent").features == .plain)
@@ -43,7 +43,7 @@ import Testing
         let p = Provider(id: .opencode, kind: .opencode, command: exe)
         let c = try AdapterConfig.discover(provider: p, cwd: "/tmp", logName: "t")
         #expect(c.adapterPath == exe && c.arguments == ["acp"] && c.claudeEnv == false && c.claudePath == nil)
-        #expect(c.providerName == "opencode")
+        #expect(c.providerName == "OpenCode")
     }
 
     @Test func customAgentUsesItsCommandAndArguments() throws {
@@ -163,8 +163,8 @@ import Testing
         #expect(RemoteJSON.card(s, handler: h)["providerName"]?.stringValue == "Claude Code")
         r.provider = "opencode"
         let o = AgentSession.fixture(record: r, updates: [], prompts: [], working: false)
-        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "opencode")
+        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "OpenCode")
         store.settings.providerConfigs = []
-        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "opencode")
+        #expect(RemoteJSON.card(o, handler: h)["providerName"]?.stringValue == "OpenCode")
     }
 }

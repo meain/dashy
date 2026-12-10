@@ -33,7 +33,7 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable {
     public var displayName: String {
         switch self {
         case .claude: "Claude Code"
-        case .opencode: "opencode"
+        case .opencode: "OpenCode"
         case .custom: "Custom agent"
         }
     }
@@ -120,6 +120,6 @@ public struct Provider: Sendable, Hashable, Identifiable {
 
     public var isClaude: Bool { kind == .claude }
 
-    /// The name of the agent in running text ("Message opencode…"): the provider's own name.
+    /// The name of the agent in running text ("Message OpenCode…"): the provider's own name.
     public var agentName: String { name }
 }
