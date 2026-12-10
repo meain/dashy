@@ -22,8 +22,10 @@ public enum SystemHealth {
 
     /// Everything, in a few hundred milliseconds (the adapter's `--version` and `claude auth status` are the slow parts).
     public static func gather(roots: [String], adapterOverride: String?, claudeOverride: String?,
-                              remoteOn: Bool, folders: [String: PermissionState]) async -> HealthSnapshot {
+                              remoteOn: Bool, folders: [String: PermissionState],
+                              providers: [(provider: Provider, needed: Bool)] = [], claudeNeeded: Bool = true) async -> HealthSnapshot {
         var s = HealthSnapshot()
+        s.claudeNeeded = claudeNeeded
         s.nodePath = ShellEnvironment.shared.which("node")
         s.adapterPath = ToolDiscovery.adapter(override: adapterOverride)
         s.claudePath = ToolDiscovery.claude(override: claudeOverride)
@@ -51,10 +53,46 @@ public enum SystemHealth {
         let adapter = s.adapterPath, claude = s.claudePath
         async let version = adapterVersion(adapter)
         async let signedIn = claudeSignedIn(claude)
+        async let others = providerHealth(providers)
         let (v, signed) = await (version, signedIn)
         s.adapterVersion = v
         s.claudeSignedIn = signed
+        s.providers = await others
         return s
+    }
+
+    /// The providers besides Claude: where each is, its version and whether it has credentials.
+    static func providerHealth(_ list: [(provider: Provider, needed: Bool)]) async -> [ProviderHealth] {
+        var out: [ProviderHealth] = []
+        for (p, needed) in list where p.kind != .claude {
+            var h = ProviderHealth(id: p.id, name: p.name, kind: p.kind, needed: needed)
+            switch p.kind {
+            case .opencode:
+                h.path = ToolDiscovery.opencode(override: p.command)
+                if let path = h.path {
+                    h.version = await adapterVersion(path)
+                    h.signedIn = await opencodeSignedIn(path)
+                }
+            default:
+                h.path = p.command.flatMap { ToolDiscovery.tool($0, override: $0) }
+            }
+            out.append(h)
+        }
+        return out
+    }
+
+    /// `opencode auth list` says "N credentials" (ANSI-coloured). nil when it can't be read, or says none: free
+    /// models need no sign-in, so "none" isn't reported as a failure.
+    static func opencodeSignedIn(_ path: String) async -> Bool? {
+        guard let out = try? await Shell.run(path, ["auth", "list"], cwd: NSHomeDirectory(), allowFailure: true, timeout: 10) else { return nil }
+        return parseOpencodeCredentials(out)
+    }
+
+    public static func parseOpencodeCredentials(_ output: String) -> Bool? {
+        let plain = output.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+        if let r = plain.range(of: "[0-9]+ credentials?", options: .regularExpression),
+           let n = Int(plain[r].split(separator: " ")[0]), n > 0 { return true }
+        return nil
     }
 
     // MARK: Roots

@@ -58,6 +58,25 @@ public struct AutomationTarget: Sendable, Equatable, Identifiable {
     }
 }
 
+/// One provider other than Claude, as Health sees it (Claude's own fields stay on the snapshot).
+public struct ProviderHealth: Sendable, Equatable, Identifiable {
+    public var id: ProviderID
+    public var name: String
+    public var kind: ProviderKind
+    /// The default provider or the quick agent's: a problem here blocks starting agents.
+    public var needed: Bool
+    public var path: String?
+    public var version: String?
+    /// nil = couldn't tell.
+    public var signedIn: Bool?
+
+    public init(id: ProviderID, name: String, kind: ProviderKind, needed: Bool, path: String? = nil, version: String? = nil,
+                signedIn: Bool? = nil) {
+        self.id = id; self.name = name; self.kind = kind; self.needed = needed
+        self.path = path; self.version = version; self.signedIn = signedIn
+    }
+}
+
 /// Everything the Health rows are built from. Plain values, so the row logic is testable without a Mac's state.
 public struct HealthSnapshot: Sendable, Equatable {
     public var nodePath: String?
@@ -75,6 +94,10 @@ public struct HealthSnapshot: Sendable, Equatable {
     public var folders: [String: PermissionState] = [:]
     /// Phone remote is running, so the Local Network row is shown.
     public var remoteOn = false
+    /// The providers that are on, besides Claude.
+    public var providers: [ProviderHealth] = []
+    /// Claude is the default or quick-agent provider (or the only one): its rows can block. Otherwise they are "optional".
+    public var claudeNeeded = true
 
     public init() {}
 
@@ -84,6 +107,7 @@ public struct HealthSnapshot: Sendable, Equatable {
             && a.hasGit == b.hasGit && a.roots.map(\.path) == b.roots.map(\.path)
             && a.roots.map(\.access) == b.roots.map(\.access) && a.permissions == b.permissions
             && a.automation == b.automation && a.folders == b.folders && a.remoteOn == b.remoteOn
+            && a.providers == b.providers && a.claudeNeeded == b.claudeNeeded
     }
 }
 
@@ -95,6 +119,8 @@ public enum HealthAction: Sendable, Equatable {
     case openPane(HealthPermission)
     /// Open a terminal at `claude auth login`.
     case signIn
+    /// Open a terminal at another provider's sign-in command (`opencode auth login`).
+    case signInProvider(ProviderID)
     /// List Desktop, Documents and Downloads (macOS asks the first time).
     case checkFolders
     /// Expand the Automation app list.
@@ -172,6 +198,17 @@ public enum Health {
                                  detail: "Installed and signed in.", state: .ok))
         }
 
+        if !s.claudeNeeded {
+            // Claude isn't the agent in use: a missing piece is worth knowing, not worth a red badge.
+            for i in out.indices where out[i].state == .problem {
+                out[i].state = .unknown
+                out[i].detail = "Not needed by your default agent. " + out[i].detail
+                out[i].action = nil
+                out[i].actionLabel = nil
+            }
+        }
+        out += s.providers.map(providerRow)
+
         let vcsName = s.hasJJ && s.hasGit ? "jj and git" : s.hasJJ ? "jj" : s.hasGit ? "git" : "jj or git"
         out.append(HealthRow(
             id: "vcs", tier: .needed, title: vcsName,
@@ -180,6 +217,30 @@ public enum Health {
                 : "Neither is installed. Diffs, Review and workspaces need one of them.",
             state: s.hasJJ || s.hasGit ? .ok : .problem))
         return out
+    }
+
+    static func providerRow(_ p: ProviderHealth) -> HealthRow {
+        let id = "provider:\(p.id.rawValue)"
+        let version = p.version.map { " \($0)" } ?? ""
+        guard p.path != nil else {
+            let what = p.kind == .opencode ? "Not found on your login PATH. Install it, or set its path in Settings → Providers."
+                : "The command isn't found. Check it in Settings → Providers."
+            return HealthRow(id: id, tier: .needed, title: p.name, detail: p.needed ? what : "Optional. " + what,
+                             state: p.needed ? .problem : .unknown)
+        }
+        if p.signedIn == false {
+            return HealthRow(id: id, tier: .needed, title: p.name + version,
+                             detail: "Installed, but not signed in.", state: p.needed ? .problem : .unknown,
+                             action: p.kind == .opencode ? .signInProvider(p.id) : nil,
+                             actionLabel: p.kind == .opencode ? "Open terminal" : nil)
+        }
+        var detail = "Installed."
+        if p.signedIn == true { detail = "Installed and signed in." }
+        else if p.kind == .opencode { detail = "Installed. No saved sign-in found; free models work without one." }
+        var row = HealthRow(id: id, tier: .needed, title: p.name + version, detail: detail, state: p.signedIn == true ? .ok : .unknown)
+        if p.signedIn != true, p.kind == .opencode { row.action = .signInProvider(p.id); row.actionLabel = "Sign in" }
+        if p.signedIn == nil, p.kind != .opencode { row.state = .ok }
+        return row
     }
 
     // MARK: Project roots

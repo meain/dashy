@@ -37,10 +37,14 @@ final class HealthModel {
         refreshing = true
         let settings = store.settings
         let folders = self.folders
+        // A provider is "needed" when it is the default or the quick agent's: a problem there stops agents from starting.
+        let needed: Set<ProviderID> = [settings.defaultProviderID, settings.quickProviderID]
+        let others = settings.enabledProviders.filter { $0.kind != .claude }.map { ($0, needed.contains($0.id)) }
         task = Task { [weak self] in
             let s = await SystemHealth.gather(roots: settings.projectRootPaths, adapterOverride: settings.adapterPath,
                                               claudeOverride: settings.claudePath,
-                                              remoteOn: settings.remoteEnabled ?? false, folders: folders)
+                                              remoteOn: settings.remoteEnabled ?? false, folders: folders,
+                                              providers: others, claudeNeeded: needed.contains(.claude))
             guard let self else { return }
             self.snapshot = s
             self.rows = Health.rows(s)
@@ -54,6 +58,7 @@ final class HealthModel {
         case .request(let p): allow(p)
         case .openPane(let p): openPane(p)
         case .signIn: openClaudeLogin()
+        case .signInProvider(let id): openProviderLogin(id)
         case .checkFolders:
             Task { [weak self] in
                 // Listing a guarded folder blocks while macOS shows its dialog, so not on the main actor.
@@ -104,6 +109,17 @@ final class HealthModel {
         let claude = snapshot?.claudePath ?? "claude"
         let path = NSTemporaryDirectory() + "dashy-claude-login.command"
         let quoted = "'" + claude.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let script = "#!/bin/zsh -l\n\(quoted) auth login\necho\necho 'You can close this window.'\n"
+        try? script.write(toFile: path, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+    }
+
+    /// Terminal at another provider's sign-in command (opencode: `opencode auth login`).
+    private func openProviderLogin(_ id: ProviderID) {
+        guard let p = snapshot?.providers.first(where: { $0.id == id }), p.kind == .opencode else { return }
+        let path = NSTemporaryDirectory() + "dashy-\(id.rawValue)-login.command"
+        let quoted = "'" + (p.path ?? "opencode").replacingOccurrences(of: "'", with: "'\\''") + "'"
         let script = "#!/bin/zsh -l\n\(quoted) auth login\necho\necho 'You can close this window.'\n"
         try? script.write(toFile: path, atomically: true, encoding: .utf8)
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)

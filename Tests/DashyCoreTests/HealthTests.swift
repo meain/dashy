@@ -150,3 +150,41 @@ private func row(_ rows: [HealthRow], _ id: String) -> HealthRow { rows.first { 
     #expect(SystemHealth.rootAccess(base + "/nope") == .missing)
     #expect(SystemHealth.rootAccess(base + "/../" + (base as NSString).lastPathComponent + "/missing") == .missing)
 }
+
+@Test func aMissingDefaultProviderBlocksAndAnOptionalOneDoesNot() {
+    var s = healthy()
+    s.providers = [ProviderHealth(id: .opencode, name: "opencode", kind: .opencode, needed: true)]
+    let blocked = Health.rows(s)
+    #expect(row(blocked, "provider:opencode").state == .problem)
+    #expect(Health.blockingProblem(blocked)?.id == "provider:opencode")
+    s.providers[0].needed = false
+    let calm = Health.rows(s)
+    #expect(row(calm, "provider:opencode").state == .unknown && Health.blockingProblem(calm) == nil)
+    #expect(row(calm, "provider:opencode").detail.hasPrefix("Optional."))
+}
+
+@Test func anInstalledProviderShowsItsVersionAndSignInState() {
+    var s = healthy()
+    s.providers = [ProviderHealth(id: .opencode, name: "opencode", kind: .opencode, needed: true, path: "/bin/opencode",
+                                  version: "1.18.21", signedIn: true)]
+    let r = row(Health.rows(s), "provider:opencode")
+    #expect(r.title == "opencode 1.18.21" && r.state == .ok)
+    s.providers[0].signedIn = nil
+    let unsure = row(Health.rows(s), "provider:opencode")
+    #expect(unsure.state == .unknown && unsure.action == .signInProvider(.opencode))
+}
+
+@Test func claudeProblemsAreOnlyHintsWhenClaudeIsNotTheAgentInUse() {
+    var s = healthy()
+    s.claudePath = nil
+    s.claudeNeeded = false
+    let rows = Health.rows(s)
+    #expect(Health.blockingProblem(rows) == nil)
+    #expect(row(rows, "claude").state == .unknown && row(rows, "claude").detail.hasPrefix("Not needed"))
+}
+
+@Test func opencodeCredentialCountReadsThroughColours() {
+    #expect(SystemHealth.parseOpencodeCredentials("\u{1B}[0m┌  Credentials\n│\n└  1 credentials\n") == true)
+    #expect(SystemHealth.parseOpencodeCredentials("└  0 credentials") == nil)
+    #expect(SystemHealth.parseOpencodeCredentials("nothing") == nil)
+}
