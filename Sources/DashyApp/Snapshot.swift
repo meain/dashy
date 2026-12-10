@@ -718,7 +718,7 @@ enum SnapshotRunner {
             size = NSSize(width: 760, height: 560)
             content = AnyView(VoicePage().environment(model).dashyControls().background(.background))
         case "settings", "settings-defaults", "settings-context", "settings-env", "settings-ai", "settings-links", "settings-appearance",
-             "settings-search", "settings-nav", "settings-voice":
+             "settings-search", "settings-nav", "settings-voice", "settings-providers":
             // The Settings window (grouped sidebar, rows with help). `settings-search` has "cache" typed; the page
             // scenes start with every More and Show me open, `settings-nav` shows a page as it is at rest.
             size = NSSize(width: 860, height: 640)
@@ -727,7 +727,13 @@ enum SnapshotRunner {
             model.store.settings.projectRoots = ["~/dev", "~/workspaces"]
             let pages: [String: SettingsPage] = ["settings-defaults": .defaults, "settings-context": .context, "settings-env": .environment,
                                                   "settings-ai": .ai, "settings-links": .links, "settings-appearance": .appearance,
-                                                  "settings-voice": .voice, "settings-nav": .defaults]
+                                                  "settings-voice": .voice, "settings-nav": .defaults, "settings-providers": .providers]
+            if scene == "settings-providers" || scene == "settings-defaults" {
+                model.store.settings.providerConfigs = [
+                    ProviderConfig(id: .opencode, kind: .opencode, enabled: true),
+                    ProviderConfig(id: "custom-gemini", kind: .custom, name: "Gemini", command: "gemini", arguments: ["--experimental-acp"], enabled: true),
+                ]
+            }
             var view = SettingsView()
             view.startPage = pages[scene] ?? (scene == "settings" ? .context : nil)
             view.startQuery = scene == "settings-search" ? "cache" : ""

@@ -10,20 +10,26 @@ struct DefaultsPage: View {
 
     var body: some View {
         let store = model.store
+        let pid = store.settings.defaultProviderID
+        let multi = store.settings.hasMultipleProviders
         SettingsScroll(page: .defaults, target: $target) {
             SettingsGroup("New agents start with") {
-                SettingMenu("model", selection: Binding(get: { store.settings.defaultModel ?? "default" },
-                                                        set: { store.settings.defaultModel = $0 == "default" ? nil : $0 }),
-                            options: NewAgentSheet.models.map { ($0.0, $0.1) }, default: "default")
-                SettingMenu("mode", selection: Binding(get: { store.settings.defaultMode ?? "acceptEdits" },
-                                                       set: { store.settings.defaultMode = $0 == "acceptEdits" ? nil : $0 }),
-                            options: NewAgentSheet.modes.map { ($0.0, $0.1) }, default: "acceptEdits")
-                SettingMenu("effort", selection: Binding(get: { store.settings.defaultEffort ?? "default" },
-                                                         set: { store.settings.defaultEffort = $0 == "default" ? nil : $0 }),
-                            options: NewAgentSheet.efforts.map { ($0, $0) }, default: "default")
+                if multi {
+                    SettingMenu("defaultProvider", selection: Binding(get: { pid }, set: { store.settings.defaultProvider = $0.stored }),
+                                options: store.settings.enabledProviders.map { ($0.id, $0.name) }, default: .claude)
+                }
+                ProviderDefaultMenus(provider: pid)
                 SettingMenu("isolation", selection: Binding(get: { store.settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory },
                                                             set: { store.settings.defaultIsolation = $0 == .sameDirectory ? nil : $0.rawValue }),
                             options: Isolation.allCases.map { ($0, $0.label) }, default: .sameDirectory)
+            }
+            SettingsGroup("Quick agent") {
+                if multi {
+                    SettingMenu("quickProvider", selection: Binding(get: { store.settings.quickProviderID },
+                                                                    set: { store.settings.quickAgentProvider = $0.stored; store.settings.quickAgentModel = nil }),
+                                options: store.settings.enabledProviders.map { ($0.id, $0.name) }, default: .claude)
+                }
+                QuickModelMenu()
             }
             SettingsGroup("Behaviour") {
                 SettingToggle("focusAll", isOn: Binding(get: { store.settings.focusAll == true }, set: { store.setFocusAll($0) }), default: false)
@@ -176,5 +182,52 @@ struct RepliesAIPage: View {
             while list.indices.contains(j), list[j].when != list[i].when { j += step }
             if list.indices.contains(j) { list.swapAt(i, j) }
         }
+    }
+}
+
+// MARK: Per-provider defaults
+
+/// The model, mode and effort menus for one provider's defaults. A menu the provider has no such option for is left out.
+struct ProviderDefaultMenus: View {
+    @Environment(AppModel.self) private var model
+    let provider: ProviderID
+
+    private func set(_ edit: (inout ProviderDefaults) -> Void) {
+        var x = model.store.settings.defaults(for: provider)
+        edit(&x)
+        model.store.settings.setDefaults(x, for: provider)
+    }
+
+    var body: some View {
+        let store = model.store
+        let opts = AgentOptions.shared
+        let claude = provider == .claude
+        let d = store.settings.defaults(for: provider)
+        SettingMenu("model", selection: Binding(get: { d.model ?? "default" }, set: { v in set { $0.model = v == "default" ? nil : v } }),
+                    options: opts.list(.model, for: provider).map { ($0.value, $0.name) }, default: "default")
+        if opts.has(.mode, for: provider) {
+            // Claude's default is "Accept edits"; another agent's is whatever it starts in.
+            let unset = claude ? "acceptEdits" : ""
+            SettingMenu("mode", selection: Binding(get: { d.mode ?? unset }, set: { v in set { $0.mode = v == unset ? nil : v } }),
+                        options: (claude ? [] : [("", "Agent's own")]) + opts.list(.mode, for: provider).map { ($0.value, $0.name) }, default: unset)
+        }
+        if opts.has(.effort, for: provider) {
+            SettingMenu("effort", selection: Binding(get: { d.effort ?? "default" }, set: { v in set { $0.effort = v == "default" ? nil : v } }),
+                        options: opts.list(.effort, for: provider).map { ($0.value, $0.name) }, default: "default")
+        }
+    }
+}
+
+/// The quick agent's model: the models of the provider it runs on.
+struct QuickModelMenu: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let store = model.store
+        let pid = store.settings.quickProviderID
+        let unset = pid == .claude ? "haiku" : "default"
+        SettingMenu("quickModel", selection: Binding(get: { store.settings.quickAgentModel ?? unset },
+                                                    set: { store.settings.quickAgentModel = $0 == unset ? nil : $0 }),
+                    options: AgentOptions.shared.list(.model, for: pid).map { ($0.value, $0.name) }, default: unset)
     }
 }

@@ -39,7 +39,7 @@ enum SettingsCatalog {
         }
     }
 
-    static let all: [SettingMeta] = general + appearance + notifications + defaults + environment + context + ai + links + voice + remote + debugging
+    static let all: [SettingMeta] = general + appearance + notifications + defaults + providers + environment + context + ai + links + voice + remote + debugging
 
     // MARK: General
 
@@ -113,6 +113,29 @@ enum SettingsCatalog {
         SettingMeta(id: "quickWait", page: .defaults, group: "Behaviour", title: "Quick agent waits",
                     help: "The countdown on a ⌘K placeholder card before the agent starts. Editing a chip pauses it.",
                     visual: .quickAgent, keywords: "countdown timer cmd k"),
+    ]
+
+    // MARK: Providers
+
+    static let providers: [SettingMeta] = [
+        SettingMeta(id: "defaultProvider", page: .defaults, group: "New agents start with", title: "Agent",
+                    help: "Which agent a new agent runs on, unless you pick another in the New agent sheet.",
+                    more: "Claude Code is always on. Turn on opencode or add your own ACP agent on the Providers page; this menu appears once more than one is on.",
+                    keywords: "provider claude opencode default agent"),
+        SettingMeta(id: "quickProvider", page: .defaults, group: "Quick agent", title: "Quick agent runs on",
+                    help: "The agent that reads your ⌘K text and picks the folder, model and the rest.",
+                    more: "It runs read-only with permissions refused. Claude's helper is also capped at 25 cents; another agent has no hard cap, only a time limit.",
+                    keywords: "provider helper cmd k"),
+        SettingMeta(id: "quickModel", page: .defaults, group: "Quick agent", title: "Quick agent model",
+                    help: "A small, quick model is enough: it only reads your text and fills in the sheet.",
+                    keywords: "haiku helper cheap"),
+        SettingMeta(id: "providers", page: .providers, group: "Agents", title: "Providers",
+                    help: "Turn an agent on, point Dashy at its program, and set what it starts with.",
+                    more: "Each agent keeps its own models, modes and sessions. A chat stays on the agent it started on. Dashy never stores an agent's credentials; sign in with the agent's own tool.",
+                    keywords: "opencode claude acp agent add custom command"),
+        SettingMeta(id: "customProvider", page: .providers, group: "Add an agent", title: "Add another ACP agent",
+                    help: "Any agent that speaks the Agent Client Protocol over stdio: give it a name and its command.",
+                    keywords: "custom acp command codex gemini"),
     ]
 
     // MARK: Environment

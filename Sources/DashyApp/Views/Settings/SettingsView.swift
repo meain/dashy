@@ -4,7 +4,7 @@ import SwiftUI
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, appearance, notifications, shortcuts
-    case defaults, environment, context, ai
+    case defaults, providers, environment, context, ai
     case links, voice, remote
     case health, debugging
     var id: String { rawValue }
@@ -16,6 +16,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "Notifications"
         case .shortcuts: "Shortcuts"
         case .defaults: "Defaults"
+        case .providers: "Providers"
         case .environment: "Environment"
         case .context: "Context & cost"
         case .ai: "Replies & AI"
@@ -35,6 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "When Dashy pings you."
         case .shortcuts: "Rebind any key."
         case .defaults: "What a new agent starts with."
+        case .providers: "The agents Dashy can run, and what each starts with."
         case .environment: "The tools, folders and shell an agent sees."
         case .context: "Keep long conversations cheap."
         case .ai: "Summaries, names and quick-reply chips."
@@ -53,6 +55,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "bell"
         case .shortcuts: "keyboard"
         case .defaults: "cpu"
+        case .providers: "square.stack.3d.up"
         case .environment: "terminal"
         case .context: "gauge.with.dots.needle.33percent"
         case .ai: "sparkles"
@@ -68,6 +71,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var keywords: String {
         switch self {
         case .shortcuts: "keyboard keys keybindings hotkeys cheat sheet notes review chat conflicts"
+        case .providers: "agent opencode claude acp custom command codex gemini provider"
         case .health: "doctor permissions calendar reminders contacts photos accessibility screen recording full disk access automation folders desktop documents downloads node adapter claude sign in login local network notifications apple intelligence"
         default: ""
         }
@@ -75,7 +79,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     static let groups: [(title: String, pages: [SettingsPage])] = [
         ("Dashy", [.general, .appearance, .notifications, .shortcuts]),
-        ("Agents", [.defaults, .environment, .context, .ai]),
+        ("Agents", [.defaults, .providers, .environment, .context, .ai]),
         ("Integrations", [.links, .voice, .remote]),
         ("Maintenance", [.health, .debugging]),
     ]
@@ -219,6 +223,7 @@ struct SettingsView: View {
             case .notifications: NotificationsPage(target: $target)
             case .shortcuts: ShortcutsPage()
             case .defaults: DefaultsPage(target: $target)
+            case .providers: ProvidersPage(target: $target)
             case .environment: EnvironmentPage(target: $target)
             case .context: ContextPage(target: $target)
             case .ai: RepliesAIPage(target: $target)
