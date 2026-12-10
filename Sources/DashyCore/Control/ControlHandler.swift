@@ -227,6 +227,7 @@ public final class ControlHandler {
             "updated": .string(Self.iso.string(from: s.record.lastActivityAt)),
         ]
         if let t = s.record.tag { o["tag"] = .string(t) }
+        if let p = s.record.provider { o["provider"] = .string(p) }
         if s.record.isSnoozed {
             // Hidden from Agents until then: a time, its next message, or the end of its turn.
             var so: [String: JSONValue] = [:]
@@ -380,9 +381,11 @@ public final class ControlHandler {
             throw ControlError("No such directory: \(project)")
         }
         // Checked before anything starts: the session drops a value it can't match without a word.
-        let mode = try Self.option("mode", args)
-        let model = try Self.option("model", args).flatMap { $0 == "default" ? nil : $0 }
-        let effort = try Self.option("effort", args).flatMap { $0 == "default" ? nil : $0 }
+        let provider = try Self.provider(args, store.settings)
+        let effective = provider ?? store.settings.defaultProviderID
+        let mode = try Self.option("mode", args, provider: effective)
+        let model = try Self.option("model", args, provider: effective).flatMap { $0 == "default" ? nil : $0 }
+        let effort = try Self.option("effort", args, provider: effective).flatMap { $0 == "default" ? nil : $0 }
         let iso: Isolation
         switch args["isolation"]?.stringValue ?? "same" {
         case "same", "sameDirectory": iso = .sameDirectory
@@ -395,7 +398,7 @@ public final class ControlHandler {
         let req = NewAgentRequest(prompt: resume == nil ? prompt : "", projectPath: (project as NSString).expandingTildeInPath, isolation: iso,
                                   mode: mode, model: model,
                                   effort: effort, resumeSessionId: resume, title: args["title"]?.stringValue, planOnly: plan,
-                                  budget: budget, startAt: startAt, tag: args["tag"]?.stringValue)
+                                  budget: budget, startAt: startAt, tag: args["tag"]?.stringValue, provider: provider?.stored)
         // A remote start shouldn't move the highlight in the window.
         store.lastError = nil
         let created = await store.create(req, keepSelection: true)
@@ -426,13 +429,29 @@ public final class ControlHandler {
     /// `model`, `mode` or `effort` from the args, checked against the shared list (`AgentOptions`, the same
     /// values a `dashy://new` link takes), so a typo is an error instead of a silent run on the default.
     /// nil when not given.
-    static func option(_ key: String, _ args: JSONValue, options: AgentOptions = .shared) throws -> String? {
+    static func option(_ key: String, _ args: JSONValue, options: AgentOptions = .shared, provider: ProviderID = .claude) throws -> String? {
         guard let v = args[key]?.stringValue else { return nil }
         let kind = AgentOptions.Kind(rawValue: key) ?? .effort
-        guard options.allows(kind, v) else {
-            throw ControlError("Unknown \(key) \"\(v)\" (\(options.values(kind).sorted().joined(separator: ", ")))")
+        let known = options.values(kind, for: provider)
+        // A provider that hasn't reported its lists yet (no session opened) can't say what is valid: take the value.
+        if !options.hasReported(for: provider), v != "default" { return v }
+        guard options.allows(kind, v, for: provider) else {
+            if known.isEmpty { throw ControlError("\(provider.rawValue) has no \(key) setting") }
+            throw ControlError("Unknown \(key) \"\(v)\" (\(known.sorted().joined(separator: ", ")))")
         }
         return v
+    }
+
+    /// `provider` from the args: nil when not given, else a provider that is set up and on.
+    static func provider(_ args: JSONValue, _ settings: AppSettings) throws -> ProviderID? {
+        guard let raw = args["provider"]?.stringValue?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        let id = ProviderID.resolve(raw)
+        guard settings.provider(id) != nil else {
+            let names = settings.allProviders.map(\.id.rawValue).joined(separator: ", ")
+            throw ControlError("Unknown provider \"\(raw)\" (\(names))")
+        }
+        guard settings.isEnabled(id) else { throw ControlError("\(raw) is off. Turn it on in Settings › Providers.") }
+        return id
     }
 
     /// Attached files go in as "Attached file: <path>" lines, like the app's composer does for non-image files.
@@ -561,6 +580,7 @@ public final class ControlHandler {
             "prompt": .string(s.prompt), "project": .string(s.projectPath), "isolation": .string(s.isolation.rawValue),
             "catchUp": .bool(s.catchUp),
         ]
+        if let p = s.provider { o["provider"] = .string(p) }
         if let m = s.model { o["model"] = .string(m) }
         if let m = s.mode { o["mode"] = .string(m) }
         if let e = s.effort { o["effort"] = .string(e) }
@@ -628,17 +648,19 @@ public final class ControlHandler {
             let path = (project as NSString).expandingTildeInPath
             guard Self.isDirectory(path) else { throw ControlError("No such directory: \(project)") }
             guard let spec = args["when"]?.stringValue else { throw ControlError("Missing --when (or --every / --cron)") }
-            // A schedule stores nil for "use the default".
-            let model = try Self.option("model", args).flatMap { $0 == "default" ? nil : $0 }
-            let mode = try Self.option("mode", args).flatMap { $0 == "default" ? nil : $0 }
-            let effort = try Self.option("effort", args).flatMap { $0 == "default" ? nil : $0 }
+            // A schedule stores nil for "use the default". Its provider is fixed now: the one named, else today's default.
+            let provider = try Self.provider(args, store.settings) ?? store.settings.defaultProviderID
+            let model = try Self.option("model", args, provider: provider).flatMap { $0 == "default" ? nil : $0 }
+            let mode = try Self.option("mode", args, provider: provider).flatMap { $0 == "default" ? nil : $0 }
+            let effort = try Self.option("effort", args, provider: provider).flatMap { $0 == "default" ? nil : $0 }
             do { _ = try ScheduleSpec.parse(spec) } catch { throw ControlError("\(error)") }
             guard !store.schedules.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
                 throw ControlError("A schedule named \"\(name)\" already exists")
             }
             let iso = try Self.isolation(args["isolation"]?.stringValue ?? "same")
             var sch = Schedule(name: name, prompt: prompt, projectPath: path, spec: spec, isolation: iso,
-                               model: model, mode: mode, effort: effort, catchUp: args["catchUp"]?.boolValue ?? false)
+                               model: model, mode: mode, effort: effort, catchUp: args["catchUp"]?.boolValue ?? false,
+                               provider: provider.stored)
             let rb = try Self.budget(args, usd: "runBudget", minutes: "runBudgetMinutes")
             sch.runBudgetUSD = rb?.usd
             sch.runBudgetMinutes = rb?.minutes
@@ -667,7 +689,7 @@ public final class ControlHandler {
             if let iso = args["isolation"]?.stringValue { s.isolation = try Self.isolation(iso) }
             // "default" clears an override.
             func opt(_ k: String) throws -> String?? {
-                guard let v = try Self.option(k, args) else { return nil }
+                guard let v = try Self.option(k, args, provider: s.providerID) else { return nil }
                 return .some(v == "default" ? nil : v)
             }
             if let v = try opt("model") { s.model = v }

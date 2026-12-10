@@ -1687,15 +1687,17 @@ public final class AgentSession: Identifiable {
     public func setOption(categoryOrId: String, value: String) async {
         let opt = configOptions.first { $0.category == categoryOrId || $0.id == categoryOrId }
             ?? (categoryOrId == "effort" ? effortOption : nil)
-        guard let opt, let match = Self.match(value, in: opt) else { return }
+        guard let opt, let match = Self.match(value, in: opt, exact: record.providerID != .claude) else { return }
         await setOption(configId: opt.id, value: .string(match.value))
     }
 
     /// The option value a requested one stands for: the exact value, else the first whose value or label contains it.
-    nonisolated static func match(_ value: String, in opt: SessionConfigOption) -> SessionConfigOption.SelectOption? {
+    /// `exact` (every provider but Claude, whose `sonnet` stands for a model id) takes the exact value only: a value
+    /// recorded for one provider must never pick some other provider's near match.
+    nonisolated static func match(_ value: String, in opt: SessionConfigOption, exact: Bool = false) -> SessionConfigOption.SelectOption? {
         let lower = value.lowercased()
         return opt.options.first { $0.value == value }
-            ?? opt.options.first { $0.value.lowercased().contains(lower) || $0.name.lowercased().contains(lower) }
+            ?? (exact ? nil : opt.options.first { $0.value.lowercased().contains(lower) || $0.name.lowercased().contains(lower) })
     }
 
     /// Change one option. Only that option's new value is written to the record (model, mode or effort): the
@@ -1737,11 +1739,12 @@ public final class AgentSession: Identifiable {
 
     /// The `set_config_option` calls (option id, value) that bring a session back to the agent's recorded model,
     /// mode and effort, in that order: one for each recorded value the session offers and isn't already on.
-    nonisolated static func reapplyPlan(_ opts: [SessionConfigOption], model: String?, mode: String?, effort: String?) -> [(String, String)] {
+    nonisolated static func reapplyPlan(_ opts: [SessionConfigOption], model: String?, mode: String?, effort: String?,
+                                        exact: Bool = false) -> [(String, String)] {
         let wanted: [(String, String?)] = [("model", model), ("mode", mode), ("effort", effort)]
         return wanted.compactMap { kind, value in
             guard let value, !value.isEmpty, let opt = opts.first(where: { Self.kind(of: $0) == kind }),
-                  let match = Self.match(value, in: opt), match.value != opt.currentString
+                  let match = Self.match(value, in: opt, exact: exact), match.value != opt.currentString
             else { return nil }
             return (opt.id, match.value)
         }
@@ -1753,7 +1756,8 @@ public final class AgentSession: Identifiable {
     /// rewind and summarize, compaction undo and redo, a fork's first start) goes through here.
     func adopt(configOptions opts: [SessionConfigOption]?, modes: SessionModeState?) async {
         apply(configOptions: opts, modes: modes)
-        for (id, value) in Self.reapplyPlan(configOptions, model: record.model, mode: record.mode, effort: record.effort) {
+        for (id, value) in Self.reapplyPlan(configOptions, model: record.model, mode: record.mode, effort: record.effort,
+                                            exact: record.providerID != .claude) {
             await setOption(configId: id, value: .string(value))
         }
     }

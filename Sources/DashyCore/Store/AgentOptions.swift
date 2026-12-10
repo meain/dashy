@@ -111,6 +111,11 @@ public final class AgentOptions: @unchecked Sendable {
         list(kind, for: provider).first { $0.value == value }?.name ?? value
     }
 
+    /// True once a session of this provider has reported its options. Until then its lists are unknown, not empty.
+    public func hasReported(for provider: ProviderID) -> Bool {
+        provider == .claude || lock.withLock { reported[provider.rawValue] != nil }
+    }
+
     /// Whether the provider has this option at all: a picker or token for one it lacks is hidden.
     public func has(_ kind: Kind, for provider: ProviderID = .claude) -> Bool {
         provider == .claude || !list(kind, for: provider).isEmpty

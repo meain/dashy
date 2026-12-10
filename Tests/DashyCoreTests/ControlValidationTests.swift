@@ -130,3 +130,35 @@ private func tempFile() -> String {
         #expect(alerts.count == 1 && alerts[0].0 === prev && alerts[0].1 == "broken: run skipped")
     }
 }
+
+@MainActor
+@Suite struct ProviderControlTests {
+    @Test func providerArgIsCheckedAgainstSettings() throws {
+        var s = AppSettings()
+        #expect(try ControlHandler.provider(["x": 1], s) == nil)
+        #expect(try ControlHandler.provider(["provider": "claude"], s) == .claude)
+        #expect(throws: ControlError.self) { try ControlHandler.provider(["provider": "opencode"], s) }
+        #expect(throws: ControlError.self) { try ControlHandler.provider(["provider": "nope"], s) }
+        s.updateConfig(.opencode) { $0.enabled = true }
+        #expect(try ControlHandler.provider(["provider": "opencode"], s) == .opencode)
+    }
+
+    @Test func optionsAreCheckedAgainstTheProvider() throws {
+        let o = AgentOptions(file: nil)
+        // Nothing reported yet: another provider's model is taken as given, an effort it doesn't have is refused.
+        #expect(try ControlHandler.option("model", ["model": "openai/gpt-5.5"], options: o, provider: .opencode) == "openai/gpt-5.5")
+        o.absorb([SessionConfigOption(json: ["id": "model", "name": "m", "category": "model", "currentValue": "a/b",
+                                             "options": [["value": "a/b", "name": "A"]]])!], provider: .opencode)
+        #expect(throws: ControlError.self) { try ControlHandler.option("model", ["model": "sonnet"], options: o, provider: .opencode) }
+        #expect(try ControlHandler.option("model", ["model": "a/b"], options: o, provider: .opencode) == "a/b")
+        #expect(throws: ControlError.self) { try ControlHandler.option("effort", ["effort": "high"], options: o, provider: .opencode) }
+        #expect(try ControlHandler.option("model", ["model": "sonnet"], options: o) == "sonnet")
+    }
+
+    @Test func linksCarryTheProviderAndSkipClaudeValueChecks() throws {
+        let l = LinkNew(prompt: "p", mode: "build", model: "openai/gpt-5.5", provider: "opencode")
+        let url = try LinkRouter.url(for: .new(l))
+        #expect(try LinkRouter.parse(url) == .new(l))
+        #expect(throws: LinkError.self) { _ = try LinkRouter.url(for: .new(LinkNew(prompt: "p", model: "openai/gpt-5.5"))) }
+    }
+}

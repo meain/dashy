@@ -445,6 +445,12 @@ public final class AgentStore {
             lastError = why
             return nil
         }
+        let providerId = req.provider.map(ProviderID.resolve) ?? settings.defaultProviderID
+        guard settings.provider(providerId) != nil, settings.isEnabled(providerId) else {
+            lastError = "\(providerId.rawValue) isn't set up. Turn it on in Settings › Providers."
+            return nil
+        }
+        let defaults = settings.defaults(for: providerId)
         let project = (req.projectPath as NSString).standardizingPath
         var cwd = project
         var workspaceName: String?
@@ -472,8 +478,9 @@ public final class AgentStore {
         }
         var record = AgentRecord(title: req.title ?? "New agent", cwd: cwd, projectPath: project,
                                  isolation: deferIsolation ? .sameDirectory : req.isolation,
-                                 workspaceName: workspaceName, model: req.model ?? settings.defaultModel,
-                                 mode: req.mode ?? settings.defaultMode)
+                                 workspaceName: workspaceName, model: req.model ?? defaults.model,
+                                 mode: req.mode ?? defaults.mode)
+        record.provider = providerId.stored
         record.sessionId = req.resumeSessionId
         if let b = req.budget, !b.isEmpty { record.budget = b }
         if let t = req.tag?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { record.tag = t }

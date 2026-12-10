@@ -65,6 +65,7 @@ public final class MCPServer: @unchecked Sendable {
                           "timeout": ["type": "number", "description": "Seconds to wait (default 600; 0 waits without limit). Only with wait."],
                           "project": ["type": "string", "description": "Directory to work in. Default: your own working directory."],
                           "isolation": ["type": "string", "enum": ["same", "jj", "git"], "description": "same (default) uses the directory; jj or git makes a separate workspace or worktree. Use jj or git only when the user asked for isolation."],
+                          "provider": ["type": "string", "description": "Which agent runs it (claude, opencode, or a custom one set up in Settings › Providers); omit for the user's default provider."],
                           "model": ["type": "string", "description": "Model; omit for the default."],
                           "mode": ["type": "string", "description": "Permission mode; omit for the default."],
                           "effort": ["type": "string", "description": "Reasoning effort; omit for the default."],
@@ -234,7 +235,7 @@ public final class MCPServer: @unchecked Sendable {
             })
             var o: JSONValue = ["prompt": .string(prompt), "project": .string((project as NSString).expandingTildeInPath), "attachments": attach,
                                 "plan": .bool(a["plan"]?.boolValue ?? false), "afterFree": .bool(a["after_free"]?.boolValue ?? false)]
-            for (k, v) in [("isolation", a["isolation"]), ("model", a["model"]), ("mode", a["mode"]), ("effort", a["effort"]),
+            for (k, v) in [("provider", a["provider"]), ("isolation", a["isolation"]), ("model", a["model"]), ("mode", a["mode"]), ("effort", a["effort"]),
                            ("title", a["title"]), ("tag", a["tag"]), ("at", a["at"]), ("resume", a["resume"]), ("budget", a["budget"]), ("budgetMinutes", a["budget_minutes"])] {
                 if let v, !v.isNull { o = o.setting(k, v) }
             }

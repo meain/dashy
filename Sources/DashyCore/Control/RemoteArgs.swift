@@ -27,7 +27,7 @@ public struct RemoteArgs: Equatable, Sendable {
         switch cmd {
         case "agents": return ["all", "state", "schedule", "bookmarked"]
         case "show": return ["tail"]
-        case "new": return ["project", "isolation", "model", "mode", "effort", "title", "tag", "attach", "plan", "wait", "timeout", "resume", "after-free", "at", "budget", "budget-minutes"]
+        case "new": return ["project", "provider", "isolation", "model", "mode", "effort", "title", "tag", "attach", "plan", "wait", "timeout", "resume", "after-free", "at", "budget", "budget-minutes"]
         case "budget": return ["usd", "minutes", "clear"]
         case "set": return ["model", "mode", "effort"]
         case "rewind", "summarize": return ["entry", "turn"]
@@ -55,7 +55,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "env": return ["allow", "reload", "skip"]
         case "link":
             switch sub {
-            case "new": return ["project", "isolation", "mode", "model", "effort", "title", "tag"]
+            case "new": return ["project", "provider", "isolation", "mode", "model", "effort", "title", "tag"]
             case "open": return ["tab"]
             default: return []
             }
@@ -68,7 +68,7 @@ public struct RemoteArgs: Equatable, Sendable {
         case "schedule":
             let common: Set<String> = ["when", "every", "cron", "project", "isolation", "model", "mode", "effort", "catch-up", "run-budget", "run-budget-minutes"]
             switch sub {
-            case "add": return common
+            case "add": return common.union(["provider"])
             case "edit": return common.union(["name", "prompt", "no-catch-up"])
             default: return []
             }
@@ -180,11 +180,11 @@ dashy-cli — control the running Dashy app
 
   agents [--all] [--state STATE] [--schedule NAME] [--bookmarked]   list agents (--all adds archived)
   show AGENT [--tail N]                   status, pending requests and the last N messages
-  new "prompt" [--project DIR] [--isolation same|jj|git] [--model M] [--mode MODE]
+  new "prompt" [--project DIR] [--provider P] [--isolation same|jj|git] [--model M] [--mode MODE]
       [--effort E] [--title T] [--tag TEXT] [--attach PATH]... [--plan | --after-free | --at WHEN] [--budget USD] [--budget-minutes N] [--wait [--timeout SECONDS]]
                                           start an agent (--budget and --budget-minutes cap its spend and minutes of work; --plan creates it without starting; --after-free starts it once no other agent in its repo is busy; --at plans it and starts it at WHEN (+90m, +20h, "in 3 days", "tomorrow 09:30", monday, 18:30, "2026-12-17 09:00"; a day alone means 09:00), through the repo queue, at launch if Dashy was closed then; --attach adds a file path to the message, repeatable)
                                           model: \(AgentOptions.shared.values(.model).joined(separator: " ")); mode: \(AgentOptions.shared.values(.mode).joined(separator: " ")); effort: \(AgentOptions.shared.values(.effort).joined(separator: " "))
-  new --resume SESSION_ID ["prompt"] [--project DIR] [...]   continue a Claude Code session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
+  new --resume SESSION_ID ["prompt"] [--project DIR] [--provider P] [...]   continue a session as a new agent (run it from, or pass, the project the session ran in; the prompt is optional)
   send AGENT "text" [--attach PATH]... [--interrupt] [--wait [--timeout SECONDS]]  message an agent (starts it if needed; an archived one needs unarchive first)
   send AGENT "text" --after-free          queue it until no other agent in the same repo is busy (one at a time, first in first out)
   wait AGENT [--timeout SECONDS]          block until it finishes, needs you, or times out (default 600 s, 0 waits forever)
@@ -207,7 +207,7 @@ dashy-cli — control the running Dashy app
   note read ID  |  note create "text" [--language EXT]  |  note delete ID  |  note pin ID [--off]  |  note archive ID [--off]
   note edit ID (--text T | --find F --replace R | --append A) [--language EXT]   replace all, swap one unique piece, or add to the end
                                           ID is a note id or a unique prefix of 3+ characters; delete moves the file to the notes .trash
-  link new "prompt" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]
+  link new "prompt" [--project DIR] [--provider P] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]
   link quick "prompt"  |  link send AGENT "text"  |  link open AGENT [--tab thread|widgets|files]
                                           print a dashy:// URL (encoded; the app needn't be running). new pre-fills the New Agent sheet, quick opens the ⇧⌘N quick-agent panel with the text filled in (↩ lets the helper pick the folder), send fills the agent's message box; none acts until you press the key
   remote [pair]                           phone remote: status, or a fresh pairing code and link
@@ -227,7 +227,7 @@ dashy-cli — control the running Dashy app
   compact AGENT [--undo|--redo|--list]   compact the conversation now (starts the agent if needed); --undo brings the full history back in a new session, --redo goes back to the compacted one, --list shows the compactions
   btw AGENT "question" ["follow-up" ...]       side question(s) answered by a throwaway fork; nothing reaches the agent
   schedule add NAME --when "every 30m|hourly|daily 09:00|weekdays 09:00|0 9 * * 1-5" --project DIR "prompt"
-      [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up] [--run-budget USD] [--run-budget-minutes N]   run a prompt on a timer, as a new agent each time
+      [--provider ..] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up] [--run-budget USD] [--run-budget-minutes N]   run a prompt on a timer, as a new agent each time
   schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..]
       [--effort ..] [--catch-up|--no-catch-up] [--run-budget USD] [--run-budget-minutes N]   change only what you pass; "default" clears model, mode or effort; 0 clears a budget
   schedule ls | runs REF | rm REF | run REF | pause REF | resume REF

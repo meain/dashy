@@ -20,11 +20,13 @@ public struct LinkNew: Equatable, Sendable {
     public var effort: String?
     public var title: String?
     public var tag: String?
+    /// The provider to run on (`ProviderID` raw value); nil = the default provider.
+    public var provider: String?
 
     public init(prompt: String, project: String? = nil, isolation: Isolation? = nil, mode: String? = nil,
-                model: String? = nil, effort: String? = nil, title: String? = nil, tag: String? = nil) {
+                model: String? = nil, effort: String? = nil, title: String? = nil, tag: String? = nil, provider: String? = nil) {
         self.prompt = prompt; self.project = project; self.isolation = isolation
-        self.mode = mode; self.model = model; self.effort = effort; self.title = title; self.tag = tag
+        self.mode = mode; self.model = model; self.effort = effort; self.title = title; self.tag = tag; self.provider = provider
     }
 }
 
@@ -75,9 +77,14 @@ public enum LinkRouter {
             case "git", "gitWorktree": iso = .gitWorktree
             case let other?: throw LinkError("Unknown isolation “\(other)” (same, jj, git)")
             }
+            // Another provider has its own lists, which the app checks when it fills the sheet in.
+            let provider = try text("provider")
+            let other = provider.map { ProviderID.resolve($0) != .claude } ?? false
+            func pick(_ key: String, _ allowed: Set<String>) throws -> String? { other ? try text(key) : try choice(key, allowed) }
             return .new(LinkNew(prompt: prompt, project: try text("project"), isolation: iso,
-                                mode: try choice("mode", modes), model: try choice("model", models),
-                                effort: try choice("effort", efforts), title: try text("title"), tag: try text("tag")))
+                                mode: try pick("mode", modes), model: try pick("model", models),
+                                effort: try pick("effort", efforts), title: try text("title"), tag: try text("tag"),
+                                provider: provider))
         case "send":
             guard let agent = try text("agent") else { throw LinkError("This link has no agent") }
             guard let body = try text("text", limit: maxText) else { throw LinkError("This link has no text") }
@@ -105,7 +112,7 @@ public enum LinkRouter {
         switch action {
         case .new(let l):
             host = "new"
-            items = [("project", l.project), ("isolation", l.isolation.map(isolationName)), ("mode", l.mode),
+            items = [("provider", l.provider), ("project", l.project), ("isolation", l.isolation.map(isolationName)), ("mode", l.mode),
                      ("model", l.model), ("effort", l.effort), ("title", l.title), ("tag", l.tag), ("prompt", l.prompt)]
                 .compactMap { k, v in v.map { (k, $0) } }
         case .send(let agent, let text):

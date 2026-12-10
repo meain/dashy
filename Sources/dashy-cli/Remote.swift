@@ -88,6 +88,7 @@ private func printAgent(_ a: JSONValue) {
     if a["pinned"]?.boolValue == true { out("pinned") }
     if let t = a["tag"]?.stringValue { out("tag: \(t)") }
     out("project: \(a["project"]?.stringValue ?? "")  cwd: \(a["cwd"]?.stringValue ?? "")")
+    if let p = a["provider"]?.stringValue { out("provider: \(p)") }
     out("model: \(a["model"]?.stringValue ?? "-")  mode: \(a["mode"]?.stringValue ?? "-")  turn: \(a["turn"]?.intValue ?? 0)  cost: \(money(a["cost"]))")
     if let e = a["error"]?.stringValue { out("error: \(e)") }
     if let e = a["env"]?.stringValue, e != "off" { out("env: \(e)") }
@@ -165,7 +166,8 @@ func runRemote(_ argv: [String]) async -> Int32? {
                 let iso = a.flag("isolation")
                 action = .new(LinkNew(prompt: readText(a.positional[1]).trimmingCharacters(in: .whitespacesAndNewlines), project: project,
                                       isolation: iso.flatMap { ["same": Isolation.sameDirectory, "jj": .jjWorkspace, "git": .gitWorktree][$0] },
-                                      mode: a.flag("mode"), model: a.flag("model"), effort: a.flag("effort"), title: a.flag("title"), tag: a.flag("tag")))
+                                      mode: a.flag("mode"), model: a.flag("model"), effort: a.flag("effort"), title: a.flag("title"), tag: a.flag("tag"),
+                                      provider: a.flag("provider")))
                 if let iso, !["same", "jj", "git"].contains(iso) { return usage("link new: isolation is same, jj or git") }
             case "quick" where a.positional.count == 2:
                 action = .quick(prompt: readText(a.positional[1]).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -174,7 +176,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             case "open" where a.positional.count == 2:
                 action = .open(agent: a.positional[1], tab: a.flag("tab"))
             default:
-                return usage("link new \"prompt\" [--project DIR] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]\n       dashy-cli link quick \"prompt\"\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
+                return usage("link new \"prompt\" [--project DIR] [--provider P] [--isolation same|jj|git] [--mode M] [--model M] [--effort E] [--title T] [--tag TAG]\n       dashy-cli link quick \"prompt\"\n       dashy-cli link send AGENT \"text\"\n       dashy-cli link open AGENT [--tab thread|widgets|files]")
             }
             out(try LinkRouter.url(for: action, scheme: scheme).absoluteString)
         case "ping":
@@ -201,7 +203,7 @@ func runRemote(_ argv: [String]) async -> Int32? {
             var args: JSONValue = ["prompt": .string(a.positional.first.map(readText) ?? ""), "attachments": a.attachmentPaths,
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "plan": .bool(a.has("plan")), "afterFree": .bool(a.has("after-free"))]
-            for k in ["isolation", "model", "mode", "effort", "title", "tag", "resume", "at"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            for k in ["provider", "isolation", "model", "mode", "effort", "title", "tag", "resume", "at"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             if let v = a.flag("budget") { args = args.setting("budget", .string(v)) }
             if let v = a.flag("budget-minutes") { args = args.setting("budgetMinutes", .string(v)) }
             let r = try await ControlClient.call("start", args)
@@ -586,7 +588,7 @@ private func debugCall(_ cmd: String, _ args: JSONValue) async throws -> JSONVal
 
 func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage:dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (L = last day of month, 5L = last Friday, 5#1 = first Friday; also --every 30m / --cron EXPR)")
+        errOut("usage:dashy-cli schedule add NAME --when SPEC --project DIR \"prompt\" [--provider P] [--isolation same|jj|git] [--model M] [--mode MODE] [--effort E] [--catch-up]\n       dashy-cli schedule edit NAME|ID [--name N] [--prompt P] [--when SPEC] [--project DIR] [--isolation ..] [--model ..] [--mode ..] [--effort ..] [--catch-up|--no-catch-up]\n       dashy-cli schedule ls | runs REF | rm REF | run REF | pause REF | resume REF\nSPEC: \"every 30m\", \"hourly\", \"daily 09:00\", \"weekdays 09:00\" or cron like \"0 9 * * 1-5\" (L = last day of month, 5L = last Friday, 5#1 = first Friday; also --every 30m / --cron EXPR)")
         return 2
     }
     guard let sub = a.positional.first else { return usage() }
@@ -609,7 +611,7 @@ func runScheduleRemote(_ a: RemoteArgs) async -> Int32 {
             var args: JSONValue = ["name": .string(a.positional[1]), "prompt": .string(readText(a.positional[2])), "when": .string(when),
                                    "project": .string(((a.flag("project") ?? FileManager.default.currentDirectoryPath) as NSString).expandingTildeInPath),
                                    "catchUp": .bool(a.has("catch-up"))]
-            for k in ["isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
+            for k in ["provider", "isolation", "model", "mode", "effort"] { if let v = a.flag(k) { args = args.setting(k, .string(v)) } }
             if let v = a.flag("run-budget") { args = args.setting("runBudget", .string(v)) }
             if let v = a.flag("run-budget-minutes") { args = args.setting("runBudgetMinutes", .string(v)) }
             let r = try await ControlClient.call("schedule.add", args)
