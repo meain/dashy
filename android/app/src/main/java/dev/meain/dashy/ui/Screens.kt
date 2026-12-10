@@ -102,10 +102,25 @@ internal fun Page(title: String, snackbar: SnackbarHostState, onBack: (() -> Uni
 
 /** A labelled row of single-choice chips; [current] is the effective value, so defaults show selected. */
 @Composable
-internal fun OptionPicker(label: String, options: List<ValueName>, current: String, onPick: (String) -> Unit) {
+internal fun OptionPicker(
+    label: String, options: List<ValueName>, current: String,
+    /** Only for a long list (opencode's models): the stars and last picks shown first, and starring one. */
+    starred: List<String> = emptyList(), recent: List<String> = emptyList(), onStar: ((String) -> Unit)? = null,
+    onPick: (String) -> Unit,
+) {
     if (options.isEmpty()) return
+    var searching by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column {
         Text(label.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = DC.faint)
+        if (options.size > LONG_MODEL_LIST) {
+            // Hundreds of choices: show the current one and open a search page instead of a row of all of them.
+            Text(
+                (options.firstOrNull { it.value == current }?.name?.ifBlank { current } ?: current) + "  ▾", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DC.accent,
+                modifier = Modifier.clickable { searching = true }.padding(vertical = 8.dp),
+            )
+            if (searching) ModelSearchDialog(options, current, starred, recent, onStar, { onPick(it); searching = false }, { searching = false })
+            return@Column
+        }
         // Plain text choices; the selected one is accent and bold.
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             options.forEach { o ->

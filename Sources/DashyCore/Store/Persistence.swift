@@ -18,6 +18,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     /// The provider and model the ⌘K quick helper runs on (nil = Claude haiku).
     public var quickAgentProvider: String?
     public var quickAgentModel: String?
+    /// Models the user starred and the ones last picked, per provider id (a long model list shows these first).
+    public var starredModels: [String: [String]]?
+    public var recentModels: [String: [String]]?
     /// Seconds a ⇧⌘N quick start waits, once the helper has picked, before the agent starts (nil = 10, 0 = at once).
     public var quickStartCountdown: Int?
     public var notifications: Bool

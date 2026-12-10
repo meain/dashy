@@ -20,6 +20,9 @@ data class StartOptions(
     /** The agent these lists are for, and every agent that is on (empty while only Claude is). */
     val provider: String = "",
     val providers: List<ProviderRef> = emptyList(),
+    /** Models starred on the Mac and the ones last picked, for a long model list's search page. */
+    val starred: List<String> = emptyList(),
+    val recent: List<String> = emptyList(),
     val modes: List<ValueName> = emptyList(),
     val models: List<ValueName> = emptyList(),
     val efforts: List<ValueName> = emptyList(),
@@ -75,6 +78,12 @@ fun startArgs(p: StartParams): JsonObject = buildJsonObject {
 
 suspend fun RemoteClient.startOptions(provider: String? = null): StartOptions =
     call("options", buildJsonObject { provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) } }).decode()
+
+@Serializable data class StarResult(val starred: List<String> = emptyList())
+
+/** Star or unstar a model on the Mac (it toggles); returns the starred list. */
+suspend fun RemoteClient.starModel(provider: String?, model: String): List<String> =
+    call("model.star", buildJsonObject { provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) }; put("model", model) }).decode<StarResult>().starred
 
 suspend fun RemoteClient.pastChats(project: String, provider: String? = null): List<PastChat> =
     call("past-chats", buildJsonObject { put("project", project); provider?.takeIf { it.isNotBlank() }?.let { put("provider", it) } }).decode<PastChatList>().chats

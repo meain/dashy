@@ -56,6 +56,7 @@ struct NewAgentSheet: View {
     @ViewState private var project: String?
     @ViewState private var isolation: Isolation = .sameDirectory
     @ViewState private var provider: ProviderID = .claude
+    @ViewState private var modelPickerOpen = false
     @ViewState private var mode = "acceptEdits"
     @ViewState private var modelId = "default"
     @ViewState private var effort = "default"
@@ -344,6 +345,11 @@ struct NewAgentSheet: View {
         token(isolation.label, key: "⌥I") { cycleIsolation() }
         if !modeList.isEmpty { token(modeList.first { $0.0 == mode }?.1 ?? (mode.isEmpty ? "Mode: agent's own" : mode), key: "⌥M") { cycleMode() } }
         token(modelLabel, key: "⌥O") { cycleModel() }
+            .popover(isPresented: $modelPickerOpen, arrowEdge: .bottom) {
+                ModelPickerView(provider: provider, options: AgentOptions.shared.list(.model, for: provider), current: modelId) {
+                    modelId = $0; modelPickerOpen = false; focusToken += 1
+                }
+            }
         if effortList.count > 1 { token("Effort: \(effort)", key: "⌥E") { cycleEffort() } }
     }
 
@@ -731,7 +737,10 @@ struct NewAgentSheet: View {
 
     private func cycleIsolation() { isolation = next(Isolation.allCases.filter(available), after: isolation) }
     private func cycleMode() { if !modeList.isEmpty { mode = next(modeList.map(\.0), after: mode) } }
-    private func cycleModel() { modelId = next(modelList.map(\.0), after: modelId) }
+    /// A long list (opencode) opens the searchable picker; a short one still cycles.
+    private func cycleModel() {
+        if ModelPicker.isLong(modelList.count) { modelPickerOpen.toggle() } else { modelId = next(modelList.map(\.0), after: modelId) }
+    }
     private func cycleEffort() { effort = next(effortList, after: effort) }
 
     private func toggleResume() {

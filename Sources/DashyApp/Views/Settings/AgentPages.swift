@@ -203,8 +203,13 @@ struct ProviderDefaultMenus: View {
         let opts = AgentOptions.shared
         let claude = provider == .claude
         let d = store.settings.defaults(for: provider)
-        SettingMenu("model", selection: Binding(get: { d.model ?? "default" }, set: { v in set { $0.model = v == "default" ? nil : v } }),
-                    options: opts.list(.model, for: provider).map { ($0.value, $0.name) }, default: "default")
+        let modelBinding = Binding(get: { d.model ?? "default" }, set: { (v: String) in set { $0.model = v == "default" ? nil : v } })
+        if ModelPicker.isLong(opts.list(.model, for: provider).count) {
+            SettingModelPicker(id: "model", provider: provider, selection: modelBinding, defaultValue: "default")
+        } else {
+            SettingMenu("model", selection: modelBinding,
+                        options: opts.list(.model, for: provider).map { ($0.value, $0.name) }, default: "default")
+        }
         if opts.has(.mode, for: provider) {
             // Claude's default is "Accept edits"; another agent's is whatever it starts in.
             let unset = claude ? "acceptEdits" : ""
@@ -226,8 +231,13 @@ struct QuickModelMenu: View {
         let store = model.store
         let pid = store.settings.quickProviderID
         let unset = pid == .claude ? "haiku" : "default"
-        SettingMenu("quickModel", selection: Binding(get: { store.settings.quickAgentModel ?? unset },
-                                                    set: { store.settings.quickAgentModel = $0 == unset ? nil : $0 }),
-                    options: AgentOptions.shared.list(.model, for: pid).map { ($0.value, $0.name) }, default: unset)
+        let binding = Binding(get: { store.settings.quickAgentModel ?? unset },
+                              set: { (v: String) in store.settings.quickAgentModel = v == unset ? nil : v })
+        if ModelPicker.isLong(AgentOptions.shared.list(.model, for: pid).count) {
+            SettingModelPicker(id: "quickModel", provider: pid, selection: binding, defaultValue: unset)
+        } else {
+            SettingMenu("quickModel", selection: binding,
+                        options: AgentOptions.shared.list(.model, for: pid).map { ($0.value, $0.name) }, default: unset)
+        }
     }
 }

@@ -79,6 +79,7 @@ import dev.meain.dashy.StartParams
 import dev.meain.dashy.ValueName
 import dev.meain.dashy.pastChats
 import dev.meain.dashy.startOptions
+import dev.meain.dashy.starModel
 
 private enum class NewPage { Main, Project, Settings, Resume }
 
@@ -261,7 +262,10 @@ fun NewAgentSheet(vm: DashyViewModel, share: Shared?, onDismiss: () -> Unit, onS
                             provider = it; mode = null; model = null; effort = null; resume = null; resumeTitle = null; options = null
                         }
                         if (o.modes.isNotEmpty()) OptionPicker("Mode", o.modes, mode ?: d.mode) { mode = it }
-                        OptionPicker("Model", o.models, model ?: d.model) { model = it }
+                        OptionPicker(
+                            "Model", o.models, model ?: d.model, starred = o.starred, recent = o.recent,
+                            onStar = { m -> vm.remote({ it.starModel(provider, m) }) { r -> if (r != null) options = options?.copy(starred = r) } },
+                        ) { model = it }
                         if (o.efforts.isNotEmpty()) OptionPicker("Effort", o.efforts, effort ?: d.effort) { effort = it }
                         OptionPicker("Isolation", o.isolations, isolation ?: d.isolation) { isolation = it }
                     } ?: Text("Loading…", color = DC.muted)

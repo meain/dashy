@@ -181,6 +181,21 @@ enum SnapshotRunner {
                         .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
                 })
             }
+        case "model-picker", "model-picker-search":
+            // The searchable model list for a provider with hundreds of models (opencode), with two stars and two recents.
+            size = NSSize(width: 420, height: 460)
+            var opts = [AgentOption("default", "Default")]
+            for (v, vn, ms) in [("anthropic", "Anthropic", ["Claude Opus 4.5", "Claude Sonnet 4.5", "Claude Haiku 4.5"]),
+                                ("openai", "OpenAI", ["GPT-5.4", "GPT-5.4 Fast", "GPT-5.2 Pro", "GPT-5.2"]),
+                                ("google", "Google", ["Gemini 3 Pro", "Gemini 3 Flash"]),
+                                ("opencode", "OpenCode", ["Nemotron 3.5 Lightning Free", "Big Pickle"])] {
+                for m in ms { opts.append(AgentOption("\(v)/\(m.lowercased().replacingOccurrences(of: " ", with: "-"))", "\(vn)/\(m)")) }
+            }
+            model.store.settings.starredModels = ["opencode": ["openai/gpt-5.4-fast", "anthropic/claude-sonnet-4.5"]]
+            model.store.settings.recentModels = ["opencode": ["google/gemini-3-pro", "opencode/nemotron-3.5-lightning-free"]]
+            content = AnyView(ModelPickerView(provider: .opencode, options: opts, current: "anthropic/claude-sonnet-4.5", onPick: { _ in },
+                                              initialQuery: scene == "model-picker-search" ? "gpt 5 fast" : "")
+                .environment(model).dashyControls().background(.background))
         case "schedules", "newschedule", "scheduleedit":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/src/dashy"]
             let project = "\(Fixtures.home)/dev/work/api-server"

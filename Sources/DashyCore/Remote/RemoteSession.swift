@@ -361,8 +361,19 @@ final class RemoteSession {
                              "effort": .string(d.effort ?? "default"),
                              "isolation": .string(st.defaultIsolation ?? Isolation.sameDirectory.rawValue)],
             ]
+            // The models starred on the Mac and the last picked, for a long list's search page.
+            out["starred"] = .array(st.starredModels(for: pid).map { .string($0) })
+            out["recent"] = .array(st.recentModels(for: pid).map { .string($0) })
             if pid != .claude { out["hasModes"] = .bool(opts.has(.mode, for: pid)); out["hasEfforts"] = .bool(opts.has(.effort, for: pid)) }
             return .object(out)
+        case "model.star":
+            // Star or unstar a model of one agent; the Mac's own picker shows the same stars.
+            guard let model = args["model"]?.stringValue, !model.isEmpty else { throw ControlError("Missing model") }
+            let st = host.store.settings
+            let pid = try ControlHandler.provider(args, st) ?? st.defaultProviderID
+            let on = args["on"]?.boolValue ?? !st.starredModels(for: pid).contains(model)
+            if on != st.starredModels(for: pid).contains(model) { host.store.settings.toggleStar(model, for: pid) }
+            return ["starred": .array(host.store.settings.starredModels(for: pid).map { .string($0) })]
         case "past-chats":
             guard let project = args["project"]?.stringValue, host.projectPaths().contains(project) else { throw ControlError("Pick a project from the list") }
             let pid = try ControlHandler.provider(args, host.store.settings) ?? host.store.settings.defaultProviderID
@@ -386,6 +397,7 @@ final class RemoteSession {
             if (pid ?? st.defaultProviderID) == .claude { try Self.checkMode(args["mode"]?.stringValue) }
             let picked = Self.startChoices(args)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
+            if let m = picked.model { host.store.settings.noteRecentModel(m, for: pid ?? st.defaultProviderID) }
             var req = NewAgentRequest(prompt: prompt, projectPath: project, isolation: iso, mode: plan ? "plan" : picked.mode,
                                       model: picked.model, effort: picked.effort, resumeSessionId: args["resume"]?.stringValue,
                                       title: args["title"]?.stringValue, planOnly: (args["planOnly"]?.boolValue ?? false) || afterFree,

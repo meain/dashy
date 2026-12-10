@@ -128,6 +128,27 @@ extension AppSettings {
         }
     }
 
+    public func starredModels(for id: ProviderID) -> [String] { starredModels?[id.rawValue] ?? [] }
+    public func recentModels(for id: ProviderID) -> [String] { recentModels?[id.rawValue] ?? [] }
+
+    public mutating func toggleStar(_ model: String, for id: ProviderID) {
+        var all = starredModels ?? [:]
+        var list = all[id.rawValue] ?? []
+        if let i = list.firstIndex(of: model) { list.remove(at: i) } else { list.insert(model, at: 0) }
+        all[id.rawValue] = list.isEmpty ? nil : list
+        starredModels = all.isEmpty ? nil : all
+    }
+
+    /// Remember a model that was just picked (newest first, the last 8). "default" is never a recent.
+    public mutating func noteRecentModel(_ model: String, for id: ProviderID) {
+        guard model != "default", !model.isEmpty else { return }
+        var all = recentModels ?? [:]
+        var list = (all[id.rawValue] ?? []).filter { $0 != model }
+        list.insert(model, at: 0)
+        all[id.rawValue] = Array(list.prefix(8))
+        recentModels = all
+    }
+
     /// Edit the stored config for `id`, creating it (for opencode) when there is none.
     public mutating func updateConfig(_ id: ProviderID, _ edit: (inout ProviderConfig) -> Void) {
         var list = providerConfigs ?? []

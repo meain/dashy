@@ -23,6 +23,7 @@ The full list is in Settings → Shortcuts: search by action or key, click a key
 | ↩ / ⇧↩ / ⌘↩ / esc | Send / newline / interrupt / cancel turn (composer) |
 | ↩ / ⌘↩ after `!command` | Run the shell command and send the output to the agent / add it to the context only (composer) |
 | ⌥↩ | Queue: send once no other agent in the repo is busy (composer); in the New Agent sheet, create it queued |
+| ⌥O (New Agent sheet, message step) | Cycle the model, or for a long list (opencode) open the searchable picker: type to filter, ↑↓ move, ↩ pick, click ☆ to star |
 | ⌥P (New Agent sheet, message step) | Cycle the agent (Claude Code, opencode, a custom ACP agent). Only shown once more than one is on in Settings → Providers; switching resets model, mode and effort to that agent's defaults and swaps its Past chats |
 | ↩ / ⇧↩ / ⌥↩ / ⇧⌘↩ (New Agent sheet, message step) | Start the agent (or create the schedule) / newline / queue it / plan for later; ⌘↩ still starts too |
 | ↑ / ↓ (empty composer) | Step back / forward through the messages you sent to this agent; ↓ past the newest empties it, and typing leaves recall |
