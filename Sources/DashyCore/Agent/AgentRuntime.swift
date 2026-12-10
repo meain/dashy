@@ -278,6 +278,13 @@ final class AgentRuntime {
     func permission(_ r: RequestPermissionRequest) async -> PermissionOutcome {
         if let side = sideChats[r.sessionId] { return await side.decide(r) }  // answered on the side chat's own card
         guard let s = await awaitSession(for: r.sessionId), sideChats[r.sessionId] == nil else { return .cancelled }
+        var r = r
+        // OpenCode keeps an "always" answer for the whole process and project, so it would also reach other agents
+        // (Manual ones too). It isn't offered; Allow once and Deny remain.
+        if s.record.providerID == .opencode {
+            let kept = r.options.filter { $0.kind != .allowAlways && $0.kind != .rejectAlways }
+            if kept.contains(where: \.isAllow) { r.options = kept }
+        }
         if case .permission(let o) = await s.waitFor(.permission(r), toolCallId: r.toolCall.toolCallId) { return o }
         return .cancelled
     }

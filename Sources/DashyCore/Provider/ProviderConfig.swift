@@ -111,7 +111,13 @@ extension AppSettings {
     public func defaults(for id: ProviderID) -> ProviderDefaults {
         if id == .claude { return ProviderDefaults(model: defaultModel, mode: defaultMode, effort: defaultEffort) }
         let c = providerConfig(id)
-        return ProviderDefaults(model: c?.defaultModel, mode: c?.defaultMode, effort: c?.defaultEffort)
+        return ProviderDefaults(model: c?.defaultModel, mode: c?.defaultMode ?? Self.unsetMode(for: id), effort: c?.defaultEffort)
+    }
+
+    /// The mode an agent starts in when no default was chosen: Accept edits for Claude (the callers keep their own
+    /// fallback) and for OpenCode, where it is Dashy's level of the same name. Another agent's own default is nil.
+    public static func unsetMode(for id: ProviderID) -> String? {
+        id == .claude ? "acceptEdits" : id == .opencode ? OpenCodeModes.defaultModeID : nil
     }
 
     public mutating func setDefaults(_ d: ProviderDefaults, for id: ProviderID) {

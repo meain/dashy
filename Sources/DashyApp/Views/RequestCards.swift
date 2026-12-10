@@ -60,6 +60,8 @@ struct PermissionCard: View {
     private var question: String {
         if request.isPlanApproval { return compact ? "Exit plan mode and start implementing?" : "Plan ready — exit plan mode and start implementing?" }
         if command != nil { return compact ? "Run command" : "Allow the agent to run this command?" }
+        // OpenCode's request for a folder outside the project: the title is just the folder.
+        if let dir = tool.rawInput?["parentDir"]?.stringValue { return compact ? "Access \(dir)" : "Allow the agent to access \(dir)?" }
         let title = tool.title ?? existing?.title ?? "this action"
         return compact ? title : "Allow \(title)?"
     }

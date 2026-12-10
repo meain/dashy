@@ -413,6 +413,11 @@ struct NewAgentSheet: View {
             Text(draft.catchUp ? "Missed runs become one run when Dashy next opens, however late."
                                : "Wait for the next run. Dashy still starts it if it opens within 5 minutes.")
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
+            // OpenCode never times out a question, so an unattended run in a level that asks waits for you.
+            if provider == .opencode, !OpenCodeModes.scheduleSafe(mode) {
+                Text("This level asks before some actions, and nobody is there to answer a scheduled run. Pick Plan or Allow all to let it finish alone.")
+                    .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
+            }
         }
         .padding(.horizontal, 18).padding(.bottom, 10)
     }

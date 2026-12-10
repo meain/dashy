@@ -91,8 +91,9 @@ private func tempFile() -> URL {
     @Test func otherProvidersStartEmptyAndClaudeIsUntouched() {
         let o = AgentOptions(file: nil)
         #expect(o.values(.model, for: .opencode) == ["default"])
-        #expect(o.values(.mode, for: .opencode).isEmpty)
-        #expect(o.has(.mode, for: .opencode) == false && o.has(.effort, for: .opencode) == false)
+        // Before a session reports, OpenCode's modes are Dashy's own permission levels.
+        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-auto"])
+        #expect(o.has(.effort, for: .opencode) == false)
         #expect(o.has(.effort, for: .claude))
         #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
     }
@@ -101,7 +102,8 @@ private func tempFile() -> URL {
         let o = AgentOptions(file: nil)
         #expect(o.absorb(opencodeOptions(), provider: .opencode))
         #expect(o.values(.model, for: .opencode) == ["default", "opencode/big-pickle", "openai/gpt-5.5"])
-        #expect(o.values(.mode, for: .opencode) == ["build", "plan"])
+        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-auto", "build"])
+        #expect(o.name(.mode, "build", for: .opencode) == "Build")
         #expect(o.name(.model, "openai/gpt-5.5", for: .opencode) == "OpenAI/GPT-5.5")
         #expect(o.has(.effort, for: .opencode) == false)
         #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
@@ -116,7 +118,7 @@ private func tempFile() -> URL {
         defer { try? FileManager.default.removeItem(at: f) }
         AgentOptions(file: f).absorb(opencodeOptions(), provider: .opencode)
         let again = AgentOptions(file: f)
-        #expect(again.values(.mode, for: .opencode) == ["build", "plan"])
+        #expect(again.values(.mode, for: .opencode).last == "build")
         try Data(#"{"models":[{"value":"opus-9","name":"Opus 9"}],"efforts":[]}"#.utf8).write(to: f)
         let old = AgentOptions(file: f)
         #expect(old.values(.model).contains("opus-9"))

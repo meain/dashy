@@ -88,7 +88,7 @@ public final class AgentOptions: @unchecked Sendable {
             let r = lock.withLock { reported[provider.rawValue] ?? Reported() }
             switch kind {
             case .model: return r.models.isEmpty ? [Self.providerDefaultModel] : r.models
-            case .mode: return r.modes
+            case .mode: return provider == .opencode ? OpenCodeModes.arrange(r.modes) : r.modes
             case .effort: return r.efforts
             }
         }

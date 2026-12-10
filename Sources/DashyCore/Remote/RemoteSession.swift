@@ -106,9 +106,19 @@ final class RemoteSession {
     /// The permission modes a phone may choose. Anything else (bypassPermissions, …) is a stronger "always allow".
     nonisolated static let phoneModes: Set<String> = ["default", "acceptEdits", "plan", "auto"]
 
-    nonisolated static func checkMode(_ mode: String?) throws {
+    nonisolated static func checkMode(_ mode: String?, provider: ProviderID = .claude) throws {
         guard let mode, !mode.isEmpty else { return }
-        guard phoneModes.contains(mode) else { throw ControlError("That mode can only be set on the Mac") }
+        guard modeAllowed(mode, provider: provider) else { throw ControlError("That mode can only be set on the Mac") }
+    }
+
+    /// Claude's modes are the four in `phoneModes`; OpenCode's are all but Dashy's allow-all level; another agent's
+    /// modes are its own and Dashy can't tell which is the strong one.
+    nonisolated static func modeAllowed(_ mode: String, provider: ProviderID) -> Bool {
+        switch provider {
+        case .claude: return phoneModes.contains(mode)
+        case .opencode: return OpenCodeModes.phoneAllows(mode)
+        default: return true
+        }
     }
 
     /// `start`'s mode, model and effort, nil meaning "the app's default". For mode only a missing or empty value
@@ -221,7 +231,7 @@ final class RemoteSession {
             let s = try host.handler.resolve(args)
             guard let option = args["option"]?.stringValue, let value = args["value"]?.stringValue else { throw ControlError("Missing option or value") }
             let opt = try host.handler.configOption(s, id: option, value: value)
-            if opt.category == "mode" || opt.id == "mode" { try Self.checkMode(value) }
+            if opt.category == "mode" || opt.id == "mode" { try Self.checkMode(value, provider: s.record.providerID) }
             host.audit(who, "set \(option)=\(value) on \(name(s))")
             // The same command `dashy-cli set` runs.
             _ = try await host.handler.handle("set", ["agent": .string(s.id.uuidString), "option": .string(option), "value": .string(value)])
@@ -353,7 +363,7 @@ final class RemoteSession {
                 "provider": .string(pid.rawValue),
                 // Only listed once there is more than one agent on, so the phone shows nothing new until then.
                 "providers": st.hasMultipleProviders ? .array(st.enabledProviders.map { ["id": .string($0.id.rawValue), "name": .string($0.name)] }) : .array([]),
-                "modes": pid == .claude ? pairs(opts.modes.filter { Self.phoneModes.contains($0.value) }) : pairs(opts.list(.mode, for: pid)),
+                "modes": pairs(opts.list(.mode, for: pid).filter { Self.modeAllowed($0.value, provider: pid) }),
                 "models": pairs(opts.list(.model, for: pid)),
                 "efforts": pairs(opts.list(.effort, for: pid)),
                 "isolations": .array(Isolation.allCases.map { ["value": .string($0.rawValue), "name": .string($0.label)] }),
@@ -393,8 +403,8 @@ final class RemoteSession {
             // `afterFree`: made as a planned agent and started once no other agent in its repo is busy.
             let afterFree = args["afterFree"]?.boolValue ?? false
             let pid = try ControlHandler.provider(args, st)
-            // A phone may not pick Claude's stronger modes; another agent's modes are its own list.
-            if (pid ?? st.defaultProviderID) == .claude { try Self.checkMode(args["mode"]?.stringValue) }
+            // A phone may not pick a provider's strongest modes.
+            try Self.checkMode(args["mode"]?.stringValue, provider: pid ?? st.defaultProviderID)
             let picked = Self.startChoices(args)
             host.audit(who, "start in \(project): \(prompt.prefix(120))")
             if let m = picked.model { host.store.settings.noteRecentModel(m, for: pid ?? st.defaultProviderID) }
@@ -469,7 +479,7 @@ final class RemoteSession {
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
         case "begin":
             let s = try host.handler.resolve(args)
-            try Self.checkMode(args["mode"]?.stringValue)
+            try Self.checkMode(args["mode"]?.stringValue, provider: s.record.providerID)
             host.audit(who, "begin planned \(name(s))")
             _ = try await host.handler.handle("begin", ["agent": .string(s.id.uuidString), "mode": args["mode"] ?? .null])
             return ["agent": RemoteJSON.card(s, handler: host.handler)]
@@ -579,7 +589,10 @@ final class RemoteSession {
                 let same = cmd == "schedule.edit" && (try? host.handler.resolveSchedule(args))?.projectPath == p
                 if !same { throw ControlError("Pick a project from the list") }
             }
-            try Self.checkMode(args["mode"]?.stringValue)
+            let schedProvider = (try? ControlHandler.provider(args, host.store.settings))
+                ?? (cmd == "schedule.edit" ? (try? host.handler.resolveSchedule(args)).map { ProviderID.resolve($0.provider) } : nil)
+                ?? host.store.settings.defaultProviderID
+            try Self.checkMode(args["mode"]?.stringValue, provider: schedProvider)
             let what = ["project", "when", "mode", "isolation"].compactMap { k in args[k]?.stringValue.map { "\(k)=\($0)" } }.joined(separator: " ")
             host.audit(who, "\(cmd) \(args["name"]?.stringValue ?? "") \(what) prompt: \(args["prompt"]?.stringValue?.prefix(80) ?? "")")
             return try await host.handler.handle(cmd, args)

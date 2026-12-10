@@ -679,7 +679,8 @@ public struct PermissionOption: Codable, Sendable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         optionId = try c.decode(String.self, forKey: .optionId)
         name = try c.decode(String.self, forKey: .name)
-        kind = Kind(rawValue: (try? c.decode(String.self, forKey: .kind)) ?? "") ?? .allowOnce
+        // An unknown or missing kind must not read as a way to allow something.
+        kind = Kind(rawValue: (try? c.decode(String.self, forKey: .kind)) ?? "") ?? .rejectOnce
     }
 }
 

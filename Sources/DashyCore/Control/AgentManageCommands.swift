@@ -173,7 +173,7 @@ extension ControlHandler {
             return summary(s)
         }
         let wanted: [(AgentOptions.Kind, String)] = try AgentOptions.Kind.allCases.compactMap { k in
-            try Self.option(k.rawValue, args).map { (k, $0) }
+            try Self.option(k.rawValue, args, provider: s.record.providerID).map { (k, $0) }
         }
         guard !wanted.isEmpty else { throw ControlError("Nothing to set: pass a model, mode or effort") }
         func value(_ k: AgentOptions.Kind) -> String? { wanted.first { $0.0 == k }?.1 }

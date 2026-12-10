@@ -899,7 +899,8 @@ public final class AgentStore {
         let rt = try await ensureHost(pid)
         let dir = NSTemporaryDirectory()
         var rec = AgentRecord(title: "Quick helper", cwd: dir, projectPath: dir,
-                              model: settings.quickAgentModel ?? (pid == .claude ? "haiku" : nil))
+                              model: settings.quickAgentModel ?? (pid == .claude ? "haiku" : nil),
+                              mode: pid == .opencode ? OpenCodeModes.readOnly.id : nil)
         rec.provider = pid.stored
         let s = AgentSession(record: rec)
         // Claude takes the system prompt and its hard limits (tools, budget) as session `_meta`. Another provider has

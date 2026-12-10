@@ -150,7 +150,7 @@ final class RemoteQuickAsks {
                 try Task.checkCancellation()
                 // The same limits as `start`: a listed project, and no mode a phone can't pick.
                 guard self.host.projectPaths().contains(plan.projectPath) else { throw QuickStart.Failure.noProject }
-                if let m = plan.mode, !RemoteSession.phoneModes.contains(m) { plan.mode = nil }
+                if let m = plan.mode, !RemoteSession.modeAllowed(m, provider: self.host.store.settings.defaultProviderID) { plan.mode = nil }
                 job.plan = plan
                 var prompt = plan.context.map { "\(job.question)\n\nContext from a quick look:\n\($0)" } ?? job.question
                 if let note { prompt += "\n\n\(note)" }

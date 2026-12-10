@@ -37,7 +37,10 @@ public struct AdapterConfig: Sendable {
             guard let exe = ToolDiscovery.opencode(override: provider.command) else {
                 throw ACPError(code: -1, message: "OpenCode not found. Install it, or set its path in Settings › Providers.")
             }
-            return AdapterConfig(adapterPath: exe, claudePath: nil, cwd: cwd, extraEnv: provider.environment, logName: logName,
+            // Dashy's permission levels are agents in the process's inline config. A config the user set themselves wins.
+            var env = provider.environment
+            if env[OpenCodeModes.configEnvKey] == nil { env[OpenCodeModes.configEnvKey] = OpenCodeModes.configContent }
+            return AdapterConfig(adapterPath: exe, claudePath: nil, cwd: cwd, extraEnv: env, logName: logName,
                                  arguments: provider.arguments, claudeEnv: false, providerName: provider.name)
         case .custom:
             guard let cmd = provider.command, let exe = ToolDiscovery.tool(cmd, override: cmd) else {

@@ -201,7 +201,6 @@ struct ProviderDefaultMenus: View {
     var body: some View {
         let store = model.store
         let opts = AgentOptions.shared
-        let claude = provider == .claude
         let d = store.settings.defaults(for: provider)
         let modelBinding = Binding(get: { d.model ?? "default" }, set: { (v: String) in set { $0.model = v == "default" ? nil : v } })
         if ModelPicker.isLong(opts.list(.model, for: provider).count) {
@@ -211,10 +210,10 @@ struct ProviderDefaultMenus: View {
                         options: opts.list(.model, for: provider).map { ($0.value, $0.name) }, default: "default")
         }
         if opts.has(.mode, for: provider) {
-            // Claude's default is "Accept edits"; another agent's is whatever it starts in.
-            let unset = claude ? "acceptEdits" : ""
+            // Claude's and OpenCode's default is "Accept edits"; another agent's is whatever it starts in.
+            let unset = AppSettings.unsetMode(for: provider) ?? ""
             SettingMenu("mode", selection: Binding(get: { d.mode ?? unset }, set: { v in set { $0.mode = v == unset ? nil : v } }),
-                        options: (claude ? [] : [("", "Agent's own")]) + opts.list(.mode, for: provider).map { ($0.value, $0.name) }, default: unset)
+                        options: (unset.isEmpty ? [("", "Agent's own")] : []) + opts.list(.mode, for: provider).map { ($0.value, $0.name) }, default: unset)
         }
         if opts.has(.effort, for: provider) {
             SettingMenu("effort", selection: Binding(get: { d.effort ?? "default" }, set: { v in set { $0.effort = v == "default" ? nil : v } }),
