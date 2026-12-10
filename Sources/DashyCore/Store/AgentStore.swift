@@ -13,6 +13,8 @@ public struct NewAgentRequest: Sendable {
     public var prompt: String
     public var projectPath: String
     public var isolation: Isolation
+    /// The provider to run on (`ProviderID` raw value). Nil = the default provider in Settings.
+    public var provider: String?
     public var mode: String?
     public var model: String?
     public var effort: String?
@@ -33,8 +35,9 @@ public struct NewAgentRequest: Sendable {
     public init(prompt: String, projectPath: String, isolation: Isolation = .sameDirectory, mode: String? = nil,
                 model: String? = nil, effort: String? = nil, resumeSessionId: String? = nil, title: String? = nil,
                 planOnly: Bool = false, blocks: [ContentBlock]? = nil, display: String? = nil, budget: AgentBudget? = nil,
-                startAt: Date? = nil, tag: String? = nil)
+                startAt: Date? = nil, tag: String? = nil, provider: String? = nil)
     {
+        self.provider = provider
         self.tag = tag
         self.budget = budget
         self.startAt = startAt

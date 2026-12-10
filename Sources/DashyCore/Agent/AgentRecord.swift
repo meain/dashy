@@ -50,6 +50,9 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
     public var archived: Bool
     /// When it was archived, for ordering the archive. Older archives don't have it.
     public var archivedAt: Date?
+    /// The provider this card runs on (`ProviderID` raw value). Nil = Claude, so cards from before providers keep
+    /// working. It never changes for a card: session ids, forks and rewinds are provider-local.
+    public var provider: String?
     public var model: String?
     public var mode: String?
     /// The effort chosen for the running agent (a planned one keeps it in `plannedEffort` until it starts). Nil
@@ -146,6 +149,8 @@ public struct AgentRecord: Codable, Sendable, Hashable, Identifiable {
         return snaps.filter { keep.contains($0.key) }
     }
 
+    /// The provider this card runs on (Claude when none is stored).
+    public var providerID: ProviderID { ProviderID.resolve(provider) }
     public var isBookmarked: Bool { bookmarked == true }
     public var isPinned: Bool { pinned == true }
     public var isFocus: Bool { focus == true }

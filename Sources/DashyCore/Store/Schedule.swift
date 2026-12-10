@@ -7,6 +7,8 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
     public var prompt: String
     public var projectPath: String
     public var isolation: Isolation
+    /// The provider every run starts on, fixed when the schedule is made (`ProviderID` raw value; nil = Claude).
+    public var provider: String?
     public var model: String?
     public var mode: String?
     public var effort: String?
@@ -32,8 +34,10 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
     public var runBudgetMinutes: Int?
 
     public init(name: String, prompt: String, projectPath: String, spec: String, isolation: Isolation = .sameDirectory,
-                model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date())
+                model: String? = nil, mode: String? = nil, effort: String? = nil, catchUp: Bool = false, now: Date = Date(),
+                provider: String? = nil)
     {
+        self.provider = provider
         id = UUID()
         self.name = name
         self.prompt = prompt
@@ -54,6 +58,8 @@ public struct Schedule: Codable, Sendable, Identifiable, Hashable {
         let b = AgentBudget(usd: runBudgetUSD, minutes: runBudgetMinutes)
         return b.isEmpty ? nil : b
     }
+
+    public var providerID: ProviderID { ProviderID.resolve(provider) }
 
     public func parsedSpec() throws -> ScheduleSpec { try ScheduleSpec.parse(spec) }
 

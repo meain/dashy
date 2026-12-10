@@ -11,6 +11,13 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var defaultIsolation: String?
     /// Effort level (nil = adapter default).
     public var defaultEffort: String?
+    /// The provider a new agent runs on (`ProviderID` raw value; nil = Claude). See Provider/ProviderConfig.swift.
+    public var defaultProvider: String?
+    /// Settings for opencode and custom agents. Claude keeps the original fields above.
+    public var providerConfigs: [ProviderConfig]?
+    /// The provider and model the ⌘K quick helper runs on (nil = Claude haiku).
+    public var quickAgentProvider: String?
+    public var quickAgentModel: String?
     /// Seconds a ⇧⌘N quick start waits, once the helper has picked, before the agent starts (nil = 10, 0 = at once).
     public var quickStartCountdown: Int?
     public var notifications: Bool
@@ -164,7 +171,8 @@ public struct AppSettings: Codable, Sendable, Hashable {
 /// skipped, a bad optional section is dropped, and each is noted in `skipped` so the user can be told.
 public struct PersistedState: Codable, Sendable {
     /// The newest `version` this build reads and writes. A file with a higher one is never overwritten.
-    public static let currentVersion = 1
+    /// 2: agents, schedules and settings can name a provider (nil = Claude). Version 1 files read as they are.
+    public static let currentVersion = 2
 
     public var version = PersistedState.currentVersion
     public var agents: [AgentRecord] = []
