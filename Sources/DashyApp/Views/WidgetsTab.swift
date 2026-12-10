@@ -374,54 +374,107 @@ struct WidgetSparkline: View {
     }
 }
 
-/// A table that fills the width: the last column is flexible and right-aligned, long cells cut off with a tooltip,
-/// and a cell that is just a state word ("done", "failed", "held") gets its dot and colour.
+/// A table whose cells wrap (no cut-off text). The first column is the row's label, the last is the "so what" in a softer
+/// colour, rows are separated by hairlines, and a cell that is just a state word ("done", "failed", "held") gets its dot.
+/// When the block is too narrow for long cells to share a row (the compact pane), each row is stacked as a small record:
+/// the first cell as a title and the other cells as header/value lines.
 struct WidgetTable: View {
     let block: WidgetBlock
     let compare: Bool
+    @ViewState private var width: CGFloat = 0
+
+    private var cols: [String] { block.columns ?? [] }
+    private var rows: [[String]] { block.rows ?? [] }
+
+    /// Stack when long cells would get too little width each; short state/number tables always stay a grid.
+    private var stacked: Bool {
+        guard width > 0, cols.count > 1 else { return false }
+        let longest = rows.flatMap { $0 }.map(\.count).max() ?? 0
+        return longest > 24 && width / CGFloat(cols.count) < 150
+    }
 
     var body: some View {
-        let cols = block.columns ?? []
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
-            GridRow {
+        Group {
+            if stacked { stackedRows } else { grid }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    /// Column widths: shared out by how much text each column holds (clamped), so a short label column stays narrow.
+    /// Explicit widths instead of a Grid, which sizes a row from one line of text and then cuts the wrapped cell off.
+    private func columnWidths() -> [CGFloat] {
+        let spacing: CGFloat = 12
+        let avail = max(width - spacing * CGFloat(max(cols.count - 1, 0)), 0)
+        let weights = cols.indices.map { i -> CGFloat in
+            let longest = rows.map { i < $0.count ? $0[i].count : 0 }.max() ?? 0
+            return CGFloat(min(max(longest, cols[i].count, 8), 40))
+        }
+        let total = weights.reduce(0, +)
+        return weights.map { floor(avail * $0 / max(total, 1)) }
+    }
+
+    private var grid: some View {
+        let w = columnWidths()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
                 ForEach(Array(cols.enumerated()), id: \.offset) { i, c in
                     Text(c).font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(.tertiary).lineLimit(1)
-                        .modifier(LastColumn(last: i == cols.count - 1 && cols.count > 1))
+                        .frame(width: w[i], alignment: .leading)
                 }
             }
-            Divider().gridCellUnsizedAxes(.horizontal)
-            ForEach(Array((block.rows ?? []).enumerated()), id: \.offset) { _, row in
-                GridRow {
+            .padding(.bottom, 3)
+            Divider()
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                HStack(alignment: .top, spacing: 12) {
                     ForEach(0..<cols.count, id: \.self) { i in
-                        cell(i < row.count ? row[i] : "", arrow: compare && i == 1)
-                            .modifier(LastColumn(last: i == cols.count - 1 && cols.count > 1))
+                        cell(i < row.count ? row[i] : "", column: i)
+                            .frame(width: w[i], alignment: .leading)
                     }
                 }
+                .padding(.vertical, 4)
+                if r < rows.count - 1 { Divider().opacity(0.5) }
             }
         }
     }
 
-    @ViewBuilder private func cell(_ text: String, arrow: Bool) -> some View {
+    private var stackedRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
+                VStack(alignment: .leading, spacing: 2) {
+                    cell(row.first ?? "", column: 0)
+                    ForEach(1..<max(cols.count, 1), id: \.self) { i in
+                        let text = i < row.count ? row[i] : ""
+                        if !text.isEmpty {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(cols[i]).font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(.tertiary)
+                                    .frame(width: 64, alignment: .leading)
+                                cell(text, column: i)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                if r < rows.count - 1 { Divider().opacity(0.5) }
+            }
+        }
+    }
+
+    @ViewBuilder private func cell(_ text: String, column i: Int) -> some View {
         let state = WidgetState.classify(text)
-        HStack(spacing: 4) {
+        let last = i == cols.count - 1 && cols.count > 1
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
             if let state {
                 Circle().fill(WidgetStyle.dotColor(state.tone)).frame(width: 6, height: 6)
             }
-            Text(text).font(Typo.ui(size: 12)).lineLimit(1).truncationMode(.tail)
-                .foregroundStyle(state?.tone == nil ? Color.primary : WidgetStyle.color(state?.tone))
+            Text(text).font(Typo.ui(size: 12, weight: i == 0 && cols.count > 1 ? .semibold : .regular))
+                .lineLimit(6)
+                .foregroundStyle(state?.tone != nil ? WidgetStyle.color(state?.tone)
+                                 : (last ? Color.secondary : Color.primary))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .help(text)
-            if arrow { Text("→").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
-        }
-    }
-
-    struct LastColumn: ViewModifier {
-        let last: Bool
-        func body(content: Content) -> some View {
-            if last {
-                content.frame(maxWidth: .infinity, alignment: .trailing).gridColumnAlignment(.trailing)
-            } else {
-                content
-            }
+            if compare && i == 1 { Text("→").font(Typo.ui(size: 11)).foregroundStyle(.tertiary) }
         }
     }
 }

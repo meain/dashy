@@ -611,6 +611,23 @@ enum SnapshotRunner {
                                                    sentence: k, of: segs.count, progress: Double(k + 1) / Double(max(segs.count, 1)))
                 }
             }
+        case "widget-table":
+            // A wrapping widget table at chat width and at the compact pane width (stacked), plus a short state table.
+            size = NSSize(width: 860, height: 560)
+            func table(_ columns: [String], _ rows: [[String]]) -> WidgetBlock {
+                let data = try! JSONSerialization.data(withJSONObject: ["type": "table", "columns": columns, "rows": rows])
+                return try! JSONDecoder().decode(WidgetBlock.self, from: data)
+            }
+            let long = table(["Option", "Change", "Trade-off"], [
+                ["Drop the e2e", "Remove it from #8223. Cover the report path with unit tests only", "Loses end-to-end coverage until Key Vault access is fixed"],
+                ["Emit for MOCK-family reports", "Emit when status is Completed or Mock", "Puts a test-only branch in production code"],
+                ["Keep it, assert only the report", "Keep the e2e for the HTTP path and skip the emit check", "Doesn't test what the PR adds"],
+            ])
+            let short = table(["Region", "Pods", "State"], [["eu", "5/5", "done"], ["us", "3/5", "running"], ["asia", "0/5", "todo"]])
+            content = AnyView(HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 20) { WidgetTable(block: long, compare: false); WidgetTable(block: short, compare: false) }.frame(width: 520)
+                VStack(alignment: .leading, spacing: 20) { WidgetTable(block: long, compare: false); WidgetTable(block: short, compare: false) }.frame(width: 250)
+            }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.background))
         case "table":
             size = NSSize(width: Double(env["DASHY_TABLE_WIDTH"] ?? "") ?? 520, height: 300)
             let md = """
