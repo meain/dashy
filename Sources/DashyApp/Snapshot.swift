@@ -815,6 +815,13 @@ enum SnapshotRunner {
             model.openQuickStart()
         case "switcher-notes":
             model.openSwitcher(query: "plan")
+        case "switcher-question":
+            // An agent waiting on a question: its options and a text field, answered from the preview.
+            let q = Fixtures.telemetryQuestion()
+            model.store.load(fixtures: [q] + model.store.agents)
+            model.store.selectedId = q.id
+            model.openSwitcher()
+            model.switcherCursor = "agent:\(q.id)"
         case "switcher-note":
             // A note row: the note itself, editable in the preview.
             let id = model.notes.create()

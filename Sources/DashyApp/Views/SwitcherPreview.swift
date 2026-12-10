@@ -99,17 +99,31 @@ private struct AgentPreview: View {
 
     @ViewBuilder private func request(_ owner: AgentSession, _ req: PendingRequest) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(req.summary).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(3)
-            if req.isPermission {
+            switch req.kind {
+            case .permission(let r):
+                Text(req.summary).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(4)
                 HStack(spacing: 6) {
                     if let o = req.approveOption {
                         PreviewButton(title: req.isPlanApproval ? "Approve" : "Allow", filled: true) {
                             owner.answerPermission(req.id, optionId: o.optionId)
                         }
                     }
+                    // The other ways to allow (always, with another mode…), as the card's More menu has them.
+                    let others = r.options.filter { $0.isAllow && $0.optionId != req.approveOption?.optionId }
+                    if !others.isEmpty {
+                        Menu("More") {
+                            ForEach(others, id: \.optionId) { o in
+                                Button(o.name) { owner.answerPermission(req.id, optionId: o.optionId) }
+                            }
+                        }
+                        .menuStyle(.borderlessButton).fixedSize()
+                    }
                     PreviewButton(title: req.isPlanApproval ? "Reject" : "Deny") { owner.rejectPermission(req.id) }
                 }
-            } else {
+            case .question(let f):
+                questionBody(owner, req, f)
+            case .form, .url:
+                Text(req.summary).font(Typo.ui(size: 12, weight: .semibold)).lineLimit(4)
                 Text("Answer it in the agent.").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
             }
         }
@@ -117,6 +131,60 @@ private struct AgentPreview: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.need.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.need.opacity(0.6)))
+    }
+
+    private func questionBody(_ owner: AgentSession, _ req: PendingRequest, _ f: QuestionForm) -> some View {
+        QuestionPane(owner: owner, req: req, form: f).id(req.id)
+    }
+}
+
+/// An AskUserQuestion answered inside ⌘K: one question at a time, an option button per answer (several can be ticked
+/// on a multi-select, then Next), or typed text. The last one sends the whole form.
+private struct QuestionPane: View {
+    let owner: AgentSession
+    let req: PendingRequest
+    let form: QuestionForm
+    @Environment(AppModel.self) private var model
+    @ViewState private var answers = QuestionAnswers()
+    @ViewState private var index = 0
+    @ViewState private var typed = ""
+
+    var body: some View {
+        let q = form.questions[min(index, form.questions.count - 1)]
+        let last = index >= form.questions.count - 1
+        VStack(alignment: .leading, spacing: 6) {
+            Text((form.questions.count > 1 ? "(\(index + 1)/\(form.questions.count)) " : "") + q.question)
+                .font(Typo.ui(size: 12, weight: .semibold)).lineLimit(4)
+            FlowRow(spacing: 6) {
+                ForEach(Array(q.options.enumerated()), id: \.element.id) { i, o in
+                    PreviewButton(title: "\(i + 1)  \(o.label)", filled: answers.isSelected(q, o.label)) {
+                        answers.select(q, o.label)
+                        if !q.multiSelect { advance(q, last: last) }
+                    }
+                    .help(o.description ?? "")
+                }
+            }
+            HStack(spacing: 6) {
+                TextField("Or type an answer…", text: $typed)
+                    .textFieldStyle(.plain).font(Typo.ui(size: 12))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                    .onSubmit { advance(q, last: last) }
+                    .onKeyPress(.escape) { model.switcherFocusToken += 1; return .handled }
+                if q.multiSelect || !typed.isEmpty {
+                    PreviewButton(title: last ? "Send" : "Next", filled: true) { advance(q, last: last) }
+                }
+            }
+        }
+    }
+
+    private func advance(_ q: Question, last: Bool) {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { answers.custom[q.key] = text }
+        guard answers.isAnswered(q) else { return }
+        typed = ""
+        if last { owner.answerQuestion(req.id, form: form, answers: answers) } else { index += 1 }
     }
 }
 
