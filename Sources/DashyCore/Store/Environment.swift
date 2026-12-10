@@ -39,6 +39,13 @@ public final class ShellEnvironment: @unchecked Sendable {
         return env
     }
 
+    /// The environment for a provider that isn't Claude: ours with the login PATH, nothing removed.
+    public var plainBase: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = path
+        return env
+    }
+
     public func which(_ name: String) -> String? {
         if name.contains("/") { return ShellEnvironment.isExecutable(name) ? name : nil }
         for dir in path.split(separator: ":") {
@@ -123,6 +130,7 @@ public enum ToolDiscovery {
     }
 
     public static func claude(override: String? = nil) -> String? { tool("claude", override: override) }
+    public static func opencode(override: String? = nil) -> String? { tool("opencode", override: override) }
     public static func gh(override: String? = nil) -> String? { tool("gh", override: override) }
     public static func jira(override: String? = nil) -> String? { tool("jira", override: override) }
     public static func confluence(override: String? = nil) -> String? { tool("confluence", override: override) }

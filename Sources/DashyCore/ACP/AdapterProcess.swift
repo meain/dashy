@@ -6,15 +6,46 @@ public struct AdapterConfig: Sendable {
     public var cwd: String
     public var extraEnv: [String: String]
     public var logName: String
+    /// Arguments after the executable (`opencode acp`; Claude's adapter takes none).
+    public var arguments: [String]
+    /// Claude's launch rules: no `ANTHROPIC_API_KEY` or nested-session variables in the child env.
+    public var claudeEnv: Bool
+    /// Names the agent in errors ("opencode not found").
+    public var providerName: String
 
     public init(adapterPath: String, claudePath: String?, cwd: String, extraEnv: [String: String] = [:],
-                logName: String)
+                logName: String, arguments: [String] = [], claudeEnv: Bool = true, providerName: String = "Claude Code")
     {
         self.adapterPath = adapterPath
         self.claudePath = claudePath
         self.cwd = cwd
         self.extraEnv = extraEnv
         self.logName = logName
+        self.arguments = arguments
+        self.claudeEnv = claudeEnv
+        self.providerName = providerName
+    }
+
+    /// The launch config for `provider`, or what's missing. `claudeOverride` is the `claude` CLI path (Claude only).
+    public static func discover(provider: Provider, cwd: String, logName: String, claudeOverride: String? = nil) throws -> AdapterConfig {
+        switch provider.kind {
+        case .claude:
+            var c = try discover(cwd: cwd, logName: logName, adapterOverride: provider.command, claudeOverride: claudeOverride)
+            c.extraEnv = provider.environment
+            return c
+        case .opencode:
+            guard let exe = ToolDiscovery.opencode(override: provider.command) else {
+                throw ACPError(code: -1, message: "opencode not found. Install it, or set its path in Settings › Providers.")
+            }
+            return AdapterConfig(adapterPath: exe, claudePath: nil, cwd: cwd, extraEnv: provider.environment, logName: logName,
+                                 arguments: provider.arguments, claudeEnv: false, providerName: provider.name)
+        case .custom:
+            guard let cmd = provider.command, let exe = ToolDiscovery.tool(cmd, override: cmd) else {
+                throw ACPError(code: -1, message: "\(provider.name): command not found. Set it in Settings › Providers.")
+            }
+            return AdapterConfig(adapterPath: exe, claudePath: nil, cwd: cwd, extraEnv: provider.environment, logName: logName,
+                                 arguments: provider.arguments, claudeEnv: false, providerName: provider.name)
+        }
     }
 
     /// Discover the adapter and claude binaries, or explain what's missing.
@@ -62,12 +93,12 @@ public final class AdapterProcess: @unchecked Sendable {
 
     public func start(onExit: @escaping @Sendable (Int32) -> Void) throws {
         self.onExit = onExit
-        var env = ShellEnvironment.shared.base
+        var env = config.claudeEnv ? ShellEnvironment.shared.base : ShellEnvironment.shared.plainBase
         if let claude = config.claudePath { env["CLAUDE_CODE_EXECUTABLE"] = claude }
         for (k, v) in config.extraEnv { env[k] = v }
 
         process.executableURL = URL(fileURLWithPath: config.adapterPath)
-        process.arguments = []
+        process.arguments = config.arguments
         process.environment = env
         process.currentDirectoryURL = URL(fileURLWithPath: config.cwd)
         process.standardInput = stdinPipe
