@@ -252,7 +252,7 @@ struct NewAgentSheet: View {
                                      SlashMenu.handle(key, matches: slashMatches, index: $slashIndex) { pickSlash($0) }
                                  },
                                  onEscape: { false },
-                                 autofocus: true, fontSize: 15, returnInsertsNewline: true,
+                                 autofocus: true, fontSize: 15,
                                  onCommandShiftReturn: repeating ? nil : { if canPlan { start(planOnly: true) } },
                                  onOptionReturn: repeating ? nil : { if canPlan { start(planOnly: true, whenFree: true) } })
                     .frame(height: min(160 * FontSettings.shared.scale, max(80 * FontSettings.shared.scale, promptHeight)))
@@ -297,12 +297,12 @@ struct NewAgentSheet: View {
                             .disabled(!canPlan)
                     }
                     if repeating {
-                        Button { createSchedule() } label: { keyed("Create schedule", "⌘↩", prominent: true) }
+                        Button { createSchedule() } label: { keyed("Create schedule", "↩", prominent: true) }
                             .buttonStyle(.dashyProminent)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(!canSchedule)
                     } else {
-                        Button { start() } label: { keyed(resume == nil ? "Start agent" : "Resume agent", "⌘↩", prominent: true) }
+                        Button { start() } label: { keyed(resume == nil ? "Start agent" : "Resume agent", "↩", prominent: true) }
                             .buttonStyle(.dashyProminent)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(!canStart)

@@ -23,6 +23,7 @@ The full list is in Settings → Shortcuts: search by action or key, click a key
 | ↩ / ⇧↩ / ⌘↩ / esc | Send / newline / interrupt / cancel turn (composer) |
 | ↩ / ⌘↩ after `!command` | Run the shell command and send the output to the agent / add it to the context only (composer) |
 | ⌥↩ | Queue: send once no other agent in the repo is busy (composer); in the New Agent sheet, create it queued |
+| ↩ / ⇧↩ / ⌥↩ / ⇧⌘↩ (New Agent sheet, message step) | Start the agent (or create the schedule) / newline / queue it / plan for later; ⌘↩ still starts too |
 | ↑ / ↓ (empty composer) | Step back / forward through the messages you sent to this agent; ↓ past the newest empties it, and typing leaves recall |
 | `/btw question` (composer) | Ask a side question in a modal; a throwaway fork answers (it can read files, search and run read-only commands, never change anything), follow-ups work, esc closes, "Send to agent" shares the thread. A bare `/btw` opens the card without asking; "Past (N)" in the card reopens earlier chats, and a follow-up continues one |
 | ⇧⌘↩ / ⌥⌘↩ / ⇧⌘⌫ | Allow once / always / deny the pending permission |
