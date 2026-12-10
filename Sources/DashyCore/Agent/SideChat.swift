@@ -230,7 +230,7 @@ public final class SideChat: Identifiable {
 
     private func merge(_ f: ToolCallFields) {
         var st = states[f.toolCallId] ?? ToolCallState(id: f.toolCallId)
-        st.merge(f)
+        st.merge(f, normalizer: runtime.map { .forKind($0.provider.kind) } ?? .claude)
         states[f.toolCallId] = st
         let tool = Tool(id: st.id, kind: st.kind, name: st.toolName, title: st.title,
                         subject: st.commandLabel ?? st.paths.first ?? st.title, status: st.status,

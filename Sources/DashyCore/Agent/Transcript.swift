@@ -98,7 +98,8 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
         self.turn = turn
     }
 
-    public mutating func merge(_ f: ToolCallFields) {
+    /// `normalizer` supplies what Claude's adapter sends in `_meta` when another provider doesn't (see ToolNormalizer).
+    public mutating func merge(_ f: ToolCallFields, normalizer: ToolNormalizer = .claude) {
         if let t = f.title, !t.isEmpty { title = t }
         if let k = f.kind { kind = k }
         if let s = f.status {
@@ -120,6 +121,12 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
             }
             if let exit = meta["terminal_exit"], let code = exit["exit_code"]?.intValue { exitCode = code }
         }
+        normalizer.apply(to: &self, f)
+    }
+
+    mutating func setTerminalOutput(_ text: String) {
+        terminalOutput = text
+        capTerminalOutput()
     }
 
     static let trimmedOutputMark = "[… earlier output dropped]\n"
@@ -147,7 +154,7 @@ public struct ToolCallState: Identifiable, Sendable, Hashable {
         }
         guard !texts.isEmpty else { return }
         var changed = false
-        for key in ["old_string", "new_string", "content"] {
+        for key in ["old_string", "new_string", "content", "oldString", "newString"] {
             guard let s = o[key]?.stringValue else { continue }
             let n = s.utf8.count
             guard n > 200, texts.contains(where: { $0.utf8.count == n && $0 == s }) else { continue }

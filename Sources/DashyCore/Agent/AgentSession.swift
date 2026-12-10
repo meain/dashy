@@ -208,6 +208,11 @@ public final class AgentSession: Identifiable {
     @ObservationIgnored var runtime: AgentRuntime? {
         didSet { if runtime !== oldValue { runtimeGeneration += 1 } }
     }
+    /// Fills in the tool-call fields the UI reads that this card's provider doesn't send like Claude's adapter does.
+    var toolNormalizer: ToolNormalizer {
+        if let rt = runtime { return .forKind(rt.provider.kind) }
+        return record.providerID == .claude ? .claude : record.providerID == .opencode ? .opencode : .generic
+    }
     /// Bumped whenever the runtime changes, so prompts from a dead runtime don't touch state.
     @ObservationIgnored private var runtimeGeneration = 0
     /// A rewind is in flight (forking the session takes a while). Observed so the UI can show it and hide the buttons.
@@ -1904,7 +1909,7 @@ public final class AgentSession: Identifiable {
             appendChunk(.thought, b.text ?? "", messageId: mid)
         case .toolCall(let f):
             var t = tools[f.toolCallId] ?? ToolCallState(id: f.toolCallId, turn: turn)
-            t.merge(f)
+            t.merge(f, normalizer: toolNormalizer)
             if tools[f.toolCallId] == nil {
                 appendEntry(TranscriptEntry(kind: .tool(f.toolCallId), turn: turn))
                 appendToolOrder(f.toolCallId)
@@ -1918,7 +1923,7 @@ public final class AgentSession: Identifiable {
         case .toolCallUpdate(let f):
             if tools[f.toolCallId] != nil {
                 // Merged in place, so appending terminal output doesn't copy the whole string each time.
-                tools[f.toolCallId]!.merge(f)
+                tools[f.toolCallId]!.merge(f, normalizer: toolNormalizer)
                 let t = tools[f.toolCallId]!
                 // Output deltas carry neither content nor status: they can't change the changed files.
                 toolChanged(t, edited: f.content != nil || f.status != nil)
@@ -1926,7 +1931,7 @@ public final class AgentSession: Identifiable {
                 if !isReplaying { noteWakeupTool(t) }
             } else {
                 var t = ToolCallState(id: f.toolCallId, turn: turn)
-                t.merge(f)
+                t.merge(f, normalizer: toolNormalizer)
                 tools[f.toolCallId] = t
                 appendToolOrder(f.toolCallId)
                 toolChanged(t, edited: true)
