@@ -312,6 +312,29 @@ extension ButtonStyle where Self == DashyButtonStyle {
     static var dashyBorderless: DashyButtonStyle { DashyButtonStyle(.borderless) }
 }
 
+/// Small pill button for quick picks (snooze time chips); `on` fills it with the accent colour.
+struct DashyChipStyle: ButtonStyle {
+    var on = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Typo.mono(size: 11))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .foregroundStyle(on ? Color.white : Color.primary)
+            .background(on ? Color.accentColor : Palette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? Color.clear : Palette.line))
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .contentShape(Capsule())
+    }
+}
+
+extension ButtonStyle where Self == DashyChipStyle {
+    static func dashyChip(on: Bool) -> DashyChipStyle { DashyChipStyle(on: on) }
+}
+
 /// Checkbox whose label uses the app font (the native one uses the system control font).
 struct DashyCheckboxStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {

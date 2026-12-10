@@ -208,6 +208,18 @@ enum SnapshotRunner {
                 // The card in edit mode; the pane beside it is always the full editor.
                 model.editingScheduleId = triage.id
             }
+        case "snooze-sheet", "snooze-month":
+            // The custom snooze picker over Overview: week strip, or the month. One snoozed agent wakes in a few days.
+            let agents = model.store.agents
+            if let first = agents.first, let other = agents.dropFirst().first {
+                let wake = Calendar.current.date(byAdding: .day, value: 4, to: Date()) ?? Date()
+                model.store.snooze(other.id, until: .date(wake))
+                content = AnyView(ZStack {
+                    RootView().environment(model).blur(radius: 2).opacity(0.6)
+                    SnoozeSheet(agentId: first.id, startInMonth: scene == "snooze-month").environment(model).dashyControls()
+                        .background(.background, in: RoundedRectangle(cornerRadius: 12)).shadow(radius: 30)
+                })
+            }
         case "snoozed":
             let agents = model.store.agents
             if agents.count > 2 {
