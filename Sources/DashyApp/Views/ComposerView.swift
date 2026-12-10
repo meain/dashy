@@ -139,10 +139,10 @@ struct ComposerView: View {
 
     private var placeholder: String {
         if agent.pending.contains(where: { if case .question = $0.kind { return true }; return false }) {
-            return "Or just reply in your own words — the questions are skipped and your message goes to Claude…"
+            return "Or just reply in your own words — the questions are skipped and your message goes to the agent…"
         }
-        if agent.status != .ready && agent.status != .connecting { return "Message Claude… (resumes the session)" }
-        return agent.isWorking ? "Steer this agent…" : "Message Claude…"
+        if agent.status != .ready && agent.status != .connecting { return "Message the agent… (resumes the session)" }
+        return agent.isWorking ? "Steer this agent…" : "Message the agent…"
     }
 
     private var attached: [Attachment] { model.attachments[agent.id] ?? [] }

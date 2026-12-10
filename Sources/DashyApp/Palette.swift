@@ -394,7 +394,7 @@ extension AppModel {
             }
         }
 
-        if overviewState != nil || overviewProject != nil || overviewTag != nil || overviewNearBudget || !filter.isEmpty || boardUnreadOnly {
+        if overviewState != nil || overviewProject != nil || overviewTag != nil || overviewProvider != nil || overviewNearBudget || !filter.isEmpty || boardUnreadOnly {
             add("filter-clear", "Clear filters", keywords: "reset any all show everything") { [self] in clearOverviewFilters() }
         }
         return out

@@ -25,7 +25,7 @@ enum ContextKey: String, CaseIterable {
     case lineDown = "review.lineDown", lineUp = "review.lineUp", range = "review.range", comment = "review.comment"
     case fold = "review.fold", nextThread = "review.nextThread", previousThread = "review.previousThread"
     case gridFocus = "grid.focus", gridEdit = "grid.edit", gridReject = "grid.reject"
-    case sheetIsolation = "sheet.isolation", sheetMode = "sheet.mode", sheetModel = "sheet.model", sheetEffort = "sheet.effort"
+    case sheetProvider = "sheet.provider", sheetIsolation = "sheet.isolation", sheetMode = "sheet.mode", sheetModel = "sheet.model", sheetEffort = "sheet.effort"
     case sheetResume = "sheet.resume", sheetSchedule = "sheet.schedule", sheetCatchUp = "sheet.catchUp", sheetAttach = "sheet.attach"
 
     var context: String { String(rawValue.prefix { $0 != "." }) }
@@ -67,6 +67,7 @@ enum ContextKey: String, CaseIterable {
         case .gridFocus: return "Focus message box"
         case .gridEdit: return "Edit planned card, schedule or board entry"
         case .gridReject: return "Reject a request"
+        case .sheetProvider: return "Cycle agent"
         case .sheetIsolation: return "Cycle isolation"
         case .sheetMode: return "Cycle mode"
         case .sheetModel: return "Cycle model"
@@ -105,6 +106,7 @@ enum ContextKey: String, CaseIterable {
         case .gridFocus: return KeyChord(key: " ", flags: 0)
         case .gridEdit: return KeyChord(key: "e", flags: 0)
         case .gridReject: return KeyChord(key: "\u{7F}", flags: 0)
+        case .sheetProvider: return KeyChord(key: "p", flags: o)
         case .sheetIsolation: return KeyChord(key: "i", flags: o)
         case .sheetMode: return KeyChord(key: "m", flags: o)
         case .sheetModel: return KeyChord(key: "o", flags: o)

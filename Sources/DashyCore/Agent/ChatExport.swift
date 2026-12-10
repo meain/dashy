@@ -244,7 +244,7 @@ public enum ChatExport {
             case .user(let t, _):
                 piece = "## You\n\(t)\n"; lastRole = "you"
             case .agent(let t, _):
-                piece = lastRole == "claude" ? "\(t)\n" : "## Claude\n\(t)\n"; lastRole = "claude"
+                piece = lastRole == "claude" ? "\(t)\n" : "## Agent\n\(t)\n"; lastRole = "claude"
             case .thought(let t):
                 guard o.thinking else { continue }
                 piece = "<details><summary>thinking</summary>\n\n\(t)\n\n</details>\n"

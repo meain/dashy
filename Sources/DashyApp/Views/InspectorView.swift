@@ -263,8 +263,10 @@ struct InspectorView: View {
         VStack(alignment: .leading, spacing: 7) {
             SectionHeader("Environment")
             row("direnv", Self.envText(agent.envState))
-            if let v = log.version { row("Claude Code", v) }
-            if let v = Self.adapterVersion { row("Adapter", "claude-agent-acp \(v)") }
+            if agent.record.providerID == .claude {
+                if let v = log.version { row("Claude Code", v) }
+                if let v = Self.adapterVersion { row("Adapter", "claude-agent-acp \(v)") }
+            }
         }
     }
 
@@ -279,7 +281,7 @@ struct InspectorView: View {
                 if let sid {
                     Button("Copy resume command") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("cd \(Self.quote(agent.record.cwd)) && claude --resume \(sid)", forType: .string)
+                        NSPasteboard.general.setString("cd \(Self.quote(agent.record.cwd)) && \(agent.record.providerID == .claude ? "claude --resume" : "opencode --session") \(sid)", forType: .string)
                     }
                 }
                 if let file { Button("Reveal log") { NSWorkspace.shared.activateFileViewerSelecting([file]) } }

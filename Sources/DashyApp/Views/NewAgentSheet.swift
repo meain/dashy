@@ -36,7 +36,7 @@ struct NewAgentSheet: View {
     enum KeyAction: Equatable {
         case up, down, enter, escape, back, chooseFolder
         case jump(Int), mode(Int), repeatKind(Int)
-        case isolation, model, effort, resume, schedule, catchUp, attach, star
+        case provider, isolation, model, effort, resume, schedule, catchUp, attach, star
     }
 
     struct KeyEvent: Equatable {
@@ -55,6 +55,7 @@ struct NewAgentSheet: View {
     @ViewState private var prompt = ""
     @ViewState private var project: String?
     @ViewState private var isolation: Isolation = .sameDirectory
+    @ViewState private var provider: ProviderID = .claude
     @ViewState private var mode = "acceptEdits"
     @ViewState private var modelId = "default"
     @ViewState private var effort = "default"
@@ -104,6 +105,19 @@ struct NewAgentSheet: View {
     static var modes: [(String, String)] { AgentOptions.shared.modes.map { ($0.value, $0.name) } }
     static var models: [(String, String)] { AgentOptions.shared.models.map { ($0.value, $0.name) } }
     static var efforts: [String] { AgentOptions.shared.values(.effort) }
+    /// The lists for the provider picked in the sheet. A provider that has reported nothing yet offers only its default.
+    private var modeList: [(String, String)] { provider == .claude ? Self.modes : AgentOptions.shared.list(.mode, for: provider).map { ($0.value, $0.name) } }
+    private var modelList: [(String, String)] {
+        if provider == .claude { return Self.models }
+        let l = AgentOptions.shared.list(.model, for: provider).map { ($0.value, $0.name) }
+        return l.contains { $0.0 == "default" } ? l : [("default", "Default")] + l
+    }
+    private var effortList: [String] {
+        if provider == .claude { return Self.efforts }
+        let l = AgentOptions.shared.values(.effort, for: provider)
+        return l.contains("default") ? l : ["default"] + l
+    }
+    private var providerFeatures: ProviderFeatures { model.store.settings.provider(provider)?.features ?? .plain }
     /// The repeat choices behind ⌥1–⌥4.
     static let repeats: [ScheduleDraft.Repeat] = [.hourly, .daily, .weekdays, .custom]
 
@@ -324,14 +338,17 @@ struct NewAgentSheet: View {
     @ViewBuilder private var tokenRow: some View {
         token((project.map { ($0 as NSString).lastPathComponent } ?? "Choose project"), key: "⌘[", accent: true) { goBack() }
             .help(project.map(Format.tildify) ?? "")
+        if model.store.settings.hasMultipleProviders {
+            token(model.store.settings.provider(provider)?.name ?? provider.rawValue, key: "⌥P") { cycleProvider() }
+        }
         token(isolation.label, key: "⌥I") { cycleIsolation() }
-        token(Self.modes.first { $0.0 == mode }?.1 ?? mode, key: "⌥M") { cycleMode() }
+        if !modeList.isEmpty { token(modeList.first { $0.0 == mode }?.1 ?? (mode.isEmpty ? "Mode: agent's own" : mode), key: "⌥M") { cycleMode() } }
         token(modelLabel, key: "⌥O") { cycleModel() }
-        token("Effort: \(effort)", key: "⌥E") { effort = next(Self.efforts, after: effort) }
+        if effortList.count > 1 { token("Effort: \(effort)", key: "⌥E") { cycleEffort() } }
     }
 
     private var modelLabel: String {
-        Self.models.first { $0.0 == modelId }?.1 ?? modelId
+        modelList.first { $0.0 == modelId }?.1 ?? modelId
     }
 
     /// Button label with its shortcut shown as a small key cap.
@@ -514,22 +531,51 @@ struct NewAgentSheet: View {
         resumeOpen = false
         // The disk scan shows at once; the adapter's list (plugin and bundled skills too) replaces it when it arrives.
         skills = SkillScanner.commands(project: p)
-        probeTask?.cancel()
-        probeTask = Task { @MainActor in
-            guard let found = await model.store.probeCommands(cwd: p), !Task.isCancelled, project == p else { return }
-            skills = found.sorted { $0.name < $1.name }
-        }
+        probeSkills(p)
         let settings = model.store.settings
         let kind = VCSDetector.kind(p)
         vcs = kind
         // Always start from the Settings defaults; past choices are never remembered.
         let iso = settings.defaultIsolation.flatMap(Isolation.init(rawValue:)) ?? .sameDirectory
         isolation = available(iso) ? iso : .sameDirectory
-        mode = settings.defaultMode ?? "acceptEdits"
-        modelId = settings.defaultModel ?? "default"
-        effort = settings.defaultEffort ?? "default"
+        let l = linkOptions?.provider.map { ProviderID.resolve($0) }
+        provider = l.flatMap { settings.isEnabled($0) ? $0 : nil } ?? settings.defaultProviderID
+        applyProviderDefaults()
         applyLinkOptions()
         loadSessions(p)
+    }
+
+    /// What a new agent on this sheet's provider starts with. Past choices are never remembered.
+    private func applyProviderDefaults() {
+        let d = model.store.settings.defaults(for: provider)
+        mode = d.mode ?? (provider == .claude ? "acceptEdits" : "")
+        modelId = d.model ?? "default"
+        effort = d.effort ?? "default"
+    }
+
+    /// Switch agent: its own model, mode and effort lists apply, so those go back to its defaults, and its past chats
+    /// and slash commands replace the old agent's.
+    private func setProvider(_ p: ProviderID) {
+        guard p != provider else { return }
+        provider = p
+        applyProviderDefaults()
+        resume = nil
+        if let project { skills = p == .claude ? SkillScanner.commands(project: project) : []; probeSkills(project); loadSessions(project) }
+    }
+
+    private func cycleProvider() {
+        let on = model.store.settings.enabledProviders.map(\.id)
+        guard on.count > 1 else { return }
+        setProvider(next(on, after: provider))
+    }
+
+    private func probeSkills(_ p: String) {
+        probeTask?.cancel()
+        let pid = provider
+        probeTask = Task { @MainActor in
+            guard let found = await model.store.probeCommands(cwd: p, provider: pid), !Task.isCancelled, project == p, provider == pid else { return }
+            skills = found.sorted { $0.name < $1.name }
+        }
     }
 
     /// What a link asked for beyond the prompt. A resumed session ignores isolation, like the sheet does.
@@ -613,7 +659,7 @@ struct NewAgentSheet: View {
             if mods.contains(.control) { f |= KeyChord.control }
             let pressed = KeyChord(key: key, flags: f)
             let table: [(ContextKey, KeyAction?)] = [
-                (.sheetIsolation, .isolation), (.sheetMode, .mode(0)), (.sheetModel, .model), (.sheetEffort, .effort),
+                (.sheetProvider, .provider), (.sheetIsolation, .isolation), (.sheetMode, .mode(0)), (.sheetModel, .model), (.sheetEffort, .effort),
                 (.sheetResume, .resume), (.sheetSchedule, .schedule), (.sheetCatchUp, scheduling ? .catchUp : nil), (.sheetAttach, .attach),
             ]
             if let hit = table.first(where: { $0.0.chord == pressed }) { return hit.1 }
@@ -655,10 +701,11 @@ struct NewAgentSheet: View {
         case .chooseFolder: chooseFolder()
         case .jump(let n): if let e = entries[safe: n - 1] { pickProject(e.path) }
         case .mode(let n):
-            if n == 0 { cycleMode() } else if let m = Self.modes[safe: n - 1] { mode = m.0 }
+            if n == 0 { cycleMode() } else if let m = modeList[safe: n - 1] { mode = m.0 }
+        case .provider: cycleProvider()
         case .isolation: cycleIsolation()
         case .model: cycleModel()
-        case .effort: effort = next(Self.efforts, after: effort)
+        case .effort: cycleEffort()
         case .resume: toggleResume()
         case .schedule: toggleSchedule()
         case .catchUp: draft.catchUp.toggle()
@@ -683,8 +730,9 @@ struct NewAgentSheet: View {
     }
 
     private func cycleIsolation() { isolation = next(Isolation.allCases.filter(available), after: isolation) }
-    private func cycleMode() { mode = next(Self.modes.map(\.0), after: mode) }
-    private func cycleModel() { modelId = next(Self.models.map(\.0), after: modelId) }
+    private func cycleMode() { if !modeList.isEmpty { mode = next(modeList.map(\.0), after: mode) } }
+    private func cycleModel() { modelId = next(modelList.map(\.0), after: modelId) }
+    private func cycleEffort() { effort = next(effortList, after: effort) }
 
     private func toggleResume() {
         resumeOpen.toggle()
@@ -737,8 +785,8 @@ struct NewAgentSheet: View {
         let base = name
         while taken.contains(name.lowercased()) { name = "\(base)-\(n)"; n += 1 }
         let s = Schedule(name: name, prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines), projectPath: project,
-                         spec: spec, isolation: isolation, model: modelId == "default" ? nil : modelId, mode: mode,
-                         effort: effort == "default" ? nil : effort, catchUp: draft.catchUp)
+                         spec: spec, isolation: isolation, model: modelId == "default" ? nil : modelId, mode: mode.isEmpty ? nil : mode,
+                         effort: effort == "default" ? nil : effort, catchUp: draft.catchUp, provider: provider.stored)
         model.store.schedules.append(s)
         // Made from it, so the prompt isn't kept as an unsent draft (`starting` stops onDisappear saving it).
         starting = true
@@ -756,10 +804,11 @@ struct NewAgentSheet: View {
         sessionsError = nil
         loadingSessions = true
         let store = model.store
+        let pid = provider
         listTask = Task {
             do {
-                let list = try await withTimeout(seconds: 15) { try await store.listSessions(cwd: p) }
-                guard !Task.isCancelled, project == p else { return }
+                let list = try await withTimeout(seconds: 15) { try await store.listSessions(cwd: p, provider: pid) }
+                guard !Task.isCancelled, project == p, provider == pid else { return }
                 // Hide sessions Dashy already has open.
                 let open = Set(model.store.agents.compactMap(\.sessionId))
                 sessions = list.filter { !open.contains($0.sessionId) }
@@ -773,7 +822,7 @@ struct NewAgentSheet: View {
 
     private func loadPreview(_ sid: String?) {
         resumePreview = nil
-        guard let sid, let s = sessions.first(where: { $0.sessionId == sid }) else { return }
+        guard providerFeatures.sessionLog, let sid, let s = sessions.first(where: { $0.sessionId == sid }) else { return }
         let cwd = s.cwd
         Task.detached(priority: .userInitiated) {
             let lines = SessionLog.preview(sessionId: sid, cwd: cwd).map { Array($0.lines.suffix(6)) } ?? []
@@ -804,10 +853,10 @@ struct NewAgentSheet: View {
         let msg = planOnly || attachments.isEmpty ? nil : Attachment.compose(text, attachments)
         let req = NewAgentRequest(prompt: text, projectPath: project,
                                   isolation: resume == nil ? isolation : .sameDirectory,
-                                  mode: mode, model: modelId == "default" ? nil : modelId,
+                                  mode: mode.isEmpty ? nil : mode, model: modelId == "default" ? nil : modelId,
                                   effort: effort == "default" ? nil : effort,
                                   resumeSessionId: resume?.sessionId, title: resume?.title ?? linkOptions?.title, planOnly: planOnly,
-                                  blocks: msg?.blocks, display: msg?.display)
+                                  blocks: msg?.blocks, display: msg?.display, provider: provider.stored)
         let star = starred
         let linkTag = linkOptions?.tag
         // The sheet closes before the agent exists, so the text stays as the draft until it does: a failed start

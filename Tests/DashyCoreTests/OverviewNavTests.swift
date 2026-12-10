@@ -12,6 +12,19 @@ import Testing
 
     // MARK: Filters and reveal
 
+    @Test func providerFilterListsOnlyThatAgentsRuns() {
+        var r = AgentRecord(title: "x", cwd: "/x/api", projectPath: "/x/api")
+        r.provider = "opencode"
+        let oc = AgentSession.fixture(record: r, updates: [], prompts: [], working: false)
+        let cl = agent("y", project: "/x/api", tag: nil)
+        #expect(OverviewFilters(provider: .opencode).shows(oc))
+        #expect(!OverviewFilters(provider: .opencode).shows(cl))
+        #expect(OverviewFilters(provider: .claude).shows(cl))
+        var f = OverviewFilters(provider: .claude)
+        f.clear(hiding: oc)
+        #expect(f.provider == nil)
+    }
+
     @Test func filtersListOnlyWhatMatches() {
         let a = agent("Fix token refresh", project: "/x/api", tag: "auth")
         #expect(OverviewFilters().shows(a))

@@ -1758,7 +1758,7 @@ struct CommentThread: View {
                 }
             }
             if comment.repliesByTool != true, let reply = agentReply {
-                Text("Claude: \(reply)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(3)
+                Text("Agent: \(reply)").font(Typo.ui(size: 12)).foregroundStyle(.secondary).lineLimit(3)
             }
             if replying {
                 ZStack(alignment: .topLeading) {

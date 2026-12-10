@@ -934,15 +934,18 @@ public final class AgentStore {
     /// (plugin and bundled skills included, which a disk scan misses). The session is never in `agents`, gets no
     /// MCP servers or project env, and is never prompted, so it writes no session log. It loads the bundled plugin only. Cached for a minute per folder;
     /// returns nil when the adapter can't be reached or sends nothing within `timeout`.
-    public func probeCommands(cwd: String, timeout: TimeInterval = 8) async -> [AvailableCommand]? {
-        if let c = commandProbes[cwd], Date().timeIntervalSince(c.at) < 60 { return c.commands }
-        if let t = commandProbeTasks[cwd] { return await t.value }
+    public func probeCommands(cwd: String, provider: ProviderID = .claude, timeout: TimeInterval = 8) async -> [AvailableCommand]? {
+        let key = provider == .claude ? cwd : "\(provider.rawValue)|\(cwd)"
+        if let c = commandProbes[key], Date().timeIntervalSince(c.at) < 60 { return c.commands }
+        if let t = commandProbeTasks[key] { return await t.value }
         let task = Task { @MainActor () -> [AvailableCommand]? in
-            defer { commandProbeTasks[cwd] = nil }
-            guard let rt = try? await ensureHost() else { return nil }
-            let s = AgentSession(record: AgentRecord(title: "Command probe", cwd: cwd, projectPath: cwd, model: "haiku"))
+            defer { commandProbeTasks[key] = nil }
+            guard let rt = try? await ensureHost(provider) else { return nil }
+            var rec = AgentRecord(title: "Command probe", cwd: cwd, projectPath: cwd, model: provider == .claude ? "haiku" : nil)
+            rec.provider = provider.stored
+            let s = AgentSession(record: rec)
             // The bundled plugin is loaded here too, so the list shows `dashy:dashy` like a real agent's does.
-            s.toolsOverride = SessionTools(servers: [], meta: DashyMCP.pluginMeta().map { ["claudeCode": $0] } ?? .object([:]))
+            s.toolsOverride = SessionTools(servers: [], meta: provider == .claude ? (DashyMCP.pluginMeta().map { ["claudeCode": $0] } ?? .object([:])) : .object([:]))
             defer { s.stop(closing: true) }
             await s.start(runtime: rt)
             guard s.status == .ready else { return nil }
@@ -950,10 +953,10 @@ public final class AgentStore {
             while s.availableCommands.isEmpty, Date() < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
             let found = s.availableCommands
             guard !found.isEmpty else { return nil }
-            commandProbes[cwd] = (found, Date())
+            commandProbes[key] = (found, Date())
             return found
         }
-        commandProbeTasks[cwd] = task
+        commandProbeTasks[key] = task
         return await task.value
     }
 

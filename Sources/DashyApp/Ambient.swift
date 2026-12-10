@@ -56,7 +56,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             ], intentIdentifiers: []),
             UNNotificationCategory(identifier: "done", actions: [
                 UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [],
-                                              textInputButtonTitle: "Send", textInputPlaceholder: "Message Claude…"),
+                                              textInputButtonTitle: "Send", textInputPlaceholder: "Message the agent…"),
             ], intentIdentifiers: []),
             UNNotificationCategory(identifier: "open", actions: [], intentIdentifiers: []),
         ]

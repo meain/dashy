@@ -62,7 +62,7 @@ private struct RailCommentRow: View {
             HStack(spacing: 5) {
                 statusMark
                 // Your own comments are the common case, so only the agent's carry a name.
-                if agent { Text("Claude").font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(Palette.done).fixedSize() }
+                if agent { Text("Agent").font(Typo.ui(size: 10.5, weight: .medium)).foregroundStyle(Palette.done).fixedSize() }
                 Text("\((c.anchor.path as NSString).lastPathComponent):\(c.anchor.startLine)")
                     .font(Typo.ui(size: 10.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)

@@ -569,7 +569,7 @@ struct EntryView: View, Equatable {
                     }
                     if queued {
                         Text("queued").font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
-                            .help("Sent while the agent works. Claude takes it in at its next step or when the turn ends.")
+                            .help("Sent while the agent works. The agent takes it in at its next step or when the turn ends.")
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {

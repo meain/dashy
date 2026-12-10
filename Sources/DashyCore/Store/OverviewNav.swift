@@ -5,11 +5,15 @@ public struct OverviewFilters: Equatable, Sendable {
     public var state: AgentStore.Group?
     public var project: String?
     public var tag: String?
+    /// Only agents on this provider (nil = any).
+    public var provider: ProviderID?
     public var text: String
     /// Only agents at 80% of a budget cap or past it.
     public var nearBudget: Bool
 
-    public init(state: AgentStore.Group? = nil, project: String? = nil, tag: String? = nil, text: String = "", nearBudget: Bool = false) {
+    public init(state: AgentStore.Group? = nil, project: String? = nil, tag: String? = nil, text: String = "", nearBudget: Bool = false,
+                provider: ProviderID? = nil) {
+        self.provider = provider
         self.nearBudget = nearBudget
         self.state = state
         self.project = project
@@ -23,6 +27,7 @@ public struct OverviewFilters: Equatable, Sendable {
         (!stateApplies || state == nil || AgentStore.group(for: a.state) == state)
             && (project == nil || a.record.projectPath == project)
             && (tag == nil || a.record.tag == tag)
+            && (provider == nil || a.record.providerID == provider)
             && (!nearBudget || a.isNearBudget)
             && a.matches(query: text)
     }
@@ -33,6 +38,7 @@ public struct OverviewFilters: Equatable, Sendable {
         if stateApplies, let s = state, AgentStore.group(for: a.state) != s { state = nil }
         if let p = project, a.record.projectPath != p { project = nil }
         if let t = tag, a.record.tag != t { tag = nil }
+        if let p = provider, a.record.providerID != p { provider = nil }
         if nearBudget, !a.isNearBudget { nearBudget = false }
         if !a.matches(query: text) { text = "" }
     }

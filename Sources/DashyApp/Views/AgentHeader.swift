@@ -194,6 +194,9 @@ struct HeaderMeters: View {
             Image(systemName: "folder").font(Typo.ui(size: 10.5))
             Text(agent.record.isolation == .sameDirectory ? agent.record.projectName : agent.record.directoryName)
                 .lineLimit(1).truncationMode(.middle)
+            if model.store.settings.hasMultipleProviders || agent.record.providerID != .claude {
+                Text("· \(model.store.settings.provider(agent.record.providerID)?.name ?? agent.record.providerID.rawValue)").lineLimit(1)
+            }
             if agent.isReplaying {
                 Text("· loading session…")
             }

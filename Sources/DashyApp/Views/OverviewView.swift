@@ -16,6 +16,10 @@ struct OverviewView: View {
         get { model.overviewTag }
         nonmutating set { model.overviewTag = newValue }
     }
+    private var providerFilter: ProviderID? {
+        get { model.overviewProvider }
+        nonmutating set { model.overviewProvider = newValue }
+    }
     private var pinnedCollapsed: Bool {
         get { model.pinnedCollapsed }
         nonmutating set { model.pinnedCollapsed = newValue }
@@ -43,6 +47,7 @@ struct OverviewView: View {
         let q = model.filter.trimmingCharacters(in: .whitespaces).lowercased()
         return model.store.archived
             .filter { project == nil || $0.projectPath == project }
+            .filter { providerFilter == nil || $0.providerID == providerFilter }
             .filter { tagFilter == nil || $0.tag == tagFilter }
             .filter { model.overviewMode != .bookmarks || $0.isBookmarked }
             .filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.projectName.lowercased().contains(q) }
@@ -679,6 +684,20 @@ struct OverviewView: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             }
+            if mode == .agents || mode == .archived, model.store.settings.hasMultipleProviders || providerFilter != nil {
+                Menu {
+                    Button("Any agent") { providerFilter = nil }
+                    ForEach(model.store.settings.allProviders.filter { model.store.settings.isEnabled($0.id) || $0.id == providerFilter }, id: \.id) { p in
+                        Button { providerFilter = p.id } label: {
+                            Label(p.name, systemImage: providerFilter == p.id ? "checkmark" : "square.stack.3d.up")
+                        }
+                    }
+                } label: {
+                    pillLabel(providerFilter.flatMap { model.store.settings.provider($0)?.name } ?? "Agent", icon: "square.stack.3d.up",
+                              on: providerFilter != nil, chevron: true)
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            }
             if mode != .schedules, mode != .board, !tagOptions.isEmpty || tagFilter != nil {
                 Menu {
                     Button("Any tag") { tagFilter = nil }
@@ -905,7 +924,7 @@ struct ArchivedCard: View {
                 .buttonStyle(.dashy).controlSize(.small)
                 .foregroundStyle(confirmDelete ? Palette.error : Color.secondary)
                 .opacity(record.isBookmarked ? 0.4 : 1)
-                .help(record.isBookmarked ? "Bookmarked: remove the bookmark first." : "Remove this agent and its review comments. Claude Code's own session log stays in ~/.claude.")
+                .help(record.isBookmarked ? "Bookmarked: remove the bookmark first." : "Remove this agent and its review comments. The agent's own session log stays where it put it.")
                 if workspaceGone {
                     Text("workspace removed").font(Typo.ui(size: 11)).foregroundStyle(.tertiary)
                 }
@@ -1197,6 +1216,10 @@ struct OverviewCard: View {
 
     private var whereLine: String {
         var parts = [agent.record.projectName]
+        // Which agent runs it, once there is more than one to tell apart.
+        if model.store.settings.hasMultipleProviders || agent.record.providerID != .claude {
+            parts.append(model.store.settings.provider(agent.record.providerID)?.name ?? agent.record.providerID.rawValue)
+        }
         if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
         if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
         let subs = agent.descendants.count

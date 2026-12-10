@@ -167,6 +167,20 @@ enum SnapshotRunner {
                 NewAgentSheet(startAtMessage: scene != "newagent").environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
                     .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
             })
+        case "providers-overview", "providers-sheet":
+            // Two agents on and the cards, header pill and New agent sheet telling them apart: one opencode agent among Claude's.
+            model.store.settings.providerConfigs = [ProviderConfig(id: .opencode, kind: .opencode, enabled: true)]
+            model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/src/dashy"]
+            model.store.load(fixtures: Fixtures.all())
+            for i in model.store.agents.indices where i % 3 == 1 { model.store.agents[i].record.provider = "opencode" }
+            if scene == "providers-sheet" {
+                model.newAgentPrefillProject = "\(Fixtures.home)/dev/work/api-server"
+                content = AnyView(ZStack {
+                    RootView().environment(model).blur(radius: 2).opacity(0.6)
+                    NewAgentSheet(startAtMessage: true).environment(model).dashyControls().background(.background, in: RoundedRectangle(cornerRadius: 12))
+                        .shadow(radius: 30).padding(.top, 60).frame(maxHeight: .infinity, alignment: .top)
+                })
+            }
         case "schedules", "newschedule", "scheduleedit":
             model.store.recentProjects = ["\(Fixtures.home)/dev/work/api-server", "\(Fixtures.home)/dev/src/dashy"]
             let project = "\(Fixtures.home)/dev/work/api-server"

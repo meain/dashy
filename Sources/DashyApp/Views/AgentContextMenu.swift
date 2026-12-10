@@ -22,7 +22,7 @@ struct AgentContextMenu: View {
         Button(model.logTitle(agent)) { model.openLog(agent) }
         Button("Copy Agent Details") {
             let r = agent.record
-            let text = "Title: \(r.title)\nDashy ID: \(r.id.uuidString)\nClaude session ID:\(r.sessionId ?? "none")"
+            let text = "Title: \(r.title)\nDashy ID: \(r.id.uuidString)\nSession ID:\(r.sessionId ?? "none")"
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }

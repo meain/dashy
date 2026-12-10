@@ -59,7 +59,7 @@ struct PermissionCard: View {
 
     private var question: String {
         if request.isPlanApproval { return compact ? "Exit plan mode and start implementing?" : "Plan ready — exit plan mode and start implementing?" }
-        if command != nil { return compact ? "Run command" : "Allow Claude to run this command?" }
+        if command != nil { return compact ? "Run command" : "Allow the agent to run this command?" }
         let title = tool.title ?? existing?.title ?? "this action"
         return compact ? title : "Allow \(title)?"
     }
@@ -355,7 +355,7 @@ struct QuestionCard: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 StateDot(state: .needsYou)
-                Text(form.questions.count == 1 ? "Claude has a question" : "Claude has \(form.questions.count) questions")
+                Text(form.questions.count == 1 ? "The agent has a question" : "The agent has \(form.questions.count) questions")
                     .font(Typo.ui(size: 13, weight: .semibold))
                 if agent.isSubagent { Pill(text: agent.subagentName ?? "subagent") }
                 Spacer()

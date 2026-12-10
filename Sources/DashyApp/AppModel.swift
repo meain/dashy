@@ -377,6 +377,8 @@ final class AppModel {
     var overviewState: AgentStore.Group?
     var overviewProject: String?
     var overviewTag: String?
+    /// The Provider pill (only listed once more than one provider is on).
+    var overviewProvider: ProviderID?
     /// The "Near budget" pill: only agents close to or past a budget cap.
     var overviewNearBudget = false
     var pinnedCollapsed = false
@@ -386,7 +388,7 @@ final class AppModel {
     var laterOpen = false
     /// The pills and the ⇧⌘F text as one value.
     var overviewFilters: OverviewFilters {
-        OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter, nearBudget: overviewNearBudget)
+        OverviewFilters(state: overviewState, project: overviewProject, tag: overviewTag, text: filter, nearBudget: overviewNearBudget, provider: overviewProvider)
     }
     /// The Agents tab's Sort menu, kept in settings (Manual is stored as nil).
     var overviewSort: AgentStore.Sort {
@@ -651,6 +653,7 @@ final class AppModel {
         if overviewState != f.state { overviewState = f.state }
         if overviewProject != f.project { overviewProject = f.project }
         if overviewTag != f.tag { overviewTag = f.tag }
+        if overviewProvider != f.provider { overviewProvider = f.provider }
         if overviewNearBudget != f.nearBudget { overviewNearBudget = f.nearBudget }
         if filter != f.text { filter = f.text }
         if root.record.isPinned, pinnedCollapsed, overviewMode == .agents { pinnedCollapsed = false }
@@ -667,6 +670,7 @@ final class AppModel {
         overviewState = nil
         overviewProject = nil
         overviewTag = nil
+        overviewProvider = nil
         overviewNearBudget = false
         filter = ""
         boardUnreadOnly = false
