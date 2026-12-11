@@ -428,20 +428,6 @@ struct RepoFileViewer: View {
                         .buttonStyle(.dashy).controlSize(.small)
                         .help("Back to where you peeked from")
                     }
-                    if kind.canRender {
-                        SegmentedPicker(selection: $showSource, options: [(false, "Rendered"), (true, "Source")])
-                        if scriptsToggleVisible(kind: kind, detected: true) {
-                            Button { allowScripts.toggle() } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: allowScripts ? "circle.fill" : "circle").font(Typo.ui(size: 7))
-                                        .foregroundStyle(allowScripts ? Color.accentColor : .secondary)
-                                    Text("Scripts")
-                                }
-                            }
-                            .buttonStyle(.dashy).controlSize(.small)
-                                .help("Run JavaScript in this page (off by default; the page can reach the network)")
-                        }
-                    }
                     if state.editText != nil, kind.canRender, !showSource {
                         Button { if let q = docSelection { state.beginDocComment(q) } } label: {
                             HStack(spacing: 4) { Text("Comment"); Kbd("⌘⌥M") }
@@ -457,6 +443,23 @@ struct RepoFileViewer: View {
                         }
                         .buttonStyle(.dashy).controlSize(.small)
                         .keyboardShortcut("m", modifiers: [.command, .option])
+                    }
+                    if kind.canRender {
+                        // One toggle: the label names the view a click switches to.
+                        Button { showSource.toggle() } label: { Text(showSource ? "Rendered" : "Source") }
+                            .buttonStyle(.dashy).controlSize(.small)
+                            .help(showSource ? "Show the rendered page" : "Show the source")
+                        if scriptsToggleVisible(kind: kind, detected: true) {
+                            Button { allowScripts.toggle() } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: allowScripts ? "circle.fill" : "circle").font(Typo.ui(size: 7))
+                                        .foregroundStyle(allowScripts ? Color.accentColor : .secondary)
+                                    Text("Scripts")
+                                }
+                            }
+                            .buttonStyle(.dashy).controlSize(.small)
+                                .help("Run JavaScript in this page (off by default; the page can reach the network)")
+                        }
                     }
                     if state.isDirtyEdit, state.diskChanged {
                         // The file moved under the edits (the agent wrote to it): saving would undo that, so ask.
@@ -476,23 +479,12 @@ struct RepoFileViewer: View {
                             .buttonStyle(.dashyProminent).controlSize(.small)
                             .keyboardShortcut("s", modifiers: .command)
                     }
-                    if let onToggleSize {
-                        Button(action: onToggleSize) { Text(sizeExpanded ? "Shrink" : "Expand") }
-                            .buttonStyle(.dashy).controlSize(.small)
-                            .help(sizeExpanded ? "Back to the normal popup size" : "Make the popup as large as the screen allows")
-                    }
-                    Button {
-                        shareOpen = true
-                        Task { await model.fileShare.share(path: full) }
-                    } label: { Text("Share") }
+                    Button { moreOpen = true } label: { Icon("ellipsis", size: .small, role: .tint(.primary)) }
                         .buttonStyle(.dashy).controlSize(.small)
-                        .help("Open this file on a phone or tablet on the same network")
-                        .popover(isPresented: $shareOpen, arrowEdge: .bottom) {
+                        .help("Share, reload, copy path" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
+                        .background(Color.clear.popover(isPresented: $shareOpen, arrowEdge: .bottom) {
                             FileSharePopover(share: model.fileShare, path: full) { shareOpen = false }
-                        }
-                    Button { moreOpen = true } label: { Text("⋯") }
-                        .buttonStyle(.dashy).controlSize(.small)
-                        .help("Reload, copy path, open in an external app" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
+                        })
                         .popover(isPresented: $moreOpen, arrowEdge: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let onOpenInFiles {
@@ -501,8 +493,11 @@ struct RepoFileViewer: View {
                                 if scriptsToggleVisible(kind: kind, detected: false) {
                                     moreRow(allowScripts ? "Scripts: on" : "Scripts: off") { allowScripts.toggle() }
                                 }
+                                moreRow("Share…") {
+                                    shareOpen = true
+                                    Task { await model.fileShare.share(path: full) }
+                                }
                                 moreRow("Reload from disk") { Task { await state.loadFileText() } }
-                                moreRow("Open in external") { model.openInEditor(full) }
                                 moreRow("Copy path") {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(full, forType: .string)
@@ -510,10 +505,22 @@ struct RepoFileViewer: View {
                             }
                             .padding(6).frame(width: 190).dashyControls()
                         }
+                    Button { model.openInEditor(full) } label: { Icon("arrow.up.forward.app", size: .small, role: .tint(.primary)) }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help("Open in the external editor")
+                        .padding(.leading, 12)
+                    if let onToggleSize {
+                        Button(action: onToggleSize) {
+                            Icon(sizeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", size: .small, role: .tint(.primary))
+                        }
+                        .buttonStyle(.dashy).controlSize(.small)
+                        .help(sizeExpanded ? "Shrink: back to the normal popup size" : "Expand: make the popup as large as the screen allows")
+                    }
                     if let onClose {
-                        Button("Close", action: onClose)
+                        Button(action: onClose) { Icon("xmark", size: .small, role: .tint(.primary)) }
                             .buttonStyle(.dashy).controlSize(.small)
                             .keyboardShortcut(.cancelAction)
+                            .help("Close (esc)")
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
