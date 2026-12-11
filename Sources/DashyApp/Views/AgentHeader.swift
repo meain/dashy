@@ -145,13 +145,6 @@ struct HeaderFlow: Layout {
 extension AgentSession {
     /// There is a model or a mode to show in the header's capsule.
     var hasEngineCapsule: Bool { modelOption != nil || modeOption != nil }
-
-    /// "High" when the effort isn't the default, so a notable value stays visible with the option in the ⋯ menu.
-    var notableEffortName: String? {
-        guard let e = effortOption, let name = e.currentOptionName, !name.isEmpty,
-              name.lowercased() != "default", e.currentString?.lowercased() != "default" else { return nil }
-        return name
-    }
 }
 
 // MARK: Meters
@@ -266,8 +259,8 @@ struct ContextGauge: View {
 
 // MARK: Levers
 
-/// What you change: the model and the mode, as one capsule with two segments that each open their own menu.
-/// Effort is in the ⋯ menu; it shows on the model segment only when it isn't the default. Plan mode is tinted.
+/// What you change: the model, the effort (when the session has one and the setting is on) and the mode, as one capsule
+/// whose segments each open their own menu. Plan mode is tinted.
 struct EngineCapsule: View {
     let agent: AgentSession
     @Environment(AppModel.self) private var appModel
@@ -281,9 +274,9 @@ struct EngineCapsule: View {
                 if let model {
                     segment(model, text: model.currentOptionName ?? model.name, plan: false)
                 }
-                if model != nil, let effort, let name = agent.notableEffortName {
+                if model != nil, let effort {
                     Text("·").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
-                    segment(effort, text: name, plan: false)
+                    segment(effort, text: effort.currentOptionName ?? effort.name, plan: false)
                 }
                 if model != nil, mode != nil { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 12) }
                 if let mode {

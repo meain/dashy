@@ -111,7 +111,7 @@ enum SettingsCatalog {
                     help: "Folds tool calls into one “Worked 14s” line. A single agent can still override it.",
                     visual: .focusMode, keywords: "fold tool calls"),
         SettingMeta(id: "showEffort", page: .defaults, group: "Behaviour", title: "Show effort in the model capsule",
-                    help: "Adds a non-default effort level after the model name on each card.",
+                    help: "A segment after the model name that shows the effort level and opens a menu to change it.",
                     keywords: "effort model capsule header"),
         SettingMeta(id: "quickWait", page: .defaults, group: "Behaviour", title: "Quick agent waits",
                     help: "The countdown on a ⌘K placeholder card before the agent starts. Editing a chip pauses it.",
