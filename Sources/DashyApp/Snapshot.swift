@@ -476,6 +476,16 @@ enum SnapshotRunner {
                 block("900 busy (wide)", 900, busy)
             }
             .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
+        case "effort-capsule", "effort-capsule-off":
+            size = NSSize(width: 600, height: 140)
+            if scene == "effort-capsule-off" { model.store.settings.showEffortInModelCapsule = false }
+            let tuned = AgentSession.fixture(record: Fixtures.record("Tune the capsule", project: "dashy", ago: 5, cost: 1.2),
+                                             updates: [Fixtures.config(model: "sonnet", mode: "auto", effort: "high"), Fixtures.usage(32_000, 1.2)],
+                                             prompts: ["Tune it."], working: false)
+            model.store.load(fixtures: [tuned])
+            content = AnyView(AgentHeader(agent: tuned)
+                .frame(width: 560).background(.background)
+                .environment(model).padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).dashyControls().background(.windowBackground))
         case "versions":
             // The versions popover: an outline of a card's versions (one hidden, one gone, one renamed), a card
             // forked from it, and the same card seen from the fork.
