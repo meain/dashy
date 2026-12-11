@@ -1,5 +1,48 @@
 # Changelog
 
+## 3.0.0
+
+Dashy now runs more than Claude. OpenCode is a first-class provider, and the pieces around it (models, modes, defaults, health, schedules, the phone, the CLI) all understand which agent a card is for. 44 changes since 2.0.0.
+
+### Highlights
+
+- **Multiple providers**: pick Claude or OpenCode per agent. Each provider has its own runtime, model/mode/effort lists, defaults, and a Health row that checks its path, version and sign-in.
+- **OpenCode permission modes**: Manual, Accept edits, Plan and Allow all, defined in the process config (Allow all stays off the phone). Quick helper runs read-only.
+- **One permission vocabulary**: Manual, Accept edits, Plan, Full access and Auto (Claude only), mapped to the right Claude mode or OpenCode agent. The top level is "Bypass permissions" for both.
+- **Provider-aware everywhere**: new agents, schedules, `dashy://new` links, the `dashy` MCP tools and `dashy-cli` all take a provider; options are validated per provider.
+- **Searchable model picker**: long model lists get search, stars and recents on the Mac sheet, Settings and Android. `list_agent_options` lets an agent see what `new_agent` accepts.
+
+### Working with agents
+
+- Agent choice on the New Agent sheet and on the phone, with agent badges and an Agent filter on cards. An explicit Claude request is kept.
+- Schedules and the quick agent follow their provider and model, with a routing prompt per provider.
+- New Agent sheet: ↩ starts, ⇧↩ inserts a newline, like the composer.
+- Effort is its own menu segment in the model capsule; a setting can hide it, and it always shows when the agent supports it.
+- Claude's level names in the mode menu, in the same order as the sheet; no agent name on Overview cards.
+
+### Review, chat and polish
+
+- Review comments pane collapses to a rail (opens collapsed) and is resizable; the Files tree is resizable too.
+- Resolved comment rows on one line; Enter sends comments.
+- Follow-up threads in chat cards, with a multi-line reply box (Enter sends). Review and agent-message chat cards.
+- Wide ⌘K with a live preview; answer questions and plan approvals from the ⌘K preview.
+- Custom snooze picker with a week strip, month view and time chips.
+
+### Performance
+
+- Faster chat open: newest entries load first on open and on agent switch.
+- Cached header layout per width and shared measured text heights.
+- Faster session log reads.
+
+### Fixes
+
+- OpenCode tool calls normalised so reads, edits and commands render like Claude's.
+- OpenCode "build" agent hidden from mode lists (it only appears while a session is on it).
+- Switching to a folder added with `+` works.
+- Transcript text and output collapsed to one accessibility element.
+- Widget table cells wrap and rows stack when narrow.
+
+
 ## 2.0.0
 
 The biggest release since 1.0: agents that run in parallel versions, a command palette and switcher, a message board, notes, a full Android app and a rebuilt Settings. Roughly 630 changes since 1.0.0; these are the ones you will notice.
