@@ -10,6 +10,30 @@ extension ControlHandler {
             var o = summary(s).objectValue ?? [:]
             o["widgets"] = .int(s.record.liveWidgets.count)
             return .object(o)
+        case "agent.options":
+            // What `new_agent` accepts: the shared lists (`AgentOptions`) of the asked provider (the default one when not
+            // named). Bypass permissions stays out, as `option` refuses it; a model list can be huge (opencode), so `query` filters.
+            let st = store.settings
+            let pid = try Self.provider(args, st) ?? st.defaultProviderID
+            let opts = AgentOptions.shared
+            func pairs(_ l: [AgentOption]) -> JSONValue { .array(l.map { ["value": .string($0.value), "name": .string($0.name)] }) }
+            let q = args["query"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+            var models = opts.list(.model, for: pid)
+            if !q.isEmpty { models = models.filter { $0.value.lowercased().contains(q) || $0.name.lowercased().contains(q) } }
+            let cap = 100
+            let d = st.defaults(for: pid)
+            var out: [String: JSONValue] = [
+                "provider": .string(pid.rawValue),
+                "providers": .array(st.enabledProviders.map { ["id": .string($0.id.rawValue), "name": .string($0.name)] }),
+                "models": pairs(Array(models.prefix(cap))),
+                "modes": pairs(opts.list(.mode, for: pid).filter { PermissionLevel.resolve($0.value, on: pid).level != .fullAccess }),
+                "efforts": pairs(opts.list(.effort, for: pid)),
+                "isolations": .array(Isolation.allCases.map { ["value": .string($0.rawValue), "name": .string($0.label)] }),
+                "defaults": ["model": .string(d.model ?? "default"), "mode": .string(d.mode ?? ""), "effort": .string(d.effort ?? "default")],
+            ]
+            if models.count > cap { out["modelsTruncated"] = .string("\(models.count) match; showing \(cap). Pass query to narrow.") }
+            if !opts.hasReported(for: pid) { out["note"] = .string("\(pid.rawValue) hasn't reported its lists yet (no session opened), so any value is accepted.") }
+            return .object(out)
         case "status":
             let s = try resolve(args)
             store.setStatus(s, text: args["text"]?.stringValue, progress: args["progress"]?.doubleValue, keep: args["keep"]?.boolValue ?? false)

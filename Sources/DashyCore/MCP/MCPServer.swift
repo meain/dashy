@@ -50,7 +50,10 @@ public final class MCPServer: @unchecked Sendable {
         Tool(name: "whoami", description: "This agent as Dashy sees it: id, title, project, working directory, mode, schedule, state.", properties: [:], readOnly: true),
         Tool(name: "list_agents", description: "Agents in Dashy with state, project and title. Use it to see what else is running before starting overlapping work.",
              properties: ["state": ["type": "string", "description": "Only this state: needs-you, error, working, starting, done, background, idle, planned."]], readOnly: true),
-        Tool(name: "show_agent", description: "Another agent's status, pending requests and last few messages. Read-only.",
+        Tool(name: "list_agent_options", description: "The models, permission modes, efforts and isolations new_agent accepts, plus the user's defaults and the providers that are on. Call it before passing `model`, `mode` or `effort` to new_agent instead of guessing a value. Each provider has its own lists; a long model list is capped, so pass `query` to filter it.",
+             properties: ["provider": ["type": "string", "description": "Provider to list (claude, opencode, or a custom one); omit for the user's default."],
+                          "query": ["type": "string", "description": "Only models whose id or name contains this text."]], readOnly: true),
+        Tool(name: "show_agent",description: "Another agent's status, pending requests and last few messages. Read-only.",
              properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title."],
                           "tail": ["type": "integer", "description": "How many recent messages (default 4, max 20)."]],
              required: ["agent"], readOnly: true),
@@ -66,9 +69,9 @@ public final class MCPServer: @unchecked Sendable {
                           "project": ["type": "string", "description": "Directory to work in. Default: your own working directory."],
                           "isolation": ["type": "string", "enum": ["same", "jj", "git"], "description": "same (default) uses the directory; jj or git makes a separate workspace or worktree. Use jj or git only when the user asked for isolation."],
                           "provider": ["type": "string", "description": "Which agent runs it (claude, opencode, or a custom one set up in Settings › Providers); omit for the user's default provider."],
-                          "model": ["type": "string", "description": "Model; omit for the default."],
-                          "mode": ["type": "string", "description": "Permission mode; omit for the default."],
-                          "effort": ["type": "string", "description": "Reasoning effort; omit for the default."],
+                          "model": ["type": "string", "description": "Model; omit for the default. list_agent_options shows the valid values."],
+                          "mode": ["type": "string", "description": "Permission mode; omit for the default. list_agent_options shows the valid values."],
+                          "effort": ["type": "string", "description": "Reasoning effort; omit for the default. list_agent_options shows the valid values."],
                           "title": ["type": "string", "description": "Card title; omit to derive it from the prompt."],
                           "tag": ["type": "string", "description": "Card tag set from the start, like set_tag; it shows while the agent is planned or queued too."],
                           "plan": ["type": "boolean", "description": "Create it planned, without starting."],
@@ -210,6 +213,7 @@ public final class MCPServer: @unchecked Sendable {
         switch name {
         case "whoami": return ("whoami", me)
         case "list_agents": return ("agents", with([("state", a["state"])]))
+        case "list_agent_options": return ("agent.options", with([("provider", a["provider"]), ("query", a["query"])]))
         case "show_agent":
             guard let ref = a["agent"]?.stringValue else { throw ControlError("Missing agent") }
             return ("show", ["agent": .string(ref), "tail": .int(min(20, max(1, a["tail"]?.intValue ?? 4)))])

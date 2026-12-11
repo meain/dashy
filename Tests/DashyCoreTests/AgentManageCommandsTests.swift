@@ -94,6 +94,18 @@ private func makeStore() -> (AgentStore, AgentSession, AgentRecord) {
         }
     }
 
+    @Test func agentOptionsListsWhatNewAgentAccepts() async throws {
+        let (store, _, _) = makeStore()
+        let h = ControlHandler(store: store)
+        let r = try await h.handle("agent.options", [:])
+        let models = r["models"]?.arrayValue?.compactMap { $0["value"]?.stringValue } ?? []
+        let modes = r["modes"]?.arrayValue?.compactMap { $0["value"]?.stringValue } ?? []
+        #expect(models.contains("haiku") && modes.contains("plan") && !modes.contains("bypassPermissions"))
+        #expect(r["efforts"]?.arrayValue?.isEmpty == false && r["defaults"] != nil)
+        let q = try await h.handle("agent.options", ["query": "HAIK"])
+        #expect(q["models"]?.arrayValue?.compactMap { $0["value"]?.stringValue } == ["haiku"])
+    }
+
     @Test func setChecksValuesAgainstTheSharedListAndTheSession() async throws {
         let (store, live, _) = makeStore()
         let h = ControlHandler(store: store)
