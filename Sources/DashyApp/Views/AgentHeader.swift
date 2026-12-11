@@ -293,12 +293,15 @@ struct EngineCapsule: View {
     var body: some View {
         let model = agent.modelOption
         let mode = agent.modeOption
-        let effort = appModel.store.settings.showEffortInModelCapsule ?? true ? agent.notableEffortName : nil
+        let effort = appModel.store.settings.showEffortInModelCapsule ?? true ? agent.effortOption : nil
         if model != nil || mode != nil {
             HStack(spacing: 0) {
                 if let model {
-                    segment(model, text: [model.currentOptionName ?? model.name, effort].compactMap { $0 }.joined(separator: " · "),
-                            plan: false)
+                    segment(model, text: model.currentOptionName ?? model.name, plan: false)
+                }
+                if model != nil, let effort, let name = agent.notableEffortName {
+                    Text("·").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
+                    segment(effort, text: name, plan: false)
                 }
                 if model != nil, mode != nil { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 12) }
                 if let mode {
