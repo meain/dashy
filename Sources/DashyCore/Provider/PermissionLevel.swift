@@ -93,10 +93,12 @@ extension PermissionLevel {
             guard o.category == "mode" || o.id == "mode" else { return o }
             var o = o
             var ranked: [(Int, SessionConfigOption.SelectOption)] = []
-            for (i, s) in o.options.enumerated() where s.value != OpenCodeModes.readOnly.id {
+            // OpenCode's `build` only shows while a session is on it (an older one), so it can still be read and left.
+            for (i, s) in o.options.enumerated() where s.value != OpenCodeModes.readOnly.id
+                && !(provider == .opencode && s.value == OpenCodeModes.buildID && o.currentString != OpenCodeModes.buildID) {
                 var s = s
                 let level = level(of: s.value, on: provider)
-                if let level { s.name = level.label } else if provider == .opencode, s.value == "build" { s.name = "Build" }
+                if let level { s.name = level.label } else if provider == .opencode, s.value == OpenCodeModes.buildID { s.name = "Build" }
                 ranked.append((level.map { allCases.firstIndex(of: $0)! } ?? allCases.count + i, s))
             }
             o.options = ranked.sorted { $0.0 < $1.0 }.map(\.1)

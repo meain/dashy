@@ -57,10 +57,14 @@ struct PermissionLevelTests {
         let claude = PermissionLevel.normalized([modeOption([("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"),
                                                              ("auto", "Auto"), ("bypassPermissions", "Bypass permissions")])], provider: .claude)
         #expect(claude[0].options.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Auto"])
-        let oc = PermissionLevel.normalized([modeOption([("build", "build"), ("dashy-bypass-permissions", "dashy-bypass-permissions"), ("dashy-manual", "dashy-manual"),
+        let oc = PermissionLevel.normalized([modeOption([("dashy-manual", "dashy-manual"), ("build", "build"), ("dashy-bypass-permissions", "dashy-bypass-permissions"),
                                                          ("dashy-readonly", "dashy-readonly"), ("dashy-accept-edits", "dashy-accept-edits"),
                                                          ("mine", "mine"), ("plan", "plan")])], provider: .opencode)
-        #expect(oc[0].options.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Build", "mine"])
+        #expect(oc[0].options.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "mine"])
+        // A session that is still on build can read and leave it.
+        var onBuild = modeOption([("build", "build"), ("dashy-manual", "dashy-manual")])
+        onBuild.currentValue = "build"
+        #expect(PermissionLevel.normalized([onBuild], provider: .opencode)[0].options.map(\.name) == ["Manual", "Build"])
         #expect(oc[0].options.map(\.value).contains("dashy-readonly") == false)
         let other = modeOption([("a", "A"), ("plan", "Plan")])
         #expect(PermissionLevel.normalized([other], provider: ProviderID("x")) == [other])

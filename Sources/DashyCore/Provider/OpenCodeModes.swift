@@ -36,6 +36,7 @@ public enum OpenCodeModes {
     /// What a new OpenCode agent starts in when the user hasn't picked a default (Claude's default is Accept edits too).
     public static let defaultModeID = acceptEdits.id
     public static let planID = "plan"
+    public static let buildID = "build"
     public static let configEnvKey = "OPENCODE_CONFIG_CONTENT"
 
     public static func level(_ id: String?) -> Level? { levels.first { $0.id == id } }
@@ -59,8 +60,9 @@ public enum OpenCodeModes {
     /// even before a session reported (or when an older report predates them): Dashy puts them in the process config.
     public static func arrange(_ reported: [AgentOption]) -> [AgentOption] {
         var out = builtIn
-        for o in reported where !out.contains(where: { $0.value == o.value }) && o.value != readOnly.id {
-            out.append(o.value == "build" ? AgentOption("build", "Build") : o)
+        // `build` (the agent that follows the user's own opencode.json) is left out: the levels cover what it was for.
+        for o in reported where !out.contains(where: { $0.value == o.value }) && o.value != readOnly.id && o.value != buildID {
+            out.append(o)
         }
         return out
     }

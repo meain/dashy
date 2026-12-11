@@ -26,14 +26,14 @@ struct OpenCodeModesTests {
     @Test func pickerOrderAndHiddenHelperLevel() {
         let reported = ["build", "dashy-bypass-permissions", "dashy-manual", "dashy-readonly", "dashy-accept-edits", "mine", "plan"].map { AgentOption($0, $0) }
         let out = OpenCodeModes.arrange(reported)
-        #expect(out.map(\.value) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions", "build", "mine"])
-        #expect(out.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Build", "mine"])
+        #expect(out.map(\.value) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions", "mine"])
+        #expect(out.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "mine"])
         #expect(OpenCodeModes.arrange([]).map(\.value) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions"])
     }
 
     @Test func ourLevelsAreThereBeforeAnySessionReportedThem() {
         let out = OpenCodeModes.arrange([AgentOption("build", "build"), AgentOption("plan", "plan")])
-        #expect(out.map(\.value) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions", "build"])
+        #expect(out.map(\.value) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions"])
     }
 
     @Test func phoneMayNotPickAllowAll() throws {
