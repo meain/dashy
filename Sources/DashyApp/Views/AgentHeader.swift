@@ -5,8 +5,8 @@ import SwiftUI
 /// (folder, plan, context, cost, overlaps: what you read), levers (the model and mode capsule: what you change) and
 /// one ⋯ menu for the actions. A token that needs you turns amber in place instead of a new one appearing.
 ///
-/// The layout follows what fits, not a width: everything goes on one row if the title keeps a useful width,
-/// else the meters and the capsule share a second row, else the capsule gets a third. See `HeaderFlow`.
+/// The layout follows what fits, not a width: always at least two rows (identity and ⋯, then the meters and the
+/// capsule), and the capsule gets a third row when the second is too tight. See `HeaderFlow`.
 struct AgentHeader: View {
     let agent: AgentSession
     var context: AgentPane.Context = .overview
@@ -43,15 +43,14 @@ extension View {
 }
 
 /// Places the four slots by what fits:
-///  - one row, when the title still fits (up to `titleMin` points of it) next to the meters, the capsule and ⋯;
-///  - else identity and ⋯ on the first row, meters left and the capsule right on the second;
-///  - else the capsule moves to a third row.
+///  - identity and ⋯ always on the first row (the header is never a single line), meters left and the capsule
+///    right on the second;
+///  - else, when those don't fit side by side, the capsule moves to a third row.
 /// The meters shorten their own words when their row is tight (see `HeaderMeters`), and the folder name is the
 /// one thing that truncates, never below `folderMin`.
 struct HeaderFlow: Layout {
     var gap: CGFloat = 8
     var rowGap: CGFloat = 5
-    var titleMin: CGFloat = 240
     var folderMin: CGFloat = 64
 
     struct Placement { var slot: HeaderSlot; var origin: CGPoint; var width: CGFloat; var height: CGFloat }
@@ -105,9 +104,6 @@ struct HeaderFlow: Layout {
         // `folderMin` is added back.
         let mZero = meters?.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width ?? 0
         let mMin = min(mFull, mZero + folderMin)
-        // The title keeps its full width, or `titleMin` points if it is longer than that: a title that would be
-        // cut moves the meters to their own row instead.
-        let idMin = min(ideal(identity).width, identity.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width + titleMin)
 
         var out: [Placement] = []
         func add(_ v: LayoutSubview?, x: CGFloat, y: CGFloat, w: CGFloat, rowHeight: CGFloat) {
@@ -116,21 +112,7 @@ struct HeaderFlow: Layout {
             out.append(Placement(slot: v[HeaderSlotKey.self], origin: CGPoint(x: x, y: y + (rowHeight - h) / 2), width: w, height: h))
         }
 
-        // One row: identity takes what the others leave.
-        let oneRowFixed = mMin + cGap + cW + aW + 3 * gap
-        if meters != nil, idMin + oneRowFixed <= width {
-            let mW = min(mFull, width - idMin - cGap - cW - aW - 3 * gap)
-            let idW = width - mW - cGap - cW - aW - 3 * gap
-            let h = max(height(identity, idW), height(meters, mW), height(capsule, cW), height(actions, aW))
-            var x: CGFloat = 0
-            add(identity, x: 0, y: 0, w: idW, rowHeight: h); x += idW + gap
-            add(meters, x: x, y: 0, w: mW, rowHeight: h); x += mW + gap
-            add(capsule, x: x, y: 0, w: cW, rowHeight: h); x += cW + cGap
-            add(actions, x: x, y: 0, w: aW, rowHeight: h)
-            return (out, h)
-        }
-
-        // Identity and ⋯ on the first row.
+        // Never a single row: identity and ⋯ always get the first row to themselves.
         let idW = width - aW - gap
         let h1 = max(height(identity, idW), height(actions, aW))
         add(identity, x: 0, y: 0, w: idW, rowHeight: h1)
