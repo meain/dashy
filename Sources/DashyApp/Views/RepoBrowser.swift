@@ -1161,7 +1161,7 @@ private struct HTMLFileView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded = ""
         var marked = ""
-        let proxy = DocMessageProxy()
+        var proxy = DocMessageProxy()
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -1188,18 +1188,25 @@ private struct HTMLFileView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
-        let prefs = WKWebpagePreferences()
-        prefs.allowsContentJavaScript = false
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences = prefs
-        // Our own content world: runs even though the page's scripts are off, and the page can't see it.
-        config.userContentController.addUserScript(WKUserScript(source: DocCommentScript.source, injectionTime: .atDocumentEnd,
-                                                                forMainFrameOnly: true, in: .defaultClient))
-        config.userContentController.add(context.coordinator.proxy, contentWorld: .defaultClient, name: "sel")
-        config.userContentController.add(context.coordinator.proxy, contentWorld: .defaultClient, name: "comment")
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        return view
+        let entry = WebViewPool.docs.take { proxy in
+            let prefs = WKWebpagePreferences()
+            prefs.allowsContentJavaScript = false
+            let config = WKWebViewConfiguration()
+            config.defaultWebpagePreferences = prefs
+            // Our own content world: runs even though the page's scripts are off, and the page can't see it.
+            config.userContentController.addUserScript(WKUserScript(source: DocCommentScript.source, injectionTime: .atDocumentEnd,
+                                                                    forMainFrameOnly: true, in: .defaultClient))
+            config.userContentController.add(proxy, contentWorld: .defaultClient, name: "sel")
+            config.userContentController.add(proxy, contentWorld: .defaultClient, name: "comment")
+            return WKWebView(frame: .zero, configuration: config)
+        }
+        context.coordinator.proxy = entry.proxy
+        entry.view.navigationDelegate = context.coordinator
+        return entry.view
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        WebViewPool.docs.give(view, proxy: coordinator.proxy)
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {

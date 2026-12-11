@@ -9,6 +9,7 @@ struct NoteHTMLView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loaded: String?
+        var proxy: DocMessageProxy?
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -29,13 +30,20 @@ struct NoteHTMLView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
-        let prefs = WKWebpagePreferences()
-        prefs.allowsContentJavaScript = false
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences = prefs
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator
-        return view
+        let entry = WebViewPool.notes.take { _ in
+            let prefs = WKWebpagePreferences()
+            prefs.allowsContentJavaScript = false
+            let config = WKWebViewConfiguration()
+            config.defaultWebpagePreferences = prefs
+            return WKWebView(frame: .zero, configuration: config)
+        }
+        context.coordinator.proxy = entry.proxy
+        entry.view.navigationDelegate = context.coordinator
+        return entry.view
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        WebViewPool.notes.give(view, proxy: coordinator.proxy ?? DocMessageProxy())
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
