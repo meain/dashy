@@ -15,10 +15,10 @@ private func tempFile() -> URL {
     @Test func defaultsKeepTodaysOrderAndLabels() {
         let o = AgentOptions(file: nil)
         #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
-        #expect(o.values(.mode) == ["default", "acceptEdits", "plan", "auto"])
+        #expect(o.values(.mode) == ["default", "acceptEdits", "plan", "bypassPermissions", "auto"])
         #expect(o.values(.effort) == ["default", "low", "medium", "high", "xhigh", "max"])
         #expect(o.models.map(\.name) == ["Default", "Opus", "Sonnet", "Haiku"])
-        #expect(o.modes.map(\.name) == ["Manual", "Accept edits", "Plan", "Auto"])
+        #expect(o.modes.map(\.name) == ["Manual", "Accept edits", "Plan", "Full access", "Auto"])
         #expect(o.name(.mode, "acceptEdits") == "Accept edits")
         #expect(o.name(.model, "unknown") == "unknown")
     }
@@ -37,7 +37,7 @@ private func tempFile() -> URL {
         #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku", "opus[1m]"])
         #expect(o.name(.model, "opus") == "Opus" && o.name(.model, "opus[1m]") == "Opus (1M context)")
         #expect(o.values(.effort).last == "ultra" && o.name(.effort, "ultra") == "ultra")
-        #expect(!o.allows(.mode, "bypassPermissions"))
+        #expect(o.name(.mode, "bypassPermissions") == "Full access")  // built in, never renamed by what the adapter says
         // Seeing the same values again changes nothing.
         #expect(!o.absorb([option("model", category: "model", [("opus[1m]", "Opus (1M context)")])]))
         // The cache brings them back at the next launch.
@@ -69,7 +69,7 @@ private func tempFile() -> URL {
     @Test func everyListUsesTheSharedOne() throws {
         let shared = AgentOptions.shared
         #expect(LinkRouter.models == Set(shared.values(.model)))
-        #expect(LinkRouter.modes == Set(shared.values(.mode)))
+        #expect(LinkRouter.modes == Set(shared.values(.mode)).subtracting(["bypassPermissions"]))
         #expect(LinkRouter.efforts == Set(shared.values(.effort)))
         #expect(QuickStart.models == shared.values(.model).filter { $0 != "default" })
         #expect(QuickStart.efforts == shared.values(.effort).filter { $0 != "default" })
@@ -92,7 +92,7 @@ private func tempFile() -> URL {
         let o = AgentOptions(file: nil)
         #expect(o.values(.model, for: .opencode) == ["default"])
         // Before a session reports, OpenCode's modes are Dashy's own permission levels.
-        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-auto"])
+        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-full-access"])
         #expect(o.has(.effort, for: .opencode) == false)
         #expect(o.has(.effort, for: .claude))
         #expect(o.values(.model) == ["default", "opus", "sonnet", "haiku"])
@@ -102,7 +102,7 @@ private func tempFile() -> URL {
         let o = AgentOptions(file: nil)
         #expect(o.absorb(opencodeOptions(), provider: .opencode))
         #expect(o.values(.model, for: .opencode) == ["default", "opencode/big-pickle", "openai/gpt-5.5"])
-        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-auto", "build"])
+        #expect(o.values(.mode, for: .opencode) == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-full-access", "build"])
         #expect(o.name(.mode, "build", for: .opencode) == "Build")
         #expect(o.name(.model, "openai/gpt-5.5", for: .opencode) == "OpenAI/GPT-5.5")
         #expect(o.has(.effort, for: .opencode) == false)

@@ -42,7 +42,7 @@ public enum LinkRouter {
     public static let maxField = 500
 
     /// From the shared list (`AgentOptions`), so a model the adapter reported is accepted too.
-    static var modes: Set<String> { Set(AgentOptions.shared.values(.mode)) }
+    static var modes: Set<String> { Set(AgentOptions.shared.values(.mode).filter { !PermissionLevel.isFullAccess($0, on: .claude) }) }
     static var models: Set<String> { Set(AgentOptions.shared.values(.model)) }
     static var efforts: Set<String> { Set(AgentOptions.shared.values(.effort)) }
     static let tabs: Set<String> = ["thread", "widgets", "files"]

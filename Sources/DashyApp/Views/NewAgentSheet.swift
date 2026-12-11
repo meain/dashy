@@ -415,7 +415,7 @@ struct NewAgentSheet: View {
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             // OpenCode never times out a question, so an unattended run in a level that asks waits for you.
             if provider == .opencode, !OpenCodeModes.scheduleSafe(mode) {
-                Text("This level asks before some actions, and nobody is there to answer a scheduled run. Pick Plan or Allow all to let it finish alone.")
+                Text("This level asks before some actions, and nobody is there to answer a scheduled run. Pick Plan or Full access to let it finish alone.")
                     .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
             }
         }
@@ -568,8 +568,12 @@ struct NewAgentSheet: View {
     /// and slash commands replace the old agent's.
     private func setProvider(_ p: ProviderID) {
         guard p != provider else { return }
+        let was = (provider, mode)
         provider = p
         applyProviderDefaults()
+        // The same level on the new agent when it has one (Manual stays Manual); otherwise its own default.
+        if let same = PermissionLevel.translate(was.1, from: was.0, to: p, fallback: nil),
+           modeList.contains(where: { $0.0 == same }) { mode = same }
         resume = nil
         if let project { skills = p == .claude ? SkillScanner.commands(project: project) : []; probeSkills(project); loadSessions(project) }
     }
