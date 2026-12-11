@@ -40,6 +40,7 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var hotKeyModifiers: UInt32?
     /// Overview sort (`AgentStore.Sort` raw value; nil = manual).
     public var overviewSort: String?
+    public var showEffortInModelCapsule: Bool?
     /// Prevent idle sleep while any agent is working (nil = off).
     public var keepAwakeWhileWorking: Bool?
     /// With keep-awake on, also hold the display on, which keeps the screensaver off (nil = on).

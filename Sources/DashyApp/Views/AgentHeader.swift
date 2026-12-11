@@ -288,14 +288,16 @@ struct ContextGauge: View {
 /// Effort is in the ⋯ menu; it shows on the model segment only when it isn't the default. Plan mode is tinted.
 struct EngineCapsule: View {
     let agent: AgentSession
+    @Environment(AppModel.self) private var appModel
 
     var body: some View {
         let model = agent.modelOption
         let mode = agent.modeOption
+        let effort = appModel.store.settings.showEffortInModelCapsule ?? true ? agent.notableEffortName : nil
         if model != nil || mode != nil {
             HStack(spacing: 0) {
                 if let model {
-                    segment(model, text: [model.currentOptionName ?? model.name, agent.notableEffortName].compactMap { $0 }.joined(separator: " · "),
+                    segment(model, text: [model.currentOptionName ?? model.name, effort].compactMap { $0 }.joined(separator: " · "),
                             plan: false)
                 }
                 if model != nil, mode != nil { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 12) }

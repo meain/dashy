@@ -33,6 +33,7 @@ struct DefaultsPage: View {
             }
             SettingsGroup("Behaviour") {
                 SettingToggle("focusAll", isOn: Binding(get: { store.settings.focusAll == true }, set: { store.setFocusAll($0) }), default: false)
+                SettingToggle("showEffort", isOn: Binding(get: { store.settings.showEffortInModelCapsule ?? true }, set: { store.settings.showEffortInModelCapsule = $0 ? nil : false }), default: true)
                 SettingMenu("quickWait", selection: Binding(get: { store.settings.quickStartCountdown ?? 10 },
                                                             set: { store.settings.quickStartCountdown = $0 == 10 ? nil : $0 }),
                             options: [(0, "Starts at once")] + [3, 5, 10, 15, 30].map { ($0, "\($0) seconds") }, default: 10)
