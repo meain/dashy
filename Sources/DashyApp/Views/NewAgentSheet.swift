@@ -415,7 +415,7 @@ struct NewAgentSheet: View {
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary)
             // OpenCode never times out a question, so an unattended run in a level that asks waits for you.
             if provider == .opencode, !OpenCodeModes.scheduleSafe(mode) {
-                Text("This level asks before some actions, and nobody is there to answer a scheduled run. Pick Plan or Full access to let it finish alone.")
+                Text("This level asks before some actions, and nobody is there to answer a scheduled run. Pick Plan or Bypass permissions to let it finish alone.")
                     .font(Typo.ui(size: 11.5)).foregroundStyle(Palette.work)
             }
         }

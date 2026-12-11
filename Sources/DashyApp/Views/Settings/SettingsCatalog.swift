@@ -100,7 +100,7 @@ enum SettingsCatalog {
                     help: "Used when you don't pick one in the New agent sheet.", keywords: "opus sonnet haiku"),
         SettingMeta(id: "mode", page: .defaults, group: "New agents start with", title: "Mode",
                     help: "How much an agent may do before it asks you.",
-                    more: "Accept edits lets it edit files and asks for commands; Plan asks you to approve a plan first; Manual asks for every change; Full access asks for nothing.",
+                    more: "Accept edits lets it edit files and asks for commands; Plan asks you to approve a plan first; Manual asks for every change; Bypass permissions asks for nothing.",
                     keywords: "permissions accept edits plan"),
         SettingMeta(id: "effort", page: .defaults, group: "New agents start with", title: "Effort",
                     help: "How hard the model thinks. Higher is slower and costs more.", keywords: "thinking reasoning"),

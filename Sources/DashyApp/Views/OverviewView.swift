@@ -1216,10 +1216,6 @@ struct OverviewCard: View {
 
     private var whereLine: String {
         var parts = [agent.record.projectName]
-        // Which agent runs it, once there is more than one to tell apart.
-        if model.store.settings.hasMultipleProviders || agent.record.providerID != .claude {
-            parts.append(model.store.settings.provider(agent.record.providerID)?.name ?? agent.record.providerID.rawValue)
-        }
         if agent.record.isolation != .sameDirectory { parts.append("ws: \(agent.record.workspaceName ?? agent.record.directoryName)") }
         if let m = agent.modeOption?.currentString, m == "plan" { parts.append("plan mode") }
         let subs = agent.descendants.count

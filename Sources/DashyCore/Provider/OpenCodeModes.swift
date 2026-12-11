@@ -10,7 +10,7 @@ public enum OpenCodeModes {
         public let id: String
         public let label: String
         public let detail: String
-        /// A phone may pick it. Full access stays on the Mac, like Claude's bypassPermissions.
+        /// A phone may pick it. Bypass permissions stays on the Mac, like Claude's bypassPermissions.
         public let phoneAllowed: Bool
         /// Whether a run in this level can stop to ask. Unattended runs (schedules) need one that never does.
         public let asks: Bool
@@ -18,14 +18,14 @@ public enum OpenCodeModes {
         let permission: String
     }
 
-    /// Tools that only look: allowed in every level but Full access (which allows everything anyway).
+    /// Tools that only look: allowed in every level but Bypass permissions (which allows everything anyway).
     private static let look = #""read":"allow","glob":"allow","grep":"allow","list":"allow","todowrite":"allow","skill":"allow","question":"allow","task":"allow""#
 
     public static let manual = Level(id: "dashy-manual", label: "Manual", detail: "Asks before editing files or running commands",
                                      phoneAllowed: true, asks: true, permission: #"{"*":"ask",\#(look)}"#)
     public static let acceptEdits = Level(id: "dashy-accept-edits", label: "Accept edits", detail: "Edits files freely, asks before running commands",
                                           phoneAllowed: true, asks: true, permission: #"{"*":"ask",\#(look),"edit":"allow"}"#)
-    public static let fullAccess = Level(id: "dashy-full-access", label: "Full access", detail: "Never asks. Claude's bypass permissions level",
+    public static let fullAccess = Level(id: "dashy-bypass-permissions", label: "Bypass permissions", detail: "Never asks. Claude's bypass permissions level",
                                        phoneAllowed: false, asks: false, permission: #"{"*":"allow"}"#)
     /// Not in the pickers: the quick helper's level. Edit and bash are denied, so the model doesn't even see them.
     public static let readOnly = Level(id: "dashy-readonly", label: "Read only", detail: "Reads and searches only",
@@ -55,7 +55,7 @@ public enum OpenCodeModes {
                                                 AgentOption(planID, "Plan"), AgentOption(fullAccess.id, fullAccess.label)]
 
     /// OpenCode's reported `mode` values as the picker shows them: Dashy's levels first (Manual, Accept edits, Plan,
-    /// Full access), then the user's own agents, with the read-only helper level left out. The levels are always there,
+    /// Bypass permissions), then the user's own agents, with the read-only helper level left out. The levels are always there,
     /// even before a session reported (or when an older report predates them): Dashy puts them in the process config.
     public static func arrange(_ reported: [AgentOption]) -> [AgentOption] {
         var out = builtIn
@@ -65,7 +65,7 @@ public enum OpenCodeModes {
         return out
     }
 
-    /// A mode a phone may choose on an OpenCode agent: every one but Full access and the helper level.
+    /// A mode a phone may choose on an OpenCode agent: every one but Bypass permissions and the helper level.
     public static func phoneAllows(_ id: String) -> Bool { level(id)?.phoneAllowed ?? !levels.contains { $0.id == id } }
 
     /// A mode in which an unattended run can't stop on a question. `build` is the user's own config: unknown.

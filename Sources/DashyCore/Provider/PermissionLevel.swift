@@ -11,7 +11,7 @@ public enum PermissionLevel: String, CaseIterable, Sendable {
         case .manual: "Manual"
         case .acceptEdits: "Accept edits"
         case .plan: "Plan"
-        case .fullAccess: "Full access"
+        case .fullAccess: "Bypass permissions"
         case .auto: "Auto"
         }
     }
@@ -22,7 +22,7 @@ public enum PermissionLevel: String, CaseIterable, Sendable {
         case .manual: "manual"
         case .acceptEdits: "accept-edits"
         case .plan: "plan"
-        case .fullAccess: "full-access"
+        case .fullAccess: "bypass-permissions"
         case .auto: "auto"
         }
     }
@@ -62,7 +62,7 @@ public enum PermissionLevel: String, CaseIterable, Sendable {
     }
 
     /// A `--mode` value as the provider's mode id: its own id stays, a level's alias ("accept-edits",
-    /// "full-access") turns into that provider's id, and nil means the alias names a level this agent lacks.
+    /// "bypass-permissions") turns into that provider's id, and nil means the alias names a level this agent lacks.
     public static func resolve(_ value: String, on provider: ProviderID) -> (id: String?, level: PermissionLevel?) {
         // Another agent's modes are its own: a "plan" there may mean anything, so nothing is translated.
         guard provider == .claude || provider == .opencode else { return (value, nil) }
@@ -79,5 +79,28 @@ public enum PermissionLevel: String, CaseIterable, Sendable {
     /// The same level on another agent, or `fallback` when it has none (or the mode was the agent's own).
     public static func translate(_ modeId: String?, from: ProviderID, to: ProviderID, fallback: String?) -> String? {
         level(of: modeId, on: from).flatMap { $0.modeId(for: to) } ?? fallback
+    }
+}
+
+extension PermissionLevel {
+    /// A session's options with the mode list in Dashy's words and order, so the header menu, the Inspector and the
+    /// phone's pickers say the same as the sheet: Manual, Accept edits, Plan, Bypass permissions, Auto, then the agent's own
+    /// modes (OpenCode's Build and the user's agents). The helper level `dashy-readonly` is left out. Another agent's
+    /// options pass through untouched.
+    static func normalized(_ opts: [SessionConfigOption], provider: ProviderID) -> [SessionConfigOption] {
+        guard provider == .claude || provider == .opencode else { return opts }
+        return opts.map { o in
+            guard o.category == "mode" || o.id == "mode" else { return o }
+            var o = o
+            var ranked: [(Int, SessionConfigOption.SelectOption)] = []
+            for (i, s) in o.options.enumerated() where s.value != OpenCodeModes.readOnly.id {
+                var s = s
+                let level = level(of: s.value, on: provider)
+                if let level { s.name = level.label } else if provider == .opencode, s.value == "build" { s.name = "Build" }
+                ranked.append((level.map { allCases.firstIndex(of: $0)! } ?? allCases.count + i, s))
+            }
+            o.options = ranked.sorted { $0.0 < $1.0 }.map(\.1)
+            return o
+        }
     }
 }

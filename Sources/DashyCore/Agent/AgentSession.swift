@@ -1718,7 +1718,7 @@ public final class AgentSession: Identifiable {
         guard let rt = runtime, let sid = record.sessionId else { return }
         do {
             let opts = try await rt.client.setConfigOption(sessionId: sid, configId: configId, value: value)
-            if !opts.isEmpty { configOptions = opts }
+            if !opts.isEmpty { configOptions = PermissionLevel.normalized(opts, provider: record.providerID) }
             if let m = modeOption?.currentString { currentModeId = m }
             let r = Self.recordingChoice(of: configId, in: configOptions, into: record)
             if r != record { record = r }
@@ -1775,7 +1775,7 @@ public final class AgentSession: Identifiable {
     }
 
     private func apply(configOptions opts: [SessionConfigOption]?, modes: SessionModeState?) {
-        if let opts, !opts.isEmpty { configOptions = opts }
+        if let opts, !opts.isEmpty { configOptions = PermissionLevel.normalized(opts, provider: record.providerID) }
         currentModeId = modeOption?.currentString ?? modes?.currentModeId
     }
 
@@ -1954,7 +1954,7 @@ public final class AgentSession: Identifiable {
             // change is history, not a choice: `adopt` puts the recorded mode back after the load.
             if !isReplaying, record.mode != m { record.mode = m }
         case .configOptions(let c):
-            if !c.isEmpty { configOptions = c }
+            if !c.isEmpty { configOptions = PermissionLevel.normalized(c, provider: record.providerID) }
             currentModeId = modeOption?.currentString ?? currentModeId
         case .sessionInfo(let title, _):
             if let title, !title.isEmpty, !isSubagent, adoptsSessionTitle, !ignoredForkTitles.contains(title), !isAutomaticForkTitle(title), record.title != title {

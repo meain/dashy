@@ -5,17 +5,17 @@ import Testing
 struct PermissionLevelTests {
     @Test func claudeAndOpenCodeSpeakTheSameLevels() {
         #expect(PermissionLevel.allCases.map { $0.modeId(for: .claude) } == ["default", "acceptEdits", "plan", "bypassPermissions", "auto"])
-        #expect(PermissionLevel.allCases.map { $0.modeId(for: .opencode) } == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-full-access", nil])
+        #expect(PermissionLevel.allCases.map { $0.modeId(for: .opencode) } == ["dashy-manual", "dashy-accept-edits", "plan", "dashy-bypass-permissions", nil])
         #expect(PermissionLevel.allCases.allSatisfy { $0.modeId(for: ProviderID("my-agent")) == nil })
         // The pickers show the level names, whichever agent they belong to.
         let claude = AgentOptions.builtInModes.map(\.name)
-        #expect(claude == ["Manual", "Accept edits", "Plan", "Full access", "Auto"])
-        #expect(AgentOptions(file: nil).list(.mode, for: .opencode).map(\.name) == ["Manual", "Accept edits", "Plan", "Full access"])
+        #expect(claude == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Auto"])
+        #expect(AgentOptions(file: nil).list(.mode, for: .opencode).map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions"])
     }
 
     @Test func aLevelSurvivesSwitchingAgent() {
         #expect(PermissionLevel.translate("acceptEdits", from: .claude, to: .opencode, fallback: nil) == "dashy-accept-edits")
-        #expect(PermissionLevel.translate("dashy-full-access", from: .opencode, to: .claude, fallback: nil) == "bypassPermissions")
+        #expect(PermissionLevel.translate("dashy-bypass-permissions", from: .opencode, to: .claude, fallback: nil) == "bypassPermissions")
         #expect(PermissionLevel.translate("default", from: .claude, to: .opencode, fallback: nil) == "dashy-manual")
         // Auto has no OpenCode form and Build is OpenCode's own: the fallback applies.
         #expect(PermissionLevel.translate("auto", from: .claude, to: .opencode, fallback: "x") == "x")
@@ -33,7 +33,7 @@ struct PermissionLevelTests {
 
     @Test @MainActor func controlCommandsNeverSetFullAccess() throws {
         let o = AgentOptions(file: nil)
-        for (v, p) in [("full-access", ProviderID.claude), ("bypassPermissions", .claude), ("dashy-full-access", .opencode), ("full-access", .opencode)] {
+        for (v, p) in [("bypass-permissions", ProviderID.claude), ("bypassPermissions", .claude), ("dashy-bypass-permissions", .opencode), ("bypass-permissions", .opencode)] {
             #expect(throws: ControlError.self) { try ControlHandler.option("mode", ["mode": .string(v)], options: o, provider: p) }
         }
         #expect(throws: ControlError.self) { try ControlHandler.option("mode", ["mode": "auto"], options: o, provider: .opencode) }
@@ -44,6 +44,25 @@ struct PermissionLevelTests {
     @Test func linksAndPhoneStillRefuseFullAccess() throws {
         #expect(throws: LinkError.self) { try LinkRouter.parse(URL(string: "dashy://new?prompt=x&mode=bypassPermissions")!) }
         #expect(throws: ControlError.self) { try RemoteSession.checkMode("bypassPermissions") }
-        #expect(throws: ControlError.self) { try RemoteSession.checkMode("dashy-full-access", provider: .opencode) }
+        #expect(throws: ControlError.self) { try RemoteSession.checkMode("dashy-bypass-permissions", provider: .opencode) }
+    }
+
+    private func modeOption(_ values: [(String, String)]) -> SessionConfigOption {
+        SessionConfigOption(json: ["id": "mode", "name": "Session Mode", "category": "mode", "type": "select", "currentValue": .string(values[0].0),
+                                   "options": .array(values.map { ["value": .string($0.0), "name": .string($0.1)] })])!
+    }
+
+    /// The header menu, Inspector and phone read the session's own option list: it says the same as the sheet.
+    @Test func aSessionsModeListUsesTheLevelNamesAndOrder() {
+        let claude = PermissionLevel.normalized([modeOption([("default", "Manual"), ("acceptEdits", "Accept edits"), ("plan", "Plan"),
+                                                             ("auto", "Auto"), ("bypassPermissions", "Bypass permissions")])], provider: .claude)
+        #expect(claude[0].options.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Auto"])
+        let oc = PermissionLevel.normalized([modeOption([("build", "build"), ("dashy-bypass-permissions", "dashy-bypass-permissions"), ("dashy-manual", "dashy-manual"),
+                                                         ("dashy-readonly", "dashy-readonly"), ("dashy-accept-edits", "dashy-accept-edits"),
+                                                         ("mine", "mine"), ("plan", "plan")])], provider: .opencode)
+        #expect(oc[0].options.map(\.name) == ["Manual", "Accept edits", "Plan", "Bypass permissions", "Build", "mine"])
+        #expect(oc[0].options.map(\.value).contains("dashy-readonly") == false)
+        let other = modeOption([("a", "A"), ("plan", "Plan")])
+        #expect(PermissionLevel.normalized([other], provider: ProviderID("x")) == [other])
     }
 }

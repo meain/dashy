@@ -433,10 +433,10 @@ public final class ControlHandler {
         guard var v = args[key]?.stringValue else { return nil }
         let kind = AgentOptions.Kind(rawValue: key) ?? .effort
         if kind == .mode {
-            // A level's name ("accept-edits", "full-access") stands for that agent's own mode id. Full access is for
+            // A level's name ("accept-edits", "bypass-permissions") stands for that agent's own mode id. Bypass permissions is for
             // the Mac's pickers only: an agent starting another agent here would hand out rights it may not have.
             let r = PermissionLevel.resolve(v, on: provider)
-            if r.level == .fullAccess { throw ControlError("Full access can only be set in the Mac app") }
+            if r.level == .fullAccess { throw ControlError("Bypass permissions can only be set in the Mac app") }
             if let level = r.level, r.id == nil { throw ControlError("\(provider.rawValue) has no \(level.label) mode") }
             if let id = r.id { v = id }
         }

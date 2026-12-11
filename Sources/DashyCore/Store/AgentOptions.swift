@@ -13,7 +13,7 @@ public struct AgentOption: Hashable, Sendable {
 /// model shows up before anyone edits a list. What was seen is cached in `agent-options.json` next to
 /// `state.json`, so it is known at the next launch before any agent has started.
 ///
-/// Modes are never topped up: a mode is a permission level (`PermissionLevel`). Full access (Claude's
+/// Modes are never topped up: a mode is a permission level (`PermissionLevel`). Bypass permissions (Claude's
 /// bypassPermissions) is in the list for the Mac's own pickers, and stays out of links, the phone, the CLI and the
 /// MCP tools on purpose; dontAsk and the like are not offered at all.
 ///
@@ -26,7 +26,7 @@ public final class AgentOptions: @unchecked Sendable {
     }
 
     public static let builtInModes = [AgentOption("default", "Manual"), AgentOption("acceptEdits", "Accept edits"),
-                                      AgentOption("plan", "Plan"), AgentOption("bypassPermissions", "Full access"),
+                                      AgentOption("plan", "Plan"), AgentOption("bypassPermissions", "Bypass permissions"),
                                       AgentOption("auto", "Auto")]
     public static let builtInModels = [AgentOption("default", "Default"), AgentOption("opus", "Opus"),
                                        AgentOption("sonnet", "Sonnet"), AgentOption("haiku", "Haiku")]
