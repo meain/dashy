@@ -32,7 +32,7 @@ struct SwitcherView: View {
             .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
             .padding(.top, 84)
         }
-        .task(id: model.switcherFocusToken) {
+        .task(id: model.switcherFocusToken &+ model.quickStartFocusToken) {
             focused = true
             for delay in [30, 120] {
                 try? await Task.sleep(for: .milliseconds(delay))
@@ -65,7 +65,6 @@ struct SwitcherView: View {
                     }
                     .textFieldStyle(.plain).font(Typo.ui(size: 14))
                     .focused($focused)
-                    .disabled(model.quickStartThinking)
                     .onChange(of: model.switcherQuery) { model.switcherCursor = nil }
                     .modifier(SwitcherKeys())
             }
@@ -235,7 +234,7 @@ struct SwitcherView: View {
                 .padding(.horizontal, 10).padding(.bottom, 2)
         } else {
             Text(model.quickStartAnswer == nil ? "↩ answer or start · ⌘↩ start an agent · ⇧↩ new line · esc close"
-                 : "↩ ask · ⌘↩ make it an agent · esc close")
+                 : "↩ ask · ⌘↩ make it an agent\(model.quickStartHistory.count > 1 ? " · ⌘↑↓ earlier answers" : "") · esc close")
                 .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 .padding(.horizontal, 10).padding(.bottom, 2)
         }
@@ -243,7 +242,9 @@ struct SwitcherView: View {
 
     private func answer(_ a: AppModel.QuickAnswer) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(a.question).font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
+            let n = model.quickStartHistory.count, i = (model.quickStartHistory.firstIndex(of: a) ?? n - 1) + 1
+            Text(n > 1 ? "\(a.question)  ·  \(i) of \(n)" : a.question)
+                .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).lineLimit(2)
             ScrollView {
                 Text(Self.markdown(a.text)).font(Typo.ui(size: 13)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -315,8 +316,14 @@ private struct SwitcherKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onKeyPress(.downArrow) { model.moveSwitcherCursor(1); return .handled }
-            .onKeyPress(.upArrow) { model.moveSwitcherCursor(-1); return .handled }
+            .onKeyPress(keys: [.downArrow], phases: [.down, .repeat]) { press in
+                if model.switcherStarting, press.modifiers.contains(.command) { model.stepQuickStartAnswer(1); return .handled }
+                model.moveSwitcherCursor(1); return .handled
+            }
+            .onKeyPress(keys: [.upArrow], phases: [.down, .repeat]) { press in
+                if model.switcherStarting, press.modifiers.contains(.command) { model.stepQuickStartAnswer(-1); return .handled }
+                model.moveSwitcherCursor(-1); return .handled
+            }
             // ⌃N and ⌃P are cursor moves in a text field, so they have to be taken here.
             .onKeyPress(characters: CharacterSet(charactersIn: "np"), phases: .down) { press in
                 guard press.modifiers == .control else { return .ignored }

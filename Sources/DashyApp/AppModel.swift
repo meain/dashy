@@ -883,6 +883,8 @@ final class AppModel {
     /// An answer the helper gave in the panel instead of starting an agent.
     struct QuickAnswer: Equatable { var question: String; var text: String; var sources: [String] }
     private(set) var quickStartAnswer: QuickAnswer?
+    /// Every answer given since the panel opened; `quickStartAnswer` is the one on show (⌘↑ and ⌘↓ step through).
+    private(set) var quickStartHistory: [QuickAnswer] = []
     /// The helper is working on a ↩ from the panel (the panel stays open for it).
     private(set) var quickStartThinking = false
     private(set) var quickStartError: String?
@@ -944,6 +946,7 @@ final class AppModel {
     private func addQuickStartJob(text: String, note: String? = nil, resolved: QuickStartPlan? = nil) {
         quickStartText = ""
         quickStartAnswer = nil
+        quickStartHistory = []
         closeSwitcher(restoreFocus: true)
         let job = QuickStartJob(text: text)
         job.note = note
@@ -962,7 +965,7 @@ final class AppModel {
         }
         guard !text.isEmpty, !quickStartThinking else { return }
         if forceAgent { addQuickStartJob(text: text); return }
-        let previous = quickStartAnswer.map { (question: $0.question, answer: $0.text) }
+        let previous = (quickStartHistory.last ?? quickStartAnswer).map { (question: $0.question, answer: $0.text) }
         let defaults = quickStartDefaults
         let recents = store.recentProjects
         quickStartThinking = true
@@ -980,7 +983,9 @@ final class AppModel {
                     quickStartThinking = false
                     quickStartLive = nil
                     if case .answer(let answer, let sources) = outcome {
-                        quickStartAnswer = QuickAnswer(question: text, text: answer, sources: sources)
+                        let a = QuickAnswer(question: text, text: answer, sources: sources)
+                        quickStartHistory.append(a)
+                        quickStartAnswer = a
                         quickStartText = ""
                     }
                 }
@@ -1076,6 +1081,14 @@ final class AppModel {
         if reopen { openQuickStart(text: job.text) }
     }
 
+    /// ⌘↑ / ⌘↓ in the panel: show an earlier or later answer.
+    func stepQuickStartAnswer(_ delta: Int) {
+        guard let cur = quickStartAnswer, let i = quickStartHistory.firstIndex(of: cur) else { return }
+        let n = i + delta
+        guard quickStartHistory.indices.contains(n) else { return }
+        quickStartAnswer = quickStartHistory[n]
+    }
+
     func retryQuickStart(_ job: QuickStartJob) { runQuickStart(job) }
     /// Esc in the panel: stop the helper if it is working, else close.
     func quickStartBack() {
@@ -1148,6 +1161,7 @@ final class AppModel {
         switcherTarget = nil
         switcherForceStart = start
         quickStartAnswer = nil
+        quickStartHistory = []
         quickStartError = nil
         switcherOpen = true
         switcherFocusToken += 1
