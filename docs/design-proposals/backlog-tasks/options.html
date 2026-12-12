@@ -1,0 +1,156 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Backlog and agents: staying in sync</title><style>
+:root{--bg:#f6f6f8;--line:#e3e3e6;--text:#1d1d1f;--muted:#6e6e73;--acc:#0a66e6;--work:#1f9d55;--need:#e8780c;--done:#7d4cdb;--idle:#c4c4c9}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--text);background:var(--bg);padding:40px 0 90px}
+main{max-width:1320px;margin:0 auto;padding:0 28px}
+h1{font-size:26px}h2{font-size:18px;margin:0}.lead{color:var(--muted);max-width:900px;margin:6px 0 4px}
+.probs{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:18px 0 6px}
+.probs div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;color:var(--muted)}.probs b{display:block;color:var(--text);font-size:13px;margin-bottom:2px}
+.opt{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:22px}.opt.rec{border-color:var(--acc);box-shadow:0 0 0 3px #0a66e614}
+.oh{display:flex;align-items:center;gap:10px;margin-bottom:4px}.L{background:#1d1d1f;color:#fff;border-radius:7px;width:26px;height:26px;display:grid;place-items:center;font-weight:700}
+.tg{font-size:11px;font-weight:600;background:#eaf2ff;color:var(--acc);border-radius:99px;padding:1px 9px}.tg.g{background:#f0f0f3;color:var(--muted)}
+.desc{color:var(--muted);max-width:980px;margin-bottom:12px}
+.cols{display:grid;gap:16px;align-items:start}.c2{grid-template-columns:1fr 1fr}.c21{grid-template-columns:1.5fr 1fr}
+.cap{font-size:11.5px;color:var(--muted);margin:0 0 5px;font-weight:600;letter-spacing:.03em}
+/* the real Overview look */
+.win{background:#f3f3f5;border:1px solid #d5d5da;border-radius:12px;padding:12px;font-size:12px}
+.hdr{display:flex;align-items:center;gap:10px;margin-bottom:8px}.hdr b{font-size:14px;margin-right:auto;padding-left:2px}
+.hdr .n{color:var(--need);font-weight:600}.hdr .d{color:var(--done);font-weight:600}
+.filt{background:#fff;border:1px solid #dcdce0;border-radius:8px;padding:2px 10px;color:#999;min-width:150px}.plus{background:var(--acc);color:#fff;border-radius:7px;width:24px;text-align:center;font-weight:700}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.pill{border-radius:99px;padding:2px 11px;background:#e9e9ed;color:#444;white-space:nowrap}.pill.on{background:#1d1d1f;color:#fff;font-weight:600}.pill.new{box-shadow:0 0 0 2px #0a66e655}.pill.sep{background:none;padding:0;color:#bbb}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#fff;border:1px solid #dcdce0;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;min-width:0;min-height:128px}
+.card.need{border-color:var(--need);box-shadow:0 0 6px #e8780c22}.card.sel{border:1.5px solid var(--acc)}
+.tr{display:flex;align-items:center;gap:7px}.tr b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.acts{margin-left:auto;color:#999;font-size:11px;letter-spacing:3px;white-space:nowrap}
+.ring{width:13px;height:13px;border-radius:50%;border:3px solid;flex:none}.r-w{border-color:var(--work)}.r-n{border-color:var(--need)}.r-d{border-color:var(--done)}.r-i{border-color:#e6b800}
+.mr{display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--muted);margin-left:20px}.mr em{font-style:normal;opacity:.6}.mc{color:var(--text);white-space:nowrap}
+.sum{font-size:11.5px;color:#555;margin-left:20px}
+.tagc{margin-left:20px;font-size:10.5px;font-weight:500;border-radius:99px;padding:1px 8px;align-self:flex-start;background:#f1eafc;color:var(--done)}
+.tagc.t{background:#eaf2ff;color:var(--acc)}.tagc.tw{background:#eaf8ef;color:var(--work)}
+.ask{margin:4px 0 0 20px;background:#fdf1e6;border-radius:8px;padding:6px 8px;font-size:11.5px}.ask b{display:block}
+.btn{display:inline-block;background:var(--acc);color:#fff;border-radius:6px;padding:1px 9px;font-size:11px;font-weight:600;margin-right:4px}.btn.g{background:#fff;color:#333;border:1px solid #d6d6dc}.btn.p{background:var(--done)}
+.gh{display:flex;align-items:center;gap:8px;margin:8px 0 6px;font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--muted);text-transform:uppercase;border-bottom:1px solid #dcdce0;padding-bottom:3px}.gh:first-of-type{margin-top:0}.gh em{margin-left:auto;font-style:normal;font-weight:500;text-transform:none;letter-spacing:0}
+.th{display:flex;align-items:center;gap:8px;margin:10px 0 6px;padding:5px 9px;background:#fff;border:1px solid #dcdce0;border-radius:10px;font-size:12px}.th b{font-size:13px}.th .sp{margin-left:auto;display:flex;gap:5px;align-items:center}
+.st{font-size:10.5px;border-radius:99px;padding:0 8px;font-weight:600}.st.w{background:#eaf8ef;color:var(--work)}.st.n{background:#fff1e3;color:var(--need)}.st.r{background:#f1eafc;color:var(--done)}.st.i{background:#f0f0f3;color:var(--muted)}
+.box{width:14px;height:14px;border:1.5px solid #b5b5bb;border-radius:4px;flex:none}.box.on{background:var(--done);border-color:var(--done)}
+.row{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #dcdce0;border-radius:9px;padding:5px 10px;margin-bottom:5px}.row .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row.d .t{color:var(--muted);text-decoration:line-through}
+.sub{margin:0 0 6px 24px;display:flex;flex-direction:column;gap:4px}.sub .row{background:#fafafb;margin:0;font-size:11.5px;padding:3px 9px}
+.pop{background:#fff;border-radius:10px;box-shadow:0 6px 22px #0003,0 0 0 .5px #0003;padding:6px;font-size:12px;width:250px}.pop h6{font-size:10px;letter-spacing:.07em;color:var(--muted);padding:4px 8px 2px}.pop .i{padding:3px 8px;border-radius:6px;display:flex;gap:6px}.pop .i.on{background:var(--acc);color:#fff}.pop .i em{margin-left:auto;font-style:normal;opacity:.6}.pop hr{border:0;border-top:1px solid #eee;margin:4px 0}
+.md{background:#fffdf7;border:1px solid #e7e0c8;border-radius:10px;padding:10px 12px;font:11.5px/1.7 ui-monospace,Menlo,monospace;color:#3b3b36}.md i{color:#aaa;font-style:normal}.md u{text-decoration:none;background:#fff1b8}.md s{text-decoration:none;color:#aaa}
+.board{background:#fff;border:1px solid #dcdce0;border-radius:10px;padding:9px 11px;font-size:12px}.board small{color:var(--muted)}
+table{border-collapse:collapse;margin:24px 0;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12.5px;width:100%}th,td{text-align:left;padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#fafafb}tr:last-child td{border:0}td.y{color:var(--work);font-weight:600}td.p{color:var(--need);font-weight:600}td.n{color:#c33;font-weight:600}
+.pc{font-size:12.5px;color:var(--muted);margin-top:10px}.pc b{color:var(--text)}.pc li{margin-left:18px}
+.verdict{margin-top:22px;padding:14px 16px;background:#fff;border:1px solid var(--acc);border-radius:12px;font-weight:600}
+.note{font-size:11.5px;color:var(--muted)}
+</style></head><body><main>
+<h1>Keeping backlog tasks and agents in sync</h1>
+<p class="lead">Mock-ups copy the real Overview (header, pills, 12px cards with the ring, meta line, summary, and the single tag chip under the meta line). Everything that is not in the app today carries a blue outline or is called out. Three directions, from least to most new; all keep agent-first as the fast path, because a task is never required.</p>
+<div class="probs">
+<div><b>Drift</b>One task shrinks or splits mid-work; I re-edit the list by hand.</div>
+<div><b>No in-progress</b>Backlog is open or done; I can't see what I'm already on.</div>
+<div><b>Manual ticking</b>When work ends I go back and tick it.</div>
+<div><b>Many agents, one task</b>Nothing shows two agents are the same work.</div>
+<div><b>Most agents need no task</b>Quick research must stay one step.</div>
+</div>
+
+<!-- ============ A ============ -->
+<div class="opt"><div class="oh"><span class="L">A</span><h2>File-first: agents keep Backlog.md up to date</h2><span class="tg g">smallest build</span></div>
+<p class="desc">Backlog.md stays the one list. It gains an in-progress marker <code>[/]</code> and a stable id on each line you touch. An agent started from a line records the id; it gets one MCP tool (<code>backlog_update</code>: start, note, split, propose done). Dashy only reads the file to show a chip on the card. The agent never writes <code>[x]</code>: it posts a "done?" entry on the Board and you accept.</p>
+<div class="cols c21">
+<div><p class="cap">BACKLOG.MD, AS AN AGENT LEAVES IT</p>
+<div class="md"><i>### 2026-12-03 (Thursday)</i><br>
+- [/] Service to service pentest <i>^st-2k9</i><br>
+&nbsp;&nbsp;&nbsp;<u>↳ 2 of 3 items already closed; 1 left (fix expired token path)</u> <i>· agent, 11:02</i><br>
+- [/] Follow up on azcosmos bump <i>^st-7d1</i><br>
+- [ ] Make PR for usage reporting reviewable <i>^st-4a0</i><br>
+- [x] Submit WiFi bills<br><br>
+<i>Split by an agent when scope changes: the line is rewritten in place, no new item to create.</i></div>
+<p class="cap" style="margin-top:12px">THE BOARD GETS THE "DONE?" PROPOSAL (existing board reply flow)</p>
+<div class="board"><b>Service to service pentest: propose done?</b><br><small>agent "Fix expired token path" · PR cpb#8031 merged, CI green</small><br><span class="btn p" style="margin-top:5px">Tick it</span><span class="btn g">Not yet</span></div>
+</div>
+<div><p class="cap">THE CARD (one chip, read from the file)</p>
+<div class="win"><div class="card sel"><div class="tr"><span class="ring r-w"></span><b>Fix expired token path</b><span class="acts">± ⟳ ▭</span></div>
+<div class="mr"><span>control-plane-backend · <em>now</em></span><span class="mc">$1.12 · 33%</span></div>
+<div class="sum">Fix the expired token path flagged by the pentest.</div>
+<span class="tagc t" style="outline:2px solid #0a66e655">▸ Backlog: Service to service pentest</span></div></div>
+<p class="note" style="margin-top:8px">This is the existing tag chip; its text comes from the line. No grouping, no header, nothing else changes in the UI.</p></div>
+</div>
+<ul class="pc"><li><b>Solves:</b> drift (agent rewrites the line), in-progress (<code>[/]</code>), ticking (one click on the Board).</li><li><b>Weak on:</b> seeing two agents on one task (only the chip text matches); the card still has one chip.</li><li><b>Fails like this:</b> Obsidian has the file open while an agent writes (needs read, edit, write with a check that the file did not change); a line you rename loses its link; your skills that roll lines into the next day or into <code>## Before</code> must keep the ids.</li></ul></div>
+
+<!-- ============ B ============ -->
+<div class="opt rec"><div class="oh"><span class="L">B</span><h2>Task as a grouping on agents (no Tasks tab)</h2><span class="tg">suggested</span></div>
+<p class="desc">An agent gets an optional <code>task</code> (its own field, so <code>tag</code> stays a free label). Agents with the same task sit together under a task header in the Agents grid; no task, no header, so quick research stays untouched. Task state is derived (working if any agent works, "ready?" when an agent proposes done) and only you mark it done. Splitting is a card menu action. Task text lives in Dashy and can point at a vault note; you can start a task from a Backlog.md line or from nothing.</p>
+<div class="cols c2">
+<div><p class="cap">AGENTS TAB, SORT: TASK (new sort option, uses the planned group headers)</p>
+<div class="win">
+<div class="hdr"><b>Dashy</b><span class="n">● 1 needs you</span><span class="d">● 1 done</span><span class="filt">Filter agents</span><span class="plus">+</span></div>
+<div class="pills"><span class="pill on">Agents 6</span><span class="pill">Board</span><span class="pill">Bookmarks 0</span><span class="pill">Schedules 0</span><span class="pill">Archived 0</span><span class="pill sep">|</span><span class="pill">State ⌄</span><span class="pill">Project ⌄</span><span class="pill new">Sort: task ⌄</span></div>
+<div class="th"><span class="st n">needs you</span><b>Service to service pentest</b><span class="note">1 of 3 left · 2 agents</span><span class="sp"><span class="btn g">📝 note</span><span class="btn g">✓ Done</span><span class="acts">⋯</span></span></div>
+<div class="grid">
+<div class="card need"><div class="tr"><span class="ring r-n"></span><b>Fix expired token path</b><span class="acts">± ⟳ ▭</span></div><div class="mr"><span>control-plane-backend · <em>3m</em></span><span class="mc">$1.12 · 33%</span></div><div class="sum">Needs a decision on token lifetime.</div><div class="ask"><b>Run command</b>go test ./internal/auth/...<br><span class="btn">Allow</span><span class="btn g">Deny</span></div></div>
+<div class="card"><div class="tr"><span class="ring r-w"></span><b>Verify closed pentest items</b><span class="acts">± ⟳ ▭</span></div><div class="mr"><span>control-plane-backend · <em>40s</em></span><span class="mc">$0.48 · 21%</span></div><div class="sum">Checking items 1 and 2 against prod.</div></div>
+</div>
+<div class="th"><span class="st w">working</span><b>azcosmos bump</b><span class="note">1 agent</span><span class="sp"><span class="btn g">✓ Done</span><span class="acts">⋯</span></span></div>
+<div class="grid"><div class="card"><div class="tr"><span class="ring r-w"></span><b>azcosmos v1.4 compat</b><span class="acts">± ⟳ ▭</span></div><div class="mr"><span>user-management · <em>2m</em></span><span class="mc">$0.81 · 18%</span></div><div class="sum">Running the integration tests.</div></div></div>
+<div class="gh" style="margin-top:12px">No task <em>3</em></div>
+<div class="grid"><div class="card"><div class="tr"><span class="ring r-d"></span><b>Why is ES latency up?</b><span class="acts">± ⟳ ▭</span></div><div class="mr"><span>earn · <em>1h</em></span><span class="mc">$0.30</span></div><div class="sum">Summary ready, nothing to track.</div></div><div class="card"><div class="tr"><span class="ring r-i"></span><b>Emacs: fix eglot hook</b><span class="acts">± ⟳ ▭</span></div><div class="mr"><span>.dotfiles · <em>2h</em></span><span class="mc">$0.31</span></div></div></div>
+</div></div>
+<div><p class="cap">ON A CARD: A TASK MENU (right-click, or the chip) HANDLES DRIFT</p>
+<div class="win" style="display:flex;gap:12px;align-items:flex-start">
+<div class="card sel" style="flex:1"><div class="tr"><span class="ring r-w"></span><b>Verify closed pentest items</b></div><div class="mr"><span>control-plane-backend</span></div><span class="tagc t" style="outline:2px solid #0a66e655">☑ Service to service pentest</span></div>
+<div class="pop"><h6>TASK</h6>
+<div class="i on">Service to service pentest<em>current</em></div>
+<hr><div class="i">Move to another task…</div>
+<div class="i">New task from this agent…</div>
+<div class="i">Split: items left → new task<em>↩</em></div>
+<div class="i">Detach (no task)</div>
+<hr><h6>FROM THE BACKLOG</h6><div class="i">Make PR for usage reporting…</div><div class="i">Look into semantic validation…</div></div></div>
+<p class="cap" style="margin-top:12px">THE "DONE?" PROPOSAL REPLACES THE STATE PILL ON THE HEADER</p>
+<div class="th"><span class="st r">ready?</span><b>Service to service pentest</b><span class="note">agent: PR merged, CI green</span><span class="sp"><span class="btn p">Tick it</span><span class="btn g">Not yet</span></span></div>
+<p class="cap" style="margin-top:12px">STARTING FROM THE BACKLOG, OR FROM NOTHING</p>
+<div class="note">⇧⌘N new agent, as today. Optional "Task" token in the sheet (type to attach or make a task). Agents that call <code>set_task</code> over MCP attach themselves. The three-item split from the Backlog.md becomes one task header; the "1 of 3 left" text is the task title or a comment the agent edits.</div>
+</div></div>
+<ul class="pc"><li><b>Solves:</b> drift (move or split from a card, no list editing), in-progress (header state is derived, no extra bookkeeping), many agents on one task (grouped, one header), tasks optional (the "No task" group is today's grid).</li><li><b>Manual ticking:</b> half solved. The header's Done is one click and the agent can propose it; the backlog file isn't touched, so retire it or let a skill export done tasks to the day's list.</li><li><b>Fails like this:</b> a task whose agents are all archived vanishes from the grid unless done is stored (needs a small Tasks list in Settings or the Archived tab); the title is a second copy of the backlog line (small: title, note path, done); needs the planned group headers built first.</li></ul></div>
+
+<!-- ============ C ============ -->
+<div class="opt"><div class="oh"><span class="L">C</span><h2>A Tasks tab: the backlog inside Dashy</h2><span class="tg g">biggest build</span></div>
+<p class="desc">Tasks becomes a mode next to Agents. Rows hold your lists (Today, Tomorrow, Blocked…) and dates; a row expands to its agents (same cards in miniature). The Agents tab is unchanged, so agent-first is untouched. This is the full replacement for Backlog.md and is the closest to what Slate tried, but inside the app you already live in.</p>
+<div class="cols c2">
+<div><p class="cap">TASKS TAB</p>
+<div class="win">
+<div class="hdr"><b>Dashy</b><span class="n">● 1 needs you</span><span class="filt">Filter tasks</span><span class="plus">+</span></div>
+<div class="pills"><span class="pill">Agents 6</span><span class="pill on new">Tasks 9</span><span class="pill">Board</span><span class="pill">Bookmarks 0</span><span class="pill">Schedules 0</span><span class="pill">Archived 0</span><span class="pill sep">|</span><span class="pill">List ⌄</span><span class="pill">Project ⌄</span></div>
+<div class="gh">Today <em>Thu 3 Dec · 1 of 6 done</em></div>
+<div class="row"><span class="box"></span><span class="t">Service to service pentest</span><span class="st n">needs you</span><span class="note">2 agents</span></div>
+<div class="sub"><div class="row"><span class="ring r-n" style="width:9px;height:9px;border-width:2px"></span><span class="t">Fix expired token path</span><span class="note">$1.12</span></div><div class="row"><span class="ring r-w" style="width:9px;height:9px;border-width:2px"></span><span class="t">Verify closed pentest items</span><span class="note">$0.48</span></div></div>
+<div class="row"><span class="box"></span><span class="t">Follow up on azcosmos bump</span><span class="st w">working</span><span class="note">1 agent</span></div>
+<div class="row"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span><span class="st i">not started</span><span class="btn g">▶ start agent</span></div>
+<div class="row"><span class="box"></span><span class="t">Give ECD for snapshot telemetry</span><span class="st i">not started</span></div>
+<div class="row d"><span class="box on"></span><span class="t">Submit WiFi bills</span></div>
+<div class="gh">Tomorrow <em>4</em></div><div class="gh">Blocked <em>5</em></div><div class="gh">Someday <em>0</em></div>
+</div></div>
+<div><p class="cap">WHY IT MIGHT STILL FEEL WRONG</p>
+<ul class="pc" style="margin-top:0"><li>Two ways to see the same agents (Agents tab and nested rows); you will keep having to choose one.</li><li>Every piece of work wants a task row first, which pulls against "most agents need no task". An "Unfiled" row is the escape hatch, but it admits the tab is not the home of agents.</li><li>Dashy now owns a list manager: reorder, move between lists, dates, recurring, capture. That is where Slate got heavy.</li><li>Obsidian loses the daily list; the weekly report and backlog skills must be rewritten.</li></ul>
+<p class="cap" style="margin-top:14px">WHAT IT DOES BEST</p><ul class="pc" style="margin-top:0"><li>Planning the day: dates, Tomorrow, Blocked next to live agent state.</li><li>Starting an agent from a not-started task (pre-filled with ref and note).</li></ul>
+<p class="cap" style="margin-top:14px">SAME TASK MODEL AS B</p><div class="note">If you build B first, C is a view on the same data. B does not block C.</div></div>
+</div>
+<ul class="pc"><li><b>Solves:</b> all five in principle (drift via row edit or split row, state derived, done by click, many agents nested, Agents tab untouched).</li><li><b>Fails like this:</b> becomes a second place to look; list-manager scope; migration of the skills.</li></ul></div>
+
+<table>
+<tr><th></th><th>A file-first</th><th>B task on agents</th><th>C Tasks tab</th></tr>
+<tr><td>Drift (task shrinks or splits)</td><td class="y">agent rewrites the line</td><td class="y">move or split from the card</td><td class="y">edit or split the row</td></tr>
+<tr><td>In-progress visible</td><td class="y">[/] in the file, chip on card</td><td class="y">derived header state</td><td class="y">derived row state</td></tr>
+<tr><td>Done without hand-ticking</td><td class="p">agent proposes, you click on Board</td><td class="p">agent proposes, you click on header</td><td class="p">same</td></tr>
+<tr><td>Several agents, one task</td><td class="n">chip text only</td><td class="y">grouped under a header</td><td class="y">nested under the row</td></tr>
+<tr><td>Agents need no task</td><td class="y">yes</td><td class="y">yes ("No task" group)</td><td class="p">yes, but the tab pulls toward tasks</td></tr>
+<tr><td>Second source of truth</td><td class="y">none</td><td class="p">small (title, note path, done)</td><td class="n">full list in Dashy</td></tr>
+<tr><td>Obsidian and skills</td><td class="y">unchanged</td><td class="p">backlog file optional or exported</td><td class="n">rewritten</td></tr>
+<tr><td>Build size</td><td>small (MCP tool + file reader)</td><td>medium (task field, header, menu, sort)</td><td>large (store, list UI, capture)</td></tr>
+</table>
+
+<div class="opt" style="margin-top:0"><h2 style="font-size:15px">Cheapest experiment before building any of it (about a day)</h2>
+<ul class="pc"><li>Tell agents started from a backlog line to <code>set_tag</code> with that line's text (the tag MCP tool already exists).</li><li>Use the existing Tag pill to see them together, and note how often you wish for a header, a done button, or a second chip.</li><li>Have your backlog skill tick lines whose tagged agents you archived.</li></ul>
+<p class="note" style="margin-top:6px">One limit to know: the card holds only one tag chip, so this stands in for B's task label and cannot show both.</p></div>
+
+<div class="verdict">Verdict: I'd build B (the grouping), and run the tag experiment first to confirm it. A is the right fallback if you decide you want Obsidian to stay the list, and C only makes sense later, as a view over B's data. Pick a letter, or a mix (for example B with A's file ticking).</div>
+</main></body></html>

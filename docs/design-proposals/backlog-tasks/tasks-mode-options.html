@@ -1,0 +1,171 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tasks in Dashy</title><style>
+:root{--bg:#f6f6f8;--card:#fff;--line:#e3e3e6;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66e6;--work:#1f9d55;--need:#e8780c;--done:#7d4cdb}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--text);background:var(--bg);padding:40px 0 80px}
+main{max-width:1280px;margin:0 auto;padding:0 28px}
+h1{font-size:26px;margin-bottom:6px}h2{font-size:17px;margin:34px 0 4px}p.lead{color:var(--muted);max-width:860px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;margin-top:22px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.opt.rec{border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,102,230,.08)}
+.opt h3{font-size:14px}.tag{align-self:flex-start;font-size:11px;font-weight:600;background:#eaf2ff;color:var(--accent);border-radius:999px;padding:1px 8px}
+.tag.now{background:#eaf8ef;color:var(--work)}.tag.alt{background:#f0f0f3;color:var(--muted)}
+.pc{font-size:12.5px;color:var(--muted)}.pc b{color:var(--text)}.pc li{margin-left:16px}
+.mock{background:#f0f0f3;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;min-height:300px;font-size:12px}
+.tabs{display:flex;gap:4px;font-size:12px;margin-bottom:2px}.tabs span{padding:1px 9px;border-radius:6px;color:var(--muted)}.tabs span.on{background:#fff;color:var(--text);font-weight:600;box-shadow:0 0 0 .5px rgba(0,0,0,.15)}
+.grp{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-top:4px;display:flex;gap:6px;align-items:center}
+.grp small{font-weight:500;text-transform:none;letter-spacing:0}
+.row{background:#fff;border-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.15);padding:5px 9px;display:flex;gap:8px;align-items:center}
+.row.sel{box-shadow:0 0 0 1.5px var(--accent)}
+.box{width:13px;height:13px;border:1.5px solid #b5b5bb;border-radius:4px;flex:none}.box.on{background:var(--done);border-color:var(--done)}
+.row .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row.d .t{color:var(--muted);text-decoration:line-through}
+.chip{font-size:10.5px;border-radius:999px;padding:0 7px;background:#f0f0f3;color:var(--muted);display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.chip.w{background:#eaf8ef;color:var(--work)}.chip.n{background:#fff1e3;color:var(--need)}.chip.r{background:#f1eafc;color:var(--done)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--work)}.dot.n{background:var(--need)}.dot.r{background:var(--done)}.dot.i{background:#c4c4c9}
+.sub{margin-left:22px;display:flex;flex-direction:column;gap:4px}
+.sub .row{background:#fafafb;font-size:11.5px}
+.split{display:grid;grid-template-columns:1.1fr 1fr;gap:8px;flex:1}
+.pane{background:#e9e9ed;border-radius:8px;padding:7px;display:flex;flex-direction:column;gap:5px}
+.pop{background:#fff;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.2);padding:9px;display:flex;flex-direction:column;gap:6px;margin:4px 0 0 22px}
+.pop .in{background:#f4f4f6;border-radius:6px;padding:4px 7px;color:var(--muted)}
+.btn{align-self:flex-end;background:var(--accent);color:#fff;border-radius:6px;padding:2px 10px;font-size:11px;font-weight:600}
+.note{font-size:11px;color:var(--muted)}
+.card{background:#fff;border-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.15);padding:6px 9px;display:flex;flex-direction:column;gap:2px}
+.card .h{display:flex;gap:7px;align-items:center}.card .t{flex:1;font-weight:600}
+table{border-collapse:collapse;margin:22px 0;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:13px;width:100%}
+th,td{text-align:left;padding:7px 14px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#fafafb}tr:last-child td{border:0}
+.verdict{margin-top:22px;padding:14px 16px;background:#fff;border:1px solid var(--accent);border-radius:12px;font-weight:600}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:18px;margin-top:14px}
+</style></head><body><main>
+<h1>Tasks in Dashy</h1>
+<p class="lead">Dashy owns the tasks (Backlog.md retired, vault notes stay as linked paths). A task has a list (Today, Tomorrow, Blocked, Weekend, Someday…), an optional scheduled date, and many agents. You tick done yourself. Four ways to put that on screen, then the pieces common to the new options.</p>
+
+<div class="opts">
+
+<div class="opt">
+<span class="tag now">A · Today</span>
+<h3>Backlog.md in Obsidian, agents in Dashy</h3>
+<div class="mock">
+<div class="tabs"><span class="on">Agents</span><span>Schedules</span><span>Bookmarks</span><span>Archived</span></div>
+<div class="row"><span class="dot"></span><span class="t">Follow up on azcosmos bump</span><span class="chip">cpb</span></div>
+<div class="row"><span class="dot n"></span><span class="t">Usage reporting PR reviewable</span><span class="chip">cpb</span></div>
+<div class="row"><span class="dot r"></span><span class="t">Pentest: service to service</span><span class="chip">cpb</span></div>
+<div class="row"><span class="dot i"></span><span class="t">Remove Dashy hang watchdog</span><span class="chip">dashy</span></div>
+<p class="note" style="margin-top:8px">Elsewhere, in Obsidian: <br>- [ ] Follow up on azcosmos bump<br>- [ ] Make PR for usage reporting reviewable<br>- [x] Submit WiFi bills<br>No link between the two. Copy the title in by hand, tick by hand.</p>
+</div>
+<ul class="pc"><li><b>Pro:</b> nothing to build.</li><li><b>Con:</b> the gap you described: two lists, manual copy, no state next to the item.</li></ul>
+</div>
+
+<div class="opt rec">
+<span class="tag">B · Suggested</span>
+<h3>Tasks as a mode in the Overview header</h3>
+<div class="mock">
+<div class="tabs"><span>Agents</span><span class="on">Tasks</span><span>Schedules</span><span>Bookmarks</span><span>Archived</span></div>
+<div class="grp">Today <small>Thu 3 Dec · 3 of 10 done</small></div>
+<div class="row sel"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span><span class="chip n"><span class="dot n"></span>needs you</span><span class="chip">+1</span></div>
+<div class="row"><span class="box"></span><span class="t">Follow up on azcosmos bump</span><span class="chip w"><span class="dot"></span>working</span></div>
+<div class="row"><span class="box"></span><span class="t">Service to service pentest</span><span class="chip r"><span class="dot r"></span>ready</span><span class="chip">📝</span></div>
+<div class="row"><span class="box"></span><span class="t">Give ECD for snapshot telemetry</span><span class="chip">↗ Teams</span></div>
+<div class="row d"><span class="box on"></span><span class="t">Submit WiFi bills</span></div>
+<div class="grp">Tomorrow</div>
+<div class="row"><span class="box"></span><span class="t">Remove Dashy hang watchdog</span><span class="chip">dashy</span></div>
+<div class="row"><span class="box"></span><span class="t">EARN ingestion latency improvements</span><span class="chip">DP-3343</span></div>
+<div class="grp">Blocked · Weekend · Someday <small>collapsed</small></div>
+</div>
+<ul class="pc"><li><b>Pro:</b> reads like the backlog you already use; Overview stays the only screen; filters (State, Project) already exist in the header.</li><li><b>Con:</b> agents of a task are one click away, not visible in the row beyond a count and the worst state.</li></ul>
+</div>
+
+<div class="opt">
+<span class="tag alt">C · Nested</span>
+<h3>Tasks with their agents nested underneath</h3>
+<div class="mock">
+<div class="tabs"><span>Agents</span><span class="on">Tasks</span><span>Schedules</span><span>Bookmarks</span><span>Archived</span></div>
+<div class="grp">Today</div>
+<div class="row sel"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span><span class="chip">2 agents</span></div>
+<div class="sub">
+<div class="row"><span class="dot n"></span><span class="t">Fix lint findings on commit 3</span><span class="chip n">needs you</span></div>
+<div class="row"><span class="dot"></span><span class="t">Write PR description</span><span class="chip w">working</span></div>
+</div>
+<div class="row"><span class="box"></span><span class="t">Follow up on azcosmos bump</span><span class="chip">1 agent</span></div>
+<div class="sub"><div class="row"><span class="dot"></span><span class="t">Check bump compat with cosmos v2</span><span class="chip w">working</span></div></div>
+<div class="row"><span class="box"></span><span class="t">Give ECD for snapshot telemetry</span><span class="chip">no agents</span></div>
+<div class="row d"><span class="box on"></span><span class="t">Submit WiFi bills</span></div>
+</div>
+<ul class="pc"><li><b>Pro:</b> every agent state visible at once; starting a second agent on a task feels natural.</li><li><b>Con:</b> long; today's list can get tall and you scroll past agents you don't care about. Agents with no task need a place (an "Unfiled" group).</li></ul>
+</div>
+
+<div class="opt">
+<span class="tag alt">D · Split</span>
+<h3>Task list on the left, agents of the selected task on the right</h3>
+<div class="mock">
+<div class="tabs"><span>Agents</span><span class="on">Tasks</span><span>Schedules</span><span>Bookmarks</span><span>Archived</span></div>
+<div class="split">
+<div class="pane">
+<div class="grp">Today</div>
+<div class="row sel"><span class="box"></span><span class="t">Usage reporting PR</span><span class="dot n"></span></div>
+<div class="row"><span class="box"></span><span class="t">azcosmos bump</span><span class="dot"></span></div>
+<div class="row"><span class="box"></span><span class="t">S2S pentest</span><span class="dot r"></span></div>
+<div class="row"><span class="box"></span><span class="t">ECD snapshot telemetry</span></div>
+<div class="grp">Tomorrow</div>
+<div class="row"><span class="box"></span><span class="t">Hang watchdog</span></div>
+</div>
+<div class="pane">
+<div class="grp">Usage reporting PR</div>
+<div class="note">cpb · DP-3201 · 📝 Tasks/2026-12/Usage reporting</div>
+<div class="card"><div class="h"><span class="dot n"></span><span class="t">Fix lint findings</span></div><span class="note">needs you · asks about test naming</span></div>
+<div class="card"><div class="h"><span class="dot"></span><span class="t">Write PR description</span></div><span class="note">working · 2m</span></div>
+<div class="row" style="justify-content:center;color:var(--accent)">+ New agent for this task</div>
+</div>
+</div>
+</div>
+<ul class="pc"><li><b>Pro:</b> task detail (links, note, comments, agents) has room; good for planning.</li><li><b>Con:</b> competes with the compact Focus pane on the right, so Overview gets crowded. Breaks "starting an agent must not leave Overview" spirit.</li></ul>
+</div>
+
+</div>
+
+<h2>Shared pieces (any of B, C, D)</h2>
+<p class="lead">Start-from-task is the main flow. A key or button on a row opens a pre-filled new-agent popover; you stay in Overview.</p>
+<div class="grid3">
+<div class="opt"><h3>Start agent from a task</h3>
+<div class="mock" style="min-height:0">
+<div class="row sel"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span><span class="chip">⌘↵</span></div>
+<div class="pop">
+<b>New agent for this task</b>
+<div class="in">Project: control-plane-backend</div>
+<div class="in">Context: title, Jira DP-3201, Tasks/2026-12/Usage reporting.md</div>
+<div class="in">What should it do? <i>Run pseudolinter on each commit…</i></div>
+<span class="btn">Start</span>
+</div></div></div>
+
+<div class="opt"><h3>Task card (opened from a row)</h3>
+<div class="mock" style="min-height:0">
+<div class="card"><div class="h"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span></div>
+<span class="note">List: Today · Date: Thu 3 Dec · Priority: high · tags: pr, earn</span></div>
+<div class="card"><b>Links</b><span class="note">Jira DP-3201 · PR cpb#8012 · Teams thread ↗</span></div>
+<div class="card"><b>Note</b><span class="note">📝 Tasks/2026-12/Usage reporting.md <u style="color:var(--accent)">open</u> · <u style="color:var(--accent)">create</u></span></div>
+<div class="card"><b>Agents (2)</b><span class="note">Fix lint findings (needs you) · Write PR description (working)</span></div>
+<div class="card"><b>Comments</b><span class="note">agent: linked PR cpb#8012 · 10:42</span></div>
+</div></div>
+
+<div class="opt"><h3>Agent proposes done</h3>
+<div class="mock" style="min-height:0">
+<div class="row"><span class="box"></span><span class="t">Make PR for usage reporting reviewable</span><span class="chip r"><span class="dot r"></span>proposes done</span></div>
+<div class="card"><span class="note">Write PR description · 11:04</span><span>PR is up, CI green, reviewers added. Suggest completing.</span>
+<span style="display:flex;gap:6px;margin-top:4px"><span class="btn" style="align-self:auto">Mark done</span><span class="chip">Not yet</span></span></div>
+<p class="note" style="margin-top:6px">Agents see their own task through MCP (read, comment, link PR or Jira, propose done). They never tick the box, create tasks or start agents.</p>
+<div class="grp">Agent card in Agents mode</div>
+<div class="card"><div class="h"><span class="dot"></span><span class="t">Write PR description</span><span class="chip">☑ Usage reporting PR</span></div></div>
+</div></div>
+</div>
+
+<table>
+<tr><th></th><th>A today</th><th>B mode</th><th>C nested</th><th>D split</th></tr>
+<tr><td>Fits "Overview is the only screen"</td><td>n/a</td><td>yes, a tab</td><td>yes, a tab</td><td>strained (two panes inside a pane)</td></tr>
+<tr><td>Agent state visible per task</td><td>no</td><td>worst state + count</td><td>every agent</td><td>on selection</td></tr>
+<tr><td>Feels like your backlog</td><td>yes (it is)</td><td>closest</td><td>busier</td><td>different</td></tr>
+<tr><td>Room for task detail</td><td>Obsidian</td><td>card on click</td><td>card on click</td><td>always visible</td></tr>
+<tr><td>Build size</td><td>0</td><td>small-medium</td><td>medium</td><td>medium-large</td></tr>
+<tr><td>Extendable to phone</td><td>no</td><td>easy</td><td>ok</td><td>hard</td></tr>
+</table>
+
+<div class="verdict">Verdict: I'd go with B, and add C's nesting as an expand toggle per row later if the count chip isn't enough. Pick a letter (and say which shared pieces to change).</div>
+</main></body></html>

@@ -51,3 +51,4 @@ Supporting files follow the repo rules: HTML mockups are light mode, images go t
 
 - [reply-to-selection](reply-to-selection/proposal.md): quote one or several selections from the transcript and reply to them (deferred)
 - [popup-terminal](popup-terminal/proposal.md): a hotkey-summoned shell not tied to any agent or project, for one-off tasks (deferred)
+- [backlog-tasks](backlog-tasks/proposal.md): link agents to backlog tasks (grouping on agents suggested), so splits, in-progress and done stop being manual (deferred)
