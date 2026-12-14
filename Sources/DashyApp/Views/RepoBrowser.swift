@@ -445,10 +445,10 @@ struct RepoFileViewer: View {
                         .keyboardShortcut("m", modifiers: [.command, .option])
                     }
                     if kind.canRender {
-                        // One toggle: the label names the view a click switches to.
-                        Button { showSource.toggle() } label: { Text(showSource ? "Rendered" : "Source") }
-                            .buttonStyle(.dashy).controlSize(.small)
-                            .help(showSource ? "Show the rendered page" : "Show the source")
+                        IconSegmentedPicker(selection: $showSource, options: [
+                            (false, "eye", "Rendered"),
+                            (true, "chevron.left.forwardslash.chevron.right", "Source"),
+                        ])
                         if scriptsToggleVisible(kind: kind, detected: true) {
                             Button { allowScripts.toggle() } label: {
                                 HStack(spacing: 4) {
@@ -479,7 +479,7 @@ struct RepoFileViewer: View {
                             .buttonStyle(.dashyProminent).controlSize(.small)
                             .keyboardShortcut("s", modifiers: .command)
                     }
-                    Button { moreOpen = true } label: { Icon("ellipsis", size: .small, role: .tint(.primary)) }
+                    Button { moreOpen = true } label: { headerGlyph("ellipsis") }
                         .buttonStyle(.dashy).controlSize(.small)
                         .help("Share, reload, copy path" + (onOpenInFiles == nil ? "" : ", open in Files tab"))
                         .background(Color.clear.popover(isPresented: $shareOpen, arrowEdge: .bottom) {
@@ -505,22 +505,16 @@ struct RepoFileViewer: View {
                             }
                             .padding(6).frame(width: 190).dashyControls()
                         }
-                    Button { model.openInEditor(full) } label: { Icon("arrow.up.forward.app", size: .small, role: .tint(.primary)) }
-                        .buttonStyle(.dashy).controlSize(.small)
-                        .help("Open in the external editor")
+                    IconButton("arrow.up.forward.square", help: "Open in the external editor") { model.openInEditor(full) }
                         .padding(.leading, 12)
                     if let onToggleSize {
-                        Button(action: onToggleSize) {
-                            Icon(sizeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", size: .small, role: .tint(.primary))
-                        }
-                        .buttonStyle(.dashy).controlSize(.small)
-                        .help(sizeExpanded ? "Shrink: back to the normal popup size" : "Expand: make the popup as large as the screen allows")
+                        IconButton(sizeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                   help: sizeExpanded ? "Shrink: back to the normal popup size" : "Expand: make the popup as large as the screen allows",
+                                   action: onToggleSize)
                     }
                     if let onClose {
-                        Button(action: onClose) { Icon("xmark", size: .small, role: .tint(.primary)) }
-                            .buttonStyle(.dashy).controlSize(.small)
+                        IconButton("xmark", help: "Close (esc)", action: onClose)
                             .keyboardShortcut(.cancelAction)
-                            .help("Close (esc)")
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 8)
@@ -623,6 +617,12 @@ struct RepoFileViewer: View {
     private func scriptsToggleVisible(kind: FileKind, detected: Bool) -> Bool {
         guard kind == .html, !showSource, let text = state.editText else { return false }
         return HTMLScripts.hasScripts(text) == detected
+    }
+
+    /// A header icon: one fixed size so the ⋯, open, expand and close boxes all match.
+    private func headerGlyph(_ symbol: String) -> some View {
+        Icon(symbol, size: .regular, role: .tint(.primary), weight: .medium, framed: false)
+            .frame(width: 22, height: 14)
     }
 
     private func moreRow(_ title: String, action: @escaping () -> Void) -> some View {

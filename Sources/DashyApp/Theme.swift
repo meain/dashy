@@ -401,6 +401,32 @@ struct SegmentedPicker<T: Hashable>: View {
     }
 }
 
+/// A segmented control whose segments are icons (with a tooltip each), same look as `SegmentedPicker`.
+struct IconSegmentedPicker<T: Hashable>: View {
+    @Binding var selection: T
+    let options: [(value: T, symbol: String, help: String)]
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, o in
+                let on = o.value == selection
+                Button { selection = o.value } label: {
+                    Icon(o.symbol, size: .small, role: on ? .tint(.primary) : .muted, weight: on ? .medium : nil)
+                        .frame(width: 26, height: 18)
+                        .background(on ? Color(nsColor: .controlBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .shadow(color: on ? .black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(o.help)
+            }
+        }
+        .padding(2)
+        .background(Palette.subtle.opacity(0.9), in: RoundedRectangle(cornerRadius: 7))
+        .fixedSize()
+    }
+}
+
 extension View {
     /// Default font and control styles for a window's content, so everything follows the font settings.
     func dashyControls() -> some View {

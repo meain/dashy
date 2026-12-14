@@ -48,6 +48,11 @@ enum IconRole {
 private let opticalScale: [String: CGFloat] = [
     "plusminus": 1.2,
     "terminal": 0.92,
+    // The file viewer header's three bare icons, tuned to read as one size.
+    "arrow.up.forward.square": 1.2,
+    "arrow.up.left.and.arrow.down.right": 1.05,
+    "arrow.down.right.and.arrow.up.left": 1.05,
+    "xmark": 1.2,
 ]
 
 /// The one symbol for "keep this window above others", shared by every window that has the toggle.
