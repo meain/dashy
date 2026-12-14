@@ -509,7 +509,7 @@ struct RepoFileViewer: View {
                         .padding(.leading, 12)
                     if let onToggleSize {
                         IconButton(sizeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                                   help: sizeExpanded ? "Shrink: back to the normal popup size" : "Expand: make the popup as large as the screen allows",
+                                   help: sizeExpanded ? "Shrink: back to the normal popup size" : "Expand: make the popup fill most of the Dashy window",
                                    action: onToggleSize)
                     }
                     if let onClose {
@@ -1252,21 +1252,88 @@ private struct HTMLFileView: NSViewRepresentable {
 struct FilePopupSheet: View {
     @Bindable var state: ReviewState
     @Environment(AppModel.self) private var model
-    /// Starts at the normal size; the Expand button grows it to almost the full screen.
+    /// Starts at the normal size; the Expand button grows it to most of the Dashy window (not the screen), so an edge of
+    /// the window stays visible behind it.
     @ViewState private var expanded = false
+    @ViewState private var host = FilePopupSizing.fallbackHost
     var startExpanded = false
 
     var body: some View {
+        let size = FilePopupSizing.size(host: host, expanded: expanded)
         RepoFileViewer(state: state, onClose: { model.filePopupState = nil },
                        onOpenInFiles: { model.openFilePopupInFiles() },
                        onToggleSize: { expanded.toggle() }, sizeExpanded: expanded)
-        .frame(width: expanded ? Self.screen.width * 0.94 : 1100, height: expanded ? Self.screen.height * 0.94 : 760)
+        .frame(width: size.width, height: size.height)
+        .background(HostWindowReader { host = $0 })
         .onAppear { if startExpanded { expanded = true } }
     }
+}
 
-    /// The screen the window is on, minus the menu bar and Dock.
-    private static var screen: CGSize {
-        (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
+/// Reports the size of the window a sheet hangs from, and again whenever that window is resized. It asks the sheet's own
+/// window (not the key window, which is nil while the app is in the background).
+struct HostWindowReader: NSViewRepresentable {
+    var onSize: (CGSize) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = ReaderView()
+        v.onSize = onSize
+        return v
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { (view as? ReaderView)?.onSize = onSize }
+
+    final class ReaderView: NSView {
+        var onSize: (CGSize) -> Void = { _ in }
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observer.map(NotificationCenter.default.removeObserver)
+            // The sheet is attached to its parent a moment after the view lands in its window.
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        private func attach() {
+            guard let sheet = window,
+                  let host = sheet.sheetParent ?? NSApp.windows.first(where: { $0.attachedSheet === sheet }) else { return }
+            report(host)
+            observer = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: host, queue: .main) { [weak self] n in
+                if let w = n.object as? NSWindow { self?.report(w) }
+            }
+        }
+
+        private func report(_ w: NSWindow) {
+            if let size = w.contentView?.bounds.size { DispatchQueue.main.async { [onSize] in onSize(size) } }
+        }
+    }
+}
+
+/// How big the file popup is: bounded by the Dashy window it sits on, so it never spills outside it.
+enum FilePopupSizing {
+    /// The smallest it gets (still usable on an 11-inch laptop), unless the window itself is smaller.
+    static let minSize = CGSize(width: 640, height: 420)
+    /// The normal size on a roomy window, and the share of a small window it may take.
+    static let normalSize = CGSize(width: 1100, height: 760)
+    static let normalShare = CGSize(width: 0.8, height: 0.85)
+    /// Expanded takes this share of the window; the rest is the edge that shows Dashy behind.
+    static let expandedShare: CGFloat = 0.9
+    /// The edge that always stays, whatever the sizes above say.
+    static let edge: CGFloat = 20
+
+    static func size(host: CGSize, expanded: Bool) -> CGSize {
+        let cap = CGSize(width: max(0, host.width - 2 * edge), height: max(0, host.height - 2 * edge))
+        func fit(_ want: CGSize) -> CGSize {
+            CGSize(width: min(max(want.width, minSize.width), cap.width), height: min(max(want.height, minSize.height), cap.height))
+        }
+        let normal = fit(CGSize(width: min(normalSize.width, host.width * normalShare.width),
+                                height: min(normalSize.height, host.height * normalShare.height)))
+        guard expanded else { return normal }
+        let big = fit(CGSize(width: host.width * expandedShare, height: host.height * expandedShare))
+        return CGSize(width: max(big.width, normal.width), height: max(big.height, normal.height))
+    }
+
+    static var fallbackHost: CGSize {
+        NSScreen.main?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
     }
 }
 
