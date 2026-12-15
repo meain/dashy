@@ -211,8 +211,11 @@ struct TranscriptTable: NSViewRepresentable {
 
         /// A hosted row changed size (an image arrived, a card opened, a message grew). Re-measure on the next
         /// turn of the run loop, all the rows that changed at once, and keep the view where it was.
+        ///
+        /// Also while a measuring pass runs: it ends by changing row heights, which lays out the other rows, and one that
+        /// grows then (a streamed reply) reports it right there. Dropping that left the row at its old, too small height,
+        /// its content squeezed to one line per paragraph with "…". Re-measuring a row whose height is already right is cheap.
         private func markDirty(_ id: String) {
-            guard !measuring else { return }
             dirty.insert(id)
             guard !flushing else { return }
             flushing = true

@@ -501,7 +501,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT] [stream]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug wheelover [DY]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT] [stream]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug wheelover [DY]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug resize WIDTH [HEIGHT]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -603,6 +603,13 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
                 let refStep = m["refstep"]?.doubleValue ?? 0
                 out("\(i)\t\(m["phase"]?.stringValue ?? "")\toffset \(Int(off))\tstep \(Int(step))\tref \(Int(ref))\trefstep \(Int(refStep))\theight \(Int(m["height"]?.doubleValue ?? 0))")
             }
+        case "resize":
+            // resize WIDTH [HEIGHT]: sets the window's size in points (to check a layout at another width).
+            guard let w = rest.first.flatMap(Double.init) else { return usage() }
+            var args: [String: JSONValue] = ["window": window, "width": .double(w)]
+            if rest.count > 1, let h = Double(rest[1]) { args["height"] = .double(h) }
+            let r = try await debugCall("debug.resize", .object(args))
+            out("\(r["width"]?.intValue ?? 0)x\(r["height"]?.intValue ?? 0)")
         case "windows":
             guard rest.isEmpty else { return usage() }
             let r = try await debugCall("debug.windows", [:])

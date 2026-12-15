@@ -20,6 +20,15 @@ enum DebugChannel {
                 return ["name": .string(name(of: w)), "title": .string(w.title), "key": .bool(w.isKeyWindow),
                         "visible": .bool(w.isVisible), "width": .int(Int(size.width)), "height": .int(Int(size.height))]
             })
+        case "debug.resize":
+            let w = try window(args, model: model)
+            let width = args["width"]?.doubleValue ?? w.frame.width, height = args["height"]?.doubleValue ?? w.frame.height
+            var f = w.frame
+            f.origin.y += f.height - height
+            f.size = NSSize(width: width, height: height)
+            w.setFrame(f, display: true)
+            let size = frameView(w)?.bounds.size ?? .zero
+            return ["width": .int(Int(size.width)), "height": .int(Int(size.height))]
         case "debug.shot":
             let w = try window(args, model: model)
             guard let out = args["out"]?.stringValue, !out.isEmpty else { throw ControlError("Missing \"out\"") }
