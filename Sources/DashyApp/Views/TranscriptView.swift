@@ -19,6 +19,7 @@ struct TranscriptView: View {
     private static let initialWindow = 10
     private static let pageSize = 120
     private static let scrollPage = 20
+    static let contentSpace = "chatContent"
     private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat; var atBottom: Bool }
     /// A bottom anchor keeps the distance to the bottom edge when content grows, which drags a reader who
     /// scrolled up along with every new message. So it only applies while at the bottom; otherwise the
@@ -27,9 +28,10 @@ struct TranscriptView: View {
     @ViewState private var position = ScrollPosition()
     /// You scrolled while a message was being read, so the chat stops following the voice.
     @ViewState private var followPaused = false
-    /// The last content height seen since an auto-load started; non-nil until the added rows have settled.
-    /// Rows measure in several passes (markdown, code, diffs, images), so every growth is compensated, not just the first.
-    @ViewState private var loadHeight: CGFloat?
+    /// Where each row sits in the content, and which row is the scroll anchor (see `rowMoved`).
+    @ViewState private var rows = RowFrames()
+    /// Earlier entries were just asked for and haven't been laid out yet; stops the next scroll tick asking again.
+    @ViewState private var loadPending = false
     @ViewState private var loadToken = 0
     /// The offset to go back to, from `TranscriptMemory`, applied once the restored rows have been laid out.
     @ViewState private var pendingRestore: CGFloat?
@@ -152,13 +154,32 @@ struct TranscriptView: View {
         }.map(\.id)
     }
 
-    /// Ends the auto-load compensation once the content height has been still for `delay` seconds (slow image and file loads in the new rows still grow them after they are laid out).
-    private func endLoad(after delay: Double) {
+    /// Scroll anchoring. The row at the top of the viewport is the anchor; whenever layout moves it (earlier entries
+    /// loaded above it, or a row above it grew once its image, file or diagram loaded) the offset follows by the
+    /// same amount, so what you are reading stays where it was. Growth below the viewport moves nothing, and at the
+    /// bottom the bottom anchor does the job.
+    private func rowMoved(_ id: String, _ frame: CGRect) {
+        let prev = rows.frames[id]
+        rows.frames[id] = frame
+        guard let prev, id == rows.anchorId, settled, !atBottom, pendingRestore == nil else { return }
+        let shift = frame.minY - prev.minY
+        guard abs(shift) > 0.5 else { return }
+        rows.offset += shift
+        loadPending = false
+        position.scrollTo(y: rows.offset)
+    }
+
+    /// The first row that ends below the top edge of the viewport, from the frames laid out so far.
+    private func anchorRow(at offset: CGFloat, in ids: [String]) -> String? {
+        let top = offset - (compact ? 10 : 16)
+        return ids.first { (rows.frames[$0]?.maxY ?? .infinity) > top }
+    }
+
+    private func noteLoad() {
+        loadPending = true
         loadToken += 1
         let token = loadToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            if loadToken == token { loadHeight = nil }
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if loadToken == token { loadPending = false } }
     }
 
     private func step(_ delta: Int, _ ids: [String], _ proxy: ScrollViewProxy) {
@@ -247,12 +268,14 @@ struct TranscriptView: View {
                                 if !expandedRuns.insert(e.id).inserted { expandedRuns.remove(e.id) }
                             }
                             .id(e.id)
+                            .trackFrame(e.id, rowMoved)
                         } else {
                         EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
                                   canRewind: canRewind && !inFlight.contains(e.id), canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
                                   queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
                             .equatable()
                             .id(e.id)
+                            .trackFrame(e.id, rowMoved)
                             .background {
                                 if let i = matchPos[e.id] {
                                     RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(i == matchIndex ? 0.22 : 0.09))
@@ -279,6 +302,7 @@ struct TranscriptView: View {
                 }
                 .padding(.horizontal, compact ? 14 : 20)
                 .padding(.vertical, compact ? 10 : 16)
+                .coordinateSpace(.named(Self.contentSpace))
                 .frame(maxWidth: 980, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
@@ -302,23 +326,25 @@ struct TranscriptView: View {
                     if atBottom, !m.atBottom { position.scrollTo(edge: .bottom) }
                     return
                 }
-                if atBottom != m.atBottom, loadHeight == nil {
+                if atBottom != m.atBottom, !loadPending {
                     atBottom = m.atBottom
                     countWhenLeft = m.atBottom ? nil : all.count
                     // Back at the bottom: drop the pages loaded while scrolled up, so a long read doesn't leave
                     // hundreds of rows to lay out on every streamed update. The bottom anchor keeps the view still.
                     if m.atBottom, windowSize > Self.initialWindow { windowSize = Self.initialWindow }
                 }
-                if let last = loadHeight {
-                    // A load is settling: shift by each growth, and end it once the height has been still for a moment.
-                    guard m.height != last else { return }
-                    loadHeight = m.height
-                    position.scrollTo(y: m.offset + (m.height - last))
-                    endLoad(after: 1.0)
-                } else if m.offset < 600, hidden > 0 {
-                    loadHeight = m.height
+                // Only a real scroll picks a new anchor: a layout shift leaves the offset alone until `rowMoved` corrects it.
+                let ids = hidden > 0 ? Array(all[hidden...].map(\.id)) : all.map(\.id)
+                if abs(m.offset - rows.offset) > 0.5 {
+                    rows.offset = m.offset
+                    // While earlier entries are being laid out the anchor stays, so the shift is measured on it.
+                    if !loadPending { rows.anchorId = anchorRow(at: m.offset, in: ids) }
+                } else if rows.anchorId == nil {
+                    rows.anchorId = anchorRow(at: m.offset, in: ids)
+                }
+                if m.offset < 600, hidden > 0, !loadPending {
+                    noteLoad()
                     windowSize += Self.scrollPage
-                    endLoad(after: 1.0)
                 }
             }
             .onAppear {
@@ -1296,5 +1322,19 @@ struct FocusStepsRow: View {
         }
         .buttonStyle(.plain)
         .help(open ? "Hide the steps" : "Show the steps")
+    }
+}
+
+/// Row positions in the transcript's content space, kept outside SwiftUI's state so reading them costs nothing.
+final class RowFrames {
+    var frames: [String: CGRect] = [:]
+    var anchorId: String?
+    var offset: CGFloat = 0
+}
+
+private extension View {
+    /// Reports the view's frame in the transcript content whenever layout changes it (scrolling doesn't).
+    func trackFrame(_ id: String, _ moved: @escaping (String, CGRect) -> Void) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptView.contentSpace)) } action: { moved(id, $0) }
     }
 }
