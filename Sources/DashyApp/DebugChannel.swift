@@ -141,6 +141,94 @@ enum DebugChannel {
             model.openFilePopup(agent: a, absolutePath: path)
             await settle(1.0)
             return ["open": .bool(model.filePopupState != nil), "file": .string(model.filePopupState?.selectedRepoFile ?? "")]
+        case "debug.fill":
+            // Appends N fixture turns (prompt plus a reply of varying height: short, lists, code, long prose) to an
+            // agent, so a long transcript can be scrolled without paying for a real conversation.
+            let a = try agent(args, model: model)
+            let n = max(1, args["count"]?.intValue ?? 100)
+            let start = a.entries.count
+            for i in 0..<n { a.appendFixtureTurn(prompt: "Question \(start + i): how does part \(i) work?", updates: fillReply(i)) }
+            model.store.selectedId = a.id
+            await settle(0.5)
+            return ["agent": .string(a.title), "entries": .int(a.entries.count)]
+        case "debug.scroll":
+            // Scrolls the transcript like a user: `by` moves the offset by `dy` points in `steps` steps (`delay`
+            // seconds apart, so the app lays out and loads earlier entries in between); `to` goes to an offset, `edge`
+            // to "top" or "bottom". Returns the offset, content height and viewport after every step, which is
+            // how a jump shows up: an offset that moves by far more than the step.
+            let w = try window(args, model: model)
+            guard let sv = chatScrollView(in: w) else { throw ControlError("No transcript scroll view in this window (select an agent first)") }
+            let clip = sv.contentView
+            func metrics() -> JSONValue {
+                let doc = sv.documentView?.frame.height ?? 0
+                return ["offset": .double(Double(clip.bounds.origin.y)), "height": .double(Double(doc)), "viewport": .double(Double(clip.bounds.height))]
+            }
+            func go(_ y: CGFloat) {
+                let maxY = max(0, (sv.documentView?.frame.height ?? 0) - clip.bounds.height)
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(max(0, y), maxY)))
+                sv.reflectScrolledClipView(clip)
+            }
+            var trace: [JSONValue] = [metrics()]
+            let delay = args["delay"]?.doubleValue ?? 0.1
+            if let edge = args["edge"]?.stringValue {
+                go(edge == "top" ? 0 : .greatestFiniteMagnitude)
+                await settle(max(delay, 0.5))
+                trace.append(metrics())
+            } else if let y = args["to"]?.doubleValue {
+                go(CGFloat(y))
+                await settle(max(delay, 0.5))
+                trace.append(metrics())
+            } else {
+                let dy = args["dy"]?.doubleValue ?? -100
+                for _ in 0..<max(1, args["steps"]?.intValue ?? 1) {
+                    go(clip.bounds.origin.y + CGFloat(dy))
+                    await settle(delay)
+                    trace.append(metrics())
+                }
+            }
+            return .array(trace)
+        case "debug.flick":
+            // A trackpad gesture: `frames` scroll-wheel events (phase began/changed/ended) of `dy` points each at 60 Hz,
+            // then momentum events that decay, delivered to the transcript's scroll view as real `NSEvent`s with
+            // continuous-scroll phases. Positive dy scrolls up (towards older messages), like a swipe down.
+            // Returns the offset and height every frame, so a jump shows as an offset that moves by far more than dy.
+            let w = try window(args, model: model)
+            guard let sv = chatScrollView(in: w) else { throw ControlError("No transcript scroll view in this window (select an agent first)") }
+            let dy = args["dy"]?.doubleValue ?? 20
+            let frames = max(1, args["frames"]?.intValue ?? 20)
+            let momentum = max(0, args["momentum"]?.intValue ?? 40)
+            var trace: [JSONValue] = []
+            func sample(_ phase: String) {
+                trace.append(["phase": .string(phase), "offset": .double(Double(sv.contentView.bounds.origin.y)),
+                              "height": .double(Double(sv.documentView?.frame.height ?? 0))])
+            }
+            func wheel(_ delta: Double, scroll: Int64, momentum m: Int64) {
+                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(delta), wheel2: 0, wheel3: 0) else { return }
+                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: scroll)
+                cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: m)
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: delta)
+                cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: delta / 10)
+                if let e = NSEvent(cgEvent: cg) { sv.scrollWheel(with: e) }
+            }
+            sample("start")
+            for i in 0..<frames {
+                wheel(dy, scroll: i == 0 ? 1 : 2, momentum: 0)
+                await settle(1.0 / 60)
+                sample("drag")
+            }
+            wheel(0, scroll: 4, momentum: 0)
+            var v = dy
+            for i in 0..<momentum {
+                v *= 0.94
+                wheel(v, scroll: 0, momentum: i == 0 ? 1 : 2)
+                await settle(1.0 / 60)
+                sample("momentum")
+            }
+            wheel(0, scroll: 0, momentum: 3)
+            await settle(0.6)
+            sample("end")
+            return .array(trace)
         case "debug.key":
             let w = try window(args, model: model)
             guard let spec = args["key"]?.stringValue else { throw ControlError("Missing \"key\"") }
@@ -152,6 +240,42 @@ enum DebugChannel {
         default:
             throw ControlError("Unknown debug command \"\(cmd)\"")
         }
+    }
+
+    /// The transcript's scroll view: the one with the tallest content in the window (the chat, not the composer or a card).
+    private static func chatScrollView(in w: NSWindow) -> NSScrollView? {
+        var best: NSScrollView?
+        func walk(_ v: NSView) {
+            if let s = v as? NSScrollView, let d = s.documentView, d.frame.height > (best?.documentView?.frame.height ?? 0), s.bounds.width > 300 { best = s }
+            v.subviews.forEach(walk)
+        }
+        if let root = w.contentView { walk(root) }
+        return best
+    }
+
+    /// A reply for `debug fill`: cycles through short text, a list, a code block and long prose so rows differ in height.
+    private static func fillReply(_ i: Int) -> [SessionUpdate] {
+        let long = (0..<(4 + i % 5)).map { "Paragraph \($0) about part \(i): the handler reads the request, checks the token, and hands it on to the next stage of the pipeline." }.joined(separator: "\n\n")
+        let body: String
+        // Every seventh reply embeds an image that loads after the row is laid out (it grows from a one-line placeholder),
+        // when /tmp/debug-fill.png exists: the late height change a real transcript has with images and file previews.
+        if i % 7 == 3, FileManager.default.fileExists(atPath: "/tmp/debug-fill.png") {
+            return [Fixtures.text("agent_message_chunk", "Screenshot for part \(i):\n\n![shot](/tmp/debug-fill.png)\n\nDone.")]
+        }
+        switch i % 4 {
+        case 0: body = "Short answer for part \(i)."
+        case 1: body = "Steps:\n\n" + (1...(3 + i % 4)).map { "- step \($0) of part \(i)" }.joined(separator: "\n")
+        case 2: body = "Here is the code:\n\n```swift\n" + (0..<(5 + i % 12)).map { "let value\($0) = compute(part: \(i), index: \($0))" }.joined(separator: "\n") + "\n```\n\nThat is all."
+        default: body = long
+        }
+        var out: [SessionUpdate] = []
+        if i % 3 == 0 { out.append(Fixtures.text("agent_thought_chunk", "Thinking about part \(i): " + String(repeating: "weighing the options. ", count: 4 + i % 9))) }
+        if i % 5 == 1 {
+            let log = (0..<(8 + i % 30)).map { "line \($0) of output for part \(i)" }.joined(separator: "\n")
+            out.append(Fixtures.tool("fill-\(i)", "Run tests for part \(i)", kind: .execute, command: "go test ./part\(i)/...", toolName: "Bash", output: log, exit: 0))
+        }
+        out.append(Fixtures.text("agent_message_chunk", body))
+        return out
     }
 
     private typealias AXNode = NSObject & NSAccessibilityProtocol

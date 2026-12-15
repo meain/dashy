@@ -152,7 +152,7 @@ struct TranscriptView: View {
         }.map(\.id)
     }
 
-    /// Ends the auto-load compensation once the content height hasn't changed for `delay` seconds.
+    /// Ends the auto-load compensation once the content height has been still for `delay` seconds (slow image and file loads in the new rows still grow them after they are laid out).
     private func endLoad(after delay: Double) {
         loadToken += 1
         let token = loadToken
@@ -314,11 +314,11 @@ struct TranscriptView: View {
                     guard m.height != last else { return }
                     loadHeight = m.height
                     position.scrollTo(y: m.offset + (m.height - last))
-                    endLoad(after: 0.3)
+                    endLoad(after: 1.0)
                 } else if m.offset < 600, hidden > 0 {
                     loadHeight = m.height
                     windowSize += Self.scrollPage
-                    endLoad(after: 0.5)
+                    endLoad(after: 1.0)
                 }
             }
             .onAppear {
