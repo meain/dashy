@@ -14,29 +14,13 @@ struct TranscriptView: View {
     @FocusState private var findFocused: Bool
     /// Focus mode: the ids of the step rows opened to show their tool calls.
     @ViewState private var expandedRuns: Set<String> = []
-    /// Only the newest entries are laid out; the stack isn't lazy, so a long chat would cost every row on every update.
-    @ViewState private var windowSize: Int
-    private static let initialWindow = 10
-    private static let pageSize = 120
-    private static let scrollPage = 20
-    static let contentSpace = "chatContent"
-    private struct ScrollMetrics: Equatable { var offset: CGFloat; var height: CGFloat; var atBottom: Bool }
-    /// A bottom anchor keeps the distance to the bottom edge when content grows, which drags a reader who
-    /// scrolled up along with every new message. So it only applies while at the bottom; otherwise the
-    /// top edge stays put.
-    @ViewState private var atBottom: Bool
-    @ViewState private var position = ScrollPosition()
+    /// The chat is at its bottom edge (within 40 points); reported by the table.
+    @ViewState private var atBottom = true
     /// You scrolled while a message was being read, so the chat stops following the voice.
     @ViewState private var followPaused = false
-    /// Where each row sits in the content, and which row is the scroll anchor (see `rowMoved`).
-    @ViewState private var rows = RowFrames()
-    /// Earlier entries were just asked for and haven't been laid out yet; stops the next scroll tick asking again.
-    @ViewState private var loadPending = false
-    @ViewState private var loadToken = 0
-    /// The offset to go back to, from `TranscriptMemory`, applied once the restored rows have been laid out.
-    @ViewState private var pendingRestore: CGFloat?
-    /// False until the first layout has settled; the geometry handler ignores scroll changes before then.
-    @ViewState private var settled = false
+    /// The latest "scroll to" the table was asked for; a new token is a new request.
+    @ViewState private var scrollRequest: TranscriptScroll?
+    @ViewState private var scrollToken = 0
     /// Entries in the chat when you scrolled up; more than that puts a dot on "↓ Latest".
     @ViewState private var countWhenLeft: Int?
     /// The chat was scrolled a moment ago: the chat rail shows in full colour for a second after.
@@ -46,10 +30,11 @@ struct TranscriptView: View {
     init(agent: AgentSession, compact: Bool = false) {
         self.agent = agent
         self.compact = compact
-        // The pane is rebuilt for every agent. Always open at the newest entries: restoring an old scroll
-        // position loaded a long stretch of history and could land on very old messages.
-        _windowSize = ViewState(initialValue: Self.initialWindow)
-        _atBottom = ViewState(initialValue: true)
+    }
+
+    private func request(_ target: TranscriptScroll.Target) {
+        scrollToken += 1
+        scrollRequest = TranscriptScroll(token: scrollToken, target: target)
     }
 
     /// " · 14:32 · 3m 10s" for each turn-end divider: when the turn ended and how long it ran, from the user
@@ -154,56 +139,20 @@ struct TranscriptView: View {
         }.map(\.id)
     }
 
-    /// Scroll anchoring. The row at the top of the viewport is the anchor; whenever layout moves it (earlier entries
-    /// loaded above it, or a row above it grew once its image, file or diagram loaded) the offset follows by the
-    /// same amount, so what you are reading stays where it was. Growth below the viewport moves nothing, and at the
-    /// bottom the bottom anchor does the job.
-    private func rowMoved(_ id: String, _ frame: CGRect) {
-        let prev = rows.frames[id]
-        rows.frames[id] = frame
-        guard let prev, id == rows.anchorId, settled, !atBottom, pendingRestore == nil else { return }
-        let shift = frame.minY - prev.minY
-        guard abs(shift) > 0.5 else { return }
-        rows.offset += shift
-        loadPending = false
-        position.scrollTo(y: rows.offset)
-    }
-
-    /// The first row that ends below the top edge of the viewport, from the frames laid out so far.
-    private func anchorRow(at offset: CGFloat, in ids: [String]) -> String? {
-        let top = offset - (compact ? 10 : 16)
-        return ids.first { (rows.frames[$0]?.maxY ?? .infinity) > top }
-    }
-
-    private func noteLoad() {
-        loadPending = true
-        loadToken += 1
-        let token = loadToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if loadToken == token { loadPending = false } }
-    }
-
-    private func step(_ delta: Int, _ ids: [String], _ proxy: ScrollViewProxy) {
+    private func step(_ delta: Int, _ ids: [String]) {
         guard !ids.isEmpty else { return }
         matchIndex = (matchIndex + delta + ids.count) % ids.count
-        let id = ids[matchIndex]
-        let entries = agent.shownEntries
-        if let i = entries.firstIndex(where: { $0.id == id }), entries.count - i > windowSize {
-            // The match is above the window: show it, then scroll once it has been laid out.
-            windowSize = entries.count - i + 10
-            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
-        } else {
-            withAnimation { proxy.scrollTo(id, anchor: .center) }
-        }
+        request(.row(ids[matchIndex], animated: true))
     }
 
-    private func findBar(_ ids: [String], _ proxy: ScrollViewProxy) -> some View {
+    private func findBar(_ ids: [String]) -> some View {
         HStack(spacing: 8) {
             Icon("magnifyingglass", size: .small, role: .faint, framed: false)
             TextField("Find in chat", text: $query).textFieldStyle(.plain)
                 .focused($findFocused)
-                .onChange(of: query) { _, _ in matchIndex = -1; step(1, matches, proxy) }
+                .onChange(of: query) { _, _ in matchIndex = -1; step(1, matches) }
                 .onKeyPress(.return, phases: .down) { press in
-                    step(press.modifiers.contains(.shift) ? -1 : 1, ids, proxy)
+                    step(press.modifiers.contains(.shift) ? -1 : 1, ids)
                     return .handled
                 }
                 .onKeyPress(.escape) { finding = false; return .handled }
@@ -211,8 +160,8 @@ struct TranscriptView: View {
                 Text(ids.isEmpty ? "No matches" : "\(matchIndex + 1) of \(ids.count)")
                     .font(Typo.ui(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
             }
-            IconButton("chevron.up", help: "Previous match", size: .small) { step(-1, ids, proxy) }
-            IconButton("chevron.down", help: "Next match", size: .small) { step(1, ids, proxy) }
+            IconButton("chevron.up", help: "Previous match", size: .small) { step(-1, ids) }
+            IconButton("chevron.down", help: "Next match", size: .small) { step(1, ids) }
             IconButton("xmark", help: "Close", size: .small) { finding = false }
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
@@ -234,7 +183,6 @@ struct TranscriptView: View {
             let full = agent.subagentPrompt.map { [TranscriptEntry(id: "subagent-prompt", kind: .user, text: $0)] + feed.entries }
                 ?? feed.entries
             let all = agent.inFocusMode ? Self.focusFold(full, tools: tools, expanded: expandedRuns) : full
-            let hidden = max(0, all.count - windowSize)
             // Once per render, not per row: each per-row check scanned the whole transcript.
             let canRewind = agent.canRewindNow
             // While a turn runs, only what came before it can be branched from: the replies being written aren't in the log.
@@ -243,123 +191,89 @@ struct TranscriptView: View {
                 return Set(agent.entries[(u + 1)...].map(\.id))
             }()
             let summarizable = agent.summarizableEntryIds()
-            let stamps = Self.turnStamps(all, from: hidden)
+            let stamps = Self.turnStamps(all)
             // Messages still waiting in the adapter's queue, and the crash row that offers Continue.
             let queued = agent.queuedEntryIds
             let canWithdraw = !queued.isEmpty && agent.canWithdrawQueued
             let continueId = agent.continueEntryId(in: feed.entries)
-            ScrollViewReader { proxy in
-            ScrollView {
-                // Not lazy: exact heights let the bottom anchor land on the last message straight away
-                // instead of scrolling while estimated rows get measured.
-                VStack(alignment: .leading, spacing: 12) {
-                    if hidden > 0 {
-                        Button("Show \(min(hidden, Self.pageSize)) earlier of \(hidden) hidden entries") {
-                            windowSize += Self.pageSize
-                        }
-                        .buttonStyle(.dashyBorderless)
-                        .controlSize(.small)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
+            // Rows after the entries: the live shell, the working line and the rewinding note.
+            let tail: [String] = (agent.liveShell != nil ? ["tail-shell"] : [])
+                + (agent.isWorking && agent.pending.isEmpty ? ["tail-working"] : [])
+                + (agent.isRewinding ? ["tail-rewind"] : [])
+            let rowIds = all.map(\.id) + tail
+            let hpad: CGFloat = compact ? 14 : 20
+            let vpad: CGFloat = compact ? 10 : 16
+            TranscriptTable(ids: rowIds, rowView: { i in
+                let content: AnyView
+                if i < all.count {
+                    let e = all[i]
+                    if case .notice(let sev) = e.kind, sev == Self.focusSteps {
+                        content = AnyView(FocusStepsRow(text: e.text, open: expandedRuns.contains(e.id)) {
+                            if !expandedRuns.insert(e.id).inserted { expandedRuns.remove(e.id) }
+                        })
+                    } else {
+                        content = AnyView(
+                            EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
+                                      canRewind: canRewind && !inFlight.contains(e.id), canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
+                                      queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
+                                .equatable()
+                                .background {
+                                    if let k = matchPos[e.id] {
+                                        RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(k == matchIndex ? 0.22 : 0.09))
+                                            .padding(.horizontal, -6).padding(.vertical, -3)
+                                    } else if jumpFlash == e.id {
+                                        RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
+                                            .padding(.horizontal, -6).padding(.vertical, -3)
+                                    }
+                                })
                     }
-                    ForEach(hidden > 0 ? Array(all[hidden...]) : all) { e in
-                        if case .notice(let sev) = e.kind, sev == Self.focusSteps {
-                            FocusStepsRow(text: e.text, open: expandedRuns.contains(e.id)) {
-                                if !expandedRuns.insert(e.id).inserted { expandedRuns.remove(e.id) }
-                            }
-                            .id(e.id)
-                            .trackFrame(e.id, rowMoved)
-                        } else {
-                        EntryView(agent: agent, entry: e, tool: e.toolCallId.flatMap { tools[$0] },
-                                  canRewind: canRewind && !inFlight.contains(e.id), canSummarize: summarizable.contains(e.id), turnStamp: stamps[e.id],
-                                  queued: queued.contains(e.id), canWithdraw: canWithdraw, offersContinue: continueId == e.id)
-                            .equatable()
-                            .id(e.id)
-                            .trackFrame(e.id, rowMoved)
-                            .background {
-                                if let i = matchPos[e.id] {
-                                    RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(i == matchIndex ? 0.22 : 0.09))
-                                        .padding(.horizontal, -6).padding(.vertical, -3)
-                                } else if jumpFlash == e.id {
-                                    RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.18))
-                                        .padding(.horizontal, -6).padding(.vertical, -3)
-                                }
-                            }
-                        }
-                    }
-                    if let live = agent.liveShell {
-                        LiveShellCard(live: live) { model.store.cancelShell(in: agent) }
-                    }
-                    if agent.isWorking && agent.pending.isEmpty {
-                        WorkingIndicator(agent: agent)
-                    }
-                    if agent.isRewinding {
-                        HStack(spacing: 6) {
+                } else {
+                    switch tail[i - all.count] {
+                    case "tail-shell":
+                        if let live = agent.liveShell {
+                            content = AnyView(LiveShellCard(live: live) { model.store.cancelShell(in: agent) })
+                        } else { content = AnyView(EmptyView()) }
+                    case "tail-working":
+                        content = AnyView(WorkingIndicator(agent: agent))
+                    default:
+                        content = AnyView(HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("Rewinding the conversation…").font(Typo.ui(size: 12)).foregroundStyle(.secondary)
-                        }
+                        })
                     }
                 }
-                .padding(.horizontal, compact ? 14 : 20)
-                .padding(.vertical, compact ? 10 : 16)
-                .coordinateSpace(.named(Self.contentSpace))
-                .frame(maxWidth: 980, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .defaultScrollAnchor(atBottom ? .bottom : .top)
-            .scrollPosition($position)
-            // Scrolling near the top pulls in the next page. Once its rows are laid out the offset is
-            // shifted by the height they added, in the same pass, so what was on screen stays put.
-            .onScrollGeometryChange(for: ScrollMetrics.self) {
-                ScrollMetrics(offset: $0.contentOffset.y, height: $0.contentSize.height,
-                              atBottom: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height < 40)
-            } action: { _, m in
-                // Back to where this chat was left, once its rows have been measured.
-                if let y = pendingRestore {
-                    guard m.height > 0 else { return }
-                    pendingRestore = nil
-                    position.scrollTo(y: y)
-                    return
+                let last = i == rowIds.count - 1
+                return AnyView(
+                    content
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, hpad)
+                        .padding(.top, i == 0 ? vpad : 0)
+                        .padding(.bottom, last ? vpad : 12)
+                        .frame(maxWidth: 980, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .environment(model)
+                        .dashyControls())
+            }, scroll: scrollRequest, onAtBottom: { now in
+                guard atBottom != now else { return }
+                atBottom = now
+                countWhenLeft = now ? nil : all.count
+            }, onUserScroll: { active in
+                if active, model.narrator.ownerId == agent.id { followPaused = true }
+                railWakeToken += 1
+                if active {
+                    railAwake = true
+                } else {
+                    let token = railWakeToken
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if railWakeToken == token { railAwake = false } }
                 }
-                // First layout: the bottom anchor may not be applied yet, so offset 0 isn't "scrolled up".
-                if !settled {
-                    if atBottom, !m.atBottom { position.scrollTo(edge: .bottom) }
-                    return
-                }
-                if atBottom != m.atBottom, !loadPending {
-                    atBottom = m.atBottom
-                    countWhenLeft = m.atBottom ? nil : all.count
-                    // Back at the bottom: drop the pages loaded while scrolled up, so a long read doesn't leave
-                    // hundreds of rows to lay out on every streamed update. The bottom anchor keeps the view still.
-                    if m.atBottom, windowSize > Self.initialWindow { windowSize = Self.initialWindow }
-                }
-                // Only a real scroll picks a new anchor: a layout shift leaves the offset alone until `rowMoved` corrects it.
-                let ids = hidden > 0 ? Array(all[hidden...].map(\.id)) : all.map(\.id)
-                if abs(m.offset - rows.offset) > 0.5 {
-                    rows.offset = m.offset
-                    // While earlier entries are being laid out the anchor stays, so the shift is measured on it.
-                    if !loadPending { rows.anchorId = anchorRow(at: m.offset, in: ids) }
-                } else if rows.anchorId == nil {
-                    rows.anchorId = anchorRow(at: m.offset, in: ids)
-                }
-                if m.offset < 600, hidden > 0, !loadPending {
-                    noteLoad()
-                    windowSize += Self.scrollPage
-                }
-            }
-            .onAppear {
-                DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { settled = true }
-            }
+            })
             .safeAreaInset(edge: .trailing, spacing: 0) {
                 if model.store.settings.showsChatRail, ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !atBottom, pendingRestore == nil {
-                    LatestPill(hasNew: all.count > (countWhenLeft ?? all.count)) {
-                        withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(edge: .bottom) }
-                    }
-                    .padding(.trailing, compact ? 14 : 20).padding(.bottom, 10)
+                if !atBottom {
+                    LatestPill(hasNew: all.count > (countWhenLeft ?? all.count)) { request(.bottom(animated: true)) }
+                        .padding(.trailing, compact ? 14 : 20).padding(.bottom, 10)
                 }
             }
             // Sending a message jumps to the very bottom, even from far up the chat.
@@ -367,9 +281,9 @@ struct TranscriptView: View {
                 guard new > old, !agent.isReplaying else { return }
                 atBottom = true
                 countWhenLeft = nil
-                DispatchQueue.main.async { position.scrollTo(edge: .bottom) }
+                request(.bottom(animated: false))
             }
-            .overlay(alignment: .top) { if finding { findBar(ids, proxy) } }
+            .overlay(alignment: .top) { if finding { findBar(ids) } }
             .overlay(alignment: .top) {
                 if agent.isReplaying {
                     ProgressView().progressViewStyle(.linear).controlSize(.small)
@@ -380,30 +294,12 @@ struct TranscriptView: View {
             .onChange(of: model.narrator.followTarget) { _, target in
                 guard let target, model.store.settings.speechFollows, !followPaused,
                       model.narrator.ownerId == agent.id, model.isShowing(agent) else { return }
-                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(target, anchor: .center) }
+                request(.row(target, animated: true))
             }
             .onChange(of: model.narrator.messageId) { _, _ in followPaused = false }
-            .onScrollPhaseChange { _, phase in
-                if phase == .interacting, model.narrator.ownerId == agent.id { followPaused = true }
-                railWakeToken += 1
-                if phase != .idle {
-                    railAwake = true
-                } else {
-                    let token = railWakeToken
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if railWakeToken == token { railAwake = false } }
-                }
-            }
             .onChange(of: model.chatJump?.token) { _, _ in
                 guard let jump = model.chatJump, jump.agent == agent.id else { return }
-                let entries = agent.shownEntries
-                guard let i = entries.firstIndex(where: { $0.id == jump.entry }) else { return }
-                if entries.count - i > windowSize {
-                    // Above the window: show it, then scroll once it has been laid out.
-                    windowSize = entries.count - i + 10
-                    DispatchQueue.main.async { proxy.scrollTo(jump.entry, anchor: .center) }
-                } else {
-                    withAnimation { proxy.scrollTo(jump.entry, anchor: .center) }
-                }
+                request(.row(jump.entry, animated: true))
                 jumpFlash = jump.entry
                 let token = jump.token
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
@@ -415,7 +311,6 @@ struct TranscriptView: View {
                 guard model.isShowing(agent) else { return }
                 finding = true
                 findFocused = true
-            }
             }
         }
     }
@@ -1325,16 +1220,3 @@ struct FocusStepsRow: View {
     }
 }
 
-/// Row positions in the transcript's content space, kept outside SwiftUI's state so reading them costs nothing.
-final class RowFrames {
-    var frames: [String: CGRect] = [:]
-    var anchorId: String?
-    var offset: CGFloat = 0
-}
-
-private extension View {
-    /// Reports the view's frame in the transcript content whenever layout changes it (scrolling doesn't).
-    func trackFrame(_ id: String, _ moved: @escaping (String, CGRect) -> Void) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptView.contentSpace)) } action: { moved(id, $0) }
-    }
-}

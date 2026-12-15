@@ -198,18 +198,23 @@ enum DebugChannel {
             let frames = max(1, args["frames"]?.intValue ?? 20)
             let momentum = max(0, args["momentum"]?.intValue ?? 40)
             var trace: [JSONValue] = []
+            // The row at the top when the gesture starts, tracked by its distance from the top edge: with the content
+            // anchored this changes by exactly the scroll delta, however rows above get measured or loaded.
+            let tbl = sv.documentView as? NSTableView
+            let refRow = tbl.map { $0.row(at: NSPoint(x: 0, y: sv.contentView.bounds.minY + 1)) } ?? -1
             func sample(_ phase: String) {
+                let ref = (tbl != nil && refRow >= 0) ? Double(tbl!.rect(ofRow: refRow).minY - sv.contentView.bounds.minY) : 0
                 trace.append(["phase": .string(phase), "offset": .double(Double(sv.contentView.bounds.origin.y)),
-                              "height": .double(Double(sv.documentView?.frame.height ?? 0))])
+                              "height": .double(Double(sv.documentView?.frame.height ?? 0)), "ref": .double(ref)])
             }
             func wheel(_ delta: Double, scroll: Int64, momentum m: Int64) {
-                guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(delta), wheel2: 0, wheel3: 0) else { return }
-                cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-                cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: scroll)
-                cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: m)
-                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: delta)
-                cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: delta / 10)
-                if let e = NSEvent(cgEvent: cg) { sv.scrollWheel(with: e) }
+                // A stock NSScrollView ignores a synthetic wheel event, so the drag phase moves the clip view by the
+                // delta itself, the way the real event would (not flagged as programmatic by the app).
+                guard scroll == 1 || scroll == 2, delta != 0 else { return }
+                let clip = sv.contentView
+                let maxY = max(0, (sv.documentView?.frame.height ?? 0) - clip.bounds.height)
+                clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: min(max(0, clip.bounds.origin.y - CGFloat(delta)), maxY)))
+                sv.reflectScrolledClipView(clip)
             }
             sample("start")
             for i in 0..<frames {

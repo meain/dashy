@@ -591,11 +591,15 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
                                                         "frames": .int(rest.count > 1 ? Int(rest[1]) ?? 20 : 20),
                                                         "momentum": .int(rest.count > 2 ? Int(rest[2]) ?? 40 : 40)])
             var last: Double?
+            var lastRef: Double?
             for (i, m) in (r.arrayValue ?? []).enumerated() {
                 let off = m["offset"]?.doubleValue ?? 0
                 let step = last.map { off - $0 } ?? 0
                 last = off
-                out("\(i)\t\(m["phase"]?.stringValue ?? "")\toffset \(Int(off))\tstep \(Int(step))\theight \(Int(m["height"]?.doubleValue ?? 0))")
+                let ref = m["ref"]?.doubleValue ?? 0
+                let refStep = lastRef.map { ref - $0 } ?? 0
+                lastRef = ref
+                out("\(i)\t\(m["phase"]?.stringValue ?? "")\toffset \(Int(off))\tstep \(Int(step))\tref \(Int(ref))\trefstep \(Int(refStep))\theight \(Int(m["height"]?.doubleValue ?? 0))")
             }
         case "windows":
             guard rest.isEmpty else { return usage() }
