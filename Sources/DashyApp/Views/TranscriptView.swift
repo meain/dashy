@@ -27,8 +27,10 @@ struct TranscriptView: View {
     @ViewState private var position = ScrollPosition()
     /// You scrolled while a message was being read, so the chat stops following the voice.
     @ViewState private var followPaused = false
-    /// Content height when an auto-load started; non-nil until the added rows have been measured.
-    @ViewState private var heightBeforeLoad: CGFloat?
+    /// The last content height seen since an auto-load started; non-nil until the added rows have settled.
+    /// Rows measure in several passes (markdown, code, diffs, images), so every growth is compensated, not just the first.
+    @ViewState private var loadHeight: CGFloat?
+    @ViewState private var loadToken = 0
     /// The offset to go back to, from `TranscriptMemory`, applied once the restored rows have been laid out.
     @ViewState private var pendingRestore: CGFloat?
     /// False until the first layout has settled; the geometry handler ignores scroll changes before then.
@@ -148,6 +150,15 @@ struct TranscriptView: View {
             default: return false
             }
         }.map(\.id)
+    }
+
+    /// Ends the auto-load compensation once the content height hasn't changed for `delay` seconds.
+    private func endLoad(after delay: Double) {
+        loadToken += 1
+        let token = loadToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if loadToken == token { loadHeight = nil }
+        }
     }
 
     private func step(_ delta: Int, _ ids: [String], _ proxy: ScrollViewProxy) {
@@ -291,20 +302,23 @@ struct TranscriptView: View {
                     if atBottom, !m.atBottom { position.scrollTo(edge: .bottom) }
                     return
                 }
-                if atBottom != m.atBottom, heightBeforeLoad == nil {
+                if atBottom != m.atBottom, loadHeight == nil {
                     atBottom = m.atBottom
                     countWhenLeft = m.atBottom ? nil : all.count
                     // Back at the bottom: drop the pages loaded while scrolled up, so a long read doesn't leave
                     // hundreds of rows to lay out on every streamed update. The bottom anchor keeps the view still.
                     if m.atBottom, windowSize > Self.initialWindow { windowSize = Self.initialWindow }
                 }
-                if let before = heightBeforeLoad {
-                    guard m.height != before else { return }
-                    heightBeforeLoad = nil
-                    position.scrollTo(y: m.offset + (m.height - before))
+                if let last = loadHeight {
+                    // A load is settling: shift by each growth, and end it once the height has been still for a moment.
+                    guard m.height != last else { return }
+                    loadHeight = m.height
+                    position.scrollTo(y: m.offset + (m.height - last))
+                    endLoad(after: 0.3)
                 } else if m.offset < 600, hidden > 0 {
-                    heightBeforeLoad = m.height
+                    loadHeight = m.height
                     windowSize += Self.scrollPage
+                    endLoad(after: 0.5)
                 }
             }
             .onAppear {
