@@ -269,6 +269,25 @@ private func makeStore(_ titles: [String]) -> (AgentStore, [AgentSession]) {
         }
     }
 
+    @Test func mcpSnoozeMapsToControl() async throws {
+        let log = LockedLog()
+        let s = server(log)
+        func call(_ name: String, _ args: JSONValue) async throws -> JSONValue {
+            try #require(await s.handle(["jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": ["name": .string(name), "arguments": args]]))
+        }
+        _ = try await call("snooze", ["until": "3h"])
+        var (cmd, args) = try #require(log.last)
+        #expect(cmd == "snooze" && args["until"]?.stringValue == "3h" && args["agent"]?.stringValue?.isEmpty == false)
+        _ = try await call("snooze", ["until": "tomorrow", "agent": "abcd"])
+        (cmd, args) = try #require(log.last)
+        #expect(args["agent"]?.stringValue == "abcd")
+        let bad = try await call("snooze", [:])
+        #expect(bad["result"]?["isError"]?.boolValue == true)
+        _ = try await call("unsnooze", [:])
+        (cmd, args) = try #require(log.last)
+        #expect(cmd == "unsnooze")
+    }
+
     @Test func mcpNewAgentMapsToStart() async throws {
         let log = LockedLog()
         let s = server(log)

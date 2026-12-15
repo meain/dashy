@@ -87,6 +87,11 @@ public final class MCPServer: @unchecked Sendable {
                           "keep": ["type": "boolean", "description": "Keep showing after the turn ends."]], required: ["text"]),
         Tool(name: "set_tag", description: "Label your card with a short tag (empty text removes it).",
              properties: ["tag": ["type": "string"]], required: ["tag"]),
+        Tool(name: "snooze", description: "Hide an agent from the Agents grid into the Later section until a time or event; it comes back on its own. Defaults to yourself. Only for work that has to wait: snoozing yourself while the user expects an answer hides your card.",
+             properties: ["until": ["type": "string", "description": "message (its next message or request), done (the end of its turn), 30m, 1h, 3h (any <n>m or <n>h, up to 14 days), tomorrow or monday (9:00 on the user's clock), or an ISO 8601 time in the future."],
+                          "agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title; omit for yourself."]], required: ["until"]),
+        Tool(name: "unsnooze", description: "Bring a snoozed agent back to the Agents grid now. Defaults to yourself.",
+             properties: ["agent": ["type": "string", "description": "Id, id prefix (4+ characters) or part of the title; omit for yourself."]]),
         Tool(name: "notify", description: "Post a desktop notification. Clicking it opens you. Only for something a person should look at now.",
              properties: ["body": ["type": "string"], "title": ["type": "string", "description": "Defaults to your title."],
                           "level": ["type": "string", "enum": ["info", "warn", "error"]]], required: ["body"]),
@@ -246,6 +251,10 @@ public final class MCPServer: @unchecked Sendable {
             return ("start", o)
         case "set_status": return ("status", with([("text", a["text"]), ("progress", a["progress"]), ("keep", a["keep"])]))
         case "set_tag": return ("tag", with([("tag", a["tag"])]))
+        case "snooze", "unsnooze":
+            if name == "snooze", a["until"]?.stringValue?.isEmpty != false { throw ControlError("Missing until") }
+            let target: JSONValue = a["agent"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }.map { .string($0) } ?? .string(agentId)
+            return (name, JSONValue.object(["agent": target, "until": a["until"] ?? .null]))
         case "notify": return ("notify", with([("body", a["body"]), ("title", a["title"]), ("level", a["level"])]))
         case "open": return ("open", with([("target", a["target"])]))
         case "widget_set": return ("widget.set", with([("id", a["id"]), ("title", a["title"]), ("blocks", a["blocks"]), ("summary", a["summary"]),
