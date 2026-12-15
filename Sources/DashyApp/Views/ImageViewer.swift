@@ -39,6 +39,17 @@ struct ViewerItem: Identifiable, Hashable {
     /// Loads a markdown image source of any of the three kinds. Kept in `linkCache`, so a message scrolled back
     /// into view (or redrawn after an agent switch) doesn't fetch or read the image again; a local file is keyed
     /// by its modification date too, so one rewritten on disk loads afresh.
+    /// The image if `loadLink` has already loaded it, without waiting: a recycled transcript row can start with its
+    /// picture instead of a one-line placeholder that would change the row's height twice.
+    nonisolated static func cachedLink(_ src: String) -> NSImage? {
+        if src.hasPrefix("http://") || src.hasPrefix("https://") { return linkCache.object(forKey: src as NSString) }
+        var path = src
+        if let url = URL(string: src), url.isFileURL { path = url.path }
+        path = (path as NSString).expandingTildeInPath
+        let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        return linkCache.object(forKey: "\(path)|\(modified?.timeIntervalSinceReferenceDate ?? 0)" as NSString)
+    }
+
     nonisolated static func loadLink(_ src: String) async -> NSImage? {
         if src.hasPrefix("http://") || src.hasPrefix("https://") {
             let key = src as NSString

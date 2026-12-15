@@ -501,7 +501,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT] [stream]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -564,7 +564,7 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
             out(r.prettyString)
         case "fill":
             guard rest.count >= 1 else { return usage() }
-            let r = try await debugCall("debug.fill", ["agent": .string(rest[0]), "count": .int(rest.count > 1 ? Int(rest[1]) ?? 100 : 100)])
+            let r = try await debugCall("debug.fill", ["agent": .string(rest[0]), "count": .int(rest.count > 1 ? Int(rest[1]) ?? 100 : 100), "stream": .bool(rest.contains("stream"))])
             out("\(r["agent"]?.stringValue ?? "?"): \(r["entries"]?.intValue ?? 0) entries")
         case "scroll":
             // scroll by DY [STEPS [DELAY]] | to Y | top | bottom: prints offset, height and viewport after each step.
@@ -591,14 +591,12 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
                                                         "frames": .int(rest.count > 1 ? Int(rest[1]) ?? 20 : 20),
                                                         "momentum": .int(rest.count > 2 ? Int(rest[2]) ?? 40 : 40)])
             var last: Double?
-            var lastRef: Double?
             for (i, m) in (r.arrayValue ?? []).enumerated() {
                 let off = m["offset"]?.doubleValue ?? 0
                 let step = last.map { off - $0 } ?? 0
                 last = off
                 let ref = m["ref"]?.doubleValue ?? 0
-                let refStep = lastRef.map { ref - $0 } ?? 0
-                lastRef = ref
+                let refStep = m["refstep"]?.doubleValue ?? 0
                 out("\(i)\t\(m["phase"]?.stringValue ?? "")\toffset \(Int(off))\tstep \(Int(step))\tref \(Int(ref))\trefstep \(Int(refStep))\theight \(Int(m["height"]?.doubleValue ?? 0))")
             }
         case "windows":

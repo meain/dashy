@@ -2280,6 +2280,15 @@ public final class AgentSession: Identifiable {
         refreshCardText()
     }
 
+    /// Add reply updates to the current turn, as a streaming agent would (fixtures and the debug channel only).
+    public func appendFixtureReply(updates: [SessionUpdate]) {
+        buildingFixture = true
+        for u in updates { handle(u) }
+        buildingFixture = false
+        flushChunks()
+        refreshCardText()
+    }
+
     /// Attach a fake pending request (fixtures only; never resolved by an agent).
     public func addFixturePending(_ kind: PendingRequest.Kind, toolCallId: String? = nil) {
         pending.append(PendingRequest(kind: kind, toolCallId: toolCallId))

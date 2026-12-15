@@ -147,7 +147,13 @@ enum DebugChannel {
             let a = try agent(args, model: model)
             let n = max(1, args["count"]?.intValue ?? 100)
             let start = a.entries.count
-            for i in 0..<n { a.appendFixtureTurn(prompt: "Question \(start + i): how does part \(i) work?", updates: fillReply(i)) }
+            // `stream` adds only replies, to the current turn, like a working agent: the turn number doesn't change, so
+            // the chat doesn't jump to the bottom the way it does when a message is sent.
+            let stream = args["stream"]?.boolValue == true
+            for i in 0..<n {
+                if stream { a.appendFixtureReply(updates: fillReply(i)) }
+                else { a.appendFixtureTurn(prompt: "Question \(start + i): how does part \(i) work?", updates: fillReply(i)) }
+            }
             model.store.selectedId = a.id
             await settle(0.5)
             return ["agent": .string(a.title), "entries": .int(a.entries.count)]
@@ -198,14 +204,23 @@ enum DebugChannel {
             let frames = max(1, args["frames"]?.intValue ?? 20)
             let momentum = max(0, args["momentum"]?.intValue ?? 40)
             var trace: [JSONValue] = []
-            // The row at the top when the gesture starts, tracked by its distance from the top edge: with the content
-            // anchored this changes by exactly the scroll delta, however rows above get measured or loaded.
+            // Frame by frame, the row that was at the top edge in the previous sample, by its distance from the top edge.
+            // With the content anchored it moves by exactly the scroll delta, however rows above it get measured or
+            // load; rows far below the viewport may change height unseen, so they are not tracked.
             let tbl = sv.documentView as? NSTableView
-            let refRow = tbl.map { $0.row(at: NSPoint(x: 0, y: sv.contentView.bounds.minY + 1)) } ?? -1
+            var tracked = tbl.map { $0.row(at: NSPoint(x: 0, y: sv.contentView.bounds.minY + 1)) } ?? -1
+            func dist(_ row: Int) -> Double { tbl.map { Double($0.rect(ofRow: row).minY - sv.contentView.bounds.minY) } ?? 0 }
+            var lastDist = tracked >= 0 ? dist(tracked) : 0
             func sample(_ phase: String) {
-                let ref = (tbl != nil && refRow >= 0) ? Double(tbl!.rect(ofRow: refRow).minY - sv.contentView.bounds.minY) : 0
+                var step = 0.0, d = 0.0
+                if let tbl, tracked >= 0 {
+                    d = dist(tracked)
+                    step = d - lastDist
+                    tracked = tbl.row(at: NSPoint(x: 0, y: sv.contentView.bounds.minY + 1))
+                    lastDist = tracked >= 0 ? dist(tracked) : 0
+                }
                 trace.append(["phase": .string(phase), "offset": .double(Double(sv.contentView.bounds.origin.y)),
-                              "height": .double(Double(sv.documentView?.frame.height ?? 0)), "ref": .double(ref)])
+                              "height": .double(Double(sv.documentView?.frame.height ?? 0)), "ref": .double(d), "refstep": .double(step)])
             }
             func wheel(_ delta: Double, scroll: Int64, momentum m: Int64) {
                 // A stock NSScrollView ignores a synthetic wheel event, so the drag phase moves the clip view by the

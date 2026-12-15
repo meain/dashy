@@ -275,6 +275,12 @@ struct MarkdownImage: View {
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(\.viewerAgent) private var agent
 
+    init(alt: String, src: String) {
+        self.alt = alt
+        self.src = src
+        _image = ViewState(initialValue: ViewerItem.cachedLink(src))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // The source above the picture, so it can be copied or checked.
@@ -295,7 +301,7 @@ struct MarkdownImage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: src) {
-            image = nil; failed = false
+            image = ViewerItem.cachedLink(src); failed = false
             let loaded = await ViewerItem.loadLink(src)
             if loaded == nil { failed = true } else { image = loaded }
         }

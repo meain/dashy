@@ -198,7 +198,12 @@ struct TranscriptTable: NSViewRepresentable {
             defer { measuring = false }
             var changed: [Int: CGFloat] = [:]
             for row in rows where row < ids.count {
-                guard let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TranscriptCell else { continue }
+                // A row the table hasn't laid out yet has no view; measure a detached one rather than leave it at the estimate.
+                let cell = (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TranscriptCell) ?? {
+                    let c = TranscriptCell()
+                    c.set(rowView(row), width: currentWidth)
+                    return c
+                }()
                 let h = max(1, ceil(cell.fittingHeight()))
                 let old = heights[ids[row]]
                 if old == nil { measuredTotal += h; measuredCount += 1 }

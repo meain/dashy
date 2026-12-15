@@ -201,6 +201,7 @@ struct TranscriptView: View {
                 + (agent.isWorking && agent.pending.isEmpty ? ["tail-working"] : [])
                 + (agent.isRewinding ? ["tail-rewind"] : [])
             let rowIds = all.map(\.id) + tail
+            let railShown = model.store.settings.showsChatRail && ChatRail.shows(all)
             let hpad: CGFloat = compact ? 14 : 20
             let vpad: CGFloat = compact ? 10 : 16
             TranscriptTable(ids: rowIds, rowView: { i in
@@ -267,8 +268,10 @@ struct TranscriptView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if railWakeToken == token { railAwake = false } }
                 }
             })
-            .safeAreaInset(edge: .trailing, spacing: 0) {
-                if model.store.settings.showsChatRail, ChatRail.shows(all) { ChatRail(agent: agent, entries: all, awake: railAwake) }
+            // Beside the table, not a safe-area inset: an AppKit view ignores insets and would sit under the rail.
+            .padding(.trailing, railShown ? ChatRail.stripWidth : 0)
+            .overlay(alignment: .trailing) {
+                if railShown { ChatRail(agent: agent, entries: all, awake: railAwake) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom {
