@@ -18,7 +18,15 @@ import Observation
     @ObservationIgnored private var trailing: DispatchWorkItem?
     @ObservationIgnored private var queued = false
 
+    /// The shortest wait between two updates of the chat: ten a second while they are cheap.
     static let interval: TimeInterval = 0.1
+    /// The longest, for a chat whose updates are slow to draw.
+    static let slowestInterval: TimeInterval = 0.4
+    /// A chat may keep the main thread busy about one part in this many: after an update that took `cost` seconds
+    /// to draw, the next waits `cost * share`. Without it a streaming chat spent 40% of the main thread, and every
+    /// click in the window queued behind its layout passes.
+    static let share = 5.0
+    @ObservationIgnored private var wait = TranscriptFeed.interval
 
     private static var feeds: [UUID: TranscriptFeed] = [:]
 
@@ -64,7 +72,7 @@ import Observation
     /// another change gets there first.
     private func settle() {
         queued = false
-        let wait = Self.interval - Date().timeIntervalSince(lastPublish)
+        let wait = self.wait - Date().timeIntervalSince(lastPublish)
         if wait <= 0 { publish(); return }
         track()
         guard trailing == nil else { return }
@@ -81,5 +89,22 @@ import Observation
         entries = agent.shownEntries
         tools = agent.shownTools
         track()
+        measureCost(from: CFAbsoluteTimeGetCurrent())
+    }
+
+    /// How long the main thread stays busy after this update (the chat's layout and drawing run in the same pass,
+    /// before the run loop next sleeps), and the wait that keeps the chat to its share.
+    private func measureCost(from t0: CFAbsoluteTime) {
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 0) { [weak self] obs, _ in
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), obs, .commonModes)
+            let cost = CFAbsoluteTimeGetCurrent() - t0
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Smoothed, so one slow pass (a row built for the first time) doesn't slow the stream for long.
+                let target = min(Self.slowestInterval, max(Self.interval, cost * Self.share))
+                self.wait = self.wait * 0.6 + target * 0.4
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
     }
 }

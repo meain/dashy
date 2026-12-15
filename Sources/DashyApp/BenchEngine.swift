@@ -340,6 +340,8 @@ enum BenchEngine {
                                     "**typing**", "stays", "smooth.", "\n\n-", "Next", "it", "reads", "the", "log", "and",
                                     "renders", "a", "`diff`", "for", "review.", "\n\n"]
 
+        /// Ticks (20 ms each) before the stream starts a new message; 10 by default, long values stream one growing reply.
+        static let messageTicks = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_MSGTICKS"].flatMap(Int.init) ?? 10
         static let noTools = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_NOTOOLS"] != nil
         init(sessions: [AgentSession]) { self.sessions = sessions }
 
@@ -364,7 +366,7 @@ enum BenchEngine {
                     sent += 1
                 }
             }
-            if tick % 10 == 0 { message = UUID().uuidString }
+            if tick % Self.messageTicks == 0 { message = UUID().uuidString }
             if ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_DIFF"] != nil, let s = sessions.first { diff(s) }
         }
 
