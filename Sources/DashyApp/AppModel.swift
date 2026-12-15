@@ -136,6 +136,7 @@ final class AppModel {
                 let existing = drafts[a.id] ?? ""
                 drafts[a.id] = existing.isEmpty ? text : existing + "\n" + text
                 linkDrafts.insert(a.id)
+                filePopupState = nil  // a link sent from the file popup: close it so the filled composer is visible
                 focus(a)
             case .open(let ref, let tab):
                 let a = try linkedAgent(ref)

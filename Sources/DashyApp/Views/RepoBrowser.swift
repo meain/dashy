@@ -505,7 +505,10 @@ struct RepoFileViewer: View {
                             }
                             .padding(6).frame(width: 190).dashyControls()
                         }
-                    IconButton("arrow.up.forward.square", help: "Open in the external editor") { model.openInEditor(full) }
+                    IconButton("arrow.up.forward.square", help: "Open in the external editor (closes this popup)") {
+                        model.openInEditor(full)
+                        onClose?()
+                    }
                         .padding(.leading, 12)
                     if let onToggleSize {
                         IconButton(sizeExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -1172,7 +1175,12 @@ private struct HTMLFileView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            if action.navigationType == .linkActivated, let url = action.request.url {
+            // A `dashy://` link (a link click, or a script setting `location.href`, like the html-picker's Send button)
+            // goes to Dashy's own handler. WebKit can't load the scheme itself, so allowing it would do nothing.
+            if let url = action.request.url, let scheme = url.scheme?.lowercased(), LinkRouter.schemes.contains(scheme) {
+                _ = MarkdownText.launch(url)
+                decisionHandler(.cancel)
+            } else if action.navigationType == .linkActivated, let url = action.request.url {
                 NSWorkspace.shared.open(url)
                 decisionHandler(.cancel)
             } else {
