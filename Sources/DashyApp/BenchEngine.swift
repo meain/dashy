@@ -434,6 +434,109 @@ enum BenchEngine {
         }
     }
 
+    // MARK: Chat
+
+    /// The transcript on its own: opening a chat, a streamed chunk into its last message, and scrolling up through
+    /// it, for chats of 100 and 1000 turns (`DASHY_BENCH_CHAT_TURNS` sets one count). Main-thread busy time, with
+    /// layout and drawing forced and the run loop left to settle, so rows built or measured later count.
+    static func chat(_ out: BenchOutput) {
+        let counts = ProcessInfo.processInfo.environment["DASHY_BENCH_CHAT_TURNS"].flatMap(Int.init).map { [$0] } ?? [100, 1000]
+        for turns in counts {
+            let r = Fixtures.record("Chat bench \(turns)", project: "dashy", ago: 30, cost: 0.1)
+            let session = AgentSession.fixture(record: r, updates: [], prompts: [])
+            for i in 0..<turns {
+                session.appendFixtureTurn(prompt: "Question \(i): how does part \(i) work?", updates: DebugChannel.fillReply(i))
+            }
+            let store = AgentStore(persistence: nil)
+            store.load(fixtures: [session])
+            let model = AppModel(store: store)
+            model.isActive = false
+            model.select(session.id)
+            let size = NSSize(width: 520, height: 900)
+            let w = OffscreenWindow(size: size, styleMask: [.titled, .closable, .resizable, .fullSizeContentView])
+            let name = "chat.t\(turns)"
+            out.count("\(name).entries", session.entries.count)
+
+            // `DASHY_BENCH_CHAT_REOPEN=N`: only open and close this chat N times, the cost of switching to an agent
+            // (the first open carries one-off start-up costs and is left out of the median).
+            if let n = ProcessInfo.processInfo.environment["DASHY_BENCH_CHAT_REOPEN"].flatMap(Int.init) {
+                var opens: [Double] = []
+                for _ in 0..<n {
+                    let b = MainBusy()
+                    b.begin()
+                    let w2 = OffscreenWindow(size: size, styleMask: [.titled, .closable, .resizable, .fullSizeContentView])
+                    let h2 = NSHostingView(rootView: TranscriptView(agent: session, compact: true).environment(model)
+                        .font(Typo.ui(size: 13)).frame(width: size.width, height: size.height))
+                    w2.contentView = h2
+                    w2.orderFrontRegardless()
+                    h2.layoutSubtreeIfNeeded()
+                    w2.displayIfNeeded()
+                    settle(0.3)
+                    opens.append(b.end())
+                    w2.orderOut(nil)
+                    w2.contentView = nil
+                    settle(0.1)
+                }
+                out.metric("\(name).reopen_busy_median_ms", median(Array(opens.dropFirst())), "ms")
+                continue
+            }
+
+            let busy = MainBusy()
+            busy.begin()
+            let host = NSHostingView(rootView: TranscriptView(agent: session, compact: true).environment(model)
+                .font(Typo.ui(size: 13)).frame(width: size.width, height: size.height))
+            w.contentView = host
+            w.orderFrontRegardless()
+            host.layoutSubtreeIfNeeded()
+            w.displayIfNeeded()
+            settle(1)
+            out.metric("\(name).open_busy_ms", busy.end(), "ms")
+
+            func scrollView() -> NSScrollView? {
+                var best: NSScrollView?
+                func walk(_ v: NSView) {
+                    if let s = v as? NSScrollView, let d = s.documentView, d.frame.height > (best?.documentView?.frame.height ?? 0), s.bounds.width > 300 { best = s }
+                    v.subviews.forEach(walk)
+                }
+                if let root = w.contentView { walk(root) }
+                return best
+            }
+
+            // A chunk streamed into the last message, ten times a second like a working agent.
+            var updates: [Double] = []
+            for i in 0..<30 {
+                busy.begin()
+                session.appendFixtureReply(updates: [Fixtures.text("agent_message_chunk", " streamed words \(i)", "bench-chat-stream")])
+                settle(0.12)
+                host.layoutSubtreeIfNeeded()
+                w.displayIfNeeded()
+                updates.append(busy.end())
+            }
+            out.metric("\(name).stream_update_busy_median_ms", median(updates), "ms")
+            out.metric("\(name).stream_update_busy_max_ms", updates.max() ?? 0, "ms")
+
+            // Scrolling up 40 steps of 150 points, a step every 50 ms.
+            var steps: [Double] = []
+            if let sv = scrollView() {
+                for _ in 0..<40 {
+                    busy.begin()
+                    let clip = sv.contentView
+                    clip.scroll(to: NSPoint(x: 0, y: max(0, clip.bounds.origin.y - 150)))
+                    sv.reflectScrolledClipView(clip)
+                    settle(0.05)
+                    host.layoutSubtreeIfNeeded()
+                    w.displayIfNeeded()
+                    steps.append(busy.end())
+                }
+            }
+            out.metric("\(name).scroll_step_busy_median_ms", median(steps), "ms")
+            out.metric("\(name).scroll_step_busy_max_ms", steps.max() ?? 0, "ms")
+            w.orderOut(nil)
+            w.contentView = nil
+            settle(0.3)
+        }
+    }
+
     // MARK: Review
 
     /// Loads the review model for a fixture repo whose working copy changes ~3,500 lines over 50 files, and

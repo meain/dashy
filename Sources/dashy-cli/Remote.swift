@@ -501,7 +501,7 @@ func runNoteRemote(_ a: RemoteArgs) async -> Int32 {
 /// to the debug socket (never the primary's), and the app refuses it anywhere else.
 func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
     func usage() -> Int32 {
-        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT] [stream]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
+        errOut("usage: dashy-cli debug shot [--window main|quick|review|sheet|NAME] OUT.png\n       dashy-cli debug click X Y [--window W]  |  debug type TEXT [--window W]  |  debug key KEY [--window W]  |  debug text  |  debug web JS  |  debug ax  |  debug press X Y  |  debug select AGENT  |  debug mods [option,command]  |  debug composer AGENT  |  debug filepopup AGENT PATH  |  debug fill AGENT [COUNT] [stream]  |  debug flick [DY [FRAMES [MOMENTUM]]]  |  debug wheelover [DY]  |  debug scroll by DY [STEPS [DELAY]] | to Y | top | bottom  |  debug btw AGENT [QUESTION]  |  debug sidechat AGENT [allow|deny]  |  debug windows")
         return 2
     }
     setenv("DASHY_DEBUG", "1", 1)
@@ -585,6 +585,10 @@ func runDebugRemote(_ a: RemoteArgs) async -> Int32 {
             for (i, m) in (r.arrayValue ?? []).enumerated() {
                 out("\(i)\toffset \(Int(m["offset"]?.doubleValue ?? 0))\theight \(Int(m["height"]?.doubleValue ?? 0))\tviewport \(Int(m["viewport"]?.doubleValue ?? 0))")
             }
+        case "wheelover":
+            // wheelover [DY]: a vertical wheel event over the first code block or table on screen; the chat must scroll.
+            let r = try await debugCall("debug.wheelover", ["window": window, "dy": .double(rest.first.flatMap(Double.init) ?? 60)])
+            out(r.prettyString)
         case "flick":
             // flick [DY [FRAMES [MOMENTUM]]]: a trackpad swipe (positive DY scrolls up); prints offset and height per frame.
             let r = try await debugCall("debug.flick", ["window": window, "dy": .double(rest.count > 0 ? Double(rest[0]) ?? 20 : 20),

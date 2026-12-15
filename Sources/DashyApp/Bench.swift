@@ -15,7 +15,7 @@ import SwiftUI
 /// `scripts/bench.sh` runs it several times and compares runs. `all` loads archived agents too for the ui step.
 @MainActor
 enum BenchRunner {
-    static let steps = ["launch", "save", "replay", "stream", "review", "ui"]
+    static let steps = ["launch", "save", "replay", "stream", "chat", "review", "ui"]
 
     static func run() {
         let args = CommandLine.arguments
@@ -49,6 +49,7 @@ enum BenchRunner {
         if only.contains("save") { BenchEngine.save(out, data: data, state: state) }
         if only.contains("replay") { BenchEngine.replay(out, logs: logs) }
         if only.contains("stream") { BenchEngine.stream(out) }
+        if only.contains("chat") { BenchEngine.chat(out) }
         if only.contains("review") { BenchEngine.review(out) }
         if only.contains("ui") { ui(out, state: state, all: args.contains("all")) }
 

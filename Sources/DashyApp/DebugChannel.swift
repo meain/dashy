@@ -193,6 +193,34 @@ enum DebugChannel {
                 }
             }
             return .array(trace)
+        case "debug.wheelover":
+            // A vertical wheel event with the pointer over the first nested scroll view on screen (a code block or
+            // table scrolls sideways on its own): the chat must still scroll. Reports whether the event was routed
+            // to the chat and how far the offset moved.
+            let w = try window(args, model: model)
+            guard let sv = chatScrollView(in: w), let table = sv.documentView as? NSTableView,
+                  let coordinator = table.delegate as? TranscriptTable.Coordinator else { throw ControlError("No transcript table in this window") }
+            var inner: NSScrollView?
+            func walk(_ v: NSView) {
+                if inner != nil { return }
+                if let s = v as? NSScrollView, s !== sv, s.window != nil {
+                    let r = s.convert(s.bounds, to: sv.contentView)
+                    if sv.contentView.bounds.contains(CGPoint(x: r.midX, y: r.midY)) { inner = s; return }
+                }
+                v.subviews.forEach(walk)
+            }
+            walk(table)
+            guard let target = inner else { throw ControlError("No nested scroll view on screen; scroll to a code block first") }
+            let center = target.convert(NSPoint(x: target.bounds.midX, y: target.bounds.midY), to: nil)
+            let dy = args["dy"]?.doubleValue ?? 60
+            guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: Int32(dy), wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: cg) else { throw ControlError("Could not build the event") }
+            let before = sv.contentView.bounds.origin.y
+            let routed = coordinator.route(event, at: center)
+            await settle(0.3)
+            return ["routed": .bool(routed), "before": .double(Double(before)), "after": .double(Double(sv.contentView.bounds.origin.y)),
+                    "innerHeight": .double(Double(target.documentView?.frame.height ?? 0)),
+                    "innerViewport": .double(Double(target.contentView.bounds.height))]
         case "debug.flick":
             // A trackpad gesture: `frames` scroll-wheel events (phase began/changed/ended) of `dy` points each at 60 Hz,
             // then momentum events that decay, delivered to the transcript's scroll view as real `NSEvent`s with
@@ -274,7 +302,7 @@ enum DebugChannel {
     }
 
     /// A reply for `debug fill`: cycles through short text, a list, a code block and long prose so rows differ in height.
-    private static func fillReply(_ i: Int) -> [SessionUpdate] {
+    static func fillReply(_ i: Int) -> [SessionUpdate] {
         let long = (0..<(4 + i % 5)).map { "Paragraph \($0) about part \(i): the handler reads the request, checks the token, and hands it on to the next stage of the pipeline." }.joined(separator: "\n\n")
         let body: String
         // Every seventh reply embeds an image that loads after the row is laid out (it grows from a one-line placeholder),
@@ -285,7 +313,7 @@ enum DebugChannel {
         switch i % 4 {
         case 0: body = "Short answer for part \(i)."
         case 1: body = "Steps:\n\n" + (1...(3 + i % 4)).map { "- step \($0) of part \(i)" }.joined(separator: "\n")
-        case 2: body = "Here is the code:\n\n```swift\n" + (0..<(5 + i % 12)).map { "let value\($0) = compute(part: \(i), index: \($0))" }.joined(separator: "\n") + "\n```\n\nThat is all."
+        case 2: body = "Here is the code:\n\n```swift\n" + (0..<(5 + i % 12)).map { "let value\($0) = compute(part: \(i), index: \($0))" }.joined(separator: "\n") + "\nlet wide = [" + (0..<40).map { "\"item\($0)\"" }.joined(separator: ", ") + "]\n```\n\nThat is all."
         default: body = long
         }
         var out: [SessionUpdate] = []

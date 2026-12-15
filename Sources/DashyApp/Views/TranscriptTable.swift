@@ -31,7 +31,10 @@ struct TranscriptTable: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> NSScrollView { context.coordinator.scrollView }
+    func makeNSView(context: Context) -> NSScrollView {
+        context.coordinator.installWheelRouting()
+        return context.coordinator.scrollView
+    }
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         let c = context.coordinator
@@ -63,7 +66,9 @@ struct TranscriptTable: NSViewRepresentable {
         private var measuredTotal: CGFloat = 0
         private var measuredCount = 0
         private var measuring = false
+        private let measurer = TranscriptCell()
         private var firstLayoutDone = false
+        nonisolated(unsafe) private var wheelMonitor: Any?
 
         override init() {
             super.init()
@@ -98,7 +103,46 @@ struct TranscriptTable: NSViewRepresentable {
             nc.addObserver(self, selector: #selector(liveScrollEnded), name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
         }
 
-        deinit { NotificationCenter.default.removeObserver(self) }
+        deinit {
+            NotificationCenter.default.removeObserver(self)
+            if let wheelMonitor { NSEvent.removeMonitor(wheelMonitor) }
+        }
+
+        // MARK: Nested scroll views
+
+        /// Code blocks and tables are scroll views of their own (sideways). The one under the pointer takes every
+        /// wheel event and, being SwiftUI's, keeps a vertical swipe instead of passing it on, so the chat stopped
+        /// scrolling while the pointer sat over one. A vertical gesture over scroll views that can't scroll
+        /// vertically goes to the chat.
+        func installWheelRouting() {
+            guard wheelMonitor == nil else { return }
+            wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                guard let self, let win = self.scrollView.window, e.window === win else { return e }
+                return self.route(e, at: e.locationInWindow) ? nil : e
+            }
+        }
+
+        /// True when the event was handed to the chat's own scroll view.
+        @discardableResult
+        func route(_ event: NSEvent, at windowPoint: NSPoint) -> Bool {
+            guard abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX), event.scrollingDeltaY != 0 || event.phase != [],
+                  let parent = scrollView.superview else { return false }
+            let local = scrollView.convert(windowPoint, from: nil)
+            guard scrollView.bounds.contains(local), var view = scrollView.hitTest(parent.convert(windowPoint, from: nil)) else { return false }
+            var inner = false
+            while view !== scrollView {
+                if let nested = view as? NSScrollView {
+                    inner = true
+                    // One that scrolls vertically keeps the gesture.
+                    if (nested.documentView?.frame.height ?? 0) > nested.contentView.bounds.height + 1 { return false }
+                }
+                guard let up = view.superview else { return false }
+                view = up
+            }
+            guard inner else { return false }
+            scrollView.scrollWheel(with: event)
+            return true
+        }
 
         // MARK: Data
 
@@ -131,7 +175,7 @@ struct TranscriptTable: NSViewRepresentable {
         private func refreshVisible() {
             let visible = table.rows(in: table.visibleRect)
             for row in visible.location..<(visible.location + visible.length) where row < ids.count {
-                (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TranscriptCell)?.set(rowView(row), width: width)
+                (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TranscriptCell)?.set(content(row), width: currentWidth)
             }
         }
 
@@ -142,7 +186,7 @@ struct TranscriptTable: NSViewRepresentable {
             cell.identifier = TranscriptCell.identifier
             let id = ids[row]
             cell.onResize = { [weak self] in self?.markDirty(id) }
-            cell.set(rowView(row), width: currentWidth)
+            cell.set(content(row), width: currentWidth)
             return cell
         }
 
@@ -153,6 +197,10 @@ struct TranscriptTable: NSViewRepresentable {
         private var estimate: CGFloat { measuredCount > 0 ? measuredTotal / CGFloat(measuredCount) : 90 }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { TranscriptRowView() }
+
+        /// The row's view with an identity of its own: a recycled or reused hosting view would otherwise keep the state of
+        /// the row it showed before (an image already loaded, a card opened), and the row would measure and draw wrongly.
+        private func content(_ row: Int) -> AnyView { AnyView(rowView(row).id(ids[row])) }
 
         private var currentWidth: CGFloat {
             let w = scrollView.contentView.bounds.width
@@ -176,7 +224,8 @@ struct TranscriptTable: NSViewRepresentable {
             let rows = dirty.compactMap { ids.firstIndex(of: $0) }
             dirty = []
             guard !rows.isEmpty else { return }
-            measure(rows)
+            // A row with a view is measured in it; one without (scrolled away since) in the detached cell.
+            measure(rows, detached: true)
         }
 
         /// Measure the rows on screen that have no height yet, before they are drawn. A row measured at the top
@@ -187,23 +236,32 @@ struct TranscriptTable: NSViewRepresentable {
                 let visible = table.rows(in: table.visibleRect)
                 let missing = (visible.location..<min(ids.count, visible.location + visible.length)).filter { heights[ids[$0]] == nil }
                 if missing.isEmpty { break }
-                measure(missing)
+                // Following the bottom (opening a chat, new messages): measure in a detached cell, which avoids building
+                // a table row view per row (the main cost of switching agents). Scrolling up measures in the row's real
+                // view, whose height is the one the user will see.
+                measure(missing, detached: stick)
             }
         }
 
         /// Measure `rows` with their real views, then apply the new heights.
-        private func measure(_ rows: [Int]) {
+        private func measure(_ rows: [Int], detached: Bool = false) {
             guard !measuring else { return }
             measuring = true
             defer { measuring = false }
             var changed: [Int: CGFloat] = [:]
             for row in rows where row < ids.count {
-                // A row the table hasn't laid out yet has no view; measure a detached one rather than leave it at the estimate.
-                let cell = (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TranscriptCell) ?? {
-                    let c = TranscriptCell()
-                    c.set(rowView(row), width: currentWidth)
-                    return c
-                }()
+                // Measured in the row's real view: a detached cell gave heights that later changed by a few dozen
+                // points once the row was drawn, which moved the content.
+                let cell: TranscriptCell
+                if detached {
+                    cell = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TranscriptCell) ?? {
+                        measurer.set(content(row), width: currentWidth)
+                        return measurer
+                    }()
+                } else {
+                    guard let c = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TranscriptCell else { continue }
+                    cell = c
+                }
                 let h = max(1, ceil(cell.fittingHeight()))
                 let old = heights[ids[row]]
                 if old == nil { measuredTotal += h; measuredCount += 1 }
@@ -293,7 +351,9 @@ struct TranscriptTable: NSViewRepresentable {
         // MARK: Notifications
 
         @objc private func boundsChanged() {
-            if !programmatic { stick = isAtBottom }
+            // The code that moves the offset measures what it reveals itself.
+            guard !programmatic else { return }
+            stick = isAtBottom
             ensureMeasured()
             report()
         }
