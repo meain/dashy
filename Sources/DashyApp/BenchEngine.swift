@@ -340,6 +340,7 @@ enum BenchEngine {
                                     "**typing**", "stays", "smooth.", "\n\n-", "Next", "it", "reads", "the", "log", "and",
                                     "renders", "a", "`diff`", "for", "review.", "\n\n"]
 
+        static let noTools = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_NOTOOLS"] != nil
         init(sessions: [AgentSession]) { self.sessions = sessions }
 
         func step() {
@@ -349,14 +350,14 @@ enum BenchEngine {
             for (i, s) in sessions.enumerated() {
                 s.handle(.agentMessageChunk(.text(text), messageId: message))
                 sent += 1
-                if tick % 10 == 0 {
+                if tick % 10 == 0, !Self.noTools {
                     var f = ToolCallFields(toolCallId: "bench-\(i)-\(tick)", title: "go test ./internal/...", kind: .execute,
                                            status: .inProgress, rawInput: ["command": "go test ./internal/..."])
                     f._meta = ["claudeCode": ["toolName": "Bash"]]
                     s.handle(.toolCall(f))
                     sent += 1
                 }
-                if tick % 10 == 5, tick > 5 {
+                if tick % 10 == 5, tick > 5, !Self.noTools {
                     let out = (0..<12).map { "ok  \tgithub.com/x/pkg\($0)\t0.\($0)s" }.joined(separator: "\n")
                     let f = ToolCallFields(toolCallId: "bench-\(i)-\(tick - 5)", status: .completed, content: [.content(.text(out))])
                     s.handle(.toolCallUpdate(f))
@@ -364,6 +365,21 @@ enum BenchEngine {
                 }
             }
             if tick % 10 == 0 { message = UUID().uuidString }
+            if ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_DIFF"] != nil, let s = sessions.first { diff(s) }
+        }
+
+        private var last: [String: String] = [:]
+        private var changes: [String: Int] = [:]
+        private func diff(_ s: AgentSession) {
+            var m: Mirror? = Mirror(reflecting: s)
+            while let mm = m {
+                for c in mm.children { guard let l = c.label else { continue }
+                    let d = String(String(describing: c.value).prefix(300))
+                    if let o = last[l], o != d { changes[l, default: 0] += 1 }
+                    last[l] = d }
+                m = mm.superclassMirror
+            }
+            if tick == 200 { FileHandle.standardError.write(Data(("DIFF " + changes.sorted { $0.value > $1.value }.prefix(25).map { "\($0.key)=\($0.value)" }.joined(separator: " ") + "\n").utf8)) }
         }
     }
 
@@ -388,16 +404,25 @@ enum BenchEngine {
     /// `DASHY_BENCH_STREAM_SECONDS` (3) sets the length of each run.
     static func stream(_ out: BenchOutput) {
         let seconds = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_SECONDS"].flatMap(Double.init) ?? 3
+        // `DASHY_BENCH_STREAM_ONLY=view1` (or engine5, view15, ...) runs a single case, handy for sampling it.
+        let only = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_ONLY"]
         for withView in [false, true] {
             for n in [1, 5, 15] {
+                if let only, only != "\(withView ? "view" : "engine")\(n)" { continue }
                 let store = AgentStore(persistence: nil)
                 let sessions = (0..<n).map(streamFixture)
-                store.load(fixtures: sessions)
+                // `DASHY_BENCH_STREAM_SELECT=idle` shows a quiet agent in the pane while the others stream.
+                let idle = ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_SELECT"] == "idle"
+                    ? AgentSession.fixture(record: Fixtures.record("Quiet agent", project: "dashy", ago: 30, cost: 0.1), updates: [], prompts: ["Hello"]) : nil
+                store.load(fixtures: sessions + (idle.map { [$0] } ?? []))
                 var window: OffscreenWindow?
+                var model: AppModel?
                 if withView {
-                    let model = AppModel(store: store)
+                    let model0 = AppModel(store: store); model = model0
+                    let model = model0
                     model.isActive = false
-                    model.select(sessions[0].id)
+                    model.select((idle ?? sessions[0]).id)
+                    if ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_TAB"] == "board" { model.overviewMode = .board }
                     let size = NSSize(width: 1440, height: 900)
                     let w = OffscreenWindow(size: size, styleMask: [.titled, .closable, .resizable, .fullSizeContentView])
                     w.contentView = NSHostingView(rootView: RootView().environment(model).font(Typo.ui(size: 13))
@@ -422,9 +447,28 @@ enum BenchEngine {
                 let timer = Timer(timeInterval: 0.02, repeats: true) { _ in MainActor.assumeIsolated { driver.step() } }
                 RunLoop.main.add(timer, forMode: .common)
                 settle(seconds)
-                timer.invalidate()
                 let wall = ms(since: t0) / 1000
                 let ms = busy.end()
+                // `DASHY_BENCH_STREAM_SWITCH=1`: with the stream still running, switch the pane between a quiet agent and a
+                // streaming one and time select + layout + display (what a click costs while agents work).
+                if let window, let model, ProcessInfo.processInfo.environment["DASHY_BENCH_STREAM_SWITCH"] != nil, let quiet = idle {
+                    var toStreaming: [Double] = [], toQuiet: [Double] = []
+                    for r in 0..<(ProcessInfo.processInfo.environment["DASHY_BENCH_SWITCH_ROUNDS"].flatMap(Int.init) ?? 8) {
+                        for (target, isStream) in [(sessions[r % sessions.count].id, true), (quiet.id, false)] {
+                            let t = now()
+                            model.select(target)
+                            (window.contentView as? NSHostingView<AnyView>)?.layoutSubtreeIfNeeded()
+                            window.contentView?.layoutSubtreeIfNeeded()
+                            window.displayIfNeeded()
+                            let took = Self.ms(since: t)
+                            if r > 0 { if isStream { toStreaming.append(took) } else { toQuiet.append(took) } }
+                            settle(0.4)
+                        }
+                    }
+                    out.metric("\(name).switch_to_streaming_median_ms", median(toStreaming), "ms")
+                    out.metric("\(name).switch_to_quiet_median_ms", median(toQuiet), "ms")
+                }
+                timer.invalidate()
                 out.metric("\(name).busy_ms_per_s", ms / wall, "ms/s")
                 if n == 1, !withView { out.metric("stream.updates_per_s_per_agent", Double(driver.sent) / wall, "updates/s", decimals: 0) }
                 window?.orderOut(nil)

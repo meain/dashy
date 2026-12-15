@@ -187,8 +187,10 @@ struct TranscriptView: View {
             let canRewind = agent.canRewindNow
             // While a turn runs, only what came before it can be branched from: the replies being written aren't in the log.
             let inFlight: Set<String> = {
-                guard agent.isWorking, let u = agent.entries.lastIndex(where: { $0.kind == .user }) else { return [] }
-                return Set(agent.entries[(u + 1)...].map(\.id))
+                // From the feed, not `agent.entries`: reading the live entries re-runs this whole body on every chunk
+                // instead of the feed's ten times a second.
+                guard agent.isWorking, let u = feed.entries.lastIndex(where: { $0.kind == .user }) else { return [] }
+                return Set(feed.entries[(u + 1)...].map(\.id))
             }()
             let summarizable = agent.summarizableEntryIds()
             let stamps = Self.turnStamps(all)

@@ -248,6 +248,9 @@ struct TranscriptTable: NSViewRepresentable {
             guard !measuring else { return }
             measuring = true
             defer { measuring = false }
+            // Rows are measured at the pane's real width: record it, or the frame notification that follows reads as a
+            // resize (0 to that width) and throws every height away to measure it all again.
+            if width == 0 { width = scrollView.contentView.bounds.width }
             var changed: [Int: CGFloat] = [:]
             for row in rows where row < ids.count {
                 // Measured in the row's real view: a detached cell gave heights that later changed by a few dozen
