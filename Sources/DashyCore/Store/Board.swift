@@ -167,7 +167,6 @@ extension AgentStore {
         var e = BoardEntry(agentId: s.id, agentTitle: s.title, scheduleId: s.scheduleId, projectPath: s.record.projectPath, key: (trimmedKey?.isEmpty ?? true) ? nil : trimmedKey,
                            kind: kind, title: title, summary: summary, body: body, links: links, buttons: buttons, expiresAt: expires, now: now)
         if let k = e.key, let old = board.first(where: { $0.key == k && $0.scheduleId == e.scheduleId && ($0.scheduleId != nil || $0.agentId == e.agentId) }) {
-            e.createdAt = old.createdAt
             board.removeAll { $0.id == old.id }
         }
         board.append(e)

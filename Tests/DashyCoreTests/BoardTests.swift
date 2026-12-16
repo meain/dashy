@@ -61,6 +61,10 @@ private func boardStore(_ titles: [String] = ["Poster"]) -> (AgentStore, [AgentS
         try store.postBoard(from: ss[0], title: "Report 1", summary: "s", body: "b", kind: "result", key: "daily", links: [], buttons: [], ttlDays: nil)
         try store.postBoard(from: ss[0], title: "Report 2", summary: "s", body: "b", kind: "result", key: "daily", links: [], buttons: [], ttlDays: nil)
         #expect(store.board.map(\.title) == ["Report 2"])
+        // A repost is a fresh post: its age restarts instead of inheriting the replaced entry's.
+        let later = Date().addingTimeInterval(35 * 86400)
+        let (e3, _) = try store.postBoard(from: ss[0], title: "Report 3", summary: "s", body: "b", kind: "result", key: "daily", links: [], buttons: [], ttlDays: nil, now: later)
+        #expect(e3.createdAt == later)
         for i in 0..<(BoardLimits.postsPerAgentPerDay - 1) {
             try store.postBoard(from: ss[0], title: "p\(i)", summary: "s", body: "b", kind: "result", key: nil, links: [], buttons: [], ttlDays: nil)
         }

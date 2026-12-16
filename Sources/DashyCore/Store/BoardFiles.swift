@@ -7,7 +7,7 @@ import Foundation
 ///       entries/2026-11/<uuid>.json   live entries (the folder is the month the entry was first posted)
 ///       archive/2026-11/<uuid>.json   expired or evicted entries; never loaded, kept for digging
 ///
-/// An entry never changes folder while live (a repost with the same key keeps `createdAt`), so its path
+/// An entry never changes folder while live (a repost with the same key is a new entry with its own id), so its path
 /// follows from the entry alone. Writes are atomic and happen in order on a private queue; the caller only
 /// hands over a copy.
 public final class BoardFiles: @unchecked Sendable {
