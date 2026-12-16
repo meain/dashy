@@ -12,7 +12,7 @@ struct StartAtItems: View {
         if agent.record.plannedStartAt != nil {
             Button("Start now") { model.startPlanned(agent) }
             Button("Cancel start time") { store.clearStartTime(agent) }
-            Divider()
+            SwiftUI.Divider()
         }
         Section(agent.record.plannedStartAt == nil ? "Start at" : "Change to") {
             Button { store.setStartTime(agent, at: Date().addingTimeInterval(3600)) } label: { Text("In 1 hour") }
@@ -23,7 +23,7 @@ struct StartAtItems: View {
             Button { store.setStartTime(agent, at: SnoozeUntil.nextMonday()) } label: {
                 Text("Next Monday · \(SnoozeUntil.nextMonday().formatted(.dateTime.day().month(.abbreviated).hour().minute()))")
             }
-            Divider()
+            SwiftUI.Divider()
             Button("Custom…") { model.snoozingId = agent.id }
         }
     }

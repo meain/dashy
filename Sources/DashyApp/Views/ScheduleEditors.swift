@@ -16,7 +16,6 @@ struct ScheduleNote<Action: View>: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(tint.opacity(0.35)))
     }
 }
 
@@ -96,8 +95,7 @@ struct ScheduleSettings: View {
                              fontSize: 12.5, returnInsertsNewline: true)
                 .frame(height: min(220 * FontSettings.shared.scale, max(64 * FontSettings.shared.scale, height)))
                 .padding(.horizontal, 8).padding(.vertical, 6)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
             label("Repeat")
             ScheduleFields(draft: $draft, allowOnce: false)
             if let problem = draft.problem, let s = schedule {
@@ -330,8 +328,7 @@ struct ScheduleCardEditor: View {
                              autofocus: true, fontSize: 12, returnInsertsNewline: true)
                 .frame(height: min(46 * scale, max(30 * scale, height)))
                 .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
             HStack(spacing: 8) {
                 FieldBox(prompt: "every 30m, daily 09:00 or a cron expression", text: $spec, mono: true)
             }

@@ -341,8 +341,7 @@ private struct NoteTab: View {
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 4)
-        .background(selected ? Palette.card : (hovering ? Palette.subtle : .clear), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? Palette.line : .clear))
+        .background(selected ? Palette.surface : (hovering ? Palette.subtle : .clear), in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         // Click selects (and brings its window forward if it has one), double-click opens it in a window,
@@ -458,8 +457,7 @@ private struct NoteSwitcher: View {
         .padding(8)
         .frame(width: 520)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 6)
+        .shadow(color: .black.opacity(0.14), radius: 20, y: 6)
         .padding(.top, 8)
         .task(id: model.notesSwitcherToken) {
             for delay in [0, 60, 150] {
@@ -678,8 +676,7 @@ struct NotesLauncher: View {
                 Text(n.title).font(Typo.ui(size: 11.5)).lineLimit(1).frame(maxWidth: 130, alignment: .leading)
             }
             .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 3).fill(model.notes.isPinned(n.id) ? Color.yellow.opacity(0.18) : Palette.card))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Palette.line))
+            .background(RoundedRectangle(cornerRadius: 3).fill(model.notes.isPinned(n.id) ? Color.yellow.opacity(0.18) : Palette.surface))
         }
         .buttonStyle(.plain)
         .help(n.preview.isEmpty ? n.title : n.preview)

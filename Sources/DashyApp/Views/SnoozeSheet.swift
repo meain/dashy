@@ -149,11 +149,8 @@ struct SnoozeSheet: View {
             label()
                 .frame(maxWidth: .infinity)
                 .foregroundStyle(selected ? Color.white : (past ? Color.secondary.opacity(0.5) : Color.primary))
-                .background(selected ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 7))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(isToday && !selected ? Color.accentColor : Palette.line.opacity(past ? 0.4 : 1), lineWidth: isToday ? 1.5 : 1)
-                }
+                .background(selected ? Color.accentColor : Palette.surface, in: RoundedRectangle(cornerRadius: 7))
+                .overlay { if isToday && !selected { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor, lineWidth: 1.5) } }
                 .overlay(alignment: .topTrailing) {
                     if busyDays.contains(cal.startOfDay(for: d)) {
                         Circle().fill(selected ? Color.white : Palette.work).frame(width: 5, height: 5).padding(4)
@@ -183,8 +180,8 @@ struct SnoozeSheet: View {
                 .focused($typing)
                 .frame(width: 50)
                 .padding(.vertical, 2)
-                .background(Palette.card, in: Capsule())
-                .overlay(Capsule().strokeBorder(typedInvalid ? Palette.error : Palette.line))
+                .background(Palette.surface, in: Capsule())
+                .overlay { if typedInvalid { Capsule().strokeBorder(Palette.error) } }
                 .foregroundStyle(typedInvalid ? Palette.error : Color.primary)
                 .onChange(of: typed) { _, _ in
                     if let t = typedTime, !typedInvalid { hour = t.hour; minute = t.minute }
@@ -201,8 +198,7 @@ struct SnoozeSheet: View {
             .font(Typo.ui(size: 13))
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: Actions

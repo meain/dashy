@@ -34,7 +34,7 @@ struct ModelPickerView: View {
                 if !query.isEmpty { IconButton("xmark.circle.fill", help: "Clear", size: .small, role: .faint) { query = "" } }
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            Divider()
+            SwiftUI.Divider()
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
@@ -52,7 +52,7 @@ struct ModelPickerView: View {
                 }
                 .onChange(of: cursor) { _, c in if let c { proxy.scrollTo(c) } }
             }
-            Divider()
+            SwiftUI.Divider()
             Text("↑↓ move · ↩ pick · ☆ star").font(Typo.ui(size: 10.5)).foregroundStyle(.tertiary)
                 .padding(.horizontal, 12).padding(.vertical, 5).frame(maxWidth: .infinity, alignment: .leading)
         }

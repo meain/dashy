@@ -152,7 +152,6 @@ struct OverviewView: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14).fill(Palette.need.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Palette.need.opacity(0.25)))
         .padding(.bottom, 16)
     }
 
@@ -763,8 +762,7 @@ struct OverviewView: View {
         }
         .padding(.horizontal, 9).padding(.vertical, 3)
         .foregroundStyle(on ? AnyShapeStyle(Color(nsColor: .windowBackgroundColor)) : hot ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-        .background(on ? Color.primary : hot ? Color.accentColor.opacity(0.16) : Palette.subtle, in: Capsule())
-        .overlay { if hot { Capsule().strokeBorder(Color.accentColor.opacity(0.4)) } }
+        .background(on ? Color.primary.opacity(0.9) : hot ? Color.accentColor.opacity(0.16) : .clear, in: Capsule())
     }
 
     private func move(_ m: CardMove) {
@@ -934,8 +932,8 @@ struct ArchivedCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(height: 170 * max(1, FontSettings.shared.scale))
-        .background(Palette.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? Color.accentColor : Palette.line, style: selected ? StrokeStyle(lineWidth: 2) : StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .background(Palette.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { if selected { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 2) } }
         .opacity(0.85)
         .task(id: record.id) {
             workspaceGone = record.isolation != .sameDirectory && !FileManager.default.fileExists(atPath: record.cwd)
@@ -1009,7 +1007,6 @@ struct QuickReply: View {
         }
         .padding(.horizontal, 9).padding(.vertical, 6)
         .background(Palette.subtle.opacity(focused ? 0.6 : 0.35), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focused ? Color.accentColor.opacity(0.5) : .clear))
         .onChange(of: focused) { _, f in onFocusChange?(f) }
     }
 
@@ -1046,8 +1043,7 @@ struct CardComposer: View {
                                 .font(Typo.ui(size: 11))
                                 .foregroundStyle(r.destructive ? Palette.error : Color.secondary)
                                 .padding(.horizontal, 8).padding(.vertical, 1.5)
-                                .background(Palette.card, in: Capsule())
-                                .overlay(Capsule().strokeBorder(r.destructive ? Palette.error.opacity(0.35) : Palette.line))
+                                .background(Palette.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -1060,7 +1056,6 @@ struct CardComposer: View {
         .frame(maxWidth: .infinity)
         .background(Palette.card)
         .overlay(alignment: .top) { Rectangle().fill(Palette.line).frame(height: 1) }
-        .shadow(color: .black.opacity(0.06), radius: 6, y: -3)
     }
 
     private struct Reply {
@@ -1143,7 +1138,9 @@ struct OverviewCard: View {
                     BookmarkStar(id: agent.id, on: agent.record.isBookmarked, always: hovering)
                     PinButton(id: agent.id, on: agent.record.isPinned, show: hovering || agent.record.isPinned)
                     Spacer(minLength: 4)
+                    // Quiet until the pointer or the selection is on the card; the same actions are in its context menu.
                     actions
+                        .opacity(hovering || selected || pendingArchive || agent.record.isSnoozed ? 1 : 0)
                 }
                 HStack(spacing: 6) {
                     if pendingArchive {
@@ -1187,7 +1184,7 @@ struct OverviewCard: View {
             .padding(.horizontal, 14).padding(.vertical, 12)
             // Top-aligned: content taller than the card is cut at the bottom rather than pushing the title row up.
             .frame(height: 210 * max(1, FontSettings.shared.scale), alignment: .top)
-            .background(Palette.card)
+            .background(Palette.surface)
             .overlay(alignment: .bottom) {
                 if showComposer {
                     CardComposer(agent: agent) { composerFocused = $0 }
@@ -1195,10 +1192,14 @@ struct OverviewCard: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(
-                pendingArchive && !selected ? Palette.need : border,
-                style: StrokeStyle(lineWidth: agent.state == .needsYou || selected || pendingArchive ? 1.5 : 1, dash: pendingArchive ? [5, 3] : [])))
-            .shadow(color: agent.state == .needsYou ? Palette.need.opacity(0.12) : .clear, radius: 6)
+            .overlay {
+                // Only the selection (and a card about to archive) is outlined; everything else is a quiet fill.
+                if selected || pendingArchive {
+                    RoundedRectangle(cornerRadius: 12).strokeBorder(
+                        pendingArchive && !selected ? Palette.need : border,
+                        style: StrokeStyle(lineWidth: 1.5, dash: pendingArchive && !selected ? [5, 3] : []))
+                }
+            }
             .animation(.easeOut(duration: 0.15), value: showComposer)
             .onHover { hovering = $0 }
         }
@@ -1211,7 +1212,7 @@ struct OverviewCard: View {
 
     private var border: Color {
         if selected { return active ? .accentColor : Color.accentColor.opacity(0.55) }
-        return agent.state == .needsYou ? Palette.need : Palette.line
+        return .clear
     }
 
     private var whereLine: String {
@@ -1490,7 +1491,6 @@ struct HeaderCapsule: View {
         }
         .frame(height: 26 * max(1, FontSettings.shared.scale))
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line))
     }
 }
 
@@ -1535,7 +1535,7 @@ struct RunTime: View {
             Text(m >= 1440 ? "\(m / 1440)d \(m % 1440 / 60)h" : m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m")
                 .font(Typo.mono(size: 10.5)).foregroundStyle(.secondary)
                 .padding(.horizontal, 5)
-                .background(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.secondary.opacity(0.3)))
+                .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 5))
                 .lineLimit(1).fixedSize()
         }
     }

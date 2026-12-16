@@ -90,7 +90,6 @@ struct RootView: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
                 .padding(.bottom, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if let u = model.undoArchive {
@@ -103,7 +102,6 @@ struct RootView: View {
                 .onHover { model.undoHovering = $0 }
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
                 .padding(.bottom, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }

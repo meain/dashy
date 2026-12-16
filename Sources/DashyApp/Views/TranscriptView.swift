@@ -166,7 +166,6 @@ struct TranscriptView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 7)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.separator))
         .padding(.horizontal, 14).padding(.top, 8)
     }
 
@@ -335,7 +334,6 @@ struct LatestPill: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().stroke(.separator))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -603,8 +601,7 @@ struct EntryView: View, Equatable {
         let active = hovering || menuTouched || withdrawArmed != nil
         return HStack(spacing: 10) { content() }
             .padding(.horizontal, 8)
-            .background(Palette.card.opacity(active ? 0.95 : 0), in: Capsule())
-            .overlay(Capsule().strokeBorder(Palette.line.opacity(active ? 1 : 0)))
+            .background(Palette.surface.opacity(active ? 0.95 : 0), in: Capsule())
     }
 
     /// Hover action that copies the message as markdown (plain text) and as rich text (HTML and RTF).
@@ -751,7 +748,6 @@ struct SummaryBlock: View {
         }
         .padding(12)
         .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
     }
 }
 

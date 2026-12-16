@@ -54,8 +54,7 @@ struct MiniChat: View {
             }
         }
         .frame(width: width, height: height)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.card))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.line))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface))
     }
 
     private var ticks: [(y: CGFloat, w: CGFloat, color: Color)] {

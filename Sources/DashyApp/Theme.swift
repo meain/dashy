@@ -32,7 +32,10 @@ enum Palette {
     /// The sentence and word being read aloud.
     static let readingSentence = Color.accentColor.opacity(0.16)
     static let readingWord = Color.accentColor
+    /// An opaque panel colour, for things that float over content (palette, switcher, popups).
     static let card = Color(nsColor: .textBackgroundColor)
+    /// A quiet tint that sets a box apart from the page without a border. Translucent, so it works on any background.
+    static let surface = Color.primary.opacity(0.035)
     static let subtle = Color(nsColor: .quaternaryLabelColor).opacity(0.35)
     static let line = Color(nsColor: .separatorColor)
     static let changeId = Color(red: 0.69, green: 0.31, blue: 0.84)
@@ -140,7 +143,7 @@ struct Kbd: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 4)
             .padding(.vertical, 0.5)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.line))
+            .background(Palette.subtle, in: RoundedRectangle(cornerRadius: 4))
     }
 }
 
@@ -276,11 +279,6 @@ struct DashyButtonStyle: ButtonStyle {
                     }
                 }
                 .onHover { hovering = $0 }
-                .overlay {
-                    if kind == .standard {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
-                    }
-                }
                 .opacity(enabled ? (pressed && kind == .borderless ? 0.6 : 1) : 0.45)
                 .contentShape(Rectangle())
                 // Icon buttons are often 16pt: grow the hit area to ~22pt without moving the layout.
@@ -299,7 +297,7 @@ struct DashyButtonStyle: ButtonStyle {
         private func background(_ pressed: Bool) -> Color {
             switch kind {
             case .prominent: return Color.accentColor.opacity(pressed ? 0.8 : 1)
-            case .standard: return Color(nsColor: pressed ? .selectedControlColor : .controlColor)
+            case .standard: return Color.primary.opacity(pressed ? 0.14 : 0.07)
             case .borderless: return .clear
             }
         }
@@ -324,8 +322,7 @@ struct DashyChipStyle: ButtonStyle {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 5).padding(.vertical, 2)
             .foregroundStyle(on ? Color.white : Color.primary)
-            .background(on ? Color.accentColor : Palette.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? Color.clear : Palette.line))
+            .background(on ? Color.accentColor : Palette.subtle, in: Capsule())
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
             .contentShape(Capsule())
     }
@@ -388,15 +385,14 @@ struct SegmentedPicker<T: Hashable>: View {
                         .font(Typo.ui(size: 12, weight: on ? .medium : nil))
                         .padding(.horizontal, 12).padding(.vertical, 3)
                         .foregroundStyle(on ? .primary : .secondary)
-                        .background(on ? Color(nsColor: .controlBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                        .shadow(color: on ? .black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                        .background(on ? Color.primary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(Palette.subtle.opacity(0.9), in: RoundedRectangle(cornerRadius: 7))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 7))
         .fixedSize()
     }
 }
@@ -413,8 +409,7 @@ struct IconSegmentedPicker<T: Hashable>: View {
                 Button { selection = o.value } label: {
                     Icon(o.symbol, size: .small, role: on ? .tint(.primary) : .muted, weight: on ? .medium : nil)
                         .frame(width: 26, height: 18)
-                        .background(on ? Color(nsColor: .controlBackgroundColor) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                        .shadow(color: on ? .black.opacity(0.12) : .clear, radius: 1, y: 0.5)
+                        .background(on ? Color.primary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -422,7 +417,7 @@ struct IconSegmentedPicker<T: Hashable>: View {
             }
         }
         .padding(2)
-        .background(Palette.subtle.opacity(0.9), in: RoundedRectangle(cornerRadius: 7))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 7))
         .fixedSize()
     }
 }
@@ -440,11 +435,17 @@ struct CardStyle: ViewModifier {
     var highlight: Color?
     func body(content: Content) -> some View {
         content
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(highlight ?? Palette.line, lineWidth: highlight == nil ? 1 : 1.5))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay { if let highlight { RoundedRectangle(cornerRadius: 10).strokeBorder(highlight, lineWidth: 1.5) } }
     }
 }
 
 extension View {
     func card(highlight: Color? = nil) -> some View { modifier(CardStyle(highlight: highlight)) }
+}
+
+/// Hairline between panes. Shadows SwiftUI's `Divider` for the whole app: fainter, so panes read as areas not as boxes.
+/// Menus keep the system one (`SwiftUI.Divider()`).
+struct Divider: View {
+    var body: some View { SwiftUI.Divider().opacity(0.4) }
 }

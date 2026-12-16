@@ -95,7 +95,6 @@ struct SettingRow<Control: View>: View {
                 SettingVisualView(visual: visual)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(0.03)))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             }
         }
         .padding(.vertical, 10).padding(.horizontal, 12)

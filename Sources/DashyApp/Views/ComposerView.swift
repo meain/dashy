@@ -120,9 +120,7 @@ struct ComposerView: View {
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isDropTargeted ? Color.accentColor : shellMode ? Palette.need : Color(nsColor: .separatorColor),
-                              lineWidth: isDropTargeted ? 2 : 1))
+            .background(isDropTargeted ? Color.accentColor.opacity(0.1) : shellMode ? Palette.needBackground : Palette.surface, in: RoundedRectangle(cornerRadius: 10))
         }
         .padding(.horizontal, compact ? 14 : 20)
         .padding(.bottom, 14)

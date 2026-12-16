@@ -16,7 +16,7 @@ struct ChoiceChip: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .foregroundStyle(on ? Color.accentColor : (disabled ? Color.secondary.opacity(0.5) : .primary))
                 .background(on ? Color.accentColor.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Palette.line))
+                .overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor) } }
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -36,7 +36,6 @@ struct FieldBox: View {
             .font(mono ? Typo.mono(size: 12) : Typo.ui(size: 12.5))
             .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(width: width)
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
     }
 }
 
@@ -85,7 +84,7 @@ struct ScheduleFields: View {
                                         .frame(width: 24, height: 24)
                                         .foregroundStyle(on ? Color.white : .primary)
                                         .background(on ? Color.accentColor : Color.clear, in: Circle())
-                                        .overlay(Circle().strokeBorder(on ? Color.accentColor : Palette.line))
+                                        .overlay { if on { Circle().strokeBorder(Color.accentColor) } }
                                 }
                                 .buttonStyle(.plain)
                                 .help(Calendar.current.weekdaySymbols[i])
@@ -240,8 +239,8 @@ struct ScheduleCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(height: 190 * max(1, FontSettings.shared.scale))
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected || editing ? Color.accentColor : Palette.line, lineWidth: selected || editing ? 1.5 : 1))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { if selected || editing { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 1.5) } }
         .opacity(schedule.enabled || editing ? 1 : 0.65)
         .contentShape(RoundedRectangle(cornerRadius: 12))
         .onHover { hovering = $0 }
@@ -273,8 +272,7 @@ struct ScheduleCard: View {
                     Button { model.selectedScheduleId = schedule.id; model.editingScheduleId = schedule.id } label: {
                         Image(systemName: "pencil").font(Typo.ui(size: 11, weight: .medium)).foregroundStyle(Color.accentColor) // icon-ok: carded hover action
                             .frame(width: 22, height: 22)
-                            .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
                     .help("Edit the name, prompt and repeat here (E). The pane has every setting.")
@@ -312,7 +310,6 @@ struct NewScheduleCard: View {
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .frame(height: 190 * max(1, FontSettings.shared.scale))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)

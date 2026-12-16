@@ -38,8 +38,7 @@ struct BoardList: View {
                         if e.id != rows.last?.id { Rectangle().fill(Palette.line).frame(height: 1) }
                     }
                 }
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 8)
             }
@@ -99,7 +98,7 @@ private struct BoardRow: View {
             }
         }
         .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 4)
-        .background(LinearGradient(colors: [.clear, Palette.card], startPoint: .leading, endPoint: UnitPoint(x: 0.25, y: 0.5)))
+        .background(LinearGradient(colors: [.clear, Palette.surface], startPoint: .leading, endPoint: UnitPoint(x: 0.25, y: 0.5)))
     }
 }
 
@@ -267,8 +266,7 @@ struct BoardReaderPane: View {
             }
         }
         .padding(10)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
         .padding(.horizontal, 14).padding(.bottom, 12).padding(.top, 4)
     }
 

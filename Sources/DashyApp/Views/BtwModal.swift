@@ -41,7 +41,7 @@ private struct BtwCard: View {
         }
         .frame(maxWidth: 680, maxHeight: 600)
         .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line, lineWidth: 1))
+        .shadow(color: .black.opacity(0.14), radius: 24, y: 8)
     }
 
     private var past: [SideChatRecord] {

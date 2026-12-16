@@ -77,7 +77,6 @@ struct ListenPill: View {
             .controlSize(.small)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(Color.accentColor.opacity(0.07)))
-            .overlay(Capsule().stroke(Color.accentColor.opacity(0.22), lineWidth: 1))
             .padding(.horizontal, 14).padding(.bottom, 6)
         }
     }

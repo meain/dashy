@@ -32,8 +32,7 @@ struct SettingVisualView: View {
             content()
         }
         .padding(8).frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Palette.card))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.line))
+        .background(RoundedRectangle(cornerRadius: 7).fill(Palette.surface))
     }
 
     private func caption(_ s: String) -> some View {
@@ -61,7 +60,7 @@ struct SettingVisualView: View {
     private func chip(_ s: String) -> some View {
         Text(s).font(Typo.ui(size: 10.5)).foregroundStyle(.secondary)
             .padding(.horizontal, 7).padding(.vertical, 1)
-            .background(Capsule().fill(Palette.card)).overlay(Capsule().stroke(Palette.line))
+            .background(Capsule().fill(Palette.surface))
     }
 
     // MARK: Pictures

@@ -81,7 +81,6 @@ struct AgentTabBar: View {
                     .padding(.horizontal, 14)
                 }
                 .wheelScrollsHorizontally()
-                Divider()
             }
         }
     }
@@ -216,7 +215,6 @@ struct BackgroundTab: View {
                     Button { agent.stopProcess(p) } label: {
                         Image(systemName: "stop.fill").font(Typo.ui(size: 8)).foregroundStyle(Palette.error) // icon-ok: outlined danger chip
                             .padding(3)
-                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.error.opacity(0.4)))
                     }
                     .buttonStyle(.plain).help("Stop this process")
                 }
@@ -344,7 +342,6 @@ struct ProcessLog: View {
                 .textFieldStyle(.plain).font(Typo.mono(size: 11))
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .frame(width: 150 * FontSettings.shared.scale)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line))
             toggle("Errors only", on: $errorsOnly)
             toggle("Follow", on: $follow)
             Button { copy() } label: { Text("Copy").font(Typo.ui(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 5) }

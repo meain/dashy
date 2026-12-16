@@ -201,7 +201,7 @@ struct DashyCommands: Commands {
             Button("Bigger Text") { model.bumpFontSize(0.1) }.shortcut(.biggerText)
             Button("Smaller Text") { model.bumpFontSize(-0.1) }.shortcut(.smallerText)
             Button("Actual Size") { model.setFonts(scale: 1) }.shortcut(.actualSize)
-            Divider()
+            SwiftUI.Divider()
         }
         CommandMenu("Agents") {
             Button("Command Palette…") { model.togglePalette() }.shortcut(.palette)
@@ -245,7 +245,7 @@ struct DashyCommands: Commands {
                 if let id = model.selected?.id { openWindow(id: "chat", value: id) }
             }.shortcut(.popOutChat)
             Button("Back to Overview") { model.collapse() }.disabled(model.expandedId == nil)
-            Divider()
+            SwiftUI.Divider()
             Button("Review Changes") { model.toggleReview() }.shortcut(.review)
             Button("Toggle Terminal") { model.toggleTerminal(model.selected) }.shortcut(.terminal)
             Button("Notes") { model.toggleNotes() }.shortcut(.notes)
@@ -260,7 +260,7 @@ struct DashyCommands: Commands {
             Button("Toggle Side Pane") {
                 if model.reviewOpen { model.reviewPaneOpen.toggle() } else { model.overviewPaneOpen.toggle() }
             }.shortcut(.sidePane)
-            Divider()
+            SwiftUI.Divider()
             Button(model.selected?.record.isBookmarked == true ? "Remove Bookmark" : "Bookmark Agent") {
                 if let a = model.selected { model.store.setBookmarked(a.id, !a.record.isBookmarked) }
             }.shortcut(.bookmark)

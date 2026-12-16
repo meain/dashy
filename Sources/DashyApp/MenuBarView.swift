@@ -134,7 +134,6 @@ struct MenuBarContent: View {
         HStack(spacing: 6, content: content)
             .padding(.horizontal, 9).padding(.vertical, 7)
             .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor.opacity(fieldFocused ? 0.5 : 0)))
     }
 
     // MARK: Rows
@@ -155,11 +154,6 @@ struct MenuBarContent: View {
             .foregroundStyle(hl ? Color.white : Color.secondary)
             .padding(.horizontal, 12).padding(.vertical, 5)
             .background(hl ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                if isPlanned(a) && !hl {
-                    RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                }
-            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -207,10 +201,8 @@ struct MenuBarContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(needs ? tint.opacity(0.1) : Palette.card, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(hl ? Color.accentColor : (needs ? tint.opacity(0.4) : Palette.line.opacity(isPlanned(a) ? 1 : 0.5)),
-                              style: StrokeStyle(lineWidth: hl ? 1.5 : 1, dash: isPlanned(a) ? [3, 3] : [])))
+            .background(needs ? tint.opacity(0.1) : Palette.surface, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { if hl { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.accentColor, lineWidth: 1.5) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -235,8 +227,7 @@ struct MenuBarContent: View {
             Text(title).font(Typo.ui(size: 10.5, weight: .semibold))
                 .foregroundStyle(filled ? Color.white : Color.primary)
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(filled ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(filled ? Color.clear : Palette.line))
+                .background(filled ? Color.accentColor : Palette.surface, in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
     }

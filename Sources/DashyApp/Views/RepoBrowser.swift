@@ -789,8 +789,6 @@ private struct PeekBox: View {
                 }
             }
             .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: .separatorColor)))
-            .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
         }
     }
 

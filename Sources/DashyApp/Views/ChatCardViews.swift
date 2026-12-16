@@ -112,8 +112,7 @@ private struct SentCommentCard: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(c.earlier.isEmpty ? Color.clear : Color.accentColor.opacity(0.07))
         }
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }

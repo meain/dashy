@@ -22,8 +22,7 @@ struct PaletteView: View {
             .padding(8)
             .frame(width: 580)
             .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
-            .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
+            .shadow(color: .black.opacity(0.14), radius: 24, y: 8)
             .padding(.top, 84)
         }
         .task(id: model.paletteFocusToken) {

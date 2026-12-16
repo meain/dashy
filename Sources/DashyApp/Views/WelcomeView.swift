@@ -35,7 +35,6 @@ struct WelcomeView: View {
         }
         .padding(16)
         .frame(width: 460, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.1)))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 }

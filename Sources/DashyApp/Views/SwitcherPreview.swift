@@ -31,8 +31,7 @@ private struct PreviewButton: View {
             Text(title).font(Typo.ui(size: 11.5, weight: .semibold))
                 .foregroundStyle(filled ? Color.white : Color.primary)
                 .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(filled ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(filled ? Color.clear : Palette.line))
+                .background(filled ? Color.accentColor : Palette.surface, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
     }
@@ -130,7 +129,6 @@ private struct AgentPreview: View {
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.need.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.need.opacity(0.6)))
     }
 
     private func questionBody(_ owner: AgentSession, _ req: PendingRequest, _ f: QuestionForm) -> some View {
@@ -168,8 +166,7 @@ private struct QuestionPane: View {
                 TextField("Or type an answer…", text: $typed)
                     .textFieldStyle(.plain).font(Typo.ui(size: 12))
                     .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                     .onSubmit { advance(q, last: last) }
                     .onKeyPress(.escape) { model.switcherFocusToken += 1; return .handled }
                 if q.multiSelect || !typed.isEmpty {

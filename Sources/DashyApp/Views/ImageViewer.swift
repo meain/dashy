@@ -223,8 +223,6 @@ struct ImageViewerView: View {
                 panel
                     .frame(width: geo.size.width * 0.75, height: geo.size.height * 0.75)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.12)))
-                    .shadow(color: .black.opacity(0.45), radius: 24, y: 8)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -431,8 +429,6 @@ private extension View {
     /// The dark rounded plate the viewer's controls sit on.
     func glass() -> some View {
         background(Color(white: 0.17).opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.white.opacity(0.1)))
-            .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
     }
 }
 

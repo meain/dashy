@@ -54,7 +54,6 @@ struct PermissionCard: View {
         }
         .padding(compact ? 9 : 13)
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
-        .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 10).strokeBorder(compact ? .clear : Palette.need, lineWidth: 1.5))
     }
 
     private var question: String {
@@ -80,7 +79,7 @@ struct PermissionCard: View {
                 let lines = plan.split(separator: "\n", omittingEmptySubsequences: false).count
                 ScrollView { MarkdownText(text: plan).frame(maxWidth: .infinity, alignment: .leading).padding(10) }
                     .frame(height: min(280, CGFloat(lines) * 21 + 24))
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
             }
         } else if let command {
             if compact {
@@ -91,7 +90,7 @@ struct PermissionCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 // Highlighted, with "Show full command", so a long command can be read in full before approving.
-                CommandBlock(command: command, clampLines: 8, background: Palette.card)
+                CommandBlock(command: command, clampLines: 8, background: Palette.surface)
             }
         } else if !compact, let diffs = cachedDiffs, !diffs.isEmpty {
             ForEach(Array(diffs.enumerated()), id: \.offset) { _, d in
@@ -368,7 +367,7 @@ struct QuestionCard: View {
                                 .font(Typo.ui(size: 11.5, weight: i == index ? .semibold : .regular))
                                 .padding(.horizontal, 9).padding(.vertical, 2)
                                 .foregroundStyle(i == index ? Color.white : (answers.isAnswered(qq) ? Palette.work : .secondary))
-                                .background(i == index ? Palette.need : Palette.card, in: Capsule())
+                                .background(i == index ? Palette.need : Palette.surface, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -425,7 +424,6 @@ struct QuestionCard: View {
         }
         .background(Palette.card)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.need, lineWidth: 1.5))
         .onChange(of: index) { _, _ in focusedOption = q.options.first?.label }
         .onAppear { drafts.prune(agent); focusedOption = q.options.first?.label; registerKeys() }
         // Gone because the request was answered or cancelled (any route), or only because another agent
@@ -456,8 +454,7 @@ struct QuestionCard: View {
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .contentShape(Rectangle())
-                    .background(on ? Color.accentColor.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color.accentColor : Palette.line))
+                    .background(on ? Color.accentColor.opacity(0.1) : Palette.surface, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .onHover { if $0 { focusedOption = o.label } }
@@ -485,8 +482,7 @@ struct QuestionCard: View {
                     .padding(10)
             }
             .frame(minHeight: 80, maxHeight: 220)
-            .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
         }
         .padding(14)
         .background(Palette.subtle.opacity(0.3))
@@ -662,7 +658,6 @@ struct FormCard: View {
         }
         .padding(13)
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.need, lineWidth: compact ? 0 : 1.5))
         .onAppear {
             for f in form.fields {
                 if let d = f.defaultValue, values[f.key] == nil { values[f.key] = d }
@@ -738,7 +733,6 @@ struct URLCard: View {
         }
         .padding(compact ? 9 : 13)
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: compact ? 8 : 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(compact ? .clear : Palette.need, lineWidth: 1.5))
     }
 
     private var text: some View {

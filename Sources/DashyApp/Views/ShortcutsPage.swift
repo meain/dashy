@@ -68,7 +68,6 @@ struct ShortcutsPage: View {
                     TextField("", text: $query, prompt: Text("Find an action or a key"))
                         .textFieldStyle(.plain).font(Typo.ui(size: 12.5))
                         .padding(.horizontal, 8).padding(.vertical, 4)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
                     Button { onlyConflicts.toggle() } label: {
                         Pill(text: "Conflicts \(conflicts.count)", style: onlyConflicts ? .accent : (conflicts.isEmpty ? .plain : .need))
                     }.buttonStyle(.plain)
@@ -142,8 +141,7 @@ struct ShortcutsPage: View {
                     .font(Typo.mono(size: 11))
                     .foregroundStyle(recording ? Color.accentColor : (bad ? Palette.need : (chord == nil ? Color.secondary : Color.primary)))
                     .padding(.horizontal, 6).padding(.vertical, 1.5)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(recording ? Color.accentColor : (bad ? Palette.need : Palette.line),
-                                                                           style: StrokeStyle(lineWidth: 1, dash: chord == nil && !recording ? [3] : [])))
+                    .background(recording ? Color.accentColor.opacity(0.12) : (bad ? Palette.needBackground : (chord == nil ? Color.clear : Palette.subtle)), in: RoundedRectangle(cornerRadius: 4))
             }.buttonStyle(.plain)
         }
     }

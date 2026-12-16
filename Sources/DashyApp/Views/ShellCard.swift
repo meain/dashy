@@ -35,7 +35,6 @@ struct ShellCard: View {
             }
         }
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.need.opacity(0.35)))
     }
 
     private var meta: String {
@@ -86,7 +85,6 @@ struct LiveShellCard: View {
             }
         }
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.need.opacity(0.35)))
     }
 
     private func meta(at now: Date) -> String {

@@ -278,7 +278,6 @@ struct EngineCapsule: View {
                     Text("·").font(Typo.ui(size: 11.5)).foregroundStyle(.tertiary)
                     segment(effort, text: effort.currentOptionName ?? effort.name, plan: false)
                 }
-                if model != nil, mode != nil { Rectangle().fill(Color.primary.opacity(0.1)).frame(width: 1, height: 12) }
                 if let mode {
                     segment(mode, text: mode.currentOptionName ?? mode.name, plan: mode.currentString == "plan")
                 }

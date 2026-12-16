@@ -9,10 +9,10 @@ struct AgentContextMenu: View {
         if !agent.isSubagent && agent.record.plannedPrompt == nil {
             if agent.state == .unread {
                 Button("Mark as Read") { agent.markRead() }
-                Divider()
+                SwiftUI.Divider()
             } else if agent.state == .idle {
                 Button("Mark as Unread") { agent.markUnread() }
-                Divider()
+                SwiftUI.Divider()
             }
         }
         Button("Review Changes") { model.select(agent.id); model.toggleReview() }
@@ -26,7 +26,7 @@ struct AgentContextMenu: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
-        Divider()
+        SwiftUI.Divider()
         if agent.isWorking { Button("Cancel Turn") { agent.stopTurn() } }
         Button(agent.status == .ready ? "Restart" : "Resume") { model.store.restart(agent) }
         if !agent.isSubagent && agent.record.plannedPrompt == nil && agent.record.sessionId != nil {
@@ -67,7 +67,7 @@ struct AgentContextMenu: View {
             Button(agent.record.isBookmarked ? "Remove Bookmark" : "Bookmark") { model.store.setBookmarked(agent.id, !agent.record.isBookmarked) }
             Button(agent.record.tag == nil ? "Add Tag…" : "Edit Tag…") { model.taggingId = agent.id }
         }
-        Divider()
+        SwiftUI.Divider()
         if agent.isWorking && !agent.isSubagent {
             Button(model.archiveWhenDone.contains(agent.id) ? "Cancel Archive When Done" : "Archive When Done") { model.requestArchive(agent) }
             Button("Archive Now (Stop Turn)") { model.archive(agent, removeWorkspace: false) }

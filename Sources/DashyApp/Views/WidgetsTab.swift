@@ -99,8 +99,7 @@ struct InlineWidgetView: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -126,8 +125,7 @@ struct WidgetCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, open ? 10 : 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
         .contextMenu {
             Button(widget.isPinned ? "Unpin" : "Pin to the top") { model.store.setWidgetView(agent, id: widget.id, pin: !widget.isPinned) }
             Button("Open in Window") { popOut() }
@@ -258,7 +256,6 @@ struct WidgetBlockView: View {
             ForEach(Array((block.items ?? []).enumerated()), id: \.offset) { _, i in
                 Text(i.text).font(Typo.ui(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                     .padding(.horizontal, 8).padding(.vertical, 1)
-                    .overlay(Capsule().strokeBorder(Palette.line))
             }
         }
     }
@@ -272,7 +269,6 @@ struct WidgetBlockView: View {
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(c.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(c.opacity(0.35)))
     }
 
     private var links: some View {

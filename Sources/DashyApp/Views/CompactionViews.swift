@@ -51,7 +51,6 @@ struct CompactionRow: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(tone.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(tone.opacity(0.25)))
     }
 
     @ViewBuilder private func actionButton(_ mark: CompactionMark) -> some View {

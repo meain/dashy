@@ -459,7 +459,6 @@ struct BranchPill: View {
         }
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6).padding(.vertical, 1.5)
-        .overlay(Capsule().strokeBorder(Palette.line))
     }
 }
 
@@ -1621,8 +1620,7 @@ struct CommentComposer: View {
                 .frame(height: 54)
                 .scrollContentBackground(.hidden)
                 .padding(4)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                 .focused($focused)
                 .enterSends { state.addComment(sendNow: true) }
             HStack(spacing: 6) {
@@ -1640,7 +1638,6 @@ struct CommentComposer: View {
         }
         .padding(10)
         .background(Color.accentColor.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor.opacity(0.3)))
         .padding(.leading, inset).padding(.trailing, inset == 96 ? 18 : inset).padding(.vertical, 6)
         // The view appears while the diff still holds the first responder from the drag, and a TextEditor that isn't
         // in the window yet ignores focus: ask again once the layout has settled.
@@ -1736,8 +1733,7 @@ struct CommentThread: View {
                     .frame(height: 54)
                     .scrollContentBackground(.hidden)
                     .padding(4)
-                    .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                     .enterSends { saveEdit() }
                 HStack(spacing: 6) {
                     Button { saveEdit() } label: { HStack(spacing: 4) { Text("Save"); Kbd("↩") } }
@@ -1774,8 +1770,7 @@ struct CommentThread: View {
                     }
                 }
                 .frame(height: 54)
-                .background(Palette.card, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor.opacity(0.35)))
+                .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                 .onAppear { DispatchQueue.main.async { replyFocused = true } }
                 HStack(spacing: 6) {
                     Button { sendReply(now: true) } label: { HStack(spacing: 4) { Text("Send now"); Kbd("↩") } }
@@ -1802,7 +1797,6 @@ struct CommentThread: View {
         }
         .padding(10)
         .background(background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(border))
     }
 
     @ViewBuilder private var statusPill: some View {

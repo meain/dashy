@@ -177,7 +177,6 @@ struct MarkdownText: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.line, lineWidth: 1))
     }
 
     private func cell(_ s: String, bold: Bool) -> some View {

@@ -86,7 +86,6 @@ struct LinksTab: View {
             TextField("Filter by title or URL", text: $query)
                 .textFieldStyle(.plain).font(Typo.ui(size: 11.5))
                 .padding(.horizontal, 7).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.line))
             if !store.hiddenLinks.isEmpty {
                 Button { store.hiddenLinks = [] } label: {
                     Text("\(store.hiddenLinks.count) hidden · Show").font(Typo.ui(size: 11)).foregroundStyle(.secondary)
@@ -108,7 +107,7 @@ struct LinksTab: View {
             .font(Typo.ui(size: 11)).foregroundStyle(on ? Color.accentColor : .secondary)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentSoft : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(on ? Color.accentColor : Palette.line))
+            .overlay { if on { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor) } }
             .contentShape(Rectangle())
             .onTapGesture { mode = m }
     }

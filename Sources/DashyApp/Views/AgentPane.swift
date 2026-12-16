@@ -90,7 +90,6 @@ struct StopBackgroundButton: View {
             Button { agent.stopBackground(item) } label: {
                 Text("Stop").font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error)
                     .padding(.horizontal, 7).padding(.vertical, 2)
-                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Palette.error.opacity(0.4)))
             }
             .buttonStyle(.plain)
             .help("Stop this background task")

@@ -89,7 +89,6 @@ struct InspectorView: View {
         .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
         .padding(.horizontal, 9).padding(.vertical, 7)
         .background(Palette.subtle.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
     }
 
     /// "claude-opus-5-5 · Accept edits · high".
@@ -141,7 +140,6 @@ struct InspectorView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.needBackground, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.need.opacity(0.4)))
     }
 
     // MARK: Sections

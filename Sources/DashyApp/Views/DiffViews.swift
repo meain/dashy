@@ -70,7 +70,6 @@ struct DiffHunksView: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
         // Colours and word marks come in once worked out (off the main thread, cached), so the card shows plain
         // lines first and a streaming chat never waits on them.
         .task(id: shownKey) {

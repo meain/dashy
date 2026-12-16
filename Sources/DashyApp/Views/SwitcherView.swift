@@ -28,8 +28,7 @@ struct SwitcherView: View {
             .frame(width: 880)
             .background(Palette.card)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line))
-            .shadow(color: .black.opacity(0.22), radius: 22, y: 8)
+            .shadow(color: .black.opacity(0.14), radius: 24, y: 8)
             .padding(.top, 84)
         }
         .task(id: model.switcherFocusToken &+ model.quickStartFocusToken) {
@@ -297,7 +296,6 @@ struct SwitcherView: View {
                 .foregroundStyle(filled ? Color.white : Color.primary)
                 .padding(.horizontal, 8).padding(.vertical, 3)
                 .background(filled ? Color.accentColor : Palette.card, in: RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(filled ? Color.clear : Palette.line))
         }
         .buttonStyle(.plain)
     }

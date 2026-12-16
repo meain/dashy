@@ -396,7 +396,7 @@ struct NewAgentSheet: View {
                 TextField("", text: $whenText, prompt: Text("weekdays 09:00, every 30m, or a cron expression"))
                     .textFieldStyle(.plain).font(Typo.mono(size: 12)).focused($whenFocused)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(whenFocused ? Color.accentColor : Palette.line))
+                    .background(whenFocused ? Color.accentColor.opacity(0.1) : Palette.surface, in: RoundedRectangle(cornerRadius: 6))
                     .onSubmit { focusToken += 1 }
                 if let p = whenProblem {
                     Text(p).font(Typo.ui(size: 11.5)).foregroundStyle(Palette.error).lineLimit(1)
@@ -470,8 +470,7 @@ struct NewAgentSheet: View {
                 SessionPreviewBox(lines: resumePreview).padding(8)
             }
         }
-        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
         .onChange(of: resume?.sessionId) { _, sid in loadPreview(sid) }
     }
 
@@ -485,7 +484,6 @@ struct NewAgentSheet: View {
         HStack(spacing: 4) {
             Text(key).font(Typo.mono(size: 10)).foregroundStyle(.secondary)
                 .padding(.horizontal, 4).padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.line))
             Text(label).font(Typo.ui(size: 11)).foregroundStyle(.secondary)
         }
     }
