@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let awake: AwakeKeeper
 
     override init() {
+        // Stem darkening: macOS no longer smooths text by default, which makes thin and monospaced faces look spindly
+        // on both retina and external displays. A registered default, so `defaults write ... AppleFontSmoothing` wins.
+        UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 2])
         let store = AgentStore()
         store.restore()
         FontSettings.shared.load(store.settings)

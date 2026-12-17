@@ -1184,7 +1184,7 @@ struct OverviewCard: View {
             .padding(.horizontal, 14).padding(.vertical, 12)
             // Top-aligned: content taller than the card is cut at the bottom rather than pushing the title row up.
             .frame(height: 210 * max(1, FontSettings.shared.scale), alignment: .top)
-            .background(Palette.surface)
+            .background(Palette.card)
             .overlay(alignment: .bottom) {
                 if showComposer {
                     CardComposer(agent: agent) { composerFocused = $0 }

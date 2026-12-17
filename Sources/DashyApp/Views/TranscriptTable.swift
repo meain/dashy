@@ -380,7 +380,12 @@ struct TranscriptTable: NSViewRepresentable {
         }
 
         @objc private func liveScrollStarted() { onUserScroll(true) }
-        @objc private func liveScrollEnded() { onUserScroll(false) }
+        @objc private func liveScrollEnded() {
+            onUserScroll(false)
+            // Whatever drew at a stale height while scrolling gets measured once the rows are at rest.
+            let v = table.rows(in: table.visibleRect)
+            measure(Array(v.location..<min(ids.count, v.location + v.length)), detached: true)
+        }
 
         private var isAtBottom: Bool {
             let clip = scrollView.contentView
@@ -436,8 +441,10 @@ final class TranscriptCell: NSTableCellView {
             host.leadingAnchor.constraint(equalTo: leadingAnchor),
             host.trailingAnchor.constraint(equalTo: trailingAnchor),
             host.topAnchor.constraint(equalTo: topAnchor),
-            host.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        // The host keeps its ideal height instead of being squeezed to the row's: a row still at a stale height
+        // then overflows (clipped below) rather than truncating its text to one line with "…".
+        clipsToBounds = true
     }
 
     required init?(coder: NSCoder) { fatalError() }

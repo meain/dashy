@@ -601,7 +601,8 @@ struct EntryView: View, Equatable {
         let active = hovering || menuTouched || withdrawArmed != nil
         return HStack(spacing: 10) { content() }
             .padding(.horizontal, 8)
-            .background(Palette.surface.opacity(active ? 0.95 : 0), in: Capsule())
+            .background(active ? Palette.card : .clear, in: Capsule())
+            .background(active ? Palette.surface : .clear, in: Capsule())
     }
 
     /// Hover action that copies the message as markdown (plain text) and as rich text (HTML and RTF).
